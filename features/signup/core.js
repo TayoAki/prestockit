@@ -286,6 +286,14 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
 // list import). No shop-wide limit: the caller bounds its own batch.
 export function holdSignupRow(d, v, shop, request, now = Date.now()) {
   const { id, recipient, email, locale, units, extras } = request;
+  // The market a request came through (features/markets), kept so that the
+  // alert created on confirmation follows that market's alert rules.
+  const market =
+    typeof request.market?.key === "string" &&
+    /^[a-z0-9-]{0,80}$/.test(request.market.key) &&
+    /^([A-Z]{2})?$/.test(request.market.country ?? "")
+      ? { key: request.market.key, country: request.market.country ?? "" }
+      : undefined;
   let ref = null;
   {
     const item = d.one(
@@ -327,6 +335,7 @@ export function holdSignupRow(d, v, shop, request, now = Date.now()) {
         locale: localeOf(locale),
         ...(units === undefined ? {} : { units }),
         ...extras,
+        ...(market ? { market } : {}),
         // Frozen here: the confirmation mail is built only from this row,
         // so a retry carries the identical payload after a title change.
         ...(typeof item.title === "string" && item.title

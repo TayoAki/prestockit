@@ -394,7 +394,13 @@ if (!customElements.get("stock-options")) {
           retry.hidden = loading.hidden;
           sale.hidden = !state.plan;
           alert.hidden = state.mail !== true;
-          if (state.mail === true && this.dataset.signupSrc)
+          // The app says when it has signup options (features/signup). Without
+          // that answer no script is added and no request is made.
+          if (
+            state.mail === true &&
+            state.signup === true &&
+            this.dataset.signupSrc
+          )
             if (window.PreStockItSignup) window.PreStockItSignup(this);
             else if (!signupAsked) {
               signupAsked = true;

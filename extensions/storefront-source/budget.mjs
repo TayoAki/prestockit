@@ -35,15 +35,15 @@ import { gzipSync } from "node:zlib";
 //
 //                 raw    gzip   (built 2026-12-26: raw / gzip)
 export const budget = {
-  stock: { raw: 10400, gzip: 3950 }, //  10,319 / 3,902
+  stock: { raw: 10400, gzip: 3950 }, //  10,334 / 3,907
   cards: { raw: 10000, gzip: 2400 }, //   5,161 / 2,368
   review: { raw: 10000, gzip: 3850 }, //   8,522 / 3,848
-  signup: { raw: 1500, gzip: 750 }, //    1,372 /   703
+  signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
   quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
   sms: { raw: 2400, gzip: 1130 }, //    2,286 / 1,091
 };
 // Scripts a block's schema loads on its own page type. Together they sit at
-// 10,118 gzip bytes, 118 over Shopify's suggested 10 KB: stock.js grew by
+// 10,123 gzip bytes, 123 over Shopify's suggested 10 KB: stock.js grew by
 // 165 bytes for the hooks signup.js needs (load on demand, extra request
 // fields, the confirmation notice). Deposit plans (features/deposits) cost
 // no budget: Liquid prints the deposit sentence and stock.js only chooses

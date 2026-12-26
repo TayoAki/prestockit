@@ -15,14 +15,14 @@ below comes from a page, the page is named.
 >
 > | Asset       | Raw bytes | Raw budget | Gzip bytes | Gzip budget |
 > | ----------- | --------- | ---------- | ---------- | ----------- |
-> | `stock.js`  | 10,319    | 10,400     | 3,902      | 3,950       |
+> | `stock.js`  | 10,334    | 10,400     | 3,907      | 3,950       |
 > | `cards.js`  | 5,161     | 10,000     | 2,368      | 2,400       |
 > | `review.js` | 8,522     | 10,000     | 3,848      | 3,850       |
-> | `signup.js` | 1,372     | 1,500      | 703        | 750         |
+> | `signup.js` | 1,393     | 1,500      | 708        | 750         |
 > | `quick.js`  | 12,455    | 12,600     | 4,811      | 4,850       |
 > | `sms.js`    | 2,286     | 2,400      | 1,091      | 1,130       |
 >
-> Scripts a block's schema loads: 14,929 of 15,050. All scripts: 16,723 of
+> Scripts a block's schema loads: 14,934 of 15,050. All scripts: 16,733 of
 > 16,930. `sms.js` is new and is requested only on a store with text messages
 > on. `review.js` has 2 gzip bytes left. The theme extension now has 13
 > blocks and the largest locale file is `th.json`, 13,851 bytes of the 15,000

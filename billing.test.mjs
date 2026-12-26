@@ -99,15 +99,17 @@ test("PS-15-07 missing billing state is never presented as a new subscription", 
   );
 });
 
-test("a free subscriber on a plan's earlier price is still verified, and an answer without the field is not", async () => {
+test("without the plan tiers only the plan's current price is verified", async () => {
   // Partner API, Price.active: "False if the product has been updated to a
-  // different price". It describes the price, not the subscription.
+  // different price". With FEATURE_PLANS unset the check is what it was
+  // before the tiers existed: the price must say it is the current one. The
+  // tiered branch accepts an earlier price (features/plans/entitlement.test.mjs).
   const priced = (price) => ({
     ...valid,
     items: [{ handle: "free", price: { ...valid.items[0].price, ...price } }],
   });
-  assert.equal((await check(priced({ active: false }))).allowed, true);
-  for (const active of [undefined, null, "true", 1])
+  assert.equal((await check(priced({ active: true }))).allowed, true);
+  for (const active of [false, undefined, null, "true", 1])
     assert.equal((await check(priced({ active }))).allowed, false);
   // Every other check still decides: a paid amount or another handle.
   assert.equal(

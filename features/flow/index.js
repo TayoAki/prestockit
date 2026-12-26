@@ -928,8 +928,10 @@ async function perform(ctx, shop, run, handle, input) {
     // New signups pause at the plan limit, as on the storefront.
     if (!ctx.withinPlan(shop, "alerts")) return set("refused", "not_accepted");
     ctx.v.audit(shop, "flow_signup", "flow");
-    // The built-in signup rules apply unchanged. A repeat is harmless.
-    const result = waitlist(ctx).subscribe(shop, item.id, input.email);
+    // The built-in signup rules apply unchanged. A repeat is harmless. With
+    // double opt-in on (features/signup) the address is not enrolled: the
+    // request waits until the buyer confirms from the emailed link.
+    const result = waitlist(ctx).subscribeOnBehalf(shop, item.id, input.email);
     return result === false ? set("refused", "not_accepted") : set("done");
   }
 

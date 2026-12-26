@@ -1528,6 +1528,9 @@ export function build(env, createClient = client, options = {}) {
           }
         : {}),
       mail,
+      // Only with FEATURE_SIGNUP: the storefront then loads the signup
+      // options. With the flag off the answer is what it always was.
+      ...(mail && features.enabled.includes("signup") ? { signup: true } : {}),
       ...(v2 && mail && allowUnits(req.query.shop)
         ? { requestedUnits: true }
         : {}),
@@ -1585,6 +1588,9 @@ export function build(env, createClient = client, options = {}) {
         req.body.locale,
         req.body.previousReceipt,
         units,
+        // Set by the market path only (features/markets): a request held
+        // for confirmation keeps its market. Never read from the body.
+        req.marketSignup && { market: req.marketSignup },
       );
       if (result === false) return res.sendStatus(429);
       if (req.body.version === 2)

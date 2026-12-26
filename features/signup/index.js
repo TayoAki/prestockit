@@ -8,6 +8,7 @@ import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
 import { withdrawalStyle } from "../../alert-link.js";
 import { waitlistEnabled } from "../../mail.js";
+import { recordSignupMarket } from "../markets/index.js";
 import {
   confirmLifetime,
   confirmLink,
@@ -439,7 +440,13 @@ export default {
         body.locale,
         body.previousReceipt,
         body.requestedUnits,
-        { name: body.name, consent: body.consent, country: body.country },
+        {
+          name: body.name,
+          consent: body.consent,
+          country: body.country,
+          // Set by the market path only (features/markets), never by input.
+          market: req.marketSignup,
+        },
       );
       if (result === false) return res.sendStatus(429);
       res.set("Cache-Control", "private, no-store");
@@ -514,6 +521,7 @@ export default {
         if (!current) return true;
         v.audit(row.shop, "signup_confirmed", "buyer");
         const details = v.open(row.shop, current.details);
+        const started = Date.now();
         let result;
         try {
           result = alerts.subscribe(
@@ -531,6 +539,17 @@ export default {
           result = false;
         }
         if (result === false) return false;
+        // A request that came through a market path keeps its market, so
+        // that market's alert rules, link and currency apply to the alert
+        // (features/markets). Nothing is written with that feature off.
+        if (details.market && result.changes)
+          recordSignupMarket(d, env, row.shop, {
+            id: row.id,
+            email: details.email,
+            market: details.market.key,
+            country: details.market.country,
+            since: started,
+          });
         // Used once. An item that came back meanwhile needs no alert.
         d.run(
           "DELETE FROM signup_pending WHERE shop=? AND ref=?",

@@ -12,7 +12,15 @@ import { loadFeatures } from "../../registry.js";
 import { vault } from "../../db.js";
 import { create, publish, recoverPlan, sync } from "../../shop.js";
 import { saveDraft } from "../../campaigns.js";
-import { memory, remotePlan, seed } from "../deposits/fixture.mjs";
+import {
+  context,
+  memory,
+  remoteOrders,
+  remotePlan,
+  seed,
+} from "../deposits/fixture.mjs";
+import deposits from "../deposits/index.js";
+import { collectDue } from "../deposits/collect.js";
 import { reconcilePlans } from "../deposits/apply.js";
 import {
   forgetTerms,
@@ -491,3 +499,77 @@ test("deposits: a lost publish response is recovered with the terms it was sent 
   assert.equal(d.one("select state from deposits_plans").state, "mismatch");
 });
 const shop0 = "demo.myshopify.com";
+
+test("deposits: an order placed while a publish with terms is unrecorded is kept and scheduled once the plan is recovered", async () => {
+  const d = memory();
+  const eta = "2099-03-14";
+  const item = seed(d, { eta });
+  // The publish reached Shopify (plan 42 is on sale there) and its answer
+  // was lost: no plan on the item and no deposits_plans row yet.
+  d.run("update items set plan=null,groupid=null,eta=null,has_group=0");
+  const remote = remoteOrders();
+  const ctx = context(d, remote.g);
+  const later = (minutes) => ({ ...ctx, now: ctx.now + minutes * 60000 });
+  const hook = (id) =>
+    deposits.webhooks["orders/create"](ctx, {
+      id,
+      financial_status: "partially_paid",
+    });
+  const order = (id) =>
+    d.one("select state,next from deposits_orders where order_id=?", id);
+  remote.place(8100);
+  remote.place(8101, { lines: [{ plan: null, quantity: 1 }] });
+  // A shop with no deposit plan and no publish in flight records nothing.
+  hook(8100);
+  assert.equal(order("8100"), undefined);
+  const { terms } = requestedTerms({ ...activation, terms: deposit });
+  rememberTerms(d, shop0, "10", terms.terms);
+  hook(8100);
+  hook(8101);
+  assert.equal(order("8100").state, "new");
+  // The worker cannot identify the plan yet: the order waits. An order
+  // without any selling plan is dropped as before.
+  await collectDue(ctx, remote.g);
+  assert.equal(order("8100").state, "new");
+  assert.ok(order("8100").next > ctx.now);
+  assert.equal(order("8101"), undefined);
+  await collectDue(later(11), remote.g);
+  assert.equal(order("8100").state, "new");
+  // The worker recovers the plan with its stored terms. Until Shopify's
+  // terms are confirmed the order still waits.
+  d.run(
+    "update items set plan='42',groupid='gid://shopify/SellingPlanGroup/54',eta=?,has_group=1",
+    eta,
+  );
+  recoveredWithTerms(d, shop0, "10", terms.terms);
+  assert.equal(pendingTerms(d, shop0, "10"), null);
+  await collectDue(later(22), remote.g);
+  assert.equal(order("8100").state, "new");
+  // Confirmed (reconcilePlans, tested above): the balance is scheduled.
+  d.run("update deposits_plans set state='active',terms=wanted,wanted=NULL");
+  await collectDue(later(33), remote.g);
+  assert.equal(order("8100").state, "scheduled");
+  assert.equal(
+    d.one("select plan from deposits_orders where order_id='8100'").plan,
+    "42",
+  );
+
+  // A publish that Shopify refused: its terms are dropped and the order,
+  // which no plan of this shop covers, is dropped on the next pass.
+  const e = memory();
+  seed(e, { eta });
+  e.run("update items set plan=null,groupid=null,eta=null,has_group=0");
+  const other = remoteOrders();
+  const ectx = context(e, other.g);
+  other.place(8200);
+  rememberTerms(e, shop0, "10", terms.terms);
+  deposits.webhooks["orders/create"](ectx, {
+    id: 8200,
+    financial_status: "partially_paid",
+  });
+  await collectDue(ectx, other.g);
+  assert.equal(e.one("select count(*) n from deposits_orders").n, 1);
+  forgetTerms(e, shop0, "10");
+  await collectDue({ ...ectx, now: ectx.now + 11 * 60000 }, other.g);
+  assert.equal(e.one("select count(*) n from deposits_orders").n, 0);
+});

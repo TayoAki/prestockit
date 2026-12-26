@@ -322,6 +322,42 @@ async function importMarkets(ctx) {
   return { ok: true, imported, skipped };
 }
 
+// Remember the market of the alert that a signup just created: the active
+// alert for this variant and address that is no older than `since`. Called
+// by the market path below and, for a request that waited for the buyer's
+// confirmation, by features/signup when the buyer confirms. Does nothing
+// with the flag off or without the tables.
+export function recordSignupMarket(d, env, shop, signup) {
+  const { id, email, market, country, since } = signup;
+  if (
+    env.FEATURE_MARKETS !== "1" ||
+    typeof email !== "string" ||
+    !/^\d+$/.test(String(id ?? "")) ||
+    !d.one(
+      "select 1 from sqlite_master where type='table' and name='markets_signups'",
+    )
+  )
+    return false;
+  const alert = d.one(
+    "select code from alerts where shop=? and id=? and recipient=? and sent is null and created>=?",
+    shop,
+    String(id),
+    recipientDigest(env.DATA_KEY, shop, email),
+    since,
+  );
+  if (!alert) return false;
+  d.run(
+    `insert into markets_signups(shop,code,market,country,created) values(?,?,?,?,?)
+     on conflict(shop,code) do update set market=excluded.market,country=excluded.country`,
+    shop,
+    alert.code,
+    typeof market === "string" ? market : "",
+    typeof country === "string" ? country : "",
+    since,
+  );
+  return true;
+}
+
 // Built-in storefront routes a market path may stand in front of.
 const forwarded = new Set([
   "status",
@@ -349,6 +385,7 @@ function closeStatus(body, market, rule, offer) {
   if (out.mail === true && !rule.signup) {
     closed.push("signup");
     out.mail = false;
+    delete out.signup;
     delete out.requestedUnits;
     if (out.mode === "alert") out.mode = "native";
   }
@@ -618,6 +655,80 @@ export default {
   // The Cart review block cannot use this path (README.md), so no shipped
   // block calls the "cart" route yet.
   proxy(router, ctx) {
+    // Hand the request to the route it stands in front of, which keeps its
+    // own validation and rate limits. The proxy signature covers the query
+    // string, which is unchanged.
+    const handOn = (req, res, path) => {
+      const query = req.url.includes("?")
+        ? req.url.slice(req.url.indexOf("?"))
+        : "";
+      req.url = "/proxy/" + path + query;
+      req.baseUrl = "";
+      req.app.handle(req, res, (error) => {
+        if (!res.headersSent) res.sendStatus(error ? 502 : 404);
+      });
+    };
+    // A signup through the market path. False when the market takes none.
+    // Otherwise the market's language is applied and its key and country
+    // are remembered for the alert: at once when the route creates one, and
+    // through req.marketSignup when the request waits for the buyer's
+    // confirmation (features/signup keeps it with the held request).
+    const marketSignup = (req, res, country, body) => {
+      const { d } = ctx;
+      const shop = req.query.shop;
+      const { market, rule } = marketDecision(d, shop, country, body.id);
+      if (!rule.signup) return false;
+      // The market's language decides the language of the alert.
+      if (rule.language) body.locale = rule.language;
+      const started = Date.now();
+      req.marketSignup = { key: market?.key ?? "", country: country ?? "" };
+      const record = () => {
+        if (res.statusCode !== 202) return;
+        try {
+          recordSignupMarket(d, ctx.env, shop, {
+            id: body.id,
+            email: body.email,
+            market: market?.key ?? "",
+            country: country ?? "",
+            since: started,
+          });
+        } catch {
+          // The signup itself already succeeded. Fixed text only.
+          console.error("Feature proxy failed", "markets", "signup record");
+        }
+      };
+      const json = res.json.bind(res);
+      res.json = (answer) => {
+        record();
+        return json(answer);
+      };
+      const sendStatus = res.sendStatus.bind(res);
+      res.sendStatus = (code) => {
+        res.statusCode = code;
+        record();
+        return sendStatus(code);
+      };
+      return true;
+    };
+    // The signup form's own two routes (features/signup), which the
+    // storefront reaches through the block's market path as well. Without
+    // that feature the hand-on answers 404, as the plain path does.
+    router.post("/c/:country/f/signup/:route", (req, res, next) => {
+      const { route } = req.params;
+      if (!["config", "subscribe"].includes(route) || req.marketsForwarded)
+        return next();
+      req.marketsForwarded = true;
+      const country = countryCode(req.params.country);
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      if (route === "subscribe") {
+        if (!marketSignup(req, res, country, body)) return res.sendStatus(409);
+      } else {
+        // The form's texts in the market's language, as the alert will be.
+        const { rule } = marketDecision(ctx.d, req.query.shop, country);
+        if (rule.language) body.locale = rule.language;
+      }
+      handOn(req, res, "f/signup/" + route);
+    });
     router.post("/c/:country/:route", (req, res, next) => {
       const { route } = req.params;
       if (!forwarded.has(route) || req.marketsForwarded) return next();
@@ -669,65 +780,9 @@ export default {
             );
         }
       } else if (route === "subscribe") {
-        const { market, rule } = marketDecision(d, shop, country, body.id);
-        if (!rule.signup) return res.sendStatus(409);
-        // The market's language decides the language of the alert.
-        if (rule.language) body.locale = rule.language;
-        const started = Date.now();
-        const record = () => {
-          if (res.statusCode !== 202) return;
-          try {
-            if (
-              typeof body.email !== "string" ||
-              !/^\d+$/.test(String(body.id ?? ""))
-            )
-              return;
-            const alert = d.one(
-              "select code from alerts where shop=? and id=? and recipient=? and sent is null and created>=?",
-              shop,
-              String(body.id),
-              recipientDigest(ctx.env.DATA_KEY, shop, body.email),
-              started,
-            );
-            if (alert)
-              d.run(
-                `insert into markets_signups(shop,code,market,country,created) values(?,?,?,?,?)
-                 on conflict(shop,code) do update set market=excluded.market,country=excluded.country`,
-                shop,
-                alert.code,
-                market?.key ?? "",
-                country ?? "",
-                started,
-              );
-          } catch {
-            // The signup itself already succeeded. Fixed text only.
-            console.error("Feature proxy failed", "markets", "signup record");
-          }
-        };
-        const json = res.json.bind(res);
-        res.json = (answer) => {
-          record();
-          return json(answer);
-        };
-        const sendStatus = res.sendStatus.bind(res);
-        res.sendStatus = (code) => {
-          res.statusCode = code;
-          record();
-          return sendStatus(code);
-        };
+        if (!marketSignup(req, res, country, body)) return res.sendStatus(409);
       }
-
-      // Hand the request to the built-in route, which keeps its own
-      // validation and rate limits. The proxy signature covers the query
-      // string, which is unchanged.
-      const query = req.url.includes("?")
-        ? req.url.slice(req.url.indexOf("?"))
-        : "";
-      req.url = "/proxy/" + route + query;
-      req.baseUrl = "";
-      req.app.handle(req, res, (error) => {
-        if (!res.headersSent) res.sendStatus(error ? 502 : 404);
-      });
+      handOn(req, res, route);
     });
   },
 

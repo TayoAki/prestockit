@@ -105,8 +105,9 @@ Partner API answer once per case with the query `tieredSubscription` from
 8. Change a plan's price in the Partner Dashboard while a test store is
    subscribed, and read `price.active` for that store. The reference says it
    becomes false "if the product has been updated to a different price".
-   `billing.js` currently refuses such a subscription outright (see "Shared
-   edits"): **do not change a published plan's price before that is fixed.**
+   With `FEATURE_PLANS=1` such a subscription is accepted. Without the flag
+   `billing.js` still refuses it (see "Shared edits"): **do not change a
+   published plan's price while the flag is unset.**
 
 ## 3. Usage events really bill, once (decides whether overage may be offered)
 
@@ -213,6 +214,10 @@ without disconnecting.
 - **The cap is optional** (step 1.4).
 
 ## Shared edits (1 to 4 have been made; 5 is optional and open)
+
+Edit 1 was made in the tiered branch only. Without `FEATURE_PLANS` the
+non-tiered branch still requires `price.active === true`, so behaviour with
+every flag off is unchanged (`../owner-tasks.md` section 13).
 
 1. `billing.js`, `entitlement()`, tiered branch and the non-tiered branch:
    `price.active !== true` refuses the subscription. The reference defines

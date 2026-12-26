@@ -45,20 +45,20 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 
 | Asset     | Loaded by                                                                     | Budget, bytes before compression | Budget, gzip bytes | Built, gzip bytes |
 | --------- | ----------------------------------------------------------------------------- | -------------------------------- | ------------------ | ----------------- |
-| stock.js  | Preorder block (product pages)                                                | 10,400                           | 3,950              | 3,902             |
+| stock.js  | Preorder block (product pages)                                                | 10,400                           | 3,950              | 3,907             |
 | cards.js  | Collection and featured badges                                                | 10,000                           | 2,400              | 2,368             |
 | review.js | Offer and cart review blocks                                                  | 10,000                           | 3,850              | 3,848             |
-| signup.js | stock.js, on demand, the first time a restock alert form is shown             | 1,500                            | 750                | 703               |
+| signup.js | stock.js, on demand, when the app offers signup options and a form is shown   | 1,500                            | 750                | 708               |
 | quick.js  | Quick cards and quick featured blocks, opt-in                                 | 12,600                           | 4,850              | 4,811             |
 | sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 2,400                            | 1,130              | 1,091             |
 
-Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,929). All scripts: at most 16,930 (built: 16,723). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,118 bytes, 118 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,934). All scripts: at most 16,930 (built: 16,733). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,123 bytes, 123 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 
 ### signup.js
 
-The first name field, the marketing consent box and the confirmation-email notice (features/signup) are in signup.js. The Preorder block passes its URL in `data-signup-src`. stock.js adds the script tag the first time a block shows the alert form, then calls `window.PreStockItSignup(block)` for each such block. signup.js asks the app for its options once per page. If the app has options it shows the fields and sets `block.signup` with `extras()`, `clear()` and `check`, which stock.js reads on submit. If the script has not loaded yet, or the app has no options, the built-in signup route is used unchanged.
+The first name field, the marketing consent box and the confirmation-email notice (features/signup) are in signup.js. The Preorder block passes its URL in `data-signup-src`. stock.js adds the script tag the first time a block shows the alert form and the app's `/status` answer carries `signup: true` (sent only with `FEATURE_SIGNUP` on; without it no script is added and no request is made), then calls `window.PreStockItSignup(block)` for each such block. signup.js asks the app for its options once per page. If the app has options it shows the fields and sets `block.signup` with `extras()`, `clear()` and `check`, which stock.js reads on submit. If the script has not loaded yet, or the app has no options, the built-in signup route is used unchanged.
 
 ### sms.js
 

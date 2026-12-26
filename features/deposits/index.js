@@ -271,8 +271,14 @@ export default {
         !numeric.safeParse(order).success ||
         ["paid", "refunded", "voided"].includes(payload.financial_status) ||
         // Any plan row counts, also one whose first terms are still being
-        // confirmed: the deposit may already be on sale in Shopify.
-        !ctx.d.one("SELECT 1 FROM deposits_plans WHERE shop=?", ctx.shop)
+        // confirmed: the deposit may already be on sale in Shopify. So does
+        // a one-step publish with terms whose result is not recorded yet
+        // (deposits_publish): its plan row is written only afterwards.
+        !ctx.d.one(
+          `SELECT 1 FROM deposits_plans WHERE shop=?1
+           UNION ALL SELECT 1 FROM deposits_publish WHERE shop=?1 LIMIT 1`,
+          ctx.shop,
+        )
       )
         return;
       ctx.d.run(

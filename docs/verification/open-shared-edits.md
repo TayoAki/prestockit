@@ -72,15 +72,16 @@ wiring edits. They need the owner's decision first (`../owner-tasks.md` section 
   repository as it stands. Not edited, because the real build uses a private bundle whose
   layout is not in the repository. Both layouts and the two-line fix are in
   `../owner-tasks.md` section 7.
-- **`price.active` with every flag off, the trust-proxy default, requested units per shop,
-  and unconfirmed deposit terms.** Applied, but each changed behaviour in a way the owner
-  should confirm: `../owner-tasks.md` section 13.
+- **The trust-proxy default, requested units per shop, and unconfirmed deposit terms.**
+  Applied, but each changed behaviour in a way the owner should confirm:
+  `../owner-tasks.md` section 13. **`price.active`** is accepted as any boolean only with
+  `FEATURE_PLANS=1`; with the flag off the check is unchanged (`=== true`), same section.
 
 ## 6. Requests that were applied
 
 For the record, so nobody re-applies them: `orders/create` registered for order mail; CORS
 header on a refused body for the account routes; `TRUST_PROXY_HOPS`; 413 for an oversize
-body on feature routes; `price.active` accepted as any boolean; overage only for a flat
+body on feature routes; `price.active` accepted as any boolean (tiered branch only, `FEATURE_PLANS=1`); overage only for a flat
 meter; pending plan handle; `publicPlans` binding one JSON list; `terms` on publish with
 deposits on; `canFulfill` on the staff session; the channel check before a first
 publication; the market `withdraw` and `status` paths in the agreement gate; `alertPlan`

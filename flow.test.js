@@ -1494,7 +1494,9 @@ test("billing declines missing, inactive and ambiguous plans and does not cache 
     null,
     { shop, items: [] },
     { shop, items: [item, item] },
-    // A price that does not say whether it is the plan's current one.
+    // A price that does not say it is the plan's current one. Without
+    // FEATURE_PLANS this is refused, as it was before the plan tiers existed.
+    { shop, items: [{ ...item, price: { ...item.price, active: false } }] },
     { shop, items: [{ ...item, price: { ...item.price, active: undefined } }] },
     { shop, items: [{ ...item, price: { ...item.price, active: "true" } }] },
     { shop, items: [{ ...item, handle: "other" }] },
@@ -1507,21 +1509,6 @@ test("billing declines missing, inactive and ambiguous plans and does not cache 
     },
   ])
     assert.equal((await check(sub)).allowed, false);
-  // Price.active is false for a subscriber who is still on a plan's earlier
-  // price (Partner API: "False if the product has been updated to a
-  // different price"). It describes the price, not the subscription, so a
-  // shop on the matching free plan keeps its access. This case used to be
-  // refused, which would have locked out existing subscribers the moment
-  // the owner changed a published plan's price.
-  assert.equal(
-    (
-      await check({
-        shop,
-        items: [{ ...item, price: { ...item.price, active: false } }],
-      })
-    ).allowed,
-    true,
-  );
   await assert.rejects(
     entitlement({ NODE_ENV: "production" }, shop.myshopifyDomain),
     /Missing billing/,

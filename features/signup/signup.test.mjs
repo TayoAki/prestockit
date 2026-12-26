@@ -896,7 +896,7 @@ test("the storefront form shows the app's options and falls back to the built-in
       .replace("{{ theme.id }}", "100") +
     "</div>";
   const next = () => new Promise((r) => setImmediate(r));
-  async function mount(config) {
+  async function mount(config, advertised = true) {
     const w = new JSDOM(html, {
       runScripts: "outside-only",
       url: "https://shop.example.org/products/demo",
@@ -921,11 +921,24 @@ test("the storefront form shows the app's options and falls back to the built-in
           },
           { status: 202 },
         );
-      return Response.json({ mode: "alert", mail: true });
+      return Response.json({
+        mode: "alert",
+        mail: true,
+        ...(advertised ? { signup: true } : {}),
+      });
     };
     w.eval(js);
     for (let turn = 0; turn < 5; turn++) await next();
     const block = w.document.querySelector("stock-options");
+    if (!advertised) {
+      // The app did not say it has signup options (flag off, older app):
+      // no script is added and nothing is asked, now or on submit.
+      assert.equal(w.document.head.querySelectorAll("script").length, 0);
+      w.eval(optional);
+      for (let turn = 0; turn < 5; turn++) await next();
+      assert.equal(block.signup, undefined);
+      return { block, calls, w };
+    }
     // The alert form is showing, so stock.js asked for the asset, once.
     const tags = [...w.document.head.querySelectorAll("script")];
     assert.deepEqual(
@@ -980,6 +993,14 @@ test("the storefront form shows the app's options and falls back to the built-in
   // No withdrawal code before the buyer has confirmed.
   assert.equal(on.block.querySelector("[data-receipt]").hidden, true);
   assert.equal(consent.querySelector("input").checked, false);
+
+  const silent = await mount(null, false);
+  silent.block.querySelector("[type=email]").value = "ana@example.test";
+  await silent.block.submit(false);
+  assert.deepEqual(
+    silent.calls.map((c) => c.path),
+    ["/apps/stock-options/status", "/apps/stock-options/subscribe"],
+  );
 
   const off = await mount(null);
   assert.equal(off.block.querySelector("[data-signup-name]").hidden, true);

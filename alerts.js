@@ -188,7 +188,7 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
     });
     return result;
   }
-  function hold(shop, id, address, locale, units, extras) {
+  function hold(shop, id, address, locale, units, extras, market) {
     if (!waitlistEnabled(d, shop, id)) return false;
     const email = z.email().max(254).parse(address.trim());
     if (shopAtLimit(shop)) return false;
@@ -201,7 +201,27 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
       locale,
       units,
       extras,
+      market,
     });
+  }
+  // For a caller that adds an address on someone else's word (the Flow
+  // action). The answers are those of subscribe. With double opt-in on
+  // (features/signup) nothing becomes an alert: the request is held like a
+  // storefront one from an unknown country, and the buyer is mailed the
+  // link by that feature's worker.
+  function subscribeOnBehalf(shop, id, address) {
+    const policy = signupPolicy(d, env, shop);
+    if (!policy || !confirmationNeeded(policy))
+      return subscribe(shop, id, address);
+    const held = hold(
+      shop,
+      id,
+      address,
+      undefined,
+      undefined,
+      signupExtras(policy),
+    );
+    return held === false ? false : { changes: 0, confirm: true };
   }
   function subscribePublic(
     shop,
@@ -215,6 +235,8 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
     // /proxy/subscribe route sends none, which counts as an unknown country.
     // The country can only skip confirmation for a plain alert: a signup
     // with marketing consent is always held unless confirmation is off.
+    // signup.market is set by the server only (features/markets): { key,
+    // country } of a request that came through a market path.
     signup,
   ) {
     const policy = signupPolicy(d, env, shop);
@@ -225,7 +247,15 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
     ) {
       // Double opt-in. Nothing becomes an alert until the buyer opens the
       // signed link. The answer never depends on the address.
-      const held = hold(shop, id, address, locale, requestedUnits, extras);
+      const held = hold(
+        shop,
+        id,
+        address,
+        locale,
+        requestedUnits,
+        extras,
+        signup?.market,
+      );
       if (held === false) return false;
       return {
         accepted: true,
@@ -837,7 +867,7 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
     if (env.localInbox || (env.RESEND_API_KEY && env.MAIL_FROM))
       await send(shop, hooks.channel?.(shop, "restock") ?? deliver, g);
   }
-  return { subscribe, subscribePublic, hook, tick, send };
+  return { subscribe, subscribePublic, subscribeOnBehalf, hook, tick, send };
 }
 
 export function alertStats(d, shop) {

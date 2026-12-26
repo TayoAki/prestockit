@@ -102,6 +102,14 @@ and one refund.
 
 ## Decisions to confirm with the owner
 
+- **The cancel link and the order status block need the shop's current agreement
+  acceptance.** For a shop whose owner has not accepted the deployed agreement revision
+  the link answers "This link is not valid", the block is hidden and no confirmation is
+  sent. To see it: on staging, deploy a new agreement revision, open an emailed link
+  before re-accepting (404), accept in the app, open it again (the order page). Whether
+  buyers should be able to cancel during that time is open: `../owner-tasks.md`
+  section 9.1 and `../review-notes.md` G6.
+
 - A refused cancellation shows "try again ... if it keeps failing, contact the store".
   There is no automatic escalation to the merchant for repeated refusals.
 - Rate limits are per process and reset on restart. With several replicas each has its

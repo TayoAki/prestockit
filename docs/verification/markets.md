@@ -60,6 +60,15 @@ that a Function input query can read it; the Function's TOML layout.
    one is held, not consumed: switch alerts back on and it goes out on a later pass.
 3. Check the link in the alert opens the market's storefront address with the market's
    currency (Shopify's `country` URL parameter is unverified).
+4. With `FEATURE_SIGNUP` on and confirmation set to "Everyone": sign up from Canada
+   through the market path, confirm from the email, then repeat step 2 for Canada. The
+   confirmed alert follows Canada's alert rule and carries Canada's link and currency
+   (the market is kept with the waiting request and recorded when the buyer confirms).
+5. With `FEATURE_SIGNUP` on and "Apply market rules" on in the Preorder block: the first
+   name and marketing consent fields appear on the alert form, the form says "check
+   your inbox" when confirmation applies, and the network panel shows
+   `<proxy>/f/markets/c/<country>/f/signup/config` and `.../f/signup/subscribe`
+   answering 200 and 202. In a market whose signups are closed the form is hidden.
 
 Known limit: the alert keeps the language stored with the signup. The market's alert
 language applies only to signups made through the market path.

@@ -45,7 +45,10 @@ on (200 done, 202 and 5xx retried for up to 36 hours, other 4xx final with
    success. With an unknown variant ID it shows the message "PreStockIt
    does not know this variant." Then "Add restock subscriber" with a sold
    out variant and a test address: the address is on the waiting list once,
-   also when the same run is retried.
+   also when the same run is retried. With `FEATURE_SIGNUP` on and
+   confirmation required for the store, the address is **not** added: the
+   run succeeds, a confirmation email arrives within about a minute, and
+   the address joins the list only after the buyer confirms.
 5. **Pause an offer.** Action "Pause preorder offer" on a variant with a
    live offer: the selling plan is removed in Shopify once and the catalog
    shows the offer paused.

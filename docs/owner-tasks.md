@@ -154,12 +154,12 @@ when a feature that handles it is on.
 
 Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
 
-> **Do not change the price of a published plan until this branch is deployed in
-> production.** The code running in production today refuses a subscription whose price
-> is no longer "active", and Shopify marks a price inactive for every merchant still on
-> the old price after a change. They would see "New preorders are disabled" while paying.
-> The fix is in this branch (`billing.js` accepts either value and keeps using the amount
-> the merchant pays). It changes behaviour with every flag off, see section 13.
+> **Do not change the price of a published plan unless production runs with
+> `FEATURE_PLANS=1`.** Without that flag `billing.js` refuses a subscription whose price
+> is no longer "active", exactly as the code in production does today, and Shopify marks
+> a price inactive for every merchant still on the old price after a change. They would
+> see "New preorders are disabled". With `FEATURE_PLANS=1` either value is accepted and
+> the amount the merchant pays is used. See section 13.
 
 - [ ] Decide prices and limits (D3). The code defaults are Free 25 orders and 100 alerts,
       Lite $10 with 100 and 1,000, Pro $29 with 400 and 3,000, Unlimited $69.
@@ -308,6 +308,19 @@ Data Processing Agreement. The document version is `2026-12-26.1`.
 - [ ] Have every installed shop's owner (today: the pilot store) ready to re-accept at
       deploy time. Until a shop's owner accepts the new revision, its storefront block
       and alert signup are off and its emails are skipped.
+- [ ] **Buyer cancellation stops too until re-acceptance. Decide whether it should.**
+      For a shop that has not accepted the current revision the emailed "Manage or
+      cancel your preorder" link answers "This link is not valid", the order status block
+      is hidden, no cancellation confirmation is sent and a cancellation in flight waits.
+      A buyer then has to contact the store, which is what review requirement 5.4.8 and
+      the dashboard text say never happens. Today the rule is: re-accept on the review
+      store and the pilot store right after every agreement bump, before anyone tests.
+      The alternative is to keep the buyer cancel routes open like `/withdraw` (remove
+      the `ctx.accepted` condition in `features/cancellation/routes.js` and let the
+      cancellation pass run for such a shop). That lets the app cancel and refund for a
+      merchant who has not accepted the terms that authorize it, so it needs your and
+      counsel's decision. `features/_wiring/cancellation-agreement.test.mjs` pins the
+      current behaviour.
 - [ ] Collect every further change to the merchant documents into one version per
       release, so merchants re-accept once. Still waiting for a version: the real support
       address (`agreement.js` says `support@example.test`), retention figures for the new
@@ -347,18 +360,18 @@ pass.
 
 | Script | Loaded | Gzip bytes | Gzip budget | Raw bytes | Raw budget |
 | --- | --- | --- | --- | --- | --- |
-| `stock.js` | Preorder block, product pages | 3,902 | 3,950 | 10,319 | 10,400 |
+| `stock.js` | Preorder block, product pages | 3,907 | 3,950 | 10,334 | 10,400 |
 | `cards.js` | Collection and featured badges | 2,368 | 2,400 | 5,161 | 10,000 |
 | `review.js` | Offer and cart review blocks | 3,848 | 3,850 | 8,522 | 10,000 |
 | `quick.js` | Only pages where a merchant added a quick block | 4,811 | 4,850 | 12,455 | 12,600 |
-| `signup.js` | On demand, when a restock form is shown | 703 | 750 | 1,372 | 1,500 |
+| `signup.js` | On demand, when a restock form is shown | 708 | 750 | 1,393 | 1,500 |
 | `sms.js` | On demand, only on a store with text messages on | 1,091 | 1,130 | 2,286 | 2,400 |
 
-- The three original block scripts together: 10,118 gzip bytes, 118 over 10 KB.
-- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,929 of a
-  15,050 limit. All six scripts: 16,723 of 16,930.
-- No single page loads them all. A product page loads `stock.js` (3,902, plus 703 if a
-  restock form is shown). A collection page with badges and quick cards loads 7,179.
+- The three original block scripts together: 10,123 gzip bytes, 123 over 10 KB.
+- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,934 of a
+  15,050 limit. All six scripts: 16,733 of 16,930.
+- No single page loads them all. A product page loads `stock.js` (3,907, plus 708 if a
+  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 7,179.
 - The developer embed adds about 5 KB of inline script outside these budgets, on stores
   that switch it on.
 - Largest locale file: `th.json`, 13,851 of Shopify's 15,000 bytes. Liquid: 83,941 bytes
@@ -511,11 +524,14 @@ stops a first publication; requested units have a per-shop switch.
 
 Each was a judgement call made while applying shared edits.
 
-- [ ] **`price.active` is no longer required to be true, with every flag off.** This is
-      the fix behind the warning in section 6. It is the one change to flags-off
-      behaviour: a free-plan subscriber whose plan price was edited is now accepted. The
-      alternative, restricting the fix to `FEATURE_PLANS=1`, keeps flags-off behaviour
-      identical but leaves such subscribers locked out.
+- [ ] **`price.active` may be false only with `FEATURE_PLANS=1`.** An earlier pass
+      accepted it with every flag off as well. That was reversed, so behaviour with every
+      flag off is what it was: a free-plan subscriber whose plan price was edited is
+      refused ("Could not verify a matching free plan"). To accept such subscribers
+      without the plan tiers, change `item.price?.active === true` in the non-tiered
+      branch of `entitlement()` to a boolean check and record it in `flags.md` as an
+      intended flags-off change. Until then: no price edits on a published plan while
+      `FEATURE_PLANS` is unset (section 6).
 - [ ] **The server trusts one proxy on Railway without any setting.** If Railway has more
       than one hop, the public API sees one shared address and blocks it outright after
       30 failed keys, locking out every caller. `TRUST_PROXY_HOPS=0` restores the old

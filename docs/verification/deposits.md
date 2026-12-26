@@ -188,6 +188,13 @@ balance date, and confirm on the date that no transaction is created.
    place an order and record `paymentTerms.paymentTermsType` and `dueAt`
    (expected `FULFILLMENT`, null). The collector currently refuses to charge
    such orders ("due on fulfillment" is shown to the merchant).
+5. Publish an offer with a deposit in one step and place a deposit order
+   straight away, before the dashboard shows the terms as confirmed (hard to
+   hit by hand: on staging, stop the worker, or publish while Shopify is
+   slow). The order must appear on the payment timeline once the terms are
+   confirmed, with its balance scheduled. While the publish is unrecorded
+   the order is kept and looked at again every ten minutes; if the publish
+   is refused, the order is dropped.
 
 ## 9. Access and privacy
 

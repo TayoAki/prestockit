@@ -46,7 +46,10 @@ test("storefront budgets are per asset, and optional scripts load on demand", ()
   );
   assert.doesNotMatch(liquid, /<script[^>]*signup\.js/);
   const stock = readFileSync("extensions/storefront-source/stock.js", "utf8");
-  assert.match(stock, /state\.mail === true && this\.dataset\.signupSrc/);
+  assert.match(
+    stock,
+    /state\.mail === true &&\s+state\.signup === true &&\s+this\.dataset\.signupSrc/,
+  );
   assert.doesNotMatch(stock, /f\/signup\/config/);
   // sms.js: the text alert block only names it. Its loader adds the script
   // tag after the app has answered that the store has text messages on.

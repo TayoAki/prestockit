@@ -80,5 +80,6 @@ if (!window.PreStockItSignup) {
   };
   // Alert forms that were already showing while this file loaded.
   for (const block of document.querySelectorAll("stock-options"))
-    if (block.state?.mail === true) window.PreStockItSignup(block);
+    if (block.state?.mail === true && block.state.signup === true)
+      window.PreStockItSignup(block);
 }

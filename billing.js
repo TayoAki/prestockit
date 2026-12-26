@@ -213,11 +213,10 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
       bound &&
       sub.items.length === 1 &&
       item?.handle === BETA_PLAN &&
-      // Price.active is "False if the product has been updated to a different
-      // price": the state of an existing subscriber after a published plan's
-      // price changes. It must be present, but false is not a wrong plan. The
-      // item's own handle, currency and amount below decide.
-      typeof item.price?.active === "boolean" &&
+      // Without FEATURE_PLANS this check is what it was before the plan
+      // tiers existed: the price must be the plan's current one. The tiered
+      // branch below accepts an earlier price (active false) as well.
+      item.price?.active === true &&
       item.price.currency === "USD" &&
       ["string", "number"].includes(typeof item.price.amount) &&
       /^0(\.0+)?$/.test(item.price.amount),

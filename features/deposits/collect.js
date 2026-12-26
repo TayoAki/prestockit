@@ -400,7 +400,21 @@ export async function intake(ctx, g, current) {
   const matched = (order.lineItems?.nodes ?? [])
     .map((line) => plans.get(line.sellingPlan?.sellingPlanId?.split("/").pop()))
     .filter(Boolean);
-  if (!matched.length) return forget(ctx, id);
+  if (!matched.length) {
+    // A publish with deposit terms is still unrecorded (deposits_publish)
+    // and this order was sold on a plan nobody has a row for: it may be
+    // that plan. Look again once the publish is recorded or released.
+    // expire() ends the wait for an order nobody could identify.
+    const unknown = (order.lineItems?.nodes ?? []).some(
+      (line) => line.sellingPlan?.sellingPlanId,
+    );
+    if (
+      unknown &&
+      ctx.d.one("SELECT 1 FROM deposits_publish WHERE shop=?", ctx.shop)
+    )
+      return wait(600000);
+    return forget(ctx, id);
+  }
   const seen = figures(order);
   if (order.cancelledAt || minor(seen.owed) === 0n) return forget(ctx, id);
   // The plan's first terms are still being confirmed (the write may have
