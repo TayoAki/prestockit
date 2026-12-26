@@ -1,11 +1,24 @@
 // Deposit and promotion terms for a preorder selling plan: validation, the
 // Shopify billing and pricing policies, and strict confirmation by reading.
 //
-// Shopify has no "charge at fulfillment" trigger. A deferred balance is
-// EXACT_TIME (or TIME_AFTER_CHECKOUT), and Shopify does not collect it by
-// itself: the app charges the saved payment method (see collect.js). So
-// "at fulfillment" is stored as an exact time equal to the ship date, and
-// the scheduler charges when the order ships or that date arrives.
+// Shopify does not collect a deferred balance by itself: the app charges
+// the saved payment method (see collect.js). "At fulfillment" is stored
+// here as an exact time (EXACT_TIME) equal to the ship date, and the
+// scheduler charges when the order ships or that date arrives, so the buyer
+// always sees a date at checkout. Since API version 2026-01 Shopify also
+// has remainingBalanceChargeTrigger ON_FULFILLMENT for pre-orders. It is
+// deliberately not used yet: an order sold that way has "due on
+// fulfillment" payment terms with no due date, which nothing here has been
+// tested against (docs/verification/deposits.md). collect.js never charges
+// an order whose payment terms are of that kind.
+//
+// Shapes checked against the Admin GraphQL reference 2026-10:
+// SellingPlanFixedBillingPolicyInput { checkoutCharge { type PERCENTAGE |
+// PRICE, value { percentage | fixedValue } }, remainingBalanceChargeTrigger,
+// remainingBalanceChargeExactTime }, SellingPlanFixedPricingPolicyInput
+// { adjustmentType PERCENTAGE | FIXED_AMOUNT | PRICE, adjustmentValue
+// { percentage | fixedValue } }, and a pre-order plan takes one fixed
+// pricing policy at most.
 import { z } from "zod";
 
 const day = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,6 +68,13 @@ export function money(value) {
   const whole = value / 1000n;
   const cents = (value % 1000n) / 10n;
   return whole + "." + String(cents).padStart(2, "0");
+}
+// For amounts Shopify reported on an order: two decimals, or three when
+// the amount has thousandths (currencies such as KWD and BHD), so nothing
+// that is owed or paid is ever rounded away.
+export function exact(value) {
+  const rest = String(value % 1000n).padStart(3, "0");
+  return value / 1000n + "." + (rest.endsWith("0") ? rest.slice(0, 2) : rest);
 }
 const instant = (date) => Date.parse(date + "T12:00:00Z");
 function validDay(date) {

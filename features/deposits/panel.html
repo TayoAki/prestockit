@@ -55,6 +55,10 @@
             "Every automatic attempt failed and the buyer was told. Contact the buyer, send an invoice from the order page, or cancel the order.",
           check_shopify:
             "The result of the last charge is unclear. Open the order in Shopify and check its payments before collecting again.",
+          check_balance:
+            "A payment arrived and part of the balance is still owed. Open the order in Shopify and check its payments before collecting the rest.",
+          order_reversed:
+            "This order was refunded or voided in Shopify, so PreStockIt will not charge it. If the buyer still owes a balance, collect it from the order page in Shopify.",
           check_access:
             'PreStockIt cannot read this order in Shopify, so nothing is charged. Orders older than 60 days need the "read all orders" permission: the store owner must approve it. The order is read again every hour.',
           refund_buyer:
@@ -88,6 +92,12 @@
           refund_due:
             "A charge arrived after the order was cancelled. {amount} is held and not refunded",
           refunded: "The cancelled order holds no more money",
+          resent:
+            "No answer from Shopify for attempt {attempt}. The same request was sent again under the same key, which cannot charge twice",
+          reversed:
+            "The order was refunded or voided in Shopify. {owed} is not charged",
+          foreign_terms:
+            "Shopify shows this balance as due on fulfillment. {owed} is owed and will not be charged automatically",
         },
         plans: "Preorders with payment terms",
         noPlans: "No preorder has deposit terms yet.",
@@ -206,6 +216,10 @@
             "Toutes les tentatives automatiques ont échoué et l’acheteur a été prévenu. Contactez l’acheteur, envoyez une facture depuis la page de la commande ou annulez la commande.",
           check_shopify:
             "Le résultat du dernier prélèvement est incertain. Ouvrez la commande dans Shopify et vérifiez ses paiements avant d’encaisser à nouveau.",
+          check_balance:
+            "Un paiement est arrivé et une partie du solde reste due. Ouvrez la commande dans Shopify et vérifiez ses paiements avant d’encaisser le reste.",
+          order_reversed:
+            "Cette commande a été remboursée ou annulée côté paiement dans Shopify, donc PreStockIt ne la débitera pas. Si l’acheteur doit encore un solde, encaissez-le depuis la page de la commande dans Shopify.",
           check_access:
             "PreStockIt ne peut pas lire cette commande dans Shopify, donc rien n’est débité. Les commandes de plus de 60 jours exigent l’autorisation « lire toutes les commandes » : le propriétaire de la boutique doit l’approuver. La commande est relue toutes les heures.",
           refund_buyer:
@@ -240,6 +254,12 @@
           refund_due:
             "Un paiement est arrivé après l’annulation de la commande. {amount} est conservé et non remboursé",
           refunded: "La commande annulée ne conserve plus aucun montant",
+          resent:
+            "Aucune réponse de Shopify pour la tentative {attempt}. La même demande a été renvoyée avec la même clé, ce qui ne peut pas débiter deux fois",
+          reversed:
+            "La commande a été remboursée ou annulée côté paiement dans Shopify. {owed} ne sont pas débités",
+          foreign_terms:
+            "Shopify indique que ce solde est dû à l’expédition. {owed} restent dus et ne seront pas débités automatiquement",
         },
         plans: "Précommandes avec conditions de paiement",
         noPlans: "Aucune précommande n’a encore de conditions d’acompte.",
@@ -361,6 +381,10 @@
             "Todos los intentos automáticos fallaron y se avisó al comprador. Contacta al comprador, envía una factura desde la página del pedido o cancela el pedido.",
           check_shopify:
             "El resultado del último cobro no está claro. Abre el pedido en Shopify y revisa sus pagos antes de cobrar de nuevo.",
+          check_balance:
+            "Llegó un pago y aún se debe parte del saldo. Abre el pedido en Shopify y revisa sus pagos antes de cobrar el resto.",
+          order_reversed:
+            "Este pedido fue reembolsado o anulado en Shopify, así que PreStockIt no lo cobrará. Si el comprador aún debe un saldo, cóbralo desde la página del pedido en Shopify.",
           check_access:
             "PreStockIt no puede leer este pedido en Shopify, así que no se cobra nada. Los pedidos de más de 60 días requieren el permiso «leer todos los pedidos»: el propietario de la tienda debe aprobarlo. El pedido se vuelve a leer cada hora.",
           refund_buyer:
@@ -396,6 +420,12 @@
           refund_due:
             "Llegó un cobro después de cancelar el pedido. {amount} sigue retenido sin reembolsar",
           refunded: "El pedido cancelado ya no retiene ningún importe",
+          resent:
+            "Sin respuesta de Shopify para el intento {attempt}. Se envió de nuevo la misma solicitud con la misma clave, lo que no puede cobrar dos veces",
+          reversed:
+            "El pedido fue reembolsado o anulado en Shopify. No se cobran {owed}",
+          foreign_terms:
+            "Shopify indica que este saldo vence al enviar el pedido. Se deben {owed} y no se cobrarán automáticamente",
         },
         plans: "Pedidos anticipados con condiciones de pago",
         noPlans:

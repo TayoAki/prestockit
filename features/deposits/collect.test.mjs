@@ -222,7 +222,9 @@ test("an attempt with an unknown outcome is never sent again by the worker", asy
     assert.equal(order().state, "paid");
     assert.equal(remote.state.charges.length, 1);
   }
-  // The request vanished: nothing shows in Shopify, so nobody knows.
+  // The request vanished and Shopify stays unreachable for charges: nothing
+  // shows in Shopify, so nobody knows. The same request is repeated once,
+  // under the same key, and then never again by the worker.
   {
     const { remote, ctx, at, hook, order, kinds } = setup();
     remote.place(1);
@@ -230,10 +232,14 @@ test("an attempt with an unknown outcome is never sent again by the worker", asy
     await collectDue(ctx, remote.g);
     remote.state.outcome = "drop";
     await collectDue(at(11 * day), remote.g);
-    remote.state.outcome = "success";
     for (const minutes of [2, 30, 120, 300])
       await collectDue(at(11 * day + minutes * 60000), remote.g);
     assert.equal(order().state, "charging");
+    assert.equal(remote.state.charges.length, 2);
+    assert.equal(
+      remote.state.charges[0].idempotencyKey,
+      remote.state.charges[1].idempotencyKey,
+    );
     await collectDue(at(11 * day + 7 * 3600000), remote.g);
     assert.deepEqual(
       [order().state, order().reason],
@@ -241,23 +247,33 @@ test("an attempt with an unknown outcome is never sent again by the worker", asy
     );
     assert.equal(summary(order()).next.code, "check_shopify");
     for (const days of [12, 30]) await collectDue(at(days * day), remote.g);
-    assert.equal(remote.state.charges.length, 1);
-    assert.equal(ctx.mail.sent.length, 0);
-    assert.deepEqual(kinds().slice(-2), ["attempt", "unconfirmed"]);
-
-    // A person may decide to collect. That is a new, recorded attempt.
-    assert.equal(await charge(at(31 * day), remote.g, "1", true), "sent");
     assert.equal(remote.state.charges.length, 2);
-    assert.notEqual(
-      remote.state.charges[0].idempotencyKey,
-      remote.state.charges[1].idempotencyKey,
+    assert.equal(remote.state.payments, 0);
+    assert.equal(ctx.mail.sent.length, 0);
+    assert.deepEqual(kinds().slice(-3), ["attempt", "resent", "unconfirmed"]);
+    // The mandate ID was kept only while the attempt was open.
+    assert.equal(order().mandate, null);
+
+    // A person may decide to collect. That is the same attempt again, under
+    // the same key: if Shopify did get the first request, nothing new is
+    // charged.
+    remote.state.outcome = "success";
+    assert.equal(await charge(at(31 * day), remote.g, "1", true), "sent");
+    assert.equal(remote.state.charges.length, 3);
+    assert.equal(
+      new Set(remote.state.charges.map((c) => c.idempotencyKey)).size,
+      1,
     );
+    assert.equal(order().attempts, 1);
+    assert.equal(remote.state.payments, 1);
     // While that attempt is open, a second click does nothing.
     assert.equal(
       await charge(at(31 * day), remote.g, "1", true),
       "not_collectable",
     );
-    assert.equal(remote.state.charges.length, 2);
+    assert.equal(remote.state.charges.length, 3);
+    await collectDue(at(31 * day + 2 * 60000), remote.g);
+    assert.equal(order().state, "paid");
   }
   // Shopify refused the request outright: a definite failure, retried later.
   {
@@ -314,8 +330,14 @@ test("a balance due at fulfillment follows the shipment", async () => {
   assert.deepEqual([order().mode, order().due], ["fulfillment", ships]);
   assert.equal(summary(order()).next.code, "charge_at_shipping");
 
-  // Shipped early: the balance is due now.
+  // The webhook says shipped, Shopify does not show it yet: nothing is
+  // charged before the agreed date on the word of a webhook alone.
   hook("orders/fulfilled", { id: 1 });
+  await collectDue(at(day - 2 * 3600000), remote.g);
+  assert.equal(order("1").state, "scheduled");
+  assert.equal(remote.state.charges.length, 0);
+  // Shipped early: the balance is due now.
+  remote.orders.get("1").fulfillment = "FULFILLED";
   await collectDue(at(day), remote.g);
   assert.equal(order("1").state, "charging");
   assert.equal(order("2").state, "scheduled");
@@ -601,6 +623,9 @@ test("a balance sold at fulfillment can be collected early only once shipped", a
   assert.equal(summary(order(), ctx.now + day).collectable, false);
   hook("orders/fulfilled", { id: 1 });
   assert.equal(summary(order(), ctx.now + day).collectable, true);
+  // Shopify has to show the shipment too.
+  assert.equal(await charge(at(day), remote.g, "1", true), "not_due");
+  remote.orders.get("1").fulfillment = "FULFILLED";
   assert.equal(await charge(at(day), remote.g, "1", true), "sent");
   assert.equal(remote.state.charges.length, 1);
 });

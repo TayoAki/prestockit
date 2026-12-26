@@ -14,7 +14,7 @@ import {
   reconcilePlans,
   storefrontReady,
 } from "./apply.js";
-import { charge, collectDue, migrate, paid } from "./collect.js";
+import { charge, collectDue, migrate, paid, stop } from "./collect.js";
 import {
   amounts,
   balanceDay,
@@ -300,12 +300,12 @@ export default {
   },
 
   events: {
-    // A buyer cancellation took effect (features/cancellation). Read the
-    // order on the next pass, ahead of any scheduled charge: a cancelled
-    // order, or one whose deposit lines are gone, is closed and never
-    // charged. Until then charge() refuses through cancelling().
-    "preorder.cancelled": (ctx, event) =>
-      mark(ctx, { id: event?.orderId }, ",next=0"),
+    // A buyer cancellation took effect (features/cancellation). A whole
+    // order stops being collected here and now, exactly once. A partial
+    // one is read again on the next pass: when its deposit lines are gone
+    // it is closed, otherwise its schedule stays as it was. The event never
+    // brings a charge forward. See stop() in collect.js.
+    "preorder.cancelled": (ctx, event) => stop(ctx, event),
   },
 
   async tick(ctx) {
