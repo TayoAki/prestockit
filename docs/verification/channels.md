@@ -312,6 +312,97 @@ Record which trace, if any, the app leaves. If none matches the signature,
 remove the app from `bundleSignatures` or correct the pattern, and update
 its row in `docs/compatibility.md`. No vendor has confirmed a signature.
 
+## 10. Self-serve timed launch (`LAUNCH_SCHEDULER` with `FEATURE_CHANNELS`)
+
+Why: with both flags on, the merchant's channel check replaces the operator
+channel review for a scheduled start (parity row 9, `launches.js`). The
+automated tests (`node --test launches.test.mjs`, tests named "row 9", and
+`features/channels/launch.test.mjs`) cover the logic against stand-ins. Not
+proven anywhere: that the worker's offline token reads the same channels as
+the owner's session, that the three reads fit inside the two-minute start
+window on a real store, and that the hold email arrives. The code adds no new
+Shopify write and no new query shape: the re-check uses the three reads of
+steps 2 and 5, and the email uses `shop { name contactEmail }` and the
+optional `shopLocales { locale primary }` that buyer cancellation already
+uses.
+
+After steps 2 and 5 pass. Deployment: staging, `LAUNCH_SCHEDULER=1`,
+`FEATURE_CHANNELS=1`, `PLACEMENT_URL` and `PLACEMENT_TOKEN` set, mail
+configured with the QA inbox, and **no** `PILOT_CHANNEL_REVIEWS` entry for the
+products used (leave the variable unset or `[]`). Signed in as the store
+owner. Product **A** as in the prerequisites (sold out, "Continue selling
+when out of stock", checkout protection on, a saved draft that is not live,
+the Preorder block on the live theme), published to the Online Store only.
+
+1. Without a check: in "Channels, wholesale and bundles" make sure product A
+   shows "Not checked yet" (or wait until its last check is more than 24
+   hours old). In "Timed launches" choose its draft, a start five minutes
+   ahead, press "Preview start". Expected: refused with "Check this product
+   in “Channels, wholesale and bundles” below, and confirm its warnings…"
+   (`channels_check_required`), nothing scheduled. It must **not** say "Ask
+   support to verify sales channels" (`channel_review_required`): that would
+   mean the feature flag is not seen by the scheduler.
+2. Press "Check channels" on product A. Expected: no warning. Preview and
+   confirm the start. Expected: "Start scheduled. No selling plan created
+   yet." and the launch listed as `queued`.
+3. Wait for the start time. Expected within one minute after it: the launch
+   is listed as `published`, the product has the PreStockIt purchase option
+   in Shopify, the storefront offers the preorder, and "Last checked" of
+   product A in the channels panel shows a time at the start (the re-check).
+   No operator did anything. Record the time between the start and
+   `published`.
+4. The hold. Product **C**, prepared like A. Check channels (clean), schedule
+   a start ten minutes ahead. Then, in Shopify, publish product C to a
+   second sales channel (Point of Sale or Shop) and do **not** open the
+   PreStockIt dashboard. Expected at the start time:
+   - the launch is listed as `held` with "Held: the channel check made right
+     before the start found a warning you have not confirmed. Nothing was
+     published…";
+   - a notice at the top of the dashboard and in "Channels, wholesale and
+     bundles": "The scheduled start of … was held and nothing was published…";
+   - product C has **no** purchase option in Shopify and the storefront does
+     not offer a preorder;
+   - one email "Scheduled preorder start held: `<title>`" in the QA inbox
+     (the shop's contact email must be the QA inbox on staging; in production
+     it goes to the shop's contact email in Shopify → Settings → General).
+     Wait five more minutes: no second email.
+5. Still on product C: the channels panel shows the new warning ("When this
+   offer goes live, Shopify removes the product from: …"). Press "I have
+   read these warnings", then in "Timed launches" choose the same draft
+   again (it must be offered without saving a new draft), schedule a start
+   five minutes ahead. Expected: `published` at the start, and the list
+   shows one row for that draft, not the held one beside it.
+6. Confirmed warnings carry over. Product **D**, prepared like A but already
+   on Point of Sale. Check channels, confirm the warning, schedule. Change
+   nothing in Shopify. Expected: `published` at the start. If it is `held`
+   instead, the offline token sees other channels or B2B catalogs than the
+   owner's session did (compare the warnings shown after the hold with the
+   ones confirmed before). Report both lists: the check at scheduling time
+   must then be made with the offline token as well.
+7. Same as 6, but the check is pressed by a staff member **without** the
+   "Companies" permission on a store with B2B catalogs (the panel shows "The
+   app could not read this store's B2B catalogs"), confirmed, then scheduled
+   by the owner. Expected: `held` at the start, because the worker can read
+   the catalogs and reports them as a new warning. That is the safe outcome.
+   Record it.
+8. The flag is the switch. Schedule product A's next draft with both flags
+   on, then unset `FEATURE_CHANNELS` and redeploy before the start.
+   Expected: the launch is `skipped` with "Ask support to verify sales
+   channels and checkout paths through the launch date", nothing published.
+   With `FEATURE_CHANNELS` unset, "Preview start" is refused with the same
+   text (tasklist step T7).
+9. Remove the app's `read_publications` scope (or use a store where it was
+   not approved) and repeat step 2. Expected: the check shows "The app
+   cannot read this product's sales channels"; scheduling is refused until
+   that warning is confirmed; after confirming, the launch publishes (the
+   same unknown is reported at the start). Decide with the owner whether a
+   launch may run at all without that scope; if not, report it.
+
+Not built, by decision of scope: an **immediate** first publication still
+needs the operator review in staging and production, with or without
+`FEATURE_CHANNELS` (`guardOffer` in `campaigns.js`). Only the timed launch
+passes the merchant's check in its place.
+
 ## Owner actions
 
 - App configuration: add `read_publications`, `read_draft_orders`,
@@ -320,6 +411,11 @@ its row in `docs/compatibility.md`. No vendor has confirmed a signature.
   which the app already requests.
 - `extensions/prestockit-pos/src/config.js`: set `backend`; commit the `uid`
   the CLI writes.
+- Timed launch: with `LAUNCH_SCHEDULER=1` this feature's check replaces the
+  operator channel review for a scheduled start (step 10). Confirm that is
+  wanted before setting both flags in production, and that the shop's
+  contact email in Shopify is one the merchant reads: the hold notice goes
+  there.
 - The go-live gate below is wired in: with the flag on, a first publication
   needs the product's channel check. Confirm that is wanted.
 

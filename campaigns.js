@@ -1170,6 +1170,11 @@ export async function guardOffer(
   transport,
   refresh,
   launchRun = null,
+  // A timed launch (launches.js) with the channels feature on passes the
+  // merchant's own channel check here. It stands in for the operator review
+  // of that one launch, and must throw to refuse. Synchronous: it runs in
+  // the transaction below. Nothing else may pass it.
+  channelGate = null,
 ) {
   const approved = checkOffer(d, shop, item, body, launchRun);
   if (!approved) return false;
@@ -1204,7 +1209,8 @@ export async function guardOffer(
       fault("placement_required");
     if (checkOffer(d, shop, item, body, launchRun)?.fingerprint !== fingerprint)
       fault("draft_conflict");
-    requireChannelReview(d, shop, item, env, placement);
+    if (launchRun && channelGate) channelGate();
+    else requireChannelReview(d, shop, item, env, placement);
     const now = Date.now();
     if (now < placement.checked || now >= placement.expires)
       fault("placement_required");

@@ -17,6 +17,12 @@ import {
   runLaunches,
   launchTimezone,
 } from "./launches.js";
+import channels, { recheck } from "./features/channels/index.js";
+import {
+  b2bQuery,
+  inspectQuery,
+  publicationsQuery,
+} from "./features/channels/shopify.js";
 const at = Date.parse("2027-03-14T06:58:00Z"),
   start = at + 120000;
 const shop = "sample.myshopify.com",
@@ -44,7 +50,7 @@ const approve = (proof) => ({
 });
 async function fixture(t, sibling) {
   t.mock.timers.enable({ apis: ["Date"], now: at });
-  const d = database(":memory:");
+  const d = database(":memory:", [channels.migrate]);
   d.run("insert into stores(shop,dirty) values(?,0)", shop);
   const row = {
     id: "gid://shopify/ProductVariant/10",
@@ -152,6 +158,7 @@ async function fixture(t, sibling) {
         },
       };
     }
+    if (state.shopify) return state.shopify(q, v);
     throw Error("Unexpected request");
   };
   const render = async (_, o) => {
@@ -197,6 +204,7 @@ async function fixture(t, sibling) {
     tick: (config = env, contract = agreement) =>
       runLaunches(d, shop, contract, config, g, render),
     result: () => scheduled(d, shop)[0],
+    g,
     refresh: () => sync(d, shop, g),
     resolve: (tenant = shop) => reconcileKnownOffers(d, tenant, g),
     visible: () =>
@@ -648,3 +656,316 @@ for (const reason of ["structure_conflict", "structure_unverified"]) {
     },
   );
 }
+
+// Self-serve timed launch: with the channels feature on, the merchant's own
+// channel check stands in for the operator review. A deployed environment
+// with no PILOT_CHANNEL_REVIEWS throughout, so the operator path would
+// refuse. (Staging: the review rule is the same as in production, which
+// additionally needs a verified billing plan.)
+const selfServe = { ...env, NODE_ENV: "staging", FEATURE_CHANNELS: "1" };
+const channel = (title, handle) => ({
+  isPublished: true,
+  publication: {
+    id: "gid://shopify/Publication/" + title.length,
+    catalog: {
+      __typename: "AppCatalog",
+      id: "gid://shopify/AppCatalog/" + title.length,
+      title,
+      apps: { nodes: [{ handle, title }] },
+    },
+  },
+});
+// The three reads of features/channels/shopify.js (shapes as in
+// features/channels/channels.test.mjs).
+function shopifyChannels(f) {
+  const facts = {
+    publications: [channel("Online Store", "online_store")],
+    inspected: 0,
+    variant: true,
+    down: false,
+  };
+  f.state.shopify = (q, v) => {
+    if (facts.down) throw Error("unreachable");
+    if (q === inspectQuery) {
+      facts.inspected++;
+      return {
+        productVariant: facts.variant
+          ? {
+              id: v.id,
+              requiresComponents: false,
+              productVariantComponents: { nodes: [] },
+              productParents: { nodes: [], pageInfo: { hasNextPage: false } },
+              product: {
+                id: "gid://shopify/Product/21",
+                requiresSellingPlan: true,
+                hasVariantsThatRequiresComponents: false,
+                bundleComponents: { nodes: [] },
+                tags: [],
+                productType: "",
+                metafields: { nodes: [] },
+              },
+            }
+          : null,
+      };
+    }
+    const page = { hasNextPage: false };
+    if (q === publicationsQuery)
+      return {
+        product: {
+          id: v.id,
+          resourcePublicationsV2: { pageInfo: page, nodes: facts.publications },
+        },
+      };
+    if (q === b2bQuery)
+      return {
+        product: {
+          id: v.id,
+          resourcePublicationsV2: { pageInfo: page, nodes: [] },
+        },
+        catalogs: { pageInfo: page, nodes: [] },
+      };
+    throw Error("Unexpected request");
+  };
+  return facts;
+}
+const confirmWarnings = (d) =>
+  d.run(
+    "update channels_checks set ack=json_extract(result,'$.digest') where shop=? and id='10'",
+    shop,
+  );
+const untouched = (f) => {
+  assert.equal(f.state.calls, 0);
+  assert.equal(f.current().plan, null);
+  assert.equal(f.d.one("select count(*) n from offer_changes").n, 0);
+};
+
+test("row 9: with the channels feature on, a merchant schedules a start and it publishes with no operator review", async (t) => {
+  const f = await fixture(t);
+  const facts = shopifyChannels(f);
+  const act = (input) => f.action(input, "owner", selfServe);
+  // No operator review exists. Without the feature that still refuses.
+  await assert.rejects(
+    f.action(preview, "owner", { ...selfServe, FEATURE_CHANNELS: undefined }),
+    /channel_review_required/,
+  );
+  // With it, the merchant's own check is what is asked for.
+  await assert.rejects(act(preview), /channels_check_required/);
+  assert.deepEqual(
+    { ...(await recheck(f.d, shop, f.g, "10")) },
+    {
+      ok: true,
+      reason: null,
+    },
+  );
+  const { proof } = await act(preview);
+  await assert.rejects(
+    f.action(approve(proof), "owner", {
+      ...selfServe,
+      FEATURE_CHANNELS: undefined,
+    }),
+    /channel_review_required/,
+  );
+  assert((await act(approve(proof))).run);
+  assert.equal(f.result().state, "queued");
+  t.mock.timers.tick(120000);
+  const before = facts.inspected;
+  await f.tick(selfServe);
+  // The check was made again right before publishing.
+  assert.equal(facts.inspected, before + 1);
+  assert.equal(f.result().state, "published", JSON.stringify(f.result()));
+  assert.equal(f.state.calls, 1);
+  assert.equal(f.current().plan, "42");
+  assert.equal(f.d.one("select phase from offer_changes").phase, "verified");
+  assert.equal(
+    f.d.one("select notice from launches where shop=?", shop).notice,
+    null,
+  );
+});
+
+test("row 9: scheduling needs a check under 24 hours old with its warnings confirmed", async (t) => {
+  const f = await fixture(t);
+  const facts = shopifyChannels(f);
+  const act = (input) => f.action(input, "owner", selfServe);
+  facts.publications.push(channel("Point of Sale", "pos"));
+  assert.equal((await recheck(f.d, shop, f.g, "10")).reason, "attention");
+  await assert.rejects(act(preview), /channels_check_required/);
+  confirmWarnings(f.d);
+  const { proof } = await act(preview);
+  // A check that aged past 24 hours no longer counts, at preview or confirm.
+  f.d.run("update channels_checks set checked=checked-86400001");
+  await assert.rejects(act(preview), /channels_check_required/);
+  await assert.rejects(act(approve(proof)), /channels_check_required/);
+  f.d.run("update channels_checks set checked=checked+86400001");
+  // A check made while an offer was live says nothing about publishing.
+  const stored = f.d.one("select result from channels_checks").result;
+  f.d.run(
+    "update channels_checks set result=json_set(result,'$.phase','live')",
+  );
+  await assert.rejects(act(approve(proof)), /channels_check_required/);
+  f.d.run("update channels_checks set result=?", stored);
+  await act(approve(proof));
+  t.mock.timers.tick(120000);
+  await f.tick(selfServe);
+  // Shopify still reports exactly the confirmed warnings: the confirmation
+  // carries over to the launch-time check.
+  assert.equal(f.result().state, "published", JSON.stringify(f.result()));
+  assert.equal(f.state.calls, 1);
+});
+
+test("row 9: a new unconfirmed warning at launch time holds the launch, and it can be scheduled again once confirmed", async (t) => {
+  const f = await fixture(t);
+  const facts = shopifyChannels(f);
+  const act = (input) => f.action(input, "owner", selfServe);
+  await recheck(f.d, shop, f.g, "10");
+  await act(approve((await act(preview)).proof));
+  // After scheduling, the product is published to another sales channel.
+  facts.publications.push(channel("Faire", "faire"));
+  let inspections = 0;
+  f.state.onInspect = () => inspections++;
+  t.mock.timers.tick(120000);
+  await f.tick(selfServe);
+  const row = () => ({
+    ...f.d.one("select state,reason,notice from launches where shop=?", shop),
+  });
+  assert.deepEqual(row(), {
+    state: "held",
+    reason: "channels_attention",
+    notice: "pending",
+  });
+  // Held before the storefront inspection, any receipt and any Shopify write.
+  assert.equal(inspections, 0);
+  untouched(f);
+  // A later pass neither retries nor publishes it.
+  await f.tick(selfServe);
+  t.mock.timers.tick(60000);
+  await f.tick(selfServe);
+  assert.equal(row().state, "held");
+  untouched(f);
+  // Still unconfirmed: scheduling again is refused.
+  const again = { ...preview, start: Date.now() + 180000 };
+  await assert.rejects(act(again), /channels_check_required/);
+  confirmWarnings(f.d);
+  const { proof } = await act(again);
+  const { run } = await act({ ...approve(proof), start: again.start });
+  // The same saved draft, one row: the held one was replaced.
+  assert.deepEqual(
+    f.d.all("select run,state from launches").map((r) => ({ ...r })),
+    [{ run, state: "queued" }],
+  );
+  t.mock.timers.tick(180000);
+  await f.tick(selfServe);
+  assert.equal(f.result().state, "published", JSON.stringify(f.result()));
+  assert.equal(f.state.calls, 1);
+});
+
+for (const [name, apply] of [
+  ["Shopify cannot be read", (facts) => (facts.down = true)],
+  ["Shopify no longer has the variant", (facts) => (facts.variant = false)],
+])
+  test(
+    "row 9: the launch is held when the launch-time check fails because " +
+      name,
+    async (t) => {
+      const f = await fixture(t);
+      const facts = shopifyChannels(f);
+      const act = (input) => f.action(input, "owner", selfServe);
+      await recheck(f.d, shop, f.g, "10");
+      await act(approve((await act(preview)).proof));
+      // The stored check is still clean and fresh. It must not be reused.
+      apply(facts);
+      t.mock.timers.tick(120000);
+      await f.tick(selfServe);
+      assert.deepEqual(
+        { ...f.d.one("select state,reason,notice from launches") },
+        { state: "held", reason: "channels_unavailable", notice: "pending" },
+      );
+      untouched(f);
+    },
+  );
+
+test("row 9: a check that changes while the storefront is inspected still holds the launch", async (t) => {
+  const f = await fixture(t);
+  shopifyChannels(f);
+  const act = (input) => f.action(input, "owner", selfServe);
+  await recheck(f.d, shop, f.g, "10");
+  await act(approve((await act(preview)).proof));
+  // The six-hourly worker check lands a new warning between the launch-time
+  // check and the guarded write.
+  f.state.onInspect = () =>
+    f.d.run(
+      "update channels_checks set result=json_set(result,'$.attention',json('true'),'$.digest','changed')",
+    );
+  t.mock.timers.tick(120000);
+  await f.tick(selfServe);
+  assert.deepEqual(
+    { ...f.d.one("select state,reason,notice from launches") },
+    { state: "held", reason: "channels_attention", notice: "pending" },
+  );
+  untouched(f);
+});
+
+test("row 9: switching the channels feature off before the start brings the operator review back", async (t) => {
+  const f = await fixture(t);
+  const facts = shopifyChannels(f);
+  const act = (input) => f.action(input, "owner", selfServe);
+  await recheck(f.d, shop, f.g, "10");
+  await act(approve((await act(preview)).proof));
+  const before = facts.inspected;
+  t.mock.timers.tick(120000);
+  await f.tick({ ...selfServe, FEATURE_CHANNELS: undefined });
+  assert.equal(f.result().state, "skipped");
+  assert.equal(f.result().reason, "channel_review_required");
+  assert.equal(facts.inspected, before);
+  untouched(f);
+});
+
+test("row 9: with the channels feature off nothing asks for, makes or accepts a merchant check", async (t) => {
+  const f = await fixture(t);
+  const facts = shopifyChannels(f);
+  // A clean, confirmed merchant check exists and is ignored.
+  await recheck(f.d, shop, f.g, "10");
+  await assert.rejects(
+    f.action(preview, "owner", { ...env, NODE_ENV: "staging" }),
+    /channel_review_required/,
+  );
+  // Outside production the launch runs as before, without a channel read.
+  await f.queue();
+  const before = facts.inspected;
+  f.d.run("delete from channels_checks");
+  t.mock.timers.tick(120000);
+  await f.tick();
+  assert.equal(f.result().state, "published");
+  assert.equal(facts.inspected, before);
+  assert.equal(f.d.one("select count(*) n from channels_checks").n, 0);
+});
+
+test("row 9: the owner UI explains a held launch and offers the same draft again", async (t) => {
+  const f = await fixture(t);
+  const facts = shopifyChannels(f);
+  const act = (input) => f.action(input, "owner", selfServe);
+  await recheck(f.d, shop, f.g, "10");
+  await act(approve((await act(preview)).proof));
+  facts.publications.push(channel("Faire", "faire"));
+  t.mock.timers.tick(120000);
+  await f.tick(selfServe);
+  const dom = new JSDOM(
+    "<main></main>" + readFileSync("launch-admin.html", "utf8"),
+    { runScripts: "dangerously" },
+  );
+  t.after(() => dom.window.close());
+  const wrap = dom.window.document.querySelector("main");
+  dom.window.renderLaunches(
+    wrap,
+    {
+      items: [{ ...f.current(), draft: f.draft, owned: true }],
+      launches: scheduled(f.d, shop),
+    },
+    act,
+    () => {},
+  );
+  assert.match(wrap.textContent, /held/);
+  assert.match(wrap.textContent, /found a warning you have not confirmed/);
+  assert.match(wrap.querySelector("p.warning").textContent, /was held/);
+  // The held draft is offered for a new start.
+  assert.equal(wrap.querySelector("select").value, "10");
+});

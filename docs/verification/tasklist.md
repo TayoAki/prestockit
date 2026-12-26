@@ -8,7 +8,7 @@ production-capable (`docs/flags.md` section 1). Written by hardening session
 
 | #   | Reported                                                                                            | Now                                                                                                                                                                                                                                           |
 | --- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Channel review gate not lifted: publishing and timed launch need an operator review                 | Unchanged. The control is in `campaigns.js`, outside this session. `LAUNCH_SCHEDULER` stays off for general availability (`docs/flags.md`). Tester step T7 confirms the refusal is clean                                                      |
+| 1   | Channel review gate not lifted: publishing and timed launch need an operator review                 | Lifted for the timed launch when `FEATURE_CHANNELS` is on: the merchant's channel check replaces the review and is made again at the start (`docs/flags.md` section 1, `channels.md` step 10). Unchanged for an immediate publication, and for the timed launch with `FEATURE_CHANNELS` off. Tester step T7 confirms that refusal is clean                                                      |
 | 2   | `LAUNCH_SCHEDULER` and `ORDER_TAGS` were never blocked in production under `ACCEPTANCE_MODE=live`   | Confirmed by reading `server.js`. The change only affects a deployment with no gate, which production cannot be. Reviewed by hardening session 6: safe, and `enable.test.mjs` now pins that production cannot start without a gate                                                                       |
 | 3   | No default was changed                                                                              | Confirmed. Every flag is off unless set to exactly `1`. The app was started with all flags unset and with all set (`builds.md` section 5)                                                                                                     |
 | 4   | Requested units has no per-shop switch on the server                                                | Closed since. The server now has a per-shop switch, set by the owner in the dashboard (`docs/flags.md` section 1)                                                                                                                                  |
@@ -54,7 +54,8 @@ Staging service, flags from `docs/flags.md` section 6 except
   `orders/paid` subscribed: turn tagging on, place a **test** order for a
   preorder (staging tags test orders only). The tag appears on the order in
   Shopify within a minute. Turn it off: the next order is not tagged.
-- **T7. Timed launch stays closed.** With `LAUNCH_SCHEDULER=1` and no entry
+- **T7. Timed launch stays closed without the channels feature.** With
+  `LAUNCH_SCHEDULER=1`, `FEATURE_CHANNELS` unset and no entry
   for the product in `PILOT_CHANNEL_REVIEWS`: open the scheduler, try to
   preview a launch. Expected: a clear refusal that a channel review is
   needed, nothing scheduled, nothing published. Then unset the flag.

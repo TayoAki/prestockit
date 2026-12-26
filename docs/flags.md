@@ -71,7 +71,7 @@ How to read it:
 | Flag | What it enables | Depends on | Safe before dev-store verification | Recommended | Before turning on |
 | --- | --- | --- | --- | --- | --- |
 | `CAMPAIGN_TOOLS` | Selling-window end cutoff (`scheduleEnd`), batch drafts from a file, draft history and restore, duplicate draft, draft targeting, catalog export. Staff with product write access; catalog export: owner | Nothing | Yes. Used in the pilot; for other production shops tested for reach only | `1` | One full operation on staging (`verification/tasklist.md`) |
-| `LAUNCH_SCHEDULER` | Timed launch: publish a saved draft at a chosen time. Store owner | `PILOT_CHANNEL_REVIEWS` with a current operator review of the product; `PLACEMENT_URL` and `PLACEMENT_TOKEN` | Not self-serve yet. Safe, but each product needs an operator channel review | unset | Channel reviews replaced by a check the merchant can complete (workstream CHN). Then also `PLACEMENT_URL` and `PLACEMENT_TOKEN`, because a launch re-checks the storefront before publishing |
+| `LAUNCH_SCHEDULER` | Timed launch: publish a saved draft at a chosen time. Store owner | `FEATURE_CHANNELS=1` for self-serve use (the merchant's channel check), otherwise `PILOT_CHANNEL_REVIEWS` with a current operator review of the product; `PLACEMENT_URL` and `PLACEMENT_TOKEN` | Self-serve only with `FEATURE_CHANNELS=1`, whose Shopify reads are not verified on a store. Without it, safe, but each product needs an operator channel review | unset | `verification/channels.md` steps 1 to 5 and 10. Also `PLACEMENT_URL` and `PLACEMENT_TOKEN`, because a launch re-checks the storefront before publishing |
 | `ENABLE_ORDER_EXPORTS` | CSV downloads of order report data and of waitlist signups. Store owner | `read_orders` | Yes | `1` | One export of each on staging |
 | `ENABLE_DEMAND_PLANNER` | Demand planner view in the order report. Store owner | `read_orders` | Yes | `1` | Nothing |
 | `MAIL_TEMPLATES` | Email template editor for restock and delay emails, and sending with the published design. Store owner | Nothing. With it off the built-in wording is sent | Yes. Used in the pilot. It changes what buyers receive, so send one of each on staging first | `1` | A template edit and send on staging |
@@ -154,26 +154,41 @@ or sold because of a quantity.
 
 ### Still limited in production: channel reviews
 
-`PILOT_CHANNEL_REVIEWS` is not a feature flag, but it limits two features above
-and ordinary publishing. In staging and production, publishing an offer and
-scheduling a timed launch are refused with `channel_review_required` unless the
-operator has recorded a current review for that exact product in this variable.
-A merchant cannot record one. Until that control is replaced by something a
-merchant can complete (workstream CHN), a production shop can draft, schedule a
-selling-window end, collect signups and send alerts on its own, but each
-product needs an operator review before its first preorder goes live.
+`PILOT_CHANNEL_REVIEWS` is not a feature flag, but it limits ordinary
+publishing and, without `FEATURE_CHANNELS`, the timed launch. In staging and
+production, publishing an offer immediately is refused with
+`channel_review_required` unless the operator has recorded a current review for
+that exact product in this variable. A merchant cannot record one. So a
+production shop can draft, schedule a selling-window end, collect signups and
+send alerts on its own, but an immediate first publication needs an operator
+review.
 
-For `LAUNCH_SCHEDULER` this means the feature is **not self-serve**. With the
-flag on, the owner of any production shop reaches the scheduler, can cancel a
-queued launch and the worker runs due launches. Previewing or approving a
-launch is refused with `channel_review_required` until the operator has
-recorded a review of that product that lasts through the launch time, and the
-worker checks it again before publishing. Parity row 9 is therefore partly
-done: the selling-window end (`CAMPAIGN_TOOLS`) is complete, the timed launch
-is not. Keep `LAUNCH_SCHEDULER` unset for general availability. Turn it on only
-for shops the operator reviews by hand, or once CHN has replaced the review.
-`enable.test.mjs` pins this limit, so the test fails and points here when the
-review is replaced.
+For `LAUNCH_SCHEDULER` the review depends on `FEATURE_CHANNELS`:
+
+- **With `FEATURE_CHANNELS=1` the timed launch is self-serve.** The merchant's
+  own channel check of the product replaces the operator review. Previewing or
+  approving a launch is refused with `channels_check_required` until that check
+  is under 24 hours old and its warnings are confirmed. Right before the start
+  the worker makes the check again. If Shopify still reports exactly the
+  confirmed warnings (or none), the launch publishes with no operator. If there
+  is a new unconfirmed warning (`channels_attention`), or the check cannot be
+  completed (`channels_unavailable`), the launch is **held**: nothing is
+  published, the shop's contact address gets one email, and the dashboard
+  shows it under "Timed launches" and in "Channels, wholesale and bundles".
+  The merchant confirms the warnings and schedules the same draft again.
+- **With `FEATURE_CHANNELS` unset it is not self-serve**, exactly as before:
+  previewing or approving a launch is refused with `channel_review_required`
+  until the operator has recorded a review of that product that lasts through
+  the launch time, and the worker checks it again before publishing. A launch
+  queued while the feature was on is skipped with `channel_review_required` if
+  the feature is off when it is due.
+
+Every other launch check is the same in both cases: billing, the agreement, the
+binding to the approved draft, price and timezone, the two-minute window, the
+product-structure check, the live storefront inspection and the read-back.
+Keep `LAUNCH_SCHEDULER` unset until the channel check's Shopify reads have been
+verified on a store (`verification/channels.md`, steps 1 to 5 and 10).
+`enable.test.mjs` pins both halves.
 
 ## 2. Access and rollout switches
 
@@ -248,8 +263,9 @@ TASK_LIST=1
 MERCHANT_ACCESS=enabled        # only after App Store approval
 ```
 
-`LAUNCH_SCHEDULER` is left out on purpose: a merchant cannot complete a timed
-launch without an operator channel review (section 1).
+`LAUNCH_SCHEDULER` is left out on purpose: a timed launch is self-serve only
+together with `FEATURE_CHANNELS=1`, which waits for its store check
+(section 1).
 
 Turn the flags on one at a time on staging first. The ones in this set are
 independent: none needs another to be on, except that the setup-language choice

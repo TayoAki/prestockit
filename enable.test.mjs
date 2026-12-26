@@ -447,14 +447,14 @@ test("ENABLE row 9: switching LAUNCH_SCHEDULER off skips queued launches instead
   );
 });
 
-// Row 9 is only partly lifted. The flag and agreement limits are gone, but
-// scheduling (and ordinary publishing) still needs a review that only the
-// operator can record in PILOT_CHANNEL_REVIEWS. This test pins that limit and
-// what docs/flags.md says about it. When the review is replaced by a check a
-// merchant can complete (workstream CHN), the first assertion fails: replace
-// this test with one that schedules and publishes a launch in production,
-// and update docs/flags.md.
-test("ENABLE row 9: a timed launch is not self-serve in production, and docs/flags.md says so", () => {
+// Row 9. Without the channels feature, scheduling (like ordinary publishing)
+// needs a review that only the operator can record in PILOT_CHANNEL_REVIEWS.
+// With FEATURE_CHANNELS=1 the merchant's own channel check replaces it for
+// the timed launch only. This test pins both halves and what docs/flags.md
+// says about them. The self-serve launch itself (scheduling with no operator
+// review, the launch-time re-check and the hold) runs in launches.test.mjs,
+// tests named "row 9".
+test("ENABLE row 9: a timed launch is self-serve only with the channels feature, and docs/flags.md says so", () => {
   const item = { id: "10", product_gid: "gid://shopify/Product/21" };
   const starts = Date.now() + 3600000;
   for (const NODE_ENV of ["production", "staging"])
@@ -472,10 +472,28 @@ test("ENABLE row 9: a timed launch is not self-serve in production, and docs/fla
         /channel_review_required/,
         NODE_ENV + " " + reviews,
       );
-  // The scheduler really goes through that check before it queues a launch.
+  // The scheduler really goes through that check before it queues a launch,
+  // unless the channels feature is on: then it asks for the merchant's check.
+  const scheduler = readFileSync(
+    new URL("./launches.js", import.meta.url),
+    "utf8",
+  );
   assert.match(
-    readFileSync(new URL("./launches.js", import.meta.url), "utf8"),
-    /requireChannelReview\(d, shop, r, env, null, x\.start\)/,
+    scheduler,
+    /if \(selfServe\(env\)\) \{[^}]*clearanceState\(d, shop, r\.id, now\)\.ok\) deny\("channels_check_required"\);\s*\} else requireChannelReview\(d, shop, r, env, null, x\.start\);/,
+  );
+  assert.match(
+    scheduler,
+    /const selfServe = \(env\) => env\.FEATURE_CHANNELS === "1";/,
+  );
+  // An ordinary publication never passes a merchant check in its place.
+  assert.match(
+    readFileSync(new URL("./campaigns.js", import.meta.url), "utf8"),
+    /if \(launchRun && channelGate\) channelGate\(\);\s*else requireChannelReview\(d, shop, item, env, placement\);/,
+  );
+  assert.doesNotMatch(
+    readFileSync(new URL("./server.js", import.meta.url), "utf8"),
+    /channelGate/,
   );
 
   const docs = readFileSync(
@@ -487,17 +505,23 @@ test("ENABLE row 9: a timed launch is not self-serve in production, and docs/fla
     .find((line) => line.startsWith("| `LAUNCH_SCHEDULER`"))
     .split("|")
     .map((cell) => cell.trim());
-  const [, , , , safe, recommended, before] = cells;
-  assert.match(safe, /^Not self-serve/);
+  const [, , , depends, safe, recommended, before] = cells;
+  assert.match(depends, /^`FEATURE_CHANNELS=1` for self-serve use/);
+  assert.match(depends, /otherwise `PILOT_CHANNEL_REVIEWS`/);
+  assert.match(safe, /^Self-serve only with `FEATURE_CHANNELS=1`/);
   assert.equal(recommended, "unset");
-  assert.match(before, /Channel reviews replaced/);
+  assert.match(before, /verification\/channels\.md/);
   // Not in the recommended production set either.
   const block = docs.slice(docs.indexOf("## 6."));
   assert.doesNotMatch(block, /^LAUNCH_SCHEDULER=1$/m);
   assert.match(block, /^CAMPAIGN_TOOLS=1$/m);
   // The section no longer claims every flag works for any production shop.
   assert.doesNotMatch(docs, /Each one now works for any production shop/);
-  assert.match(docs, /\*\*not self-serve\*\*/);
+  assert.match(
+    docs,
+    /\*\*With `FEATURE_CHANNELS` unset it is not self-serve\*\*/,
+  );
+  assert.match(docs, /the launch is \*\*held\*\*/);
 });
 
 for (const mode of modes)

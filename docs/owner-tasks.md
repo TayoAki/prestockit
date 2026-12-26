@@ -404,13 +404,16 @@ pass.
 
 Launch and review:
 
-- [ ] **Timed launch and first publication.** In staging and production, publishing an
-      offer and scheduling a launch are refused unless an operator recorded a review of
-      that product in `PILOT_CHANNEL_REVIEWS`. A merchant cannot record one. This is the
-      largest gap to self-serve use. The channels feature now has a check a merchant can
-      complete (with `FEATURE_CHANNELS=1` a first publication needs a channel check under
-      24 hours old with its warnings confirmed), but it does not replace the operator
-      review, and its Shopify queries are unverified. Decide what replaces
+- [ ] **First publication.** In staging and production, publishing an offer
+      immediately is refused unless an operator recorded a review of that product in
+      `PILOT_CHANNEL_REVIEWS`. A merchant cannot record one. This is the largest gap to
+      self-serve use. With `FEATURE_CHANNELS=1` a first publication also needs the
+      merchant's channel check (under 24 hours old, warnings confirmed), which does not
+      replace the operator review there. **A timed launch is different:** with
+      `LAUNCH_SCHEDULER=1` and `FEATURE_CHANNELS=1` the merchant's check replaces the
+      operator review, is made again right before the start, and a new warning holds the
+      launch (`flags.md` section 1). Its Shopify queries are unverified
+      (`verification/channels.md` step 10). Decide what replaces
       `PILOT_CHANNEL_REVIEWS`.
 - [ ] **Defaults.** Every flag is opt-in. The finish plan said "make them default on";
       setting them in the production environment has the same effect.
@@ -550,7 +553,7 @@ Each was a judgement call made while applying shared edits.
       `RESEND_WEBHOOK_SENDER`. Without them the app cannot show delivered versus
       accepted.
 - [ ] Set the launch flags you want from `flags.md` section 6. Leave `LAUNCH_SCHEDULER`
-      unset.
+      unset until `verification/channels.md` step 10 has passed.
 - [ ] `PLACEMENT_URL` and `PLACEMENT_TOKEN` (32 characters or more) for the storefront
       inspector that checks the Preorder block before a publish. The inspector service is
       not in this repository.
