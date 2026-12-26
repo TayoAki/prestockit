@@ -44,6 +44,15 @@ strings are the original reviewed copy, moved unchanged. The 21 newer
 strings (`mail.manage`, `mail.confirm*`, `mail.cancelled*`, `portal.*`) are
 machine translated in those two languages as well.
 
+Three sentence templates were added during hardening (`mail.stock_line`,
+`mail.delay_line`, `mail.item_line`, see "Sentences with a value" below).
+They were composed from the existing strings of each language, not written
+by a translator, and are unreviewed in all 24 languages, including Spanish
+and French. Nothing sends them until `mail.js` adopts them.
+
+The per-language review steps, with the highest-risk strings first, are in
+`docs/verification/i18n.md`.
+
 ### What a native review should look at first
 
 Commission review for the top markets first: German, Italian, Dutch,
@@ -65,7 +74,8 @@ markets. Ask the reviewer to check these in particular:
   `mail.stock` follows the product title, `mail.delay` is followed by the
   order name, `mail.original` precedes a date inside brackets. Word order
   and grammatical gender can be wrong here (for example Polish and Czech
-  `mail.stock`).
+  `mail.stock`). The server strings now have full-sentence replacements
+  (next section); the storefront ones do not yet.
 - **Formal or informal address.** German, Dutch, Italian and the
   Scandinavian files use the informal form. French uses the formal form.
 - **Hindi `preorder.acknowledge`** writes both grammatical genders.
@@ -81,7 +91,37 @@ complete, so a reviewer cannot drop a key by accident.
 | Emails, withdrawal page, preorder portal (server-side) | `features/i18n/strings/<code>.json`, source `en.json`               | `features/i18n/i18n.test.mjs` |
 
 Both sets must stay key-for-key identical to English. Server strings may
-contain variables such as `{amount}`; every language must use the same ones.
+contain variables such as `{amount}`; every language must use the same ones,
+the same number of times. `{name}` (lower-case letters and `_`) is the only
+placeholder syntax: there is no `%s`, no `{{ }}`, no ICU plural form, and no
+HTML in any string. The storefront files contain no placeholders at all.
+`features/i18n/strings.test.mjs` checks every language for all of this, and
+reads the storefront files (which belong to the storefront team) without
+changing them.
+
+### Sentences with a value
+
+A fragment glued to a value fixes the English word order. These templates
+carry the value inside the sentence instead:
+
+| Template          | Variables                    | Replaces in `mail.js` `compose`                             |
+| ----------------- | ---------------------------- | ----------------------------------------------------------- |
+| `mail.stock_line` | `{title}`                    | `title + " " + mail.stock`                                  |
+| `mail.delay_line` | `{order}`                    | `mail.delay + " " + order` (now "… Order #1001")            |
+| `mail.item_line`  | `{count}` `{title}` `{date}` | `count + " × " + title + " (" + mail.original + " " + date` |
+
+In English, Spanish and French `mail.stock_line` gives exactly the sentence
+that is sent today. Polish, Czech and Romanian name the noun ("Produkt
+{title} jest znowu dostępny") so the adjective no longer has to agree with
+an unknown product title; Japanese drops the space before the particle.
+The old fragments stay in every file, because `mail.js` (a shared file)
+still joins them. The change it needs is listed in
+`docs/verification/i18n.md`.
+
+Still joined to a value and left as they are, because a label followed by a
+value reads correctly in every language: `mail.ship` + date, `mail.product`
+
+- link, `mail.one` + link.
 
 Server code reads them with:
 
@@ -91,12 +131,41 @@ import { t, negotiate, resolveLocale } from "./features/i18n/index.js";
 t("de", "portal.refund", { amount: "20,00 €" });
 ```
 
-- An unknown language falls back to English.
-- An unknown key or a missing variable throws, so a test fails before a buyer
-  sees a raw key.
-- The result is plain text. Escape it before putting it into HTML.
-- `resolveLocale("zh-Hant-HK")` gives `zh-TW`, `resolveLocale("pt")` gives
-  `pt-BR`, `resolveLocale("no")` gives `nb`.
+- An unknown or malformed language falls back to English. So does a key
+  that a language file lacks.
+- A key that English lacks, or a missing variable, throws, so a test fails
+  before a buyer sees a raw key. A variable must be a string, a number or a
+  bigint, and must be an own property of the object passed.
+- `__proto__`, `constructor` and the like are never a language or a key (the
+  tables have no prototype). A value is inserted once and never expanded
+  again.
+- `t` returns plain text. For HTML use `tHtml(locale, key, vars)`: it
+  escapes the copy and every value and wraps each value in `<bdi>`, so an
+  order number, a date, an email address or a product title keeps its own
+  direction inside the sentence. Do not escape its result again.
+- For a plain-text mail body use `tText(locale, key, vars)`: it removes
+  bidirectional control characters from values and wraps a value of the
+  other direction (a Hebrew product title in an English mail; every value in
+  a right-to-left language) in FSI/PDI isolates. In the common case its
+  result is identical to `t`.
+- `resolveLocale` returns one of the 24 codes or `undefined`, never a piece
+  of its input. `zh-Hant-HK` gives `zh-TW`, `zh-Hans-HK` gives `zh-CN`,
+  `pt` and `pt_br` give `pt-BR`, `no` and `nn` give `nb`, and the legacy
+  code `in` gives `id`. Hebrew is not shipped: `he` and its legacy code `iw`
+  both give `undefined` (English).
+- `dir(locale)` gives `"rtl"` or `"ltr"`, and `pageAttributes(locale)` gives
+  `lang="…" dir="…"` for an `<html>` element or a mail container.
+
+### Right-to-left languages
+
+None of the 24 languages is right-to-left. `dir()` already knows Arabic,
+Hebrew, Persian, Urdu and the other right-to-left languages, and the tests
+that render the withdrawal page and the designed mail in every language
+require `dir="rtl"` on the root for any right-to-left language in the list.
+Adding one therefore fails the suite until `alert-link.js` and `mail.js`
+print `pageAttributes(locale)` (see `docs/verification/i18n.md`). The
+withdrawal page style uses no physical side (`left`, `right`), no fixed
+width and no `nowrap`, and wraps long words, which the tests also assert.
 
 ### Adding or changing a string
 
@@ -127,11 +196,11 @@ stored definition differs).
 Merchants translate in Shopify **Translate & Adapt**. The app does not have
 its own translation screen.
 
-| Merchant-written text                                       | How it becomes translatable                                                                                                                                                                                                                                                                          |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Notes and labels typed into the theme editor block settings | Already translatable. Shopify lists theme editor text settings in Translate & Adapt under the theme.                                                                                                                                                                                                 |
-| The app's built-in storefront text                          | Already translatable. Shopify lists the theme app extension's locale strings in Translate & Adapt, so a merchant can override any of the 24 shipped translations or add a 25th language.                                                                                                             |
-| Restock email design subject and body                       | The owner presses **Send email wording to Translate & Adapt** in the Languages panel. If Shopify reports the metafields as translatable, the wording appears in Translate & Adapt under **Store metadata** (namespace `prestockit`). If it does not, the panel says so instead of reporting success. |
+| Merchant-written text                                       | How it becomes translatable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Notes and labels typed into the theme editor block settings | Expected to be translatable as theme content: the translatable resource types include `ONLINE_STORE_THEME_JSON_TEMPLATE`, `ONLINE_STORE_THEME_SECTION_GROUP` and `ONLINE_STORE_THEME_APP_EMBED` with "dynamic keys based on theme data". The documentation does not name app block settings explicitly. Not confirmed on a store (verification step 3).                                                                                                                                                    |
+| The app's built-in storefront text                          | **Not editable by the merchant.** Shopify's documentation says: "Merchants can't edit the strings in theme app extension storefront locale files." A merchant cannot override one of the 24 shipped translations or add a 25th language in Translate & Adapt. A language the app does not ship is expected to use the default file (`en.default.json`); the pages read only say that one default file is required, so this is verification step 4. (An earlier version of this page claimed the opposite.) |
+| Restock email design subject and body                       | The owner presses **Send email wording to Translate & Adapt** in the Languages panel. If Shopify reports the metafields as translatable, the wording appears in Translate & Adapt under **Store metadata** (namespace `prestockit`). If it does not, the panel says so instead of reporting success.                                                                                                                                                                                                       |
 
 How the email path works (`features/i18n/adapt.js`):
 
@@ -158,7 +227,52 @@ How the email path works (`features/i18n/adapt.js`):
    translations stop being used until the wording is sent again.
 
 Writes to Shopify are recorded first, sent once, and confirmed by reading.
-An unconfirmed write is never repeated automatically.
+An unconfirmed write is never repeated automatically. When the owner
+presses the button again after a write was given up on, the app first reads
+Shopify: if the intended wording is there after all, the row is confirmed
+and nothing is sent.
+
+A translation that Shopify marks with a market (a market adaptation) is not
+used: mail does not know a buyer's market, so only the all-markets
+translation of a language counts.
+
+### What was checked against Shopify's documentation
+
+Read in December 2026, Admin GraphQL API 2026-10 (`shopify.dev` serves the
+same pages under `latest`).
+
+| Used by the app                                                                                                                | Documentation says                                                                                                                                                                                                                                                                                                                | Source                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Metafield.translatable`                                                                                                       | Boolean, "true when the metafield's type is translatable and its owner allows metafield translations". Available from 2026-10                                                                                                                                                                                                     | https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Metafield                                                                                                      |
+| Reading metafield translations by metafield ID                                                                                 | `TranslatableResourceType.METAFIELD` is **deprecated**. The replacement is to query the owner's metafields with `translatable`, then `translatableResourcesByIds` with the metafield IDs. "A metafield exposes one translatable key, `value`." This is what `adapt.js` does; it never uses `translatableResources(resourceType:)` | https://shopify.dev/docs/apps/build/markets/migrate-translatable-metafields and https://shopify.dev/docs/api/admin-graphql/2026-10/enums/TranslatableResourceType         |
+| Other enum values                                                                                                              | `SHOP` exists (fields `meta_title`, `meta_description` only, so it cannot carry mail copy). `EMAIL_TEMPLATE` exists (`title`, `body_html`) and means Shopify's own notification templates, not this app's mail                                                                                                                    | same enum page                                                                                                                                                            |
+| `translatableResourcesByIds(first:, resourceIds:)`, `TranslatableResource.translations(locale: String!, marketId:, outdated:)` | Scope `read_translations`. `translations` "includes unpublished locales"                                                                                                                                                                                                                                                          | https://shopify.dev/docs/api/admin-graphql/2026-10/queries/translatableResourcesByIds and https://shopify.dev/docs/api/admin-graphql/2026-10/objects/TranslatableResource |
+| `Translation { key value outdated market }`                                                                                    | `market` null "means the translation is available in all markets". `outdated` is non-null                                                                                                                                                                                                                                         | https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Translation                                                                                                    |
+| `TranslatableContent`                                                                                                          | `key`, `value`, `digest`, `locale`, `type`. Not read by the app: the digest is only needed to write a translation                                                                                                                                                                                                                 | https://shopify.dev/docs/api/admin-graphql/2026-10/objects/TranslatableContent                                                                                            |
+| `translationsRegister`, `translationsRemove`                                                                                   | Scope `write_translations`. `TranslationInput`: `key`, `locale`, `value`, `translatableContentDigest` (all required), `marketId` (optional). **Not used**: the merchant writes translations in Translate & Adapt, the app only reads them, so it needs no write scope                                                             | https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/translationsRegister and https://shopify.dev/docs/api/admin-graphql/2026-10/input-objects/TranslationInput   |
+| `shopLocales(published: true) { locale primary }`                                                                              | Scope "`read_locales` access scope or `read_markets_home` access scope"                                                                                                                                                                                                                                                           | https://shopify.dev/docs/api/admin-graphql/2026-10/queries/shopLocales                                                                                                    |
+| `metafieldsSet`                                                                                                                | At most 25 metafields. Atomic. `userErrors { field message code }`. "Requires the same access level needed to mutate the owner resource"                                                                                                                                                                                          | https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/metafieldsSet                                                                                                |
+| `single_line_text_field`, `multi_line_text_field`                                                                              | Both translatable types                                                                                                                                                                                                                                                                                                           | https://shopify.dev/docs/apps/build/metafields/list-of-data-types                                                                                                         |
+| Which metafields can be translated                                                                                             | "You can translate metafields only if they are publicly accessible."                                                                                                                                                                                                                                                              | https://shopify.dev/docs/apps/build/markets/manage-translated-content                                                                                                     |
+| Theme app extension locale files                                                                                               | At most 100 locale files per extension and 15 KB per locale file, both enforced at deploy. `locales/` may hold storefront files and `*.schema.json` files. Merchants cannot edit the storefront strings                                                                                                                           | https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration (the `/localization` page named in older notes does not exist)                        |
+| Theme locale files in general                                                                                                  | At most 3400 translations per file, 1000 characters per value                                                                                                                                                                                                                                                                     | https://shopify.dev/docs/storefronts/themes/architecture/locales                                                                                                          |
+
+The app ships 27 locale files (24 storefront, 3 schema); the largest is
+about 8.6 kB. The tests enforce all four limits.
+
+**The documentation is silent on these, so they are store checks in
+`docs/verification/i18n.md`:**
+
+- which access scope allows `metafieldsSet` on the Shop (the page only says
+  "the same access level needed to mutate the owner resource");
+- whether a shop metafield in a plain namespace with no definition is
+  "publicly accessible", that is, whether `translatable` comes back `true`;
+- where such a metafield appears in the Translate & Adapt screen ("Store
+  metadata" in the panel copy comes from a community report);
+- whether Shopify changes a stored text value (line endings, surrounding
+  whitespace). The app treats a value that differs only in those as
+  confirmed;
+- whether Translate & Adapt lists the text settings of an app block.
 
 ### Limits
 
@@ -180,12 +294,26 @@ An unconfirmed write is never repeated automatically.
   The load response carries the list to drive it from:
   `features.i18n.locales` (present only with the flag on, so flag-off
   stays at three languages).
-- Theme editor labels (the block's settings sidebar) are English only.
+- Only the subject and body of the restock design are published for
+  translation. The brand name is not (it is a name), nor is any other
+  merchant-entered text of the app.
+- `portal.*`, `mail.confirm*` and `mail.cancelled*` are complete in all 24
+  languages but nothing reads them yet.
+- Theme editor labels (the block's settings sidebar) ship in English,
+  Spanish and French (`locales/*.schema.json`). The other languages are expected to use the default file (not stated in the pages read; verification step 4).
+- The withdrawal page takes its language list from the most recently built
+  application in the process when it is called without the environment,
+  because `withdrawalPage(req, res, done)` in `alert-link.js` receives
+  none. Production builds one application, so this is exact there.
+  `pageLocales(env)` is exact for any number of applications; passing `env`
+  through is one of the shared edits in `docs/verification/i18n.md`.
 
 ## Owner checklist
 
-- Add the `read_translations` and `read_locales` access scopes. Without
-  them the hourly read fails and the panel says so. Nothing else breaks.
+- Add the `read_translations` and `read_locales` access scopes (both
+  documented, see the table above). Without them the hourly read fails and
+  the panel says so. Nothing else breaks. No write scope is needed for
+  translations.
 - Confirm on a development store that pressing **Send email wording to
   Translate & Adapt** reports success and that the two `prestockit.*` shop
   metafields appear in Translate & Adapt under Store metadata. Shopify's
@@ -198,3 +326,5 @@ An unconfirmed write is never repeated automatically.
   check passes.
 - Set `FEATURE_I18N=1` after that check.
 - Commission native review, top markets first, and update the table above.
+- Work through `docs/verification/i18n.md`: the store checks, the shared
+  edits this feature could not make itself, and the per-language review.

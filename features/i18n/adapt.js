@@ -22,6 +22,33 @@
 // Writes follow pending_plans / recoverPlan in shop.js: the intent row is
 // written first, the mutation is sent once, the result is confirmed by
 // reading, and an unconfirmed write is never repeated blindly.
+//
+// Checked against the Admin GraphQL 2026-10 reference (December 2026):
+//   Metafield.translatable, Metafield.translations
+//     https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Metafield
+//   the METAFIELD translatable resource type is deprecated; the documented
+//   replacement is exactly this: read the owner's metafields, select
+//   `translatable`, then translatableResourcesByIds with the metafield IDs.
+//   A metafield has one translatable key, "value".
+//     https://shopify.dev/docs/apps/build/markets/migrate-translatable-metafields
+//   translatableResourcesByIds(first, resourceIds) -> nodes { resourceId
+//   translations(locale: String!, marketId, outdated) { key value outdated
+//   market { id } } }, scope read_translations
+//     https://shopify.dev/docs/api/admin-graphql/2026-10/queries/translatableResourcesByIds
+//     https://shopify.dev/docs/api/admin-graphql/2026-10/objects/TranslatableResource
+//     https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Translation
+//   shopLocales(published) -> [{ locale primary published }], scope
+//   read_locales or read_markets_home
+//     https://shopify.dev/docs/api/admin-graphql/2026-10/queries/shopLocales
+//   metafieldsSet: at most 25 metafields, atomic, userErrors { field message
+//   code }, "requires the same access level needed to mutate the owner
+//   resource"
+//     https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/metafieldsSet
+// The documentation does not say which scope lets an app set a metafield on
+// the Shop, whether a shop metafield without a definition counts as
+// "publicly accessible" (the stated condition for translating a metafield),
+// nor whether Shopify normalises stored text. docs/verification/i18n.md has
+// the store checks for each.
 import { copyTag, fallbackDesign, translatedCopyValid } from "../../mail.js";
 import { locales, resolveLocale } from "./t.js";
 
@@ -38,6 +65,12 @@ const fields = {
 const hour = 3600000;
 const settle = 300000;
 const keyOf = (kind, field) => "mail_" + kind + "_" + field;
+// Shopify does not document whether it normalises stored text (line endings,
+// surrounding whitespace). A write counts as confirmed when the stored value
+// is the same text apart from those.
+const plain = (value) =>
+  typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : null;
+const sameText = (a, b) => plain(a) !== null && plain(a) === plain(b);
 
 export function migrateAdapt(db) {
   db.exec(`
@@ -99,16 +132,46 @@ function desired(d, shop, env) {
 // Store what Shopify says about each confirmed metafield. Only a literal
 // true counts: a missing or null answer must not look like success.
 function record(d, shop, nodes) {
-  for (const node of nodes)
-    if (typeof node?.key === "string" && typeof node.id === "string")
+  for (const node of nodes) {
+    if (typeof node?.key !== "string" || typeof node.id !== "string") continue;
+    const row = d.one(
+      "select value from i18n_adapt where shop=? and key=? and state='confirmed' and metafield=?",
+      shop,
+      node.key,
+      node.id,
+    );
+    if (row && sameText(row.value, node.value))
       d.run(
-        "update i18n_adapt set translatable=? where shop=? and key=? and state='confirmed' and metafield=? and value=?",
+        "update i18n_adapt set translatable=? where shop=? and key=? and state='confirmed' and metafield=?",
         node.translatable === true ? 1 : 0,
         shop,
         node.key,
         node.id,
-        String(node.value),
       );
+  }
+}
+// A write that was given up on (unconfirmed) may still have landed later.
+// When a read shows exactly the intended value, the row is confirmed, so a
+// deliberate sync does not send the same mutation a second time.
+function adopt(d, shop, nodes, now) {
+  for (const row of d.all(
+    "select key,value from i18n_adapt where shop=? and state='unconfirmed'",
+    shop,
+  )) {
+    const found = nodes.find((n) => n?.key === row.key);
+    if (
+      found &&
+      typeof found.id === "string" &&
+      sameText(found.value, row.value)
+    )
+      d.run(
+        "update i18n_adapt set state='confirmed',metafield=?,updated=? where shop=? and key=? and state='unconfirmed'",
+        found.id,
+        now,
+        shop,
+        row.key,
+      );
+  }
 }
 // The answer for a sync whose wording is in Shopify.
 function verdict(d, shop, want, written) {
@@ -139,8 +202,12 @@ export async function reconcile(d, shop, g, now = Date.now()) {
   if (!Array.isArray(nodes)) throw Error("Unexpected metafield response");
   let open = 0;
   for (const row of pending) {
-    const found = nodes.find((n) => n.key === row.key);
-    if (found && found.value === row.value && typeof found.id === "string")
+    const found = nodes.find((n) => n?.key === row.key);
+    if (
+      found &&
+      sameText(found.value, row.value) &&
+      typeof found.id === "string"
+    )
       d.run(
         "update i18n_adapt set state='confirmed',metafield=?,updated=? where shop=? and key=? and state='pending'",
         found.id,
@@ -173,6 +240,22 @@ export async function sync(d, shop, env, g, now = Date.now()) {
   } catch {
     return { ok: false, reason: "awaiting_confirmation" };
   }
+  // Read Shopify before deciding what to write. Translatability can change
+  // there (a definition added or removed), so every deliberate sync
+  // refreshes it, and a write that landed after it was given up on is
+  // recognised instead of being sent again.
+  let owner,
+    read = true;
+  try {
+    const current = (await g(readQuery, { namespace }))?.shop;
+    owner = current?.id;
+    if (Array.isArray(current?.metafields?.nodes)) {
+      adopt(d, shop, current.metafields.nodes, now);
+      record(d, shop, current.metafields.nodes);
+    }
+  } catch {
+    read = false;
+  }
   const rows = new Map(
     d
       .all("select key,value,source,state from i18n_adapt where shop=?", shop)
@@ -187,22 +270,13 @@ export async function sync(d, shop, env, g, now = Date.now()) {
       row.source !== w.source
     );
   });
-  let owner;
-  try {
-    const current = (await g(readQuery, { namespace }))?.shop;
-    owner = current?.id;
-    // Translatability can change in Shopify (a definition added or removed),
-    // so every deliberate sync refreshes it.
-    if (Array.isArray(current?.metafields?.nodes))
-      record(d, shop, current.metafields.nodes);
-  } catch {
-    // With nothing to write, the last stored answer still stands.
-    if (!changed.length) return verdict(d, shop, want, 0);
-    return { ok: false, reason: "unavailable" };
-  }
+  // With nothing to write, the last stored answer still stands.
   if (!changed.length) return verdict(d, shop, want, 0);
+  if (!read) return { ok: false, reason: "unavailable" };
   if (typeof owner !== "string" || !owner.startsWith("gid://shopify/Shop/"))
     return { ok: false, reason: "unavailable" };
+  // metafieldsSet takes at most 25 entries. There are two per kind.
+  if (changed.length > 25) return { ok: false, reason: "unavailable" };
   // Intent first. From here on the rows stay pending until a read confirms
   // or disproves the write.
   d.atomic(() => {
@@ -350,7 +424,7 @@ export async function fetchTranslations(d, shop, env, g, now = Date.now()) {
               i +
               ": translations(locale: $l" +
               i +
-              ") { key value outdated }",
+              ") { key value outdated market { id } }",
           )
           .join("") +
         " } } }";
@@ -364,7 +438,13 @@ export async function fetchTranslations(d, shop, env, g, now = Date.now()) {
       const read = (metafield, i) => {
         const hit = nodes
           .find((n) => n.resourceId === metafield)
-          ?.["l" + i]?.find((x) => x.key === "value" && !x.outdated);
+          ?.["l" + i]?.find(
+            // A translation with a market is that market's adaptation, not
+            // the language's translation. Mail does not know a buyer's
+            // market, so only the all-markets entry is used.
+            (x) =>
+              x?.key === "value" && x.outdated === false && x.market == null,
+          );
         return typeof hit?.value === "string" && hit.value.trim()
           ? hit.value
           : undefined;

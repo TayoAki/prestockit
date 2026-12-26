@@ -9,7 +9,7 @@ import { JSDOM } from "jsdom";
 import request from "supertest";
 import { build } from "../../server.js";
 import { database } from "../../db.js";
-import { loadFeatures } from "../../registry.js";
+import { featureRuntime, loadFeatures } from "../../registry.js";
 import { applyMailDesign, mailAdmin, rememberLocale } from "../../mail.js";
 import feature, {
   keys,
@@ -587,6 +587,10 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
   const state = {
     metafields: new Map(),
     writes: [],
+    intents: [],
+    intent: null,
+    // What Shopify stores for a value it was sent (identity by default).
+    store: (value) => value,
     lookups: [],
     translations: {},
     lose: null,
@@ -604,6 +608,11 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
     if (state.offline) throw Error("network");
     if (query.includes("I18nAdaptRead")) {
       state.reads.push(query);
+      assert.match(
+        query,
+        /shop \{ id metafields\(first: 20, namespace: \$namespace\) \{ nodes \{ id key value type translatable \} \} \}/,
+      );
+      assert.deepEqual(variables, { namespace: "prestockit" });
       return {
         shop: {
           id: "gid://shopify/Shop/1",
@@ -623,17 +632,38 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
     }
     if (query.includes("I18nAdaptWrite")) {
       state.writes.push(variables.metafields);
+      // README rule 3: the intent is on record before the mutation leaves.
+      state.intents.push(state.intent?.() ?? null);
+      // Documented shape: [MetafieldsSetInput!]!, at most 25, each with
+      // ownerId, namespace, key, type and value.
+      assert.match(
+        query,
+        /metafieldsSet\(metafields: \$metafields\) \{ metafields \{ id key \} userErrors \{ field message code \} \}/,
+      );
+      assert.ok(variables.metafields.length <= 25);
+      for (const m of variables.metafields)
+        assert.deepEqual(Object.keys(m), [
+          "ownerId",
+          "namespace",
+          "key",
+          "type",
+          "value",
+        ]);
       if (state.userErrors.length)
         return {
           metafieldsSet: { metafields: [], userErrors: state.userErrors },
         };
       if (state.lose === "before") throw Error("network");
       for (const m of variables.metafields)
-        state.metafields.set(m.key, m.value);
+        state.metafields.set(m.key, state.store(m.value));
       if (state.lose === "after") throw Error("network");
       return { metafieldsSet: { metafields: [], userErrors: [] } };
     }
     if (query.includes("I18nAdaptLocales")) {
+      assert.match(
+        query,
+        /shopLocales\(published: true\) \{ locale primary \}/,
+      );
       if (state.denied) throw Error("ACCESS_DENIED");
       return {
         shopLocales: published.map((locale, i) => ({
@@ -647,8 +677,20 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
       const names = Object.keys(variables).filter((k) => /^l\d+$/.test(k));
       for (const name of names)
         assert.ok(
-          query.includes(name + ": translations(locale: $" + name + ")"),
+          query.includes(
+            name +
+              ": translations(locale: $" +
+              name +
+              ") { key value outdated market { id } }",
+          ),
         );
+      assert.ok(
+        query.includes(
+          "translatableResourcesByIds(first: 10, resourceIds: $ids) { nodes { resourceId",
+        ),
+      );
+      // The deprecated METAFIELD resource type is never used.
+      assert.doesNotMatch(query, /resourceType|translatableResources\(/);
       return {
         translatableResourcesByIds: {
           nodes: variables.ids.map((resourceId) => ({
@@ -1320,4 +1362,215 @@ test("the panel says in three languages that delay emails are not translated", (
       /Delay email|E-mail de retard|Correo de retraso/,
     );
   }
+});
+
+// ------------------------------------------- hardening: writes and reads
+
+test("the intent row exists before the mutation is sent, and the flag-off worker never calls Shopify", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  const s = shopify();
+  s.intent = () => rows(d).map((r) => r.state);
+  await adapt.sync(d, shop, env, s.g);
+  assert.deepEqual(s.intents, [["pending", "pending"]]);
+
+  // Flag off: the feature's worker step does not run, so it makes no
+  // request at all, even with pending rows left by a flag-on period. Flag
+  // on, the same rows are read (never written) on the pass.
+  for (const flag of ["0", "1"]) {
+    const other = fixture(flag);
+    publish(other.d, "en");
+    other.d.run(
+      "insert into i18n_adapt(shop,key,kind,field,value,source,state,started,updated) values(?,?,'restock','subject','x','s','pending',?,?)",
+      shop,
+      "mail_restock_subject",
+      Date.now(),
+      Date.now(),
+    );
+    const runtime = featureRuntime(features, {
+      env: other.env,
+      d: other.d,
+      builtInActions: [],
+      serial: (name, fn) => fn(),
+      accepted: () => true,
+      permitted: () => true,
+    });
+    const seen = [];
+    const fake = shopify();
+    assert.equal(
+      await runtime.tick(shop, async (query, variables) => {
+        seen.push(query.match(/I18nAdapt\w+/)[0]);
+        return fake.g(query, variables);
+      }),
+      true,
+    );
+    assert.deepEqual(seen, flag === "1" ? ["I18nAdaptRead"] : []);
+    assert.equal(fake.writes.length, 0);
+    assert.equal(
+      other.d.one("select state from i18n_adapt where shop=?", shop).state,
+      "pending",
+    );
+  }
+});
+
+test("a write that landed after it was given up on is recognised, not sent again", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  const s = shopify();
+  s.lose = "before";
+  const started = Date.now();
+  assert.equal(
+    (await adapt.sync(d, shop, env, s.g, started)).reason,
+    "awaiting_confirmation",
+  );
+  s.lose = null;
+  await feature.tick({ d, shop, env, g: s.g, now: started + 400000 });
+  assert.ok(rows(d).every((r) => r.state === "unconfirmed"));
+  // The request was only slow: Shopify applied it in the end.
+  for (const m of s.writes[0]) s.metafields.set(m.key, m.value);
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g, started + 500000), {
+    ok: true,
+    written: 0,
+  });
+  assert.equal(s.writes.length, 1);
+  assert.ok(rows(d).every((r) => r.state === "confirmed" && r.metafield));
+  // Only an exact match is adopted. A different stored value is rewritten
+  // by the deliberate sync, once.
+  d.run("update i18n_adapt set state='unconfirmed',metafield=null");
+  s.metafields.set("mail_restock_subject", "Somebody else's text");
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g, started + 600000), {
+    ok: true,
+    written: 1,
+  });
+  assert.equal(s.writes.length, 2);
+  assert.deepEqual(
+    s.writes[1].map((m) => m.key),
+    ["mail_restock_subject"],
+  );
+});
+
+test("a stored value that differs only in line endings or outer whitespace confirms the write", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en", "restock", {
+    ...design,
+    body: "[stock]\n[variant]\n[withdrawal]\nThanks for waiting ",
+  });
+  const s = shopify();
+  // The documentation does not say whether Shopify normalises text values.
+  s.store = (value) => value.trim().replaceAll("\n", "\r\n");
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g), {
+    ok: true,
+    written: 2,
+  });
+  assert.ok(rows(d).every((r) => r.state === "confirmed"));
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g), {
+    ok: true,
+    written: 0,
+  });
+  assert.equal(s.writes.length, 1);
+  // Any other difference does not.
+  const other = fixture("1");
+  publish(other.d, "en");
+  const t2 = shopify();
+  t2.store = (value) => value.toUpperCase();
+  assert.equal(
+    (await adapt.sync(other.d, shop, other.env, t2.g)).reason,
+    "awaiting_confirmation",
+  );
+  assert.ok(rows(other.d).every((r) => r.state === "pending"));
+  assert.equal(t2.writes.length, 1);
+  assert.equal(
+    (await adapt.sync(other.d, shop, other.env, t2.g)).reason,
+    "awaiting_confirmation",
+  );
+  assert.equal(t2.writes.length, 1);
+});
+
+test("a market-specific adaptation or a malformed entry is never used as the language's translation", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  const s = shopify();
+  const now = Date.now();
+  await adapt.sync(d, shop, env, s.g, now);
+  const subject = s.id("mail_restock_subject"),
+    body = s.id("mail_restock_body");
+  s.translations = {
+    [subject]: {
+      // Only a market adaptation exists for German.
+      de: [
+        {
+          key: "value",
+          value: "Nur für Österreich",
+          outdated: false,
+          market: { id: "gid://shopify/Market/2" },
+        },
+      ],
+      // French has both: the all-markets entry is the one that counts.
+      fr: [
+        {
+          key: "value",
+          value: "Pour la Belgique",
+          outdated: false,
+          market: { id: "gid://shopify/Market/3" },
+        },
+        { key: "value", value: "De retour", outdated: false, market: null },
+      ],
+      // Wrong key, missing outdated flag, non-string value, null entry.
+      ja: [
+        null,
+        { key: "title", value: "件名", outdated: false, market: null },
+        { key: "value", value: "件名", market: null },
+        { key: "value", value: 5, outdated: false, market: null },
+      ],
+    },
+    [body]: {},
+  };
+  assert.equal(await adapt.fetchTranslations(d, shop, env, s.g, now), "done");
+  assert.deepEqual(
+    d
+      .all("select locale,subject,body from mail_translations order by locale")
+      .map((r) => ({ ...r })),
+    [{ locale: "fr", subject: "De retour", body: design.body }],
+  );
+});
+
+test("a Shopify answer of an unexpected shape never becomes a write or a success", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  for (const shopAnswer of [
+    null,
+    {},
+    { shop: null },
+    { shop: { id: 5, metafields: { nodes: [] } } },
+    { shop: { id: "gid://shopify/Product/1", metafields: { nodes: [] } } },
+  ]) {
+    let writes = 0;
+    const g = async (query) => {
+      if (query.includes("I18nAdaptWrite")) writes++;
+      return shopAnswer;
+    };
+    const result = await adapt.sync(d, shop, env, g);
+    assert.equal(result.ok, false);
+    assert.equal(writes, 0);
+    assert.equal(d.one("select count(*) n from i18n_adapt").n, 0);
+  }
+  // A mutation answer without userErrors is an unknown outcome: pending,
+  // and not sent again by the next press.
+  const s = shopify();
+  let sent = 0;
+  const g = async (query, variables) => {
+    if (!query.includes("I18nAdaptWrite")) return s.g(query, variables);
+    sent++;
+    return { metafieldsSet: null };
+  };
+  assert.equal(
+    (await adapt.sync(d, shop, env, g)).reason,
+    "awaiting_confirmation",
+  );
+  assert.equal(
+    (await adapt.sync(d, shop, env, g)).reason,
+    "awaiting_confirmation",
+  );
+  assert.equal(sent, 1);
+  assert.ok(rows(d).every((r) => r.state === "pending"));
 });
