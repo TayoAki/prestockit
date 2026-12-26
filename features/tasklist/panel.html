@@ -357,8 +357,11 @@
         (sum, state) => sum + count(states[state]),
         0,
       );
-      if (mail) add("mailReview", "soon", { n: mail });
-      if (data.reportFailed === true) add("report", "soon");
+      // The mail log and the order report are sections of the same page.
+      // "Show me" appears only when the shell has drawn them for this role.
+      if (mail) add("mailReview", "soon", { n: mail, target: "mailCenter" });
+      if (data.reportFailed === true)
+        add("report", "soon", { target: "ps-orders" });
 
       // 5. Next steps that move the store forward.
       const ending = items.filter(
@@ -428,13 +431,19 @@
             link.target = "_top";
             link.rel = "noopener";
             link.textContent = text.open;
-          } else if (task.target && document.getElementById(task.target)) {
+          } else if (
+            task.target &&
+            document.getElementById(task.target) &&
+            // A section the shell keeps hidden cannot be shown from here.
+            !document.getElementById(task.target).closest("[hidden]")
+          ) {
             const button = row.appendChild(document.createElement("button"));
             button.type = "button";
             button.textContent = text.show;
             button.onclick = () => {
               const target = document.getElementById(task.target);
               if (!target) return;
+              if (target.tagName === "DETAILS") target.open = true;
               target.scrollIntoView?.({ block: "center" });
               if (!target.matches("a,button,input,select,textarea,[tabindex]"))
                 target.tabIndex = -1;

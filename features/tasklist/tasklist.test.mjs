@@ -562,3 +562,37 @@ test("tasklist: stores nothing, so there is nothing to erase or expire", () => {
     /fetch\(|idToken|XMLHttpRequest|localStorage|cookie/,
   );
 });
+
+test("tasklist: mail and order report tasks lead to their sections when the shell shows them", (t) => {
+  const { draw, w } = page(t);
+  const data = {
+    ...healthy,
+    notifications: { states: { failed: 2 } },
+    reportFailed: true,
+  };
+  const keys = () =>
+    [...draw(data).querySelectorAll("li")].map((row) => row.dataset.task);
+  // Neither section exists for this role: the tasks are listed, no button.
+  assert.ok(keys().includes("mailReview") && keys().includes("report"));
+  assert.equal(draw(data).querySelector("button"), null);
+  const mail = w.document.body.appendChild(w.document.createElement("section"));
+  mail.id = "mailCenter";
+  mail.hidden = true;
+  const orders = w.document.body.appendChild(
+    w.document.createElement("details"),
+  );
+  orders.id = "ps-orders";
+  // A hidden section gets no button. A visible one does.
+  let section = draw(data);
+  assert.equal(section.querySelector('[data-task="mailReview"] button'), null);
+  assert.ok(section.querySelector('[data-task="report"] button'));
+  mail.hidden = false;
+  section = draw(data);
+  section.querySelector('[data-task="mailReview"] button').click();
+  assert.equal(w.document.activeElement, mail);
+  // A collapsed report is opened before focus moves to it.
+  assert.equal(orders.open, false);
+  section.querySelector('[data-task="report"] button').click();
+  assert.equal(orders.open, true);
+  assert.equal(w.document.activeElement, orders);
+});

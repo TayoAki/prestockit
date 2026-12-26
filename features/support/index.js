@@ -62,14 +62,66 @@ export function chatScript(env) {
   }
 }
 
-// A support request is about the store, not about a buyer. An address in
-// the message other than the owner's own is refused before anything is
-// stored or shown.
-function mentionsAddress(message, contact) {
-  return (
-    message.match(/[^\s<>()"',;:]+@[^\s<>()"',;:]+\.[^\s<>()"',;:]+/g) ?? []
-  ).some((found) => found.toLowerCase() !== contact.toLowerCase());
+// A support request is about the store, not about a buyer, and it never
+// needs a credential. The owner's free text is the only part of a ticket the
+// app does not write itself, so it is screened before anything is stored or
+// shown. A refusal names the kind of content, never the content.
+//   personal_data  an email address other than the owner's own, a phone
+//                  number, or an order number
+//   secret         something shaped like an access token, API key or password
+const address = /[^\s<>()"',;:]+@[^\s<>()"',;:]+\.[^\s<>()"',;:]+/g;
+const phone =
+  /(?:\+|\b00)\d[\d\s().-]{6,}\d|\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/;
+const order =
+  /#\s?\d{3,}|\b(?:orders?|commandes?|pedidos?)\s*(?:numbers?|no\.?|n[°ºo]\.?|num[eé]ro|n[uú]mero|id)?\s*[:#]?\s*\d{3,}/i;
+const credential = new RegExp(
+  [
+    // Shopify tokens, payment and mail provider keys, chat tokens, JWTs.
+    "\\bshp[a-z]{2}_[A-Za-z0-9]{8,}",
+    "\\b[srp]k_(?:live|test)_[A-Za-z0-9]{8,}",
+    "\\bre_[A-Za-z0-9_]{16,}",
+    "\\bxox[a-z]-[A-Za-z0-9-]{10,}",
+    "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{4,}",
+    "\\bBearer\\s+[A-Za-z0-9._~+/=-]{16,}",
+    // "password: ...", "api key = ...", in the three panel languages.
+    "\\b(?:pass(?:word|phrase)|mot de passe|contrase[nñ]a|api[ _-]?key|secret|token)\\s*[:=]\\s*\\S{4,}",
+  ].join("|"),
+  "i",
+);
+// Any other long unbroken run of letters and digits (a hex or base64 key).
+// A product handle is long too, but it is words joined by hyphens.
+const opaque = (message) =>
+  (message.match(/[A-Za-z0-9_-]{32,}/g) ?? []).some(
+    (run) =>
+      /[A-Za-z]/.test(run) &&
+      /\d/.test(run) &&
+      (run.match(/-/g) ?? []).length < 3,
+  );
+export function screen(message, contact) {
+  if (credential.test(message) || opaque(message)) return "secret";
+  if (
+    (message.match(address) ?? []).some(
+      (found) => found.toLowerCase() !== contact.toLowerCase(),
+    ) ||
+    phone.test(message) ||
+    order.test(message)
+  )
+    return "personal_data";
+  return null;
 }
+// Last line of defence for the whole email, whoever wrote each part: the
+// value of a configured credential must never appear in it.
+const secretName = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|_SID$/;
+export function carriesSecret(env, text) {
+  return Object.entries(env).some(
+    ([name, value]) =>
+      secretName.test(name) &&
+      typeof value === "string" &&
+      value.length >= 12 &&
+      text.includes(value),
+  );
+}
+const subjectOf = (input) => "[PreStockIt] " + input.topic + " " + input.ticket;
 
 // The whole email. The owner reads this exact text before consenting.
 export function ticketText(ctx, input) {
@@ -97,7 +149,11 @@ export function ticketText(ctx, input) {
     JSON.stringify(configuration(ctx.d, ctx.env, ctx.shop), null, 1),
   ].join("\n");
 }
-const digestOf = (text) => createHash("sha256").update(text).digest("hex");
+// The consent covers the recipient and the subject as well as the text.
+const digestOf = (to, subject, text) =>
+  createHash("sha256")
+    .update(JSON.stringify([to, subject, text]))
+    .digest("hex");
 
 function finish(ctx, ticket, result) {
   const state =
@@ -161,14 +217,19 @@ export default {
       handler(ctx) {
         const parsed = previewInput.safeParse(ctx.body);
         if (!parsed.success) return { ok: false, reason: "invalid" };
-        if (mentionsAddress(parsed.data.message, parsed.data.contact))
-          return { ok: false, reason: "personal_data" };
+        const refused = screen(parsed.data.message, parsed.data.contact);
+        if (refused) return { ok: false, reason: refused };
         const text = ticketText(ctx, parsed.data);
+        if (carriesSecret(ctx.env, text))
+          return { ok: false, reason: "secret" };
+        const address = supportAddress(ctx.env);
+        const subject = subjectOf(parsed.data);
         return {
           ok: true,
           text,
-          digest: digestOf(text),
-          address: supportAddress(ctx.env),
+          subject,
+          digest: digestOf(address, subject, text),
+          address,
         };
       },
     },
@@ -196,8 +257,8 @@ export default {
         }
         const to = supportAddress(ctx.env);
         if (!to) return { ok: false, reason: "unavailable" };
-        if (mentionsAddress(input.message, input.contact))
-          return { ok: false, reason: "personal_data" };
+        const refused = screen(input.message, input.contact);
+        if (refused) return { ok: false, reason: refused };
         if (
           ctx.d.one(
             "SELECT count(*) n FROM support_tickets WHERE shop=? AND created>?",
@@ -207,11 +268,21 @@ export default {
         )
           return { ok: false, reason: "limit" };
         const text = ticketText(ctx, input);
-        const digest = digestOf(text);
+        if (carriesSecret(ctx.env, text))
+          return { ok: false, reason: "secret" };
+        const subject = subjectOf(input);
+        const digest = digestOf(to, subject, text);
         // Consent covers the text the owner read. If the evidence moved on
         // since the preview, show the new text instead of sending it unseen.
         if (digest !== input.digest)
-          return { ok: false, reason: "changed", text, digest, address: to };
+          return {
+            ok: false,
+            reason: "changed",
+            text,
+            subject,
+            digest,
+            address: to,
+          };
         // Intent first: the row exists before the provider is called.
         ctx.d.run(
           `INSERT INTO support_tickets(shop,id,topic,state,payload,created,updated)
@@ -221,7 +292,7 @@ export default {
           input.topic,
           ctx.v.seal(ctx.shop, {
             to,
-            subject: "[PreStockIt] " + input.topic + " " + input.ticket,
+            subject,
             text,
           }),
           ctx.now,
