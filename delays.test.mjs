@@ -5,7 +5,7 @@ import { delays } from "./delays.js";
 const shop = "themelizard.myshopify.com",
   email = "qa@example.test",
   id = "gid://shopify/FulfillmentOrder/987";
-function setup() {
+function setup(link) {
   const d = database(":memory:"),
     v = vault(Buffer.alloc(32, 3)),
     sent = [];
@@ -16,14 +16,20 @@ function setup() {
     QA_INBOX: email,
     DELAY_QA_ALIAS: "alias@example.test",
   };
-  const jobs = delays(d, v, env, async (u, r) => {
-    sent.push(r);
-    return {
-      ok: !env.fail,
-      status: env.fail ? 429 : 200,
-      json: async () => ({ id: "x" }),
-    };
-  });
+  const jobs = delays(
+    d,
+    v,
+    env,
+    async (u, r) => {
+      sent.push(r);
+      return {
+        ok: !env.fail,
+        status: env.fail ? 429 : 200,
+        json: async () => ({ id: "x" }),
+      };
+    },
+    link,
+  );
   const line = (n) => ({
     remainingQuantity: 1,
     lineItem: {
@@ -191,4 +197,76 @@ test("reject a canceled recipient order on the second lookup", async () => {
   x.buyer.cancelledAt = "now";
   await x.tick();
   assert.equal(x.sent.length, 0);
+});
+
+const manage = "https://themelizard.myshopify.com/apps/stock-options/manage";
+test("delay notice carries the manage link from the cancellation feature", async () => {
+  const calls = [];
+  const x = setup(async (host, target, order) => {
+    calls.push([Object.keys(host).sort().join(), target, order]);
+    return manage;
+  });
+  await x.tick();
+  const { text } = JSON.parse(x.sent[0].body);
+  assert.ok(text.endsWith("Manage or cancel your preorder: " + manage));
+  assert.doesNotMatch(text, /Cancel items|contact the store|30 days|refund/);
+  assert.deepEqual(calls, [["d,env,v", shop, "order"]]);
+});
+test("a delay of more than 30 days past the original date offers cancel-and-refund", async () => {
+  for (const [date, late] of [
+    ["2099-01-31T12:00:00Z", false],
+    ["2099-02-01T12:00:00Z", true],
+  ]) {
+    const x = setup(async () => manage);
+    x.f.fulfillAt = date;
+    x.d.run("delete from delays");
+    x.enqueue();
+    await x.tick();
+    const { text } = JSON.parse(x.sent[0].body);
+    assert.equal(
+      /more than 30 days after the original date\. You can cancel your preorder now for a full refund to your original payment method\./.test(
+        text,
+      ),
+      late,
+    );
+    assert.ok(
+      text.endsWith(
+        (late
+          ? "Cancel for a full refund or manage your preorder: "
+          : "Manage or cancel your preorder: ") + manage,
+      ),
+    );
+  }
+  // Without a link the offer is still stated, with the earlier instructions.
+  const x = setup(async () => null);
+  x.f.fulfillAt = "2099-03-01T12:00:00Z";
+  x.d.run("delete from delays");
+  x.enqueue();
+  await x.tick();
+  const { text } = JSON.parse(x.sent[0].body);
+  assert.match(text, /full refund to your original payment method/);
+  assert.match(text, /contact the store with your order number/);
+  assert.doesNotMatch(text, /https:/);
+});
+test("without the cancellation feature the notice keeps the earlier guidance", async () => {
+  // The default resolver: the cancellation module is absent or switched off.
+  const x = setup();
+  await x.tick();
+  const { text } = JSON.parse(x.sent[0].body);
+  assert.match(text, /select Cancel items if available/);
+  assert.doesNotMatch(text, /https:|30 days/);
+});
+test("a retried notice must carry the same link", async () => {
+  let url = manage;
+  const x = setup(async () => url);
+  x.env.fail = true;
+  await x.tick();
+  assert.equal(x.sent.length, 1);
+  url = manage + "?changed=1";
+  x.env.fail = false;
+  x.d.run("update delays set retry=0");
+  await x.tick();
+  // A different payload is never submitted under the recorded key.
+  assert.equal(x.sent.length, 1);
+  assert.equal(x.row().state, "uncertain");
 });

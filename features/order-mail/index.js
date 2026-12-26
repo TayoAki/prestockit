@@ -1,0 +1,315 @@
+// Preorder confirmation email (parity row 39, email part; requirement 5.4.9).
+//
+// orders/paid is recorded durably and nothing else happens in the webhook.
+// The worker then reads the order from Shopify, and when a line is on one of
+// this shop's preorder selling plans it sends the buyer one confirmation with
+// the items, the expected ship date, what was charged and the
+// "Manage or cancel your preorder" link from the cancellation feature.
+//
+// Privacy: a queued row holds the order ID and the composed message sealed
+// with the vault, only until the message is resolved (at most about a day).
+// Afterwards a row holds keyed digests and a state, and is deleted after 30
+// days. No address, name or order number is logged.
+import { createHmac } from "node:crypto";
+import { z } from "zod";
+import { retryWindow } from "../../mail.js";
+import { confirmation, localeOf } from "./copy.js";
+import { manageLink } from "./manage.js";
+
+const retention = 30 * 86400000;
+const lease = 600000;
+const attempts = 6;
+const orderGid = /^gid:\/\/shopify\/Order\/[1-9]\d{0,22}$/;
+const numericId = z.union([
+  z.int().positive(),
+  z.string().regex(/^[1-9]\d{0,22}$/),
+]);
+// Only the fields this feature uses. Everything else in the order payload,
+// including the buyer's address, is ignored and never stored.
+const paid = z.object({
+  admin_graphql_api_id: z.string().regex(orderGid),
+  customer: z.object({ id: numericId.optional() }).nullish(),
+});
+
+// https://shopify.dev/docs/api/admin-graphql/latest/objects/Order
+// https://shopify.dev/docs/api/admin-graphql/latest/objects/LineItem
+export const orderQuery = `query OrderMailOrder($id:ID!,$after:String){
+ shop{name}
+ order(id:$id){
+   id name email test cancelledAt customerLocale
+   totalReceivedSet{presentmentMoney{amount currencyCode}}
+   totalOutstandingSet{presentmentMoney{amount currencyCode}}
+   lineItems(first:50,after:$after){
+     nodes{name currentQuantity sellingPlan{name sellingPlanId}
+       discountedTotalSet{presentmentMoney{amount currencyCode}}}
+     pageInfo{hasNextPage endCursor}
+   }
+ }
+}`;
+
+export function digest(env, kind, shop, value) {
+  if (!env.DATA_KEY) throw Error("Missing data key");
+  return createHmac("sha256", env.DATA_KEY)
+    .update(JSON.stringify(["order-mail-v1", kind, shop, String(value)]))
+    .digest("hex");
+}
+
+function close(ctx, key, state) {
+  ctx.d.run(
+    `UPDATE order_mail_jobs SET state=?,order_ref=NULL,message=NULL,updated=?
+     WHERE shop=? AND key=? AND state='pending'`,
+    state,
+    Date.now(),
+    ctx.shop,
+    key,
+  );
+}
+
+// Read the order and compose the message once. Returns a closing state, or
+// the message to send. Read-only towards Shopify, so it may run again after
+// an interrupted pass.
+async function prepare(ctx, row) {
+  const { d, v, env, shop } = ctx;
+  v.audit(shop, "order_confirmation");
+  const id = v.open(shop, row.order_ref);
+  const lines = [];
+  let after = null,
+    order,
+    store,
+    others = false;
+  do {
+    const data = await ctx.g(orderQuery, { id, after });
+    order = data?.order;
+    store = data?.shop?.name;
+    // A just-paid order can be briefly unreadable. Look again before giving up.
+    if (!order?.id && ctx.now - row.created < 300000)
+      throw Error("Order not readable yet");
+    if (!order?.id || order.cancelledAt) return "inactive";
+    // Outside production only test orders may produce mail.
+    if (env.NODE_ENV !== "production" && !order.test) return "blocked";
+    for (const line of order.lineItems.nodes) {
+      if (!(line.currentQuantity > 0)) continue;
+      const plan = /^gid:\/\/shopify\/SellingPlan\/(\d+)$/.exec(
+        line.sellingPlan?.sellingPlanId,
+      )?.[1];
+      if (
+        !plan ||
+        !d.one("SELECT 1 FROM plans WHERE shop=? AND plan=?", shop, plan)
+      ) {
+        others = true;
+        continue;
+      }
+      lines.push({
+        title: line.name,
+        count: line.currentQuantity,
+        ships:
+          /^Preorder · ships (\d{4}-\d{2}-\d{2})$/.exec(
+            line.sellingPlan.name,
+          )?.[1] ?? null,
+        total: line.discountedTotalSet?.presentmentMoney ?? null,
+      });
+    }
+    after = order.lineItems.pageInfo?.hasNextPage
+      ? order.lineItems.pageInfo.endCursor
+      : null;
+  } while (after);
+  if (!lines.length) return "unaffected";
+  if (!z.email().max(254).safeParse(order.email).success) return "no_contact";
+  const manage = await manageLink({ d, v, env }, shop, id);
+  const message = {
+    to: order.email,
+    ...confirmation(localeOf(order.customerLocale), {
+      store: store || shop.split(".")[0],
+      order: order.name,
+      lines,
+      others,
+      charged: order.totalReceivedSet?.presentmentMoney ?? null,
+      outstanding: order.totalOutstandingSet?.presentmentMoney ?? null,
+      manage,
+    }),
+  };
+  // Stored before the first request, so that a retry carries the identical
+  // payload even if the order or the link changes in between.
+  d.run(
+    "UPDATE order_mail_jobs SET message=?,updated=? WHERE shop=? AND key=? AND state='pending'",
+    v.seal(shop, message),
+    Date.now(),
+    shop,
+    row.key,
+  );
+  return message;
+}
+
+async function deliver(ctx, row) {
+  const { d, v, shop } = ctx;
+  if (ctx.now - row.created >= retryWindow)
+    // Too late for a confirmation. If a request ever left, its outcome is
+    // unknown for good and it is never sent under a new key.
+    return d.one(
+      "SELECT 1 FROM feature_mail WHERE shop=? AND feature=? AND key=?",
+      shop,
+      ctx.feature,
+      row.key,
+    )
+      ? "uncertain"
+      : "expired";
+  const message = row.message
+    ? v.open(shop, row.message)
+    : await prepare(ctx, row);
+  if (typeof message === "string") return message;
+  const result = await ctx.mail.send(shop, { key: row.key, ...message });
+  return (
+    {
+      accepted: "sent",
+      failed: "failed",
+      changed: "failed",
+      blocked: "blocked",
+    }[result] ?? "pending"
+  );
+}
+
+export default {
+  name: "order-mail",
+  flag: "FEATURE_ORDER_MAIL",
+
+  migrate(db) {
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS order_mail_jobs(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      key TEXT NOT NULL,
+      order_tag TEXT NOT NULL,customer_tag TEXT,
+      order_ref TEXT,message TEXT,
+      state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN
+        ('pending','sent','uncertain','failed','blocked','inactive','unaffected','no_contact','expired','erased')),
+      attempt INTEGER NOT NULL DEFAULT 0,retry INTEGER NOT NULL DEFAULT 0,
+      created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,key));
+    CREATE INDEX IF NOT EXISTS order_mail_due ON order_mail_jobs(shop,retry) WHERE state='pending';
+    CREATE INDEX IF NOT EXISTS order_mail_age ON order_mail_jobs(shop,created);
+    CREATE INDEX IF NOT EXISTS order_mail_order ON order_mail_jobs(shop,order_tag);
+    `);
+  },
+
+  webhooks: {
+    // One row per order, however often Shopify delivers the event. The
+    // handler only records. The worker decides whether the order is a
+    // preorder, because the webhook payload does not carry selling plans.
+    "orders/paid"(ctx, payload) {
+      const parsed = paid.safeParse(payload);
+      // A malformed event never becomes valid. Do not ask for a redelivery.
+      if (!parsed.success) return;
+      const { d, v, env, shop } = ctx;
+      const id = parsed.data.admin_graphql_api_id;
+      const customer = parsed.data.customer?.id;
+      const tag = digest(env, "order", shop, id);
+      d.run(
+        `INSERT OR IGNORE INTO order_mail_jobs(shop,key,order_tag,customer_tag,order_ref,created,updated)
+         SELECT shop,?,?,?,?,?,? FROM stores WHERE shop=?`,
+        tag,
+        tag,
+        customer === undefined ? null : digest(env, "customer", shop, customer),
+        v.seal(shop, id),
+        ctx.now,
+        ctx.now,
+        shop,
+      );
+    },
+  },
+
+  async tick(ctx) {
+    const { d, shop } = ctx;
+    const now = Date.now();
+    for (const row of d.all(
+      "SELECT * FROM order_mail_jobs WHERE shop=? AND state='pending' AND retry<=? ORDER BY created LIMIT 5",
+      shop,
+      now,
+    )) {
+      // Lease the row so that an interrupted pass does not spin on it.
+      if (
+        !d.run(
+          "UPDATE order_mail_jobs SET retry=? WHERE shop=? AND key=? AND attempt=? AND state='pending'",
+          now + lease,
+          shop,
+          row.key,
+          row.attempt,
+        ).changes
+      )
+        continue;
+      let state;
+      try {
+        state = await deliver(ctx, row);
+      } catch {
+        state = "pending";
+      }
+      if (state === "pending" && row.attempt + 1 >= attempts) {
+        // Out of attempts. A request that may have left stays unknown.
+        state = d.one(
+          "SELECT 1 FROM feature_mail WHERE shop=? AND feature=? AND key=? AND state NOT IN ('accepted','failed')",
+          shop,
+          ctx.feature,
+          row.key,
+        )
+          ? "uncertain"
+          : "failed";
+      }
+      if (state === "pending")
+        d.run(
+          "UPDATE order_mail_jobs SET attempt=attempt+1,retry=?,updated=? WHERE shop=? AND key=? AND state='pending'",
+          Date.now() + 60000 * 2 ** row.attempt,
+          Date.now(),
+          shop,
+          row.key,
+        );
+      else close(ctx, row.key, state);
+      if (["failed", "uncertain", "expired"].includes(state))
+        console.error("Order confirmation", state);
+    }
+  },
+
+  erase: {
+    // customers/redact. The row keeps only keyed digests, so that a late
+    // redelivery of the paid event cannot queue the order again.
+    customer(ctx, payload) {
+      const id = numericId.safeParse(payload?.customer?.id);
+      if (!id.success) return;
+      ctx.d.run(
+        `UPDATE order_mail_jobs SET state='erased',order_ref=NULL,message=NULL,updated=?
+         WHERE shop=? AND customer_tag=?`,
+        Date.now(),
+        ctx.shop,
+        digest(ctx.env, "customer", ctx.shop, id.data),
+      );
+    },
+    order(ctx, orderId) {
+      ctx.d.run(
+        `UPDATE order_mail_jobs SET state='erased',order_ref=NULL,message=NULL,updated=?
+         WHERE shop=? AND order_tag=?`,
+        Date.now(),
+        ctx.shop,
+        digest(ctx.env, "order", ctx.shop, "gid://shopify/Order/" + orderId),
+      );
+    },
+  },
+
+  // Retention. A row older than 30 days is deleted whatever its state. Sealed
+  // content left on a row that can no longer be sent is cleared first.
+  expire(ctx) {
+    const { d, shop, now } = ctx;
+    d.run(
+      `UPDATE order_mail_jobs SET state='expired',order_ref=NULL,message=NULL,updated=?
+       WHERE shop=? AND state='pending' AND created<=?`,
+      now,
+      shop,
+      now - 2 * retryWindow,
+    );
+    return (
+      d.run(
+        `DELETE FROM order_mail_jobs WHERE shop=? AND rowid IN (
+          SELECT rowid FROM order_mail_jobs WHERE shop=? AND created<=? LIMIT 500)`,
+        shop,
+        shop,
+        now - retention,
+      ).changes === 500
+    );
+  },
+};

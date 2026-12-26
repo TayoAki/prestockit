@@ -858,7 +858,8 @@ function preview(d, shop, kind, env) {
       ? "Example · Medium is available again. Stock may change.\nhttps://example.test/products/sample?variant=101\n\nThis is your one-time stock alert. Remove your details at https://example.test/withdraw"
       : "Your preorder from " +
         shop +
-        " has been delayed.\nNew expected ship date: 2099-01-08 (UTC).\n\n1 × Example · Medium (originally 2099-01-01)\n\nFor cancellation options before shipping, open your order confirmation and select Cancel items if available, or contact the store with your order number.";
+        " has been delayed.\nNew expected ship date: 2099-01-08 (UTC).\n\n1 × Example · Medium (originally 2099-01-01)\n\n" +
+        cancellationCopy("en", { manage: sampleData("delay").manage }).text;
   const design = env.MAIL_TEMPLATES === "1" ? published(d, shop, kind) : null;
   let html;
   if (design)
@@ -1097,6 +1098,9 @@ const labels = {
     delay: "Your preorder has been delayed.",
     ship: "New expected ship date",
     original: "originally",
+    manage: "Manage or cancel your preorder",
+    late: "Your new ship date is more than 30 days after the original date. You can cancel your preorder now for a full refund to your original payment method.",
+    lateManage: "Cancel for a full refund or manage your preorder",
     help: "For cancellation options before shipping, open your order confirmation and select Cancel items if available, or contact the store with your order number.",
     restockSubject: "Back in stock",
     delaySubject: "Updated preorder shipping date",
@@ -1109,6 +1113,10 @@ const labels = {
     delay: "Tu pedido anticipado se ha retrasado.",
     ship: "Nueva fecha prevista de envío",
     original: "fecha inicial",
+    manage: "Gestiona o cancela tu pedido anticipado",
+    late: "La nueva fecha de envío es más de 30 días posterior a la fecha inicial. Puedes cancelar tu pedido anticipado ahora y recibir el reembolso completo en tu método de pago original.",
+    lateManage:
+      "Cancela con reembolso completo o gestiona tu pedido anticipado",
     help: "Para solicitar la cancelación antes del envío, abre la confirmación del pedido y selecciona Cancelar artículos si está disponible, o contacta con la tienda indicando el número de pedido.",
     restockSubject: "De nuevo disponible",
     delaySubject: "Cambio de fecha de envío del pedido anticipado",
@@ -1121,11 +1129,34 @@ const labels = {
     delay: "Votre précommande a été retardée.",
     ship: "Nouvelle date d’expédition prévue",
     original: "date initiale",
+    manage: "Gérer ou annuler votre précommande",
+    late: "La nouvelle date d’expédition dépasse de plus de 30 jours la date initiale. Vous pouvez annuler votre précommande dès maintenant et être remboursé intégralement sur votre moyen de paiement d’origine.",
+    lateManage:
+      "Annuler avec remboursement intégral ou gérer votre précommande",
     help: "Pour demander une annulation avant l’expédition, ouvrez la confirmation de commande et sélectionnez Annuler des articles si cette option est disponible, ou contactez la boutique avec votre numéro de commande.",
     restockSubject: "De nouveau en stock",
     delaySubject: "Nouvelle date d’expédition de la précommande",
   },
 };
+// The cancellation block of a delay notice. With a manage link from the
+// cancellation feature the buyer gets that link. Without one (feature absent
+// or off) the earlier instruction remains. A delay of more than 30 days past
+// the original date always states the cancel-and-refund offer first.
+export function cancellationCopy(locale, { manage, late } = {}) {
+  const l = labels[locale] ?? labels.en;
+  if (manage !== undefined && !/^https:\/\/[^\s<>"']{1,2000}$/.test(manage))
+    throw Error("Unsupported transactional URL");
+  const offer = late ? l.late : "";
+  const label = manage ? (late ? l.lateManage : l.manage) : l.help;
+  return {
+    offer,
+    label,
+    text: [offer, manage ? label + ": " + manage : label]
+      .filter(Boolean)
+      .join("\n"),
+    inert: [offer, label].filter(Boolean).join("\n"),
+  };
+}
 const blocksFor = {
   restock: ["[stock]", "[variant]", "[withdrawal]"],
   delay: ["[delay]", "[date]", "[items]", "[cancellation]"],
@@ -1229,6 +1260,9 @@ function compose(design, kind, locale, context, inert = false) {
       timeZone: "UTC",
     }).format(new Date(iso + "T12:00:00Z"));
   const { brand, logo, accent } = design;
+  const cancellation =
+    kind === "delay" &&
+    cancellationCopy(locale, { manage: context.manage, late: context.late });
   const values =
     kind === "restock"
       ? {
@@ -1254,7 +1288,7 @@ function compose(design, kind, locale, context, inert = false) {
                 ")",
             )
             .join("\n"),
-          "[cancellation]": l.help,
+          "[cancellation]": cancellation[inert ? "inert" : "text"],
         };
   const lines = design.body
     .split("\n")
@@ -1295,7 +1329,19 @@ function compose(design, kind, locale, context, inert = false) {
         '">' +
         htmlSafe(line === "[variant]" ? l.product : l.one) +
         "</a></p>";
-    } else
+    } else if (!inert && line === "[cancellation]" && context.manage)
+      html +=
+        (cancellation.offer
+          ? "<p>" + htmlSafe(cancellation.offer) + "</p>"
+          : "") +
+        '<p><a style="color:' +
+        accent +
+        '" href="' +
+        htmlSafe(context.manage) +
+        '">' +
+        htmlSafe(cancellation.label) +
+        "</a></p>";
+    else
       html += "<p>" + htmlSafe(token(line)).replaceAll("\n", "<br>") + "</p>";
   }
   return {
@@ -1350,6 +1396,7 @@ function sampleData(kind) {
     : {
         when: "2099-01-08",
         order: "QA-TEST",
+        manage: "https://example.test/manage",
         lines: [
           { count: 1, title: "Example · Medium", original: "2099-01-01" },
         ],
