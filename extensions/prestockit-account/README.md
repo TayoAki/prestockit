@@ -46,13 +46,16 @@ refund:{amount,currencyCode}, manageUrl}`. `cancel` answers
    `network_access = true`. Shopify only honours it after the app is approved:
    Partner Dashboard, the app, **API access**, "Allow network access in
    checkout and account UI extensions", then request access. Without approval
-   the extension cannot call the server and shows nothing.
+   the request is blocked, which the block sees as a network failure on its
+   first read, and it shows nothing.
 3. **Deploy.** `shopify app deploy` (or `shopify app dev`) adds a `uid` line to
    `shopify.extension.toml`. Commit it.
 4. **Switch the server feature on.** The block is useless until the
    cancellation feature flag is set to `1` on the server. While the flag is
    off the server answers 404 and the block stays hidden, so the extension can
-   ship first.
+   ship first. In a browser that 404 carries no CORS headers, so the preflight
+   fails and the block sees a network failure, not a 404; both are hidden on
+   the first read.
 5. **Place the block.** A block target is not shown until someone adds it. In
    Shopify admin: Settings, Checkout, Customize, open the **Order status**
    page, add the "PreStockIt manage preorder" app block and save. Merchant
@@ -97,9 +100,15 @@ extension depends on them:
   cancellation" and the only action is reading the status again.
 - `pending` keeps its message until the server stops reporting the order as
   eligible.
-- If loading fails, an error with "Try again" appears only when a line on the
-  order has a selling plan. Otherwise the block stays hidden rather than put an
-  error on orders that have no preorder.
+- If the first `status` read fails for any reason (network error, blocked
+  request, failed CORS preflight, timeout, 5xx, unreadable body) the block
+  stays hidden. A selling-plan line on the order does not change that: it may
+  belong to another app, and a server with the feature off looks the same from
+  the browser as a network error. The cost is that a buyer whose first read
+  hits a real outage sees no block until the page is reloaded.
+- An error with "Try again" appears only when a later read fails after the
+  preorder was already on screen. A failed re-read from the "Sign in" prompt
+  keeps the prompt.
 - Privacy: the request body is the order id only. The session token goes in
   the `Authorization` header, is requested fresh for every call and is never
   stored or logged. The extension reads no buyer identity, address or email

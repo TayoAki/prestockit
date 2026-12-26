@@ -213,8 +213,9 @@ export function createClient({ appUrl, fetch, getToken, timeoutMs = 15000 }) {
 
 /**
  * True when a line on the page was bought with a selling plan. Only a hint:
- * it decides whether a failure is worth showing, never whether to ask the
- * server, because the server alone knows which lines are PreStockIt preorders.
+ * it decides whether a signed-out buyer is asked to sign in, never whether to
+ * ask the server, because the server alone knows which lines are PreStockIt
+ * preorders.
  * @param {unknown} lines
  */
 export function hasPlanLine(lines) {
@@ -308,11 +309,19 @@ export function createManager({
       });
     if (["unconfigured", "bad_order", "unavailable"].includes(result.error))
       return set({ view: "hidden", busy: false });
-    // Lost answers after a cancel keep their own message; otherwise show an
-    // error only when the order looks like it has a preorder on it.
-    if (was === "unconfirmed" || was === "pending")
+    // "network" or "failed" from here on. Lost answers after a cancel keep
+    // their own message, and a failed re-read from the sign-in prompt keeps
+    // the prompt.
+    if (was === "unconfirmed" || was === "pending" || was === "signin")
       return set({ view: was, busy: false });
-    set({ view: hint() || state.status ? "error" : "hidden", busy: false });
+    // Otherwise an error is shown only once this order's preorder has been on
+    // screen. A first read that fails stays hidden, whatever the order looks
+    // like: a browser reports a cross-origin answer without CORS headers (the
+    // server's plain 404 while the feature flag is off or not deployed) and a
+    // request blocked because network access is not approved as the same
+    // TypeError as a dropped connection, and a selling-plan line may belong
+    // to another app. None of those may put a critical banner on the page.
+    set({ view: state.status ? "error" : "hidden", busy: false });
   }
 
   return {

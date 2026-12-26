@@ -526,23 +526,62 @@ test("a session that expires at confirm time cancels nothing", async () => {
   assert.equal(m.state().view, "signin");
 });
 
-test("load failures show a retry only when the order has a plan line", async () => {
-  const quiet = manager(fakeFetch([500, {}]));
-  await quiet.m.load();
-  assert.equal(quiet.m.state().view, "hidden");
-
-  const loud = manager(
-    fakeFetch([500, {}], new TypeError("x"), [200, STATUS]),
-    {
+test("a first read that fails stays hidden even when the order has a plan line", async () => {
+  // What a browser reports when the preflight meets a 404 without CORS
+  // headers (flag off, backend not deployed) or network access is not
+  // approved: fetch rejects with a TypeError, no status is readable.
+  for (const answer of [
+    new TypeError("Failed to fetch"),
+    [500, {}],
+    [200, "<html>not json</html>"],
+  ]) {
+    const { m, seen } = manager(fakeFetch(answer), {
       hint: () => true,
-    },
+      preAuthenticated: () => true,
+    });
+    await m.load();
+    assert.equal(m.state().view, "hidden");
+    assert.equal(m.state().busy, false);
+    assert.ok(!seen.includes("error"));
+    assert.ok(!seen.includes("signin"));
+  }
+});
+
+test("a failed re-read shows a retry once the preorder was on screen", async () => {
+  const net = fakeFetch(
+    [200, STATUS],
+    new TypeError("Failed to fetch"),
+    [500, {}],
+    [200, STATUS],
   );
-  await loud.m.load();
-  assert.equal(loud.m.state().view, "error");
-  await loud.m.refresh();
-  assert.equal(loud.m.state().view, "error");
-  await loud.m.refresh();
-  assert.equal(loud.m.state().view, "ready");
+  const { m } = manager(net); // no plan-line hint needed
+  await m.load();
+  assert.equal(m.state().view, "ready");
+  await m.refresh();
+  assert.equal(m.state().view, "error");
+  assert.equal(m.state().status.lines.length, 1);
+  await m.refresh();
+  assert.equal(m.state().view, "error");
+  await m.refresh();
+  assert.equal(m.state().view, "ready");
+});
+
+test("a failed re-read from the sign-in prompt keeps the prompt", async () => {
+  const net = fakeFetch([401, {}], new TypeError("Failed to fetch"), [
+    200,
+    STATUS,
+  ]);
+  const { m } = manager(net, {
+    hint: () => true,
+    preAuthenticated: () => true,
+  });
+  await m.load();
+  assert.equal(m.state().view, "signin");
+  await m.refresh();
+  assert.equal(m.state().view, "signin");
+  assert.equal(m.state().busy, false);
+  await m.refresh();
+  assert.equal(m.state().view, "ready");
 });
 
 test("locales: en, fr and es have the same keys and placeholders", () => {
