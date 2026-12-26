@@ -26,7 +26,7 @@ const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
 );
 const signed = "?shop=" + shop + "&signature=good";
 
-function fixture(t, { flag = "1", settings, owner = true } = {}) {
+function fixture(t, { flag = "1", settings, owner = true, extra = {} } = {}) {
   for (const level of ["error", "info", "warn"])
     t.mock.method(console, level, () => {});
   const key = randomBytes(32);
@@ -40,6 +40,7 @@ function fixture(t, { flag = "1", settings, owner = true } = {}) {
     MAIL_FROM: "alerts@example.test",
     QA_INBOX: buyer,
     ...(flag ? { FEATURE_SIGNUP: flag } : {}),
+    ...extra,
   };
   const state = { owner };
   const api = {
@@ -1193,4 +1194,36 @@ test("marketing consent is never assumed: only a literal true on an enabled box 
       .n,
     0,
   );
+});
+
+test("the signup route stops at the plan limit like the built-in route", async (t) => {
+  const meter = await import("../plans/meter.js");
+  const f = fixture(t, { extra: { FEATURE_PLANS: "1" } });
+  await f.save().expect(200);
+  // Without the plans tables nothing is paused.
+  await f.signup({ id: "102" }).expect(202);
+  meter.migrate({
+    exec: (sql) => {
+      for (const statement of sql.split(";"))
+        if (statement.trim()) f.d.run(statement);
+    },
+    prepare: (sql) => ({ all: () => f.d.all(sql), get: () => f.d.one(sql) }),
+  });
+  meter.saveSnapshot(
+    f.d,
+    shop,
+    { allowed: true, tier: "free", limits: { orders: 0, alerts: 0 } },
+    Date.now(),
+  );
+  assert.equal(
+    meter.planGate(f.d, f.env, shop, "alerts").reason,
+    "limit",
+    "the fixture reached the plan limit",
+  );
+  // (The built-in route applies the same gate when the plans feature is
+  // loaded: see withinPlan in server.js.)
+  await f.signup({}).expect(409);
+  assert.equal(f.count("alerts"), 1);
+  // A request that already exists is not touched.
+  assert.equal(f.d.one("select id from alerts").id, "102");
 });

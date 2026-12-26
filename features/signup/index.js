@@ -8,6 +8,7 @@ import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
 import { withdrawalStyle } from "../../alert-link.js";
 import { waitlistEnabled } from "../../mail.js";
+import { planGate } from "../plans/meter.js";
 import {
   confirmLifetime,
   confirmLink,
@@ -90,6 +91,16 @@ const subscribeInput = z.strictObject({
 export const findCustomer = `query SignupCustomer($identifier:CustomerIdentifierInput!){customerByIdentifier(identifier:$identifier){id defaultEmailAddress{marketingState marketingUpdatedAt}}}`;
 export const createCustomer = `mutation SignupCustomerCreate($input:CustomerInput!){customerCreate(input:$input){customer{id} userErrors{field message}}}`;
 export const updateConsent = `mutation SignupConsentUpdate($input:CustomerEmailMarketingConsentUpdateInput!){customerEmailMarketingConsentUpdate(input:$input){customer{id} userErrors{field message}}}`;
+
+// The plan gate of the built-in signup route. It never blocks on missing
+// evidence, and a build without the plans tables allows everything.
+function withinPlan(d, env, shop) {
+  try {
+    return planGate(d, env, shop, "alerts").allowed;
+  } catch {
+    return true;
+  }
+}
 
 function mailReady(env, shop) {
   return Boolean(
@@ -428,6 +439,9 @@ export default {
       )
         return res.sendStatus(403);
       if (!waitlistEnabled(d, shop, body.id)) return res.sendStatus(409);
+      // At a plan limit (FEATURE_PLANS) no NEW signup is accepted, exactly
+      // as on the built-in route. This route must not be a way around it.
+      if (!withinPlan(d, env, shop)) return res.sendStatus(409);
       const result = alerts.subscribePublic(
         shop,
         body.id,

@@ -1069,3 +1069,18 @@ test("provider refusals are told apart as documented: a taken name, a bad key", 
     assert.equal(f.d.one("select count(*) n from sender_domains").n, 0);
   }
 });
+
+test("the owner is shown a recommended DMARC record that nothing depends on", async () => {
+  const f = fixture();
+  const saved = (await f.admin(settings).expect(200)).body;
+  assert.deepEqual(saved.sender.dmarc, {
+    type: "TXT",
+    host: "_dmarc.mail.shop.example",
+    value: "v=DMARC1; p=none;",
+  });
+  const none = fixture();
+  const reply = (
+    await none.admin({ ...settings, domain: "", local: "" }).expect(200)
+  ).body;
+  assert.equal(reply.sender.dmarc, null);
+});

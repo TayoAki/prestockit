@@ -16,6 +16,7 @@ import {
 import { privateAlertLink } from "../../alert-link.js";
 import { catalogLevels } from "../../inventory.js";
 import { retryWindow } from "../../mail.js";
+import { planGate } from "../plans/meter.js";
 import { confirmationNeeded, signupPolicy } from "../signup/core.js";
 import {
   checkText,
@@ -1002,6 +1003,15 @@ export function join(ctx, shop, body, now = Date.now()) {
     // Options on sale today are not a "return". Only the others can trigger.
     seen = options.filter((option) => option.stock >= 1).map(({ id }) => id);
   }
+  // At a plan limit (FEATURE_PLANS) no NEW alert signup is accepted, as on
+  // the built-in route. A build without the plans tables allows everything.
+  let allowed = true;
+  try {
+    allowed = planGate(d, env, shop, "alerts", now).allowed;
+  } catch {
+    allowed = true;
+  }
+  if (!allowed) return { status: 409, body: { error: "unavailable" } };
   // A shop-wide limit treats every address alike.
   if (
     d.one(

@@ -515,6 +515,16 @@ export function createSender(options = {}) {
             found: Boolean(row.owned),
           }
         : null,
+      // Advice only (Resend recommends DMARC; it is not part of its
+      // verification): a monitoring policy the merchant can tighten later.
+      // Nothing checks or depends on it.
+      dmarc: row?.domain
+        ? {
+            type: "TXT",
+            host: "_dmarc." + row.domain,
+            value: "v=DMARC1; p=none;",
+          }
+        : null,
       checked: row?.checked || null,
     };
   }
