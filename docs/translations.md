@@ -205,7 +205,52 @@ width and no `nowrap`, and wraps long words, which the tests also assert.
 - the email design editor accepts those three languages only, and a buyer's
   language is remembered only if it is one of them;
 - the Translate & Adapt action and panel are absent, and stored merchant
-  translations are not used.
+  translations are not used;
+- no buyer language is read from an order, a customer or the shop, the
+  built-in emails are English, and the feature mailers answer in English,
+  French or Spanish only.
+
+## The language of a buyer notification
+
+With `FEATURE_I18N=1` every notification the app sends to a buyer is
+written in one language, chosen in this order
+(`features/i18n/buyer.js`):
+
+1. the language recorded with the signup or the consent (`mail_languages`
+   for a restock alert and its reminders, the waitlist row, the held signup
+   request, the text-message signup);
+2. the order's `customerLocale`;
+3. the customer's `locale`, read only when the first two gave nothing;
+4. the shop's primary language (`shopLocales`, read hourly);
+5. English.
+
+A language the app has no wording for (Greek, for example) is skipped and
+the next source decides. A regional tag falls back by language family
+first: `de-AT` is German, `pt` and `pt-AO` are Brazilian Portuguese,
+`pt-PT` is European Portuguese, `zh-HK` and `zh-Hant` are Traditional
+Chinese, `no` and `nn` are Bokmål (`resolveLocale` in `t.js`).
+
+| Notification                                    | Sources used    | Wording                                                                                                                               |
+| ----------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Restock alert                                   | 1, 4, 5         | The merchant's design in that language, else its Translate & Adapt translation, else the default design. Without a design: `strings/` |
+| Reminder, any-variant, launch, waitlist confirm | 1, 4, 5         | `notify/` (`triggers.*`)                                                                                                              |
+| Signup confirmation and the rejoin line         | 1, then English | `notify/` (`signup.*`)                                                                                                                |
+| Delay notice                                    | 2, 3, 4, 5      | As for the restock alert                                                                                                              |
+| Order confirmation                              | 2, 3, 4, 5      | `notify/` (`order.*`). A merchant HTML template applies only in English, French and Spanish                                           |
+| Balance reminder                                | 2, 3, 4, 5      | `notify/` (`deposit.*`)                                                                                                               |
+| Text messages (restock, order confirmation)     | as above        | English, French and Spanish only: other languages go on to the next source                                                            |
+| Cancellation confirmation                       | Shopify         | Sent by Shopify (`notifyCustomer`) from the shop's own notification templates, in the customer's language                             |
+
+What is stored: a language code, nothing else. `mail_languages` (per
+alert, deleted with the alert), `i18n_shop_language` (per shop), and
+`i18n_notice_language`: the code chosen for one delay notice or balance
+reminder under a keyed hash of that notification's own record key, so that
+a retry sends the identical message. It holds no order, address or name,
+is deleted after 30 days and with the shop.
+
+The tables in `features/i18n/notify/` are machine translated and unreviewed
+in all 21 languages. English, French and Spanish stay in each feature's own
+file.
 
 The database accepts all 24 language codes for `mail_designs` either way.
 An existing database is widened once at startup by `widenDesignLocales` in
@@ -297,15 +342,22 @@ about 8.6 kB. The tests enforce all four limits.
 
 ### Limits
 
-- Delay emails do not yet know the buyer's language (`delays.js` does not
-  pass one to `applyMailDesign`), so they use the fallback design. Their
-  wording is therefore not published to Translate & Adapt and the panel
-  says that delay emails are not translated yet. To enable it: have
-  `delays.js` pass the buyer's language, accept it in `applyMailDesign`,
-  and add `"delay"` to `kinds` in `adapt.js`.
+- Delay emails use the language of the order (`features/i18n/buyer.js`),
+  and their wording is published to Translate & Adapt with the restock
+  wording. A design that exists neither in the buyer's language nor as a
+  translation is sent in the shop's default design language, as for restock
+  mail.
 - The built-in email text used when email designs are off
-  (`MAIL_TEMPLATES` not `1`) is English only. It lives in `alerts.js` and
-  `delays.js`.
+  (`MAIL_TEMPLATES` not `1`) or no design is published is written in the
+  buyer's language with `FEATURE_I18N=1` (`builtIn` in `mail.js`), plain
+  text only. With the flag off it is English only. English buyers always
+  get the original English text from `alerts.js` and `delays.js`.
+- The feature mailers (reminders, waitlist and launch mails, signup
+  confirmation, order confirmation, balance reminders) keep their own
+  English, French and Spanish tables. The other 21 languages are in
+  `features/i18n/notify/` and apply only with `FEATURE_I18N=1`. Text
+  messages, the POS preorder link mail and merchant mail (digests,
+  cancellation notice) are not widened.
 - The design editor's language picker (`mail-admin.html`) offers all 24
   languages when `FEATURE_I18N=1` (it reads `features.i18n.locales`), and
   three with the flag off.
@@ -335,7 +387,9 @@ about 8.6 kB. The tests enforce all four limits.
   owner (a metafield definition with storefront access, or an app-owned
   metaobject with translatable fields). Row 99 stays unproven until this
   check passes.
-- Set `FEATURE_I18N=1` after that check.
+- Work through part E of `docs/verification/i18n.md` (the language reads
+  from an order, a customer and the shop) on the test store.
+- Set `FEATURE_I18N=1` after those checks.
 - Commission native review, top markets first, and update the table above.
 - Work through `docs/verification/i18n.md`: the store checks, the shared
   edits this feature could not make itself, and the per-language review.
