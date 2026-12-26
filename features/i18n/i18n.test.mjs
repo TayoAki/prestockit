@@ -143,8 +143,31 @@ const context = (code) => ({
 // ---------------------------------------------------------------- strings
 
 test("the theme extension ships all 24 languages, key for key identical to English", () => {
-  const files = readdirSync(localeDir).sort();
+  // Theme editor (schema) strings live in *.schema.json beside the buyer
+  // strings. Shopify falls back to the default schema file for a language
+  // that has none, so they are checked separately: any schema file that
+  // ships must match the English one key for key.
+  const all = readdirSync(localeDir).sort();
+  const schemas = all.filter((f) => f.endsWith(".schema.json"));
+  const files = all.filter((f) => !f.endsWith(".schema.json"));
   assert.deepEqual(files, locales.map(themeFile).sort());
+  if (schemas.length) {
+    assert.ok(schemas.includes("en.default.schema.json"));
+    const base = flatten(read(new URL("en.default.schema.json", localeDir)));
+    for (const f of schemas) {
+      assert.ok(
+        files.includes(f.replace(".schema.json", ".json")),
+        f + " has no buyer strings file",
+      );
+      const entries = flatten(read(new URL(f, localeDir)));
+      assert.deepEqual(
+        entries.map(([k]) => k),
+        base.map(([k]) => k),
+        f,
+      );
+      for (const [k, v] of entries) assert.ok(v.trim(), f + " " + k);
+    }
+  }
   assert.equal(locales.length, 24);
   const english = flatten(read(new URL("en.default.json", localeDir)));
   for (const l of locales) {
