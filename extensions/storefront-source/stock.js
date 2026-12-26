@@ -150,10 +150,11 @@ if (!customElements.get("stock-options")) {
         );
       }
       form() {
+        const sectionId = this.dataset.section;
         const section = this.closest(".shopify-section");
         return (
-          document.getElementById("product-form-" + this.dataset.section) ||
-          document.getElementById("ProductForm-" + this.dataset.section) ||
+          document.getElementById("product-form-" + sectionId) ||
+          document.getElementById("ProductForm-" + sectionId) ||
           section?.querySelector('form[data-type="add-to-cart-form"]') ||
           section?.querySelector('form[action*="/cart/add"]:has([name="id"])')
         );
@@ -309,88 +310,92 @@ if (!customElements.get("stock-options")) {
         this.$("withdraw", statusSelector).textContent = "";
       }
       async withdraw() {
-        const button = this.$("remove");
-        const status = this.$("withdraw", statusSelector);
-        const receipt = this._psicode.value.trim();
-        const id = this.variant;
+        const block = this;
+        const button = block.$("remove");
+        const status = block.$("withdraw", statusSelector);
+        const receipt = block._psicode.value.trim();
+        const id = block.variant;
         if (!receipt) {
-          status.textContent = this._psiword("required");
-          this._psicode.focus();
+          status.textContent = block._psiword("required");
+          block._psicode.focus();
           return;
         }
         button.disabled = true;
         try {
-          await this._psifetch(this.dataset.proxy + "/withdraw", { receipt });
+          await block._psifetch(block.dataset.proxy + "/withdraw", { receipt });
           for (const [key, code] of receipts) {
             if (code === receipt) receipts.delete(key);
           }
-          if (id === this.variant && this._psicode.value.trim() === receipt) {
-            this._psireceipt();
-            status.textContent = this._psiword("removed");
+          if (id === block.variant && block._psicode.value.trim() === receipt) {
+            block._psireceipt();
+            status.textContent = block._psiword("removed");
           }
         } catch {
-          if (id === this.variant) status.textContent = this._psiword("failed");
+          if (id === block.variant)
+            status.textContent = block._psiword("failed");
         } finally {
           button.disabled = false;
         }
       }
       async update(force = false) {
-        const id = this.current();
-        const same = this.variant === id && this._psilastForm === this.form();
-        if (!same) this._psipick = this._psisigned = null;
-        this._psiagree();
-        if (same && (!force || this._psibusy || this._psipending)) return;
-        const version = ++this._psiversion;
-        const previous = this.state;
-        const panel = this.$("panel");
-        const sale = this.$("sale"),
-          alert = this.$("alert"),
-          retry = this.$("retry");
-        const status = this.$("panel", statusSelector);
-        const loading = this.$("loading");
-        this._psipending = true;
-        this._psirefreshAt = Infinity;
-        this._psilastForm = this.form();
-        this.variant = id;
-        clearTimeout(this._psiretryTimer);
+        const block = this;
+        const id = block.current();
+        const same =
+          block.variant === id && block._psilastForm === block.form();
+        if (!same) block._psipick = block._psisigned = null;
+        block._psiagree();
+        if (same && (!force || block._psibusy || block._psipending)) return;
+        const version = ++block._psiversion;
+        const previous = block.state;
+        const panel = block.$("panel");
+        const sale = block.$("sale"),
+          alert = block.$("alert"),
+          retry = block.$("retry");
+        const status = block.$("panel", statusSelector);
+        const loading = block.$("loading");
+        block._psipending = true;
+        block._psirefreshAt = Infinity;
+        block._psilastForm = block.form();
+        block.variant = id;
+        clearTimeout(block._psiretryTimer);
         if (!same) {
-          this._psiunmount();
+          block._psiunmount();
           panel.hidden = true;
           status.textContent = "";
-          this.$("withdraw").open = false;
-          this._psireceipt();
+          block.$("withdraw").open = false;
+          block._psireceipt();
           sale.hidden = alert.hidden = retry.hidden = true;
-          loading.hidden = !this._psiprotected;
-          loading.textContent = this._psiword("checking");
-          if (this._psiprotected) this._psisuppress();
+          loading.hidden = !block._psiprotected;
+          loading.textContent = block._psiword("checking");
+          if (block._psiprotected) block._psisuppress();
         }
-        this.$("buy").disabled = true;
+        block.$("buy").disabled = true;
         try {
-          const state = await this._psiavailability(id, force);
-          if (!this._psimatchesSelection(version, id)) return;
+          const state = await block._psiavailability(id, force);
+          if (!block._psimatchesSelection(version, id)) return;
           const theme = window.Shopify?.theme?.id;
           if (
             theme &&
-            this.dataset.theme &&
-            this.dataset.theme !== String(theme)
+            block.dataset.theme &&
+            block.dataset.theme !== String(theme)
           )
             throw Error();
-          if (theme) this.dataset.theme = String(theme);
-          this.state = state;
-          this._psiguarded = Boolean(
+          if (theme) block.dataset.theme = String(theme);
+          block.state = state;
+          block._psiguarded = Boolean(
             state.plan ||
             state.mode === "blocked" ||
-            (state.mode === "unmanaged" && this._psiprotected),
+            (state.mode === "unmanaged" && block._psiprotected),
           );
-          if (this._psiguarded) this._psisuppress();
+          if (block._psiguarded) block._psisuppress();
           else {
-            this._psirestore();
+            block._psirestore();
             if (state.mode === "native")
-              this.removeAttribute("data-plan-required");
+              block.removeAttribute("data-plan-required");
           }
-          loading.hidden = !this._psiprotected || Boolean(state.plan);
+          loading.hidden = !block._psiprotected || Boolean(state.plan);
           if (!loading.hidden)
-            loading.textContent = this._psiword("unavailable");
+            loading.textContent = block._psiword("unavailable");
           retry.hidden = loading.hidden;
           sale.hidden = !state.plan;
           alert.hidden = state.mail !== true;
@@ -399,96 +404,97 @@ if (!customElements.get("stock-options")) {
           if (
             state.mail === true &&
             state.signup === true &&
-            this.dataset.signupSrc
+            block.dataset.signupSrc
           )
-            if (window.PreStockItSignup) window.PreStockItSignup(this);
+            if (window.PreStockItSignup) window.PreStockItSignup(block);
             else if (!signupAsked) {
               signupAsked = true;
               document.head.append(
                 Object.assign(document.createElement("script"), {
-                  src: this.dataset.signupSrc,
+                  src: block.dataset.signupSrc,
                 }),
               );
             }
-          const units = this.$("units");
+          const units = block.$("units");
           if (units) {
             units.parentElement.hidden = state.requestedUnits !== true;
             if (!same || !state.requestedUnits) units.value = "";
           }
-          this.$("wait-instead").hidden = sale.hidden || !!this._psichoice;
-          if (this._psichoice)
-            this._psichoice.hidden = sale.hidden || alert.hidden;
+          block.$("wait-instead").hidden = sale.hidden || !!block._psichoice;
+          if (block._psichoice)
+            block._psichoice.hidden = sale.hidden || alert.hidden;
           panel.hidden = sale.hidden && alert.hidden;
           if (same && previous && changed(previous, state))
-            status.textContent = this._psiword("changed");
+            status.textContent = block._psiword("changed");
           if (state.plan) {
             const terms =
-              (state.amount || this._psiword("terms")) + " " + state.eta + ".";
-            const output = this.$("terms");
+              (state.amount || block._psiword("terms")) + " " + state.eta + ".";
+            const output = block.$("terms");
             if (output.textContent !== terms) output.textContent = terms;
           }
-          this.dataset.mounted = "true";
-          this._psirefreshAt = performance.now() + 30000;
+          block.dataset.mounted = "true";
+          block._psirefreshAt = performance.now() + 30000;
         } catch {
-          if (!this._psimatchesSelection(version, id)) return;
-          this.state = null;
-          this.dataset.mounted = "error";
+          if (!block._psimatchesSelection(version, id)) return;
+          block.state = null;
+          block.dataset.mounted = "error";
           panel.hidden = true;
           sale.hidden = alert.hidden = true;
-          loading.hidden = retry.hidden = !this._psiprotected;
-          loading.textContent = this._psiword("outage");
-          this._psiretryTimer = setTimeout(() => {
-            if (version === this._psiversion) this.variant = null;
+          loading.hidden = retry.hidden = !block._psiprotected;
+          loading.textContent = block._psiword("outage");
+          block._psiretryTimer = setTimeout(() => {
+            if (version === block._psiversion) block.variant = null;
           }, 30000);
         } finally {
-          if (version === this._psiversion) {
-            this._psipending = false;
-            this._psiagree();
-            this.$("buy").disabled = !this.state?.plan || this._psibusy;
+          if (version === block._psiversion) {
+            block._psipending = false;
+            block._psiagree();
+            block.$("buy").disabled = !block.state?.plan || block._psibusy;
           }
         }
       }
       async submit(buy) {
-        const id = this.current(),
-          version = this._psiversion,
-          input = this._psiemail,
-          units = this.$("units"),
-          status = this.$("panel", statusSelector);
+        const block = this;
+        const id = block.current(),
+          version = block._psiversion,
+          input = block._psiemail,
+          units = block.$("units"),
+          status = block.$("panel", statusSelector);
         if (
-          this._psibusy ||
-          this._psipending ||
-          !this._psimatchesSelection(version, id) ||
-          this.variant !== id ||
-          (buy ? !this.state?.plan : this.state?.mail !== true) ||
-          !this._psiagree(true, buy) ||
+          block._psibusy ||
+          block._psipending ||
+          !block._psimatchesSelection(version, id) ||
+          block.variant !== id ||
+          (buy ? !block.state?.plan : block.state?.mail !== true) ||
+          !block._psiagree(true, buy) ||
           (!buy && !input.reportValidity())
         )
           return;
-        this._psibusy = true;
-        const button = this.$(buy ? "buy" : "notify");
+        block._psibusy = true;
+        const button = block.$(buy ? "buy" : "notify");
         button.disabled = true;
         try {
           if (buy) {
-            const { plan, eta } = this.state;
-            const pick = this._psipick;
-            const latest = await this._psiavailability(id, true);
-            if (!this._psimatchesSelection(version, id)) return;
-            if (changed(this.state, latest)) {
-              this._psipick = this._psisigned = null;
-              this._psibusy = false;
-              await this.update(true);
+            const { plan, eta } = block.state;
+            const pick = block._psipick;
+            const latest = await block._psiavailability(id, true);
+            if (!block._psimatchesSelection(version, id)) return;
+            if (changed(block.state, latest)) {
+              block._psipick = block._psisigned = null;
+              block._psibusy = false;
+              await block.update(true);
               return;
             }
-            if (pick !== this._psipick || !this._psiagree(true)) return;
-            const field = this.form()?.elements.namedItem("quantity");
+            if (pick !== block._psipick || !block._psiagree(true)) return;
+            const field = block.form()?.elements.namedItem("quantity");
             if (field?.reportValidity && !field.reportValidity()) return;
             const quantity = Number(field?.value ?? 1);
             if (!Number.isSafeInteger(quantity) || quantity < 1) {
-              status.textContent = this._psiword("quantity");
+              status.textContent = block._psiword("quantity");
               return;
             }
-            const root = this.dataset.root.replace(/\/?$/, "/");
-            const r = await this._psifetch(root + "cart/add.js", {
+            const root = block.dataset.root.replace(/\/?$/, "/");
+            const r = await block._psifetch(root + "cart/add.js", {
               items: [
                 {
                   id,
@@ -498,18 +504,18 @@ if (!customElements.get("stock-options")) {
                     _preorder_plan: plan,
                     "Expected shipment": eta,
                     // Display only. JSON omits the property when the block opts out.
-                    Preorder: this._psiword("reminder"),
+                    Preorder: block._psiword("reminder"),
                   },
                 },
               ],
             });
             const line = (await r.json()).items[0];
-            if (!this._psimatchesSelection(version, id)) return;
+            if (!block._psimatchesSelection(version, id)) return;
             if (
               String(line.variant_id ?? line.id) !== id ||
               String(line.selling_plan_allocation?.selling_plan?.id) !== plan
             ) {
-              status.textContent = this._psiword("unconfirmed");
+              status.textContent = block._psiword("unconfirmed");
               return;
             }
             const review = document.querySelector("prestockit-cart");
@@ -518,10 +524,10 @@ if (!customElements.get("stock-options")) {
           } else {
             const email = input.value.trim();
             // Set by signup.js once the app has answered with its options.
-            const signup = this.signup;
+            const signup = block.signup;
             const extras = signup?.extras();
             const key =
-              this.dataset.proxy + ":" + id + ":" + email.toLowerCase();
+              block.dataset.proxy + ":" + id + ":" + email.toLowerCase();
             // A different name or consent choice is a different request.
             const flight = key + (extras ? ":" + JSON.stringify(extras) : "");
             input.disabled = true;
@@ -531,22 +537,24 @@ if (!customElements.get("stock-options")) {
             if (!requests.has(flight))
               requests.set(
                 flight,
-                this._psifetch(
-                  this.dataset.proxy +
-                    (extras ? "/f/signup" : "") +
-                    "/subscribe",
-                  {
-                    ...extras,
-                    id,
-                    email,
-                    requestedUnits:
-                      (this.state.requestedUnits === true && +units?.value) ||
-                      undefined,
-                    locale: document.documentElement.lang || "en",
-                    version: 2,
-                    previousReceipt: receipts.get(key),
-                  },
-                )
+                block
+                  ._psifetch(
+                    block.dataset.proxy +
+                      (extras ? "/f/signup" : "") +
+                      "/subscribe",
+                    {
+                      ...extras,
+                      id,
+                      email,
+                      requestedUnits:
+                        (block.state.requestedUnits === true &&
+                          +units?.value) ||
+                        undefined,
+                      locale: document.documentElement.lang || "en",
+                      version: 2,
+                      previousReceipt: receipts.get(key),
+                    },
+                  )
                   .then((r) => r.json().catch(() => null))
                   .finally(() => requests.delete(flight)),
               );
@@ -563,24 +571,24 @@ if (!customElements.get("stock-options")) {
               (data.receiptCurrent === true || !receipts.has(key))
             )
               receipts.set(key, data.receipt);
-            if (this._psimatchesSelection(version, id)) {
+            if (block._psimatchesSelection(version, id)) {
               input.value = "";
               if (units) units.value = "";
               signup?.clear();
-              this._psireceipt(receipts.get(key));
-              this.$("withdraw").open = receipts.has(key);
+              block._psireceipt(receipts.get(key));
+              block.$("withdraw").open = receipts.has(key);
               status.textContent =
                 (confirm && signup?.check) ||
-                this._psiword(confirm ? "confirm" : "received");
+                block._psiword(confirm ? "confirm" : "received");
             }
           }
         } catch {
-          if (this._psimatchesSelection(version, id)) {
+          if (block._psimatchesSelection(version, id)) {
             if (buy) {
-              this._psipick = this._psisigned = null;
-              this._psiagree();
+              block._psipick = block._psisigned = null;
+              block._psiagree();
             }
-            status.textContent = this._psiword(buy ? "cart" : "unsaved");
+            status.textContent = block._psiword(buy ? "cart" : "unsaved");
           }
         } finally {
           if (!buy) {
@@ -588,7 +596,7 @@ if (!customElements.get("stock-options")) {
             if (units) units.disabled = false;
           }
           button.disabled = false;
-          this._psibusy = false;
+          block._psibusy = false;
         }
       }
     },

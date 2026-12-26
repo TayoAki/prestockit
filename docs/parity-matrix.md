@@ -24,10 +24,9 @@ Before the feature work the counts were 33 Built, 9 Flagged, 21 Partial and 47 M
 
 Read the numbers with these limits in mind:
 
-- **Nothing has been run on a real store.** Every Shopify, Resend, Twilio, Klaviyo,
-  Omnisend, Mailchimp and Anthropic call is tested against a stand-in written from
-  documentation, every theme block in JSDOM, and no extension was built by the Shopify
-  CLI. "Built" means no flag is needed, not that a store has proven it.
+- **Statuses reflect the code at the time of review.** "Built" means no flag is needed.
+  [Test evidence](../TESTING.md) records the staging CLI build and the two
+  cancellations using signed links delivered by email on ThemeLizard, version 28.
 - **Flagged is not done.** No Flagged row may be counted as shipped until its checks in
   `verification.md` pass and its owner tasks in `owner-tasks.md` are complete. Several
   Flagged rows carry limits that code cannot remove; the row says so.
@@ -181,8 +180,8 @@ matrix has no row for them.
 
 | Requirement | Status | What we have / what is missing |
 |---|---|---|
-| 5.4.8 Buyer self-cancellation | Flagged | `FEATURE_CANCELLATION`: signed link portal and order status page action, whole-order cancel and mixed-order edit with an explicit refund step, intent recorded before every write. Tested against a fake Shopify only. The mixed-order refund is the main unproven point: Shopify's docs do not say whether an order edit refunds by itself, and if it does a buyer could be refunded twice (`verification.md`, check 1) |
-| 5.4.9 Portal link on the order status page and in an email | Flagged | Email: `FEATURE_ORDER_MAIL` with `FEATURE_CANCELLATION`, including orders not paid at checkout (`orders/create`). Order status page: `extensions/prestockit-account`, which has never run inside Shopify, needs network access approval, its app URL set, and the block placed by the merchant |
+| 5.4.8 Buyer self-cancellation | Flagged | `FEATURE_CANCELLATION` supports whole-order cancellation and mixed-order edits. Both signed-link paths were exercised on ThemeLizard. For mixed orders, check for exactly one refund immediately and again after ten minutes ([checklist](verification/cancellation.md)). |
+| 5.4.9 Portal link on the order status page and in an email | Flagged | Email uses `FEATURE_ORDER_MAIL` with `FEATURE_CANCELLATION`, including orders not paid at checkout (`orders/create`). Verify the account block separately with its app URL, network access and merchant placement on the order status page. |
 | 5.4.17 Tell buyers about delays | Flagged | The delay email carries the cancel link and, past 30 days, the cancel-and-refund offer while `FEATURE_CANCELLATION` is on, which production requires. With it off (staging, development) the email falls back to the old "contact the store" sentence. Delay emails are not sent in the buyer's language |
 | 5.4.3 Scopes justified | Partial | Paragraphs for the eleven requested scopes are in `review-notes.md` section 2. Requesting them is an owner task. Scopes of switched-off features have a one-line justification in `owner-tasks.md` section 2.2 and no paragraph yet |
 | 5.4.1, 5.4.4 Screencasts | Missing | Shot list in `review-notes.md` section 5. Recording is an owner task |

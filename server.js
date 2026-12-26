@@ -356,6 +356,17 @@ export function build(env, createClient = client, options = {}) {
     deliver: options.deliver,
     channel,
     withinPlan,
+    allowUnits,
+    // Per-order record of the agreement an order was placed under. Order
+    // confirmations and the existing-orders worker pass use it. It closes
+    // the buyer's cancel routes and the cancellation worker only with
+    // CANCELLATION_REQUIRE_GRANT=1 (features/cancellation/engine.js): by
+    // default buyers cancel whatever the shop's agreement state (owner
+    // decision, App Store requirement 5.4.8, docs/review-notes.md G6).
+    cancellationAuthority:
+      env.FEATURE_CANCELLATION === "1"
+        ? signing?.cancellationAuthority
+        : undefined,
     // Tier gates apply only with the plans feature present and switched on.
     planGate:
       planned && env.FEATURE_PLANS === "1"
@@ -701,6 +712,18 @@ export function build(env, createClient = client, options = {}) {
         if (!signingAction && action !== "load")
           return res.status(403).json({ error: "agreement_required" });
         try {
+          // The first authorized electronic acceptance must refer to the
+          // installation that will serve its orders, even when token
+          // exchange crosses a second boundary or has to be retried.
+          if (
+            signingAction &&
+            signing.cancellationAuthority &&
+            req.body.authorized === true &&
+            req.body.revision === contract.revision &&
+            req.body.reviewedShop === shop &&
+            !d.one("select 1 from installations where shop=?", shop)
+          )
+            await access(shop, token);
           const result = await contract.handle(shop, staff, action, req.body);
           if (result.agreement.state !== "completed") return res.json(result);
         } catch {
@@ -1714,6 +1737,18 @@ export function build(env, createClient = client, options = {}) {
             }
             // Preserve the safety deadline for pre-existing plans on renewal.
             if (signing && !signing.accepted(shop)) {
+              // Service only independently verified preorder obligations.
+              // No new sales, launches, billing or other feature workers.
+              const serving =
+                env.FEATURE_CANCELLATION === "1" &&
+                Boolean(signing.cancellationAuthority?.canServe(shop));
+              if (serving) {
+                const g = graphql(shop, await access(shop));
+                if (
+                  !(await features.tick(shop, g, { existingOrdersOnly: true }))
+                )
+                  failed = true;
+              }
               if (
                 d.one(
                   "select 1 from items where shop=? and plan is not null limit 1",
@@ -1722,8 +1757,10 @@ export function build(env, createClient = client, options = {}) {
               )
                 await expirePlans(d, shop, graphql(shop, await access(shop)));
               await runLaunches(d, shop, null, env);
-              // Buyer cancellation never waits for the merchant (5.4.8).
+              // Buyer cancellation never waits for the merchant (5.4.8). A
+              // shop served above has already had this pass.
               if (
+                !serving &&
                 !(await features.tick(shop, graphql(shop, await access(shop)), {
                   ungatedOnly: true,
                 }))

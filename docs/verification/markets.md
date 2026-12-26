@@ -171,8 +171,9 @@ B2B and retail-location markets are skipped by design.
   the quick dialog.
 - The waitlist block and text alerts record no market with the signup, so the per-market
   alert switch (row 75) does not apply to them.
-- Two script budgets rose by 30 gzip bytes each for the market path (`review.js` 3,850 to
-  3,880, `quick.js` 4,850 to 4,880; `extensions/storefront-source/budget.mjs`).
+- The `review.js` budget rose by 30 gzip bytes for the market path (3,850 to 3,880).
+  `quick.js` was later rebuilt around a shared Liquid dialog template and is 3,988 gzip
+  bytes with the market path, under a 3,990 budget (`extensions/storefront-source/budget.mjs`).
 - A country in no market follows the three shop-wide defaults.
 - The published checkout rules stop at about 9,500 bytes (roughly 1,300 to 4,500
   restricted plans). Beyond that nothing new is published and the panel says so.

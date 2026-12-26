@@ -18,7 +18,7 @@
   "doneRefunded": "Ön siparişiniz iptal edildi ve {amount} ilk ödeme yönteminize iade edildi. Hesap özetinizde görünmesi birkaç iş günü sürebilir.",
   "donePending": "Ön siparişiniz iptal edildi. {amount} tutarındaki iadeniz ilk ödeme yönteminize gönderiliyor.",
   "doneNothing": "Ön siparişiniz iptal edildi. Bu ürünler için herhangi bir tahsilat yapılmadığından iade edilecek bir tutar yok.",
-  "doneReview": "Ön siparişiniz iptal edildi. Mağazadan {amount} tutarındaki iadenizi kontrol etmesi istendi.",
+  "doneReview": "Ön siparişiniz iptal edildi. {amount} tutarındaki iadenizi doğrulayamadık. Mağazanın bunu kontrol etmesi gerekiyor.",
   "alreadyTitle": "Zaten iptal edildi",
   "alreadyText": "Bu sipariş zaten iptal edilmişti. Yapmanız gereken başka bir şey yok.",
   "ineligibleTitle": "Bu ön sipariş artık buradan iptal edilemez",

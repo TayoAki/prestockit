@@ -45,15 +45,17 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 
 | Asset     | Loaded by                                                                     | Budget, bytes before compression | Budget, gzip bytes | Built, gzip bytes |
 | --------- | ----------------------------------------------------------------------------- | -------------------------------- | ------------------ | ----------------- |
-| stock.js  | Preorder block (product pages)                                                | 10,400                           | 3,950              | 3,907             |
-| cards.js  | Collection and featured badges                                                | 10,000                           | 2,400              | 2,393             |
-| review.js | Offer and cart review blocks                                                  | 10,000                           | 3,880              | 3,875             |
-| signup.js | stock.js, on demand, when the app offers signup options and a form is shown   | 1,500                            | 750                | 708               |
-| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 12,600                           | 4,880              | 4,878             |
-| sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 3,000                            | 1,280              | 1,232             |
-| terms.js  | The Cart drawer terms app embed's script tag, only where the embed is on      | 6,100                            | 2,970              | 2,921             |
+| stock.js  | Preorder block (product pages)                                                | 10,000                           | 3,940              | 3,932             |
+| cards.js  | Collection and featured badges                                                | 5,200                            | 2,400              | 2,393             |
+| review.js | Offer and cart review blocks                                                  | 8,600                            | 3,880              | 3,875             |
+| signup.js | stock.js, on demand, when the app offers signup options and a form is shown   | 1,400                            | 710                | 708               |
+| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 10,000                           | 3,990              | 3,988             |
+| sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 3,000                            | 1,240              | 1,232             |
+| terms.js  | The Cart drawer terms app embed's script tag, only where the embed is on      | 6,000                            | 2,930              | 2,921             |
 
-Scripts loaded by a block's schema: at most 15,110 gzip bytes together (built: 15,053). All scripts: at most 20,110 (built: 19,914). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,123 bytes, 123 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+Theme Check limits each script named in a block schema to 10,000 bytes before compression (quick.js is built at 9,995, stock.js at 9,941). Each budget is the smallest round number that fits the built size. The four block scripts together use 14,188 of the 14,210 gzip bytes budgeted. All seven scripts use 19,049 of 19,090 gzip bytes. Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript: without the opt-in quick blocks the block scripts are 10,200 bytes, 200 over it.
+
+The quick blocks share `extensions/preorder/snippets/quick-dialog.liquid`. Its template provides the dialog controls and English fallback text. The script clones it only when a buyer opens the dialog. A collection page with both quick cards and badges loads 6,381 gzip bytes of JavaScript.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 

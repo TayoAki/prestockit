@@ -18,7 +18,7 @@
   "doneRefunded": "Twoje zamówienie z przedsprzedaży zostało anulowane, a kwota {amount} została zwrócona na pierwotną metodę płatności. Może minąć kilka dni roboczych, zanim zwrot pojawi się na wyciągu.",
   "donePending": "Twoje zamówienie z przedsprzedaży zostało anulowane. Zwrot w wysokości {amount} jest w drodze na pierwotną metodę płatności.",
   "doneNothing": "Twoje zamówienie z przedsprzedaży zostało anulowane. Za te produkty nic nie pobrano, więc nie ma czego zwracać.",
-  "doneReview": "Twoje zamówienie z przedsprzedaży zostało anulowane. Sklep został poproszony o sprawdzenie zwrotu w wysokości {amount}.",
+  "doneReview": "Twoje zamówienie z przedsprzedaży zostało anulowane. Nie udało nam się potwierdzić zwrotu w wysokości {amount}. Sklep musi go sprawdzić.",
   "alreadyTitle": "Już anulowano",
   "alreadyText": "To zamówienie zostało już anulowane. Nie musisz nic więcej robić.",
   "ineligibleTitle": "Tego zamówienia z przedsprzedaży nie można już tutaj anulować",

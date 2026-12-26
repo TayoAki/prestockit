@@ -301,10 +301,7 @@ export default {
       const shop = req.query.shop;
       if (!mailReady(env, shop)) return res.sendStatus(503);
       const body = subscribeInput.parse(req.body);
-      const unitsAllowed =
-        ["test", "staging"].includes(env.NODE_ENV) &&
-        env.REQUESTED_UNITS_SHOP === shop;
-      if (body.requestedUnits !== undefined && !unitsAllowed)
+      if (body.requestedUnits !== undefined && !ctx.allowUnits(shop))
         return res.sendStatus(400);
       if (
         !d.one(
@@ -512,6 +509,9 @@ export default {
           recordedCountry(d, env, row.shop, row.code),
         );
         if (!market.ok) return "closed";
+        // A renewal is a new alert. Keep the used code valid for a later
+        // retry if the shop has reached its limit since the link was sent.
+        if (!ctx.withinPlan(row.shop, "alerts")) return false;
         const started = Date.now();
         v.audit(row.shop, "signup_rejoin", "buyer");
         const locale = d.one(

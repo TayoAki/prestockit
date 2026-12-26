@@ -18,7 +18,7 @@
   "doneRefunded": "Je pre-order is geannuleerd en {amount} is terugbetaald naar je oorspronkelijke betaalmethode. Het kan een paar werkdagen duren voordat dit op je afschrift staat.",
   "donePending": "Je pre-order is geannuleerd. Je terugbetaling van {amount} is onderweg naar je oorspronkelijke betaalmethode.",
   "doneNothing": "Je pre-order is geannuleerd. Voor deze artikelen was niets afgeschreven, dus er valt niets terug te betalen.",
-  "doneReview": "Je pre-order is geannuleerd. De winkel is gevraagd je terugbetaling van {amount} te controleren.",
+  "doneReview": "Je pre-order is geannuleerd. We konden je terugbetaling van {amount} niet bevestigen. De winkel moet deze controleren.",
   "alreadyTitle": "Al geannuleerd",
   "alreadyText": "Deze bestelling was al geannuleerd. Je hoeft niets meer te doen.",
   "ineligibleTitle": "Deze pre-order kan hier niet meer worden geannuleerd",

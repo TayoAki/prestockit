@@ -260,7 +260,14 @@ function quickBlock(file, settings) {
       .replace(/{{ block\.settings\.(\w+)[^}]*}}/g, (_, key) => settings[key])
       .replace("{{ routes.root_url | escape }}", "/")
       .replace("{{ item.id }}", settings.product)
-      .replace("{{ item.url | escape }}", settings.url) + ">"
+      .replace("{{ item.url | escape }}", settings.url) +
+    ">" +
+    // The dialog both quick blocks render (snippets/quick-dialog.liquid).
+    // Its untranslated Liquid makes the script use the English fallbacks.
+    read("snippets/quick-dialog.liquid").replaceAll(
+      "{{ block_id | escape }}",
+      "test-block",
+    )
   );
 }
 const quickCard = (handle) =>

@@ -89,6 +89,7 @@
     "unavailable": "Bu seçenek şu anda buradan sipariş edilemiyor. Ayrıntılar için ürün sayfasını açın.",
     "none": "Şu anda ön sipariş verilecek veya bildirim için kaydolunacak bir şey yok.",
     "withdraw": "Daha sonra geri çekmek için ürün sayfasını açın ve bu kodu girin.",
+    "confirm": "E-postanızı kontrol edin. Talebiniz koşulları karşılıyorsa bildirimi etkinleştirmek için onay bağlantısını kullanın.",
     "editor_off": "Hızlı ön sipariş ve stok bildirimi kapalı. Blok ayarlarından açın, ardından kaydetmeden önce bir ön sipariş ürününü ve tükenmiş bir ürünü kontrol edin.",
     "editor_cards": "Hızlı ön sipariş ve stok bildirimi açık. Ön siparişi veya bildirimli tükenmiş bir seçeneği olan her ürün kartının altında bir düğme görünür. Önce ürün şablonunuza Preorder bloğunu ekleyin.",
     "editor_product": "Bu blok için yayınlanmış bir ürün seçin.",

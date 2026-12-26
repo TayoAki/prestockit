@@ -18,7 +18,7 @@
   "doneRefunded": "Đơn đặt trước của bạn đã được hủy và {amount} đã được hoàn về phương thức thanh toán ban đầu. Có thể mất vài ngày làm việc để khoản hoàn xuất hiện trên sao kê của bạn.",
   "donePending": "Đơn đặt trước của bạn đã được hủy. Khoản hoàn {amount} đang được chuyển về phương thức thanh toán ban đầu của bạn.",
   "doneNothing": "Đơn đặt trước của bạn đã được hủy. Chưa có khoản nào được thu cho các sản phẩm này nên không có gì để hoàn.",
-  "doneReview": "Đơn đặt trước của bạn đã được hủy. Cửa hàng đã được thông báo để kiểm tra khoản hoàn {amount} của bạn.",
+  "doneReview": "Đơn đặt trước của bạn đã được hủy. Chúng tôi không thể xác nhận khoản hoàn {amount} của bạn. Cửa hàng cần kiểm tra khoản này.",
   "alreadyTitle": "Đã hủy trước đó",
   "alreadyText": "Đơn hàng này đã được hủy trước đó. Bạn không cần làm gì thêm.",
   "ineligibleTitle": "Không thể hủy đơn đặt trước này tại đây nữa",

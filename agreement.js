@@ -484,7 +484,7 @@ function electronicGate(env, d, v) {
  state TEXT NOT NULL, completed INTEGER, PRIMARY KEY(shop,revision))`);
   const state = qa ? "test_accepted" : "accepted";
   const permitted = (shop) => !qa || shop === "themelizard.myshopify.com";
-  function receipt(shop) {
+  function verifiedReceipt(shop, revision) {
     if (!permitted(shop)) return;
     const row = d.one(
       "SELECT evidence,completed FROM agreements WHERE shop=? AND revision=? AND state=?",
@@ -497,6 +497,9 @@ function electronicGate(env, d, v) {
     const proof = v.open(shop, row.evidence);
     if (
       proof.shop !== shop ||
+      proof.bundle?.qa !== qa ||
+      (proof.generation &&
+        proof.generation !== installation(shop)?.generation) ||
       proof.revision !== revision ||
       proof.at !== row.completed ||
       !Number.isSafeInteger(proof.at) ||
@@ -507,7 +510,126 @@ function electronicGate(env, d, v) {
     // Never return the owner ID, the raw proof or the vault envelope to the UI.
     return { shop, revision, completed: row.completed, ...proof.bundle };
   }
+  const receipt = (shop) => verifiedReceipt(shop, revision);
   const accepted = (shop) => Boolean(receipt(shop));
+
+  // Routine revisions must not turn a store-wide login check into a veto
+  // over previously authorized orders. Historical grants are explicitly
+  // reviewed per document hash. No wildcard, QA-to-live or legacy fallback.
+  // A cutoff is exclusive. Even a delayed webhook may establish an
+  // existing obligation, but a stale checkout after the cutoff may not.
+  const cutoffs = z
+    .record(z.string().regex(/^[a-f0-9]{64}$/), z.iso.datetime())
+    .parse(JSON.parse(env.CONTINUING_CANCELLATION_REVISIONS || "{}"));
+  const continuing = new Map(
+    Object.entries(cutoffs).map(([id, until]) => [id, Date.parse(until)]),
+  );
+  const grant = merchantDocuments[0][1].find(
+    ([heading]) => heading === "Buyer cancellations and refunds",
+  );
+  function authorizedReceipt(shop, hash) {
+    if (hash !== revision && !continuing.has(hash)) return;
+    const proof = verifiedReceipt(shop, hash);
+    // An earlier bundle must contain the reviewed delegation verbatim.
+    if (
+      grant &&
+      proof?.documents?.[0]?.[1]?.some(
+        ([heading, body]) => heading === grant[0] && body === grant[1],
+      )
+    )
+      return proof;
+  }
+  function atOrder(shop, placed) {
+    const row = d.one(
+      "SELECT revision FROM agreements WHERE shop=? AND state=? AND completed<=? ORDER BY completed DESC, revision LIMIT 1",
+      shop,
+      state,
+      placed,
+    );
+    if (
+      !row ||
+      (row.revision !== revision && !(placed < continuing.get(row.revision)))
+    )
+      return;
+    return authorizedReceipt(shop, row.revision);
+  }
+  const installation = (shop) =>
+    d.one("SELECT generation,installed FROM installations WHERE shop=?", shop);
+  const binding = (shop, id) =>
+    d.one(
+      "SELECT proof FROM cancellation_authority WHERE shop=? AND order_id=?",
+      shop,
+      id,
+    );
+  function covers(shop, id) {
+    const row = binding(shop, id);
+    if (!row) return false;
+    const saved = v.open(shop, row.proof);
+    const active = installation(shop);
+    if (
+      !active ||
+      saved.generation !== active.generation ||
+      saved.order !== id ||
+      saved.shop !== shop ||
+      saved.qa !== qa ||
+      !Number.isSafeInteger(saved.placed) ||
+      saved.placed < (active.installed || 0)
+    )
+      return false;
+    const proof = atOrder(shop, saved.placed);
+    return Boolean(
+      proof &&
+      proof.revision === saved.revision &&
+      proof.completed === saved.accepted,
+    );
+  }
+  const cancellationAuthority = {
+    covers,
+    canServe(shop) {
+      return [revision, ...continuing.keys()].some((id) =>
+        Boolean(authorizedReceipt(shop, id)),
+      );
+    },
+    // Called only after Shopify identifies an app-owned preorder. Bind the
+    // transaction to Shopify's creation time, never the receipt of delayed
+    // mail, a browser-provided date or the merchant's latest login.
+    bind(shop, id, order) {
+      if (
+        !/^[1-9]\d{0,23}$/.test(id) ||
+        order?.id !== "gid://shopify/Order/" + id ||
+        (qa && order.test !== true)
+      )
+        return false;
+      const placed = Date.parse(order.createdAt);
+      const active = installation(shop);
+      if (
+        !active ||
+        !Number.isSafeInteger(placed) ||
+        placed > Date.now() ||
+        placed < (active.installed || 0)
+      )
+        return false;
+      const proof = atOrder(shop, placed);
+      if (!proof || proof.completed < (active.installed || 0)) return false;
+      const evidence = {
+        shop,
+        order: id,
+        generation: active.generation,
+        placed,
+        qa,
+        revision: proof.revision,
+        accepted: proof.completed,
+      };
+      d.run(
+        "INSERT OR IGNORE INTO cancellation_authority(shop,order_id,proof,created) VALUES(?,?,?,?)",
+        shop,
+        id,
+        v.seal(shop, evidence),
+        Date.now(),
+      );
+      return covers(shop, id);
+    },
+  };
   function handle(shop, staff, action, body) {
     if (!permitted(shop)) throw Error("Wrong shop");
     const owner = staff.owner;
@@ -530,7 +652,14 @@ function electronicGate(env, d, v) {
         revision,
         randomUUID(),
         at,
-        v.seal(shop, { shop, revision, at, ownerId: owner.id, bundle }),
+        v.seal(shop, {
+          shop,
+          revision,
+          at,
+          ownerId: owner.id,
+          bundle,
+          generation: installation(shop)?.generation,
+        }),
         state,
         at,
       );
@@ -551,6 +680,7 @@ function electronicGate(env, d, v) {
   return {
     accepted,
     receipt,
+    cancellationAuthority,
     forShop: (shop) => (permitted(shop) ? { handle, revision } : undefined),
   };
 }

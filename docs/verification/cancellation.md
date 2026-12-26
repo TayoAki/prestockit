@@ -1,12 +1,13 @@
 # Verification on a development store: buyer cancellation
 
-Everything in `features/cancellation/` is tested against a fake Shopify written from
-the 2026-10 documentation. These steps prove what only a real store can. Run them in
-order: the first ones can move money wrongly if an assumption is false.
+On ThemeLizard, staging version 28 was exercised with two test orders. The buyer
+used signed links delivered by email to cancel a whole preorder and the preorder
+line of a mixed order. See [test evidence](../../TESTING.md) for the observed
+results. The account block and agreement rollover require separate checks.
 
 Setup for all steps: a development store with the Bogus Gateway (test mode), the app
 installed with `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`, webhooks
-`orders/paid`, `orders/cancelled`, `orders/edited`, `refunds/create` subscribed, one
+`orders/create`, `orders/paid`, `orders/cancelled`, `orders/edited`, `refunds/create` subscribed, one
 variant on a PreStockIt pre-order ("Hat", 40.00) and one ordinary product ("Socks",
 10.00). Outside production the app only cancels **test orders**, which Bogus Gateway
 orders are. After each step open the order in Shopify admin and read its timeline and
@@ -14,20 +15,22 @@ its "Paid / Refunded / Net payment" figures.
 
 ## 1. Mixed order: exactly one refund (double-refund risk)
 
-Shopify's documentation does not say whether `orderEditCommit` refunds. The engine
-assumes it does not, reads the order, and refunds the overpayment itself.
+After `orderEditCommit`, the engine reads the order and checks what is still owed.
+Count successful refund transactions and inspect unsettled transactions separately.
+A zero-value refund record can accompany the edit. On ThemeLizard the edit and
+payment generated two refund records but only one monetary credit.
 
 1. Buy 1 Hat + 1 Socks in one order (50.00 plus shipping and tax). Open the manage
    link from the confirmation email, cancel and confirm.
 2. Expect in admin: the Hat line removed and restocked, the Socks line untouched, **one**
    refund for the Hat's price (plus its tax), to the original payment, net payment
    equal to the new total. Not two refunds, not zero.
-3. Wait five minutes and reload the order. Still one refund. If a second refund appears
-   later, Shopify refunds asynchronously after a commit: stop, do not enable the flag,
-   and report it. The fix is to wait for that refund before the engine sends its own.
+3. Reopen the link, then reload the order ten minutes after cancellation. Confirm
+   there is still exactly one refund and the ordinary line is unchanged. If a second
+   refund appears, stop the test and reconcile the transactions before proceeding.
 4. In the dashboard list the cancellation shows "refunded", the buyer page says the
-   amount "has been refunded", and the store's contact address received one notice
-   saying "No action is needed".
+   amount "has been refunded", and the store contact receives one notice when delivery is enabled. On
+   restricted staging, verify that notices to other addresses were suppressed.
 5. In the server log there is no line containing the order number or the buyer's email.
 
 ## 2. Whole order: cancel, restock, refund
@@ -100,12 +103,22 @@ and one refund.
 2. Open an order older than 60 days by its manage link: it loads only with
    `read_all_orders`.
 
-## Decisions to confirm with the owner
+## 9. Agreement renewal
 
 - **Decided: cancellation works without the shop's current agreement acceptance.** To
   see it: on staging, deploy a new agreement revision, open an emailed link before
   re-accepting (the order page loads), cancel, and check the order is cancelled and the
   confirmation email arrives while the rest of the storefront is still off.
+- **Optional stricter rule (`CANCELLATION_REQUIRE_GRANT=1`, off by default).** Follow
+  the [rollover runbook](cancellation-rollover.md). Before re-acceptance, check the
+  emailed link and account block for a preorder covered by a continuing cancellation
+  and refund grant. Verify the same installation, acceptance by the time Shopify
+  created the order and creation strictly before the revision cutoff. The buyer should
+  still be able to cancel that preorder and receive confirmation. Check that missing
+  proof or an order at or after the cutoff prevents access under the old grant. With
+  the rule on, a signed link alone cannot authorize a refund.
+
+## Decisions to confirm with the owner
 
 - A refused cancellation shows "try again ... if it keeps failing, contact the store".
   There is no automatic escalation to the merchant for repeated refusals.

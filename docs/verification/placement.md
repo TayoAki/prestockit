@@ -24,8 +24,12 @@ on desktop and on a phone.
    same terms as on the product page (amount, pay in full today, ship date). The dialog
    does not show the selling plan's name: decide whether review requirement 5.4.16 needs
    it here.
+   Repeat with a product price change while the dialog is open. Leave the selling plan
+   and ship date unchanged. Expect the new amount, a cleared acknowledgement and no
+   cart write until the buyer accepts the new terms. Repeat on the featured block.
 3. **Signup from a card.** On the sold-out product, sign up for an alert in the dialog.
-   Expect the same confirmation as on the product page.
+   With confirmation required, expect a prompt to check email. The dialog should keep
+   the withdrawal code hidden. With confirmation off, expect the usual receipt.
 4. **Preorder block missing.** Remove the Preorder block from the product template.
    Expect the dialog to refuse to sell and link to the product page.
 5. **Featured product.** Add "quick featured" to the home page. Expect the price Shopify
@@ -48,7 +52,7 @@ on desktop and on a phone.
 Known limits: a failed hint request hides the buttons until the page is shown again. The
 hint routes allow 1,200 (`/state`) and 600 (`/options`) requests a minute per shop, never
 load-tested; a very busy store would see buttons disappear, not errors. Size: `quick.js`
-is 4,811 gzip bytes and loads only on pages where a merchant added one of the two blocks
+is 3,920 gzip bytes and loads only on pages where a merchant added one of the two blocks
 (`../owner-tasks.md` section 10).
 
 ## Storefront check (`FEATURE_STOREFRONT_CHECK`)

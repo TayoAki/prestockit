@@ -52,6 +52,7 @@ export const coverage = Object.freeze({
   cancellation_requests: "cancellation",
   cancellation_links: "cancellation",
   cancellation_refunds: "cancellation",
+  cancellation_authority: "cancellation",
   catalog_rules_jobs: "none",
   catalog_rules_products: "none",
   catalog_rules_rows: "none",
@@ -266,6 +267,22 @@ export function featureRecords(db, key, shop, subject) {
                 updatedAtMs: row.updated,
               }),
             );
+        if (has("cancellation_authority"))
+          for (const row of all(
+            "select proof,created from cancellation_authority where shop=? and order_id=?",
+            shop,
+            id,
+          )) {
+            const proof = v.open(shop, row.proof);
+            if (proof.order !== id || proof.shop !== shop)
+              throw Error("Inconsistent order binding");
+            found.push({
+              kind: "preorder_cancellation_coverage",
+              orderId: id,
+              orderedAtMs: proof.placed,
+              recordedAtMs: row.created,
+            });
+          }
         if (has("cancellation_links"))
           for (const row of all(
             "select created,touched from cancellation_links where shop=? and order_id=?",

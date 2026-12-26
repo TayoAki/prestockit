@@ -64,7 +64,11 @@ Errors: `400 {"error":"invalid"}` (body), `401 {"error":"unauthorized"}`
 (token), `403 {"error":"customer_required"}` (token without `sub`),
 `404 {"error":"not_found"}` (order missing or not this customer's),
 `429` (rate limit), `503 {"error":"unavailable"}` (Shopify unreachable).
-After `pending`, call `status` again.
+After `pending`, call `status` again. A completed edit with an unsettled credit
+also returns `pending`. When a refund needs investigation, `cancel` adds
+`reason: "refund_review"` and `status` adds `refundState: "review"`. The existing
+account block keeps the success banner hidden. The buyer can open `manageUrl`
+for details. Never resubmit a payment or a cancellation to check its status.
 
 ## How a cancellation runs
 

@@ -4,6 +4,8 @@
 import { z } from "zod";
 import { migrateLinks } from "./link.js";
 import {
+  boundOnly,
+  covered,
   mark,
   migrateRequests,
   queries,
@@ -36,12 +38,15 @@ async function noticeLanguage(ctx) {
 // cancellation itself is already settled.
 async function notify(ctx) {
   const { d, shop, v } = ctx;
-  const rows = d.all(
-    `SELECT * FROM cancellation_requests WHERE shop=? AND notice='pending'
+  const rows = d
+    .all(
+      `SELECT * FROM cancellation_requests WHERE shop=? AND notice='pending'
        AND (state='review' OR (state='done' AND refund_state<>'pending'))
-     ORDER BY updated LIMIT 10`,
-    shop,
-  );
+     ${boundOnly(ctx)}
+     ORDER BY authority_checked,updated LIMIT 10`,
+      shop,
+    )
+    .filter((row) => covered(ctx, shop, row));
   if (!rows.length) return true;
   try {
     const info = await ctx.g(queries.shop);
@@ -80,6 +85,11 @@ export default {
     migrateLinks(db);
     migrateRequests(db);
     migrateRefunds(db);
+    db.exec(`CREATE TABLE IF NOT EXISTS cancellation_authority(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      order_id TEXT NOT NULL,proof TEXT NOT NULL,created INTEGER NOT NULL,
+      PRIMARY KEY(shop,order_id));
+      CREATE INDEX IF NOT EXISTS cancellation_authority_age ON cancellation_authority(shop,created);`);
   },
   routes,
   // Webhooks only mark the order. The worker reads Shopify and decides.
@@ -97,6 +107,11 @@ export default {
     // Both tables are keyed by order and hold nothing keyed by customer.
     // Uninstall and shop/redact are covered by the stores cascade.
     order(ctx, orderId) {
+      ctx.d.run(
+        "DELETE FROM cancellation_authority WHERE shop=? AND order_id=?",
+        ctx.shop,
+        orderId,
+      );
       ctx.d.run(
         "DELETE FROM cancellation_requests WHERE shop=? AND order_id=?",
         ctx.shop,
@@ -143,7 +158,19 @@ export default {
       now - retention.finished,
       now - retention.any,
     ).changes;
-    return requests === 500 || links === 500 || refunds === 500;
+    const authorities = d.run(
+      `DELETE FROM cancellation_authority WHERE shop=? AND rowid IN (
+      SELECT rowid FROM cancellation_authority WHERE shop=? AND created<=? LIMIT 500)`,
+      shop,
+      shop,
+      now - retention.any,
+    ).changes;
+    return (
+      requests === 500 ||
+      links === 500 ||
+      refunds === 500 ||
+      authorities === 500
+    );
   },
   // Buyers cancel without the merchant (App Store requirement 5.4.8), so the
   // routes and this pass also run for a shop that has not accepted the

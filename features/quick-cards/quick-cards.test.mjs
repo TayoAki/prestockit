@@ -24,10 +24,12 @@ const block = (name) => {
   return { liquid, schema: JSON.parse(raw.split("{% endschema %}")[0]) };
 };
 const loaded = await loadFeatures(new URL("..", import.meta.url));
-const features = loaded.filter(({ name }) => name === "quick-cards");
-// With features/markets beside it, for the last test ("Apply market rules").
-const withMarkets = loaded.filter(
-  ({ name }) => name === "quick-cards" || name === "markets",
+const features = loaded.filter(({ name }) =>
+  ["quick-cards", "signup"].includes(name),
+);
+// With features/markets beside them, for the last test ("Apply market rules").
+const withMarkets = loaded.filter(({ name }) =>
+  ["quick-cards", "signup", "markets"].includes(name),
 );
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -255,7 +257,7 @@ test("with the flag off the routes do not exist and nothing is stored either way
   await off
     .proxy("f/quick-cards/options", { version: 1, product: "6" })
     .expect(404);
-  const [{ feature }] = features;
+  const { feature } = features.find(({ name }) => name === "quick-cards");
   assert.equal(feature.flag, "FEATURE_QUICK_CARDS");
   // Read-only: no tables, so there is nothing to erase or expire.
   assert.equal(feature.migrate, undefined);
@@ -270,6 +272,8 @@ test("with the flag off the routes do not exist and nothing is stored either way
 
 const cardsBlock = block("quick-cards");
 const featuredBlock = block("quick-featured");
+const quickDialog = read("preorder/snippets/quick-dialog.liquid");
+const renderDialog = "{% render 'quick-dialog', block_id: block.id %}";
 
 test("both blocks are opt-in, translated and load only the quick assets", () => {
   for (const { schema } of [cardsBlock, featuredBlock]) {
@@ -303,8 +307,13 @@ test("both blocks are opt-in, translated and load only the quick assets", () => 
   assert.match(cardsBlock.liquid, /{% if block\.settings\.enabled %}/);
   assert.match(featuredBlock.liquid, /block\.settings\.enabled == false/);
   // The blocks carry no purchase form of their own and no inline script.
-  for (const { liquid } of [cardsBlock, featuredBlock])
-    assert.doesNotMatch(liquid, /<form|<script|cart\/add|innerHTML/);
+  for (const { liquid } of [cardsBlock, featuredBlock]) {
+    assert.ok(liquid.includes(renderDialog));
+    assert.doesNotMatch(
+      liquid + quickDialog,
+      /<form|<script|cart\/add|innerHTML/,
+    );
+  }
   // Shopify formats the charge. The block never does arithmetic on a price.
   assert.match(
     featuredBlock.liquid,
@@ -320,7 +329,10 @@ test("both blocks are opt-in, translated and load only the quick assets", () => 
     const buyer = words(locale);
     const editor = schemaWords(locale);
     for (const { liquid, schema } of [cardsBlock, featuredBlock]) {
-      for (const key of keys(liquid, /'((?:quick|preorder)\.\w+)' \| t/g))
+      for (const key of keys(
+        liquid + quickDialog,
+        /'((?:quick|preorder)\.\w+)' \| t/g,
+      ))
         assert.ok(lookup(buyer, key), locale + " " + key);
       for (const key of keys(JSON.stringify(schema), /"t:([\w.]+)"/g)) {
         const text = lookup(editor, key);
@@ -347,7 +359,7 @@ test("the quick script fits its own budget and stays under 10 KB compressed with
     format: { comments: false },
   });
   const quick = gzipSync(result.code).length;
-  assert.ok(Buffer.byteLength(result.code) < 13000);
+  assert.ok(Buffer.byteLength(result.code + "\n") <= 10000);
   assert.ok(quick < 5000);
   assert.ok(quick + gzipSync(read("preorder/assets/cards.js")).length < 10000);
   // The script never builds markup from a string.
@@ -364,8 +376,8 @@ function render({ liquid }, locale, settings, extra = "") {
   const start = liquid.indexOf("<prestockit-quick");
   const end = liquid.indexOf(">", liquid.indexOf("block.shopify_attributes"));
   return (
-    liquid
-      .slice(start, end + 1)
+    (liquid.slice(start, end + 1) + quickDialog)
+      .replaceAll("{{ block_id | escape }}", "test-block")
       .replace(/{{ '(\w+)\.(\w+)' \| t \| escape }}/g, (_, group, key) =>
         buyer[group][key].replaceAll('"', "&quot;"),
       )
@@ -511,7 +523,7 @@ async function mount(
     doc.querySelectorAll("prestockit-quick").forEach((n) => n.remove());
     w.close();
   });
-  w.eval(source);
+  w.eval(read("preorder/assets/quick.js"));
   await tick(5);
   const show = async () => {
     observer.notify(
@@ -594,6 +606,26 @@ test("cards get one button each, only for products with something to offer, in t
   h.doc.querySelector("prestockit-quick").remove();
   assert.equal(h.doc.querySelectorAll("[data-psi-quick]").length, 0);
   assert.equal(h.doc.querySelectorAll("[data-psi-card]").length, 0);
+});
+
+test("the dialog template supplies English fallbacks and stays inert until a card opens", async (t) => {
+  const f = await fixture(t);
+  const markup = cardsMarkup()
+    .replace(/data-t-title="[^"]+"/, 'data-t-title="Translation missing"')
+    .replace(/data-t-notify="[^"]+"/, 'data-t-notify=""');
+  const h = await mount(t, f, markup);
+  await h.show();
+  assert.equal(h.dialog(), null);
+  assert.equal(h.buttons()[0], "Notify me");
+  h.doc.querySelector("[data-psi-quick]").click();
+  assert.equal(h.dialog().querySelector("h2").textContent, "Choose an option");
+  const legacy = await mount(
+    t,
+    f,
+    markup.replace(/<template[\s\S]*?<\/template>/, ""),
+  );
+  await legacy.show();
+  assert.deepEqual(legacy.buttons(), [null, null, null]);
 });
 
 test("the merchant can limit the buttons to preorders or to alerts", async (t) => {
@@ -723,6 +755,27 @@ test("a buyer picks a sold-out variant on a card and signs up for one alert", as
 });
 const doc = (dialog, id) => dialog.ownerDocument.getElementById(id);
 
+test("a card signup awaiting confirmation prompts the buyer and hides the neutral receipt", async (t) => {
+  const f = await fixture(t, { env: { FEATURE_SIGNUP: "1" } });
+  const h = await mount(t, f, cardsMarkup());
+  await h.show();
+  h.doc.querySelector("[data-psi-quick]").click();
+  const email = () => h.dialog()?.querySelector("input[type=email]");
+  await h.settle(() => email() && !email().closest("div").hidden);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    email().value = "qa@example.test";
+    email().closest("div").querySelector("button").click();
+    await h.settle(() => !email().disabled);
+    assert.equal(h.status(), words("fr").quick.confirm);
+    const code = h.dialog().querySelector("code");
+    assert.equal(code.closest("p").hidden, true);
+    assert.equal(code.textContent, "");
+    assert.equal(h.calls.at(-1).body.previousReceipt, undefined);
+  }
+  assert.equal(f.d.one("select count(*) n from signup_pending").n, 1);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+});
+
 test("a buyer preorders a chosen variant from a card after reading and accepting the terms", async (t) => {
   const f = await fixture(t);
   const h = await mount(t, f, cardsMarkup());
@@ -826,6 +879,56 @@ test("no verified price means no sale from the card", async (t) => {
       "https://shop.example.test/fr/products/hat",
     );
   }
+});
+
+test("a changed Liquid price needs fresh acknowledgement before a card can add the line", async (t) => {
+  const f = await fixture(t);
+  let price = "29,25 € EUR";
+  const h = await mount(t, f, cardsMarkup(), {
+    page: (product, id) => productPage(product, id, "77", price),
+  });
+  await h.show();
+  h.doc.querySelectorAll("[data-psi-quick]")[1].click();
+  const ack = h.dialog().querySelector("input[type=checkbox]");
+  const sale = ack.closest("div");
+  const buy = sale.querySelector("button");
+  await h.settle(() => !sale.hidden);
+  assert.match(sale.textContent, /29,25/);
+  ack.checked = true;
+  price = "39,00 € EUR";
+  buy.click();
+  await h.settle(() => !buy.disabled || h.navigations.length);
+  assert.ok(!h.paths().includes("/fr/cart/add.js"));
+  assert.equal(ack.checked, false);
+  assert.match(sale.textContent, /39,00/);
+  assert.equal(h.status(), words("fr").preorder.changed);
+  ack.checked = true;
+  buy.click();
+  await h.settle(() => h.navigations.length);
+  assert.equal(
+    h.paths().filter((path) => path === "/fr/cart/add.js").length,
+    1,
+  );
+});
+
+test("a missing price on refresh stops the purchase and leaves the product link", async (t) => {
+  const f = await fixture(t);
+  let available = true;
+  const h = await mount(t, f, cardsMarkup(), {
+    page: (product, id) => (available ? productPage(product, id) : null),
+  });
+  await h.show();
+  h.doc.querySelectorAll("[data-psi-quick]")[1].click();
+  const ack = h.dialog().querySelector("input[type=checkbox]");
+  const sale = ack.closest("div");
+  await h.settle(() => !sale.hidden);
+  available = false;
+  ack.checked = true;
+  sale.querySelector("button").click();
+  await h.settle(() => h.status() === words("fr").quick.unavailable);
+  assert.equal(sale.hidden, true);
+  assert.ok(!h.paths().includes("/fr/cart/add.js"));
+  assert.ok(h.dialog().querySelector("a").href.endsWith("/fr/products/hat"));
 });
 
 test("an offer that changed after the buyer agreed is not sold on the old terms", async (t) => {
@@ -956,9 +1059,7 @@ test("the featured product block shows one button and uses the charge Shopify re
     featuredBlock.liquid.match(/<button[^>]*data-psi-quick[^>]*><\/button>/)[0];
   const h = await mount(t, f, render(featuredBlock, "es", settings, inner), {
     lang: "es",
-    page: () => {
-      throw Error("The product page must not be fetched");
-    },
+    page: (product, id) => productPage(product, id, "77", "35,00 € EUR"),
   });
   await h.show();
   const es = words("es");
@@ -973,6 +1074,17 @@ test("the featured product block shows one button and uses the charge Shopify re
     `31,00 € EUR ${es.preorder.each} ${es.preorder.terms} 2099-09-01.`,
   );
   assert.ok(!h.paths().some((p) => p.startsWith("/fr/products/")));
+
+  // Submission must read the product page even with a locally rendered price.
+  const ack = h.dialog().querySelector("input[type=checkbox]");
+  const buy = sale().querySelector("button");
+  ack.checked = true;
+  buy.click();
+  await h.settle(() => !buy.disabled || h.navigations.length);
+  assert.ok(!h.paths().includes("/fr/cart/add.js"));
+  assert.equal(h.status(), es.preorder.changed);
+  assert.equal(ack.checked, false);
+  assert.match(sale().textContent, /35,00/);
 
   // A block connected to another product than the hint shows nothing.
   const wrong = await mount(

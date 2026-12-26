@@ -8,6 +8,9 @@ const js = readFileSync("extensions/preorder/assets/stock.js", "utf8");
 const liquid = readFileSync(
   "extensions/preorder/blocks/preorder.liquid",
   "utf8",
+).replace(
+  /{% render 'preorder-charges'.*?%}/,
+  readFileSync("extensions/preorder/snippets/preorder-charges.liquid", "utf8"),
 );
 const offerScript = readFileSync("extensions/preorder/assets/review.js", "utf8");
 const offerLiquid = readFileSync(

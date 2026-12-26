@@ -18,7 +18,7 @@
   "doneRefunded": "A sua pré-encomenda foi cancelada e {amount} foram reembolsados para o método de pagamento original. Pode demorar alguns dias úteis a aparecer no seu extrato.",
   "donePending": "A sua pré-encomenda foi cancelada. O seu reembolso de {amount} está a caminho do método de pagamento original.",
   "doneNothing": "A sua pré-encomenda foi cancelada. Nada tinha sido cobrado por estes artigos, pelo que não há nada a reembolsar.",
-  "doneReview": "A sua pré-encomenda foi cancelada. A loja foi avisada para verificar o seu reembolso de {amount}.",
+  "doneReview": "A sua pré-encomenda foi cancelada. Não conseguimos confirmar o seu reembolso de {amount}. A loja tem de o verificar.",
   "alreadyTitle": "Já cancelada",
   "alreadyText": "Esta encomenda já tinha sido cancelada. Não há mais nada a fazer.",
   "ineligibleTitle": "Esta pré-encomenda já não pode ser cancelada aqui",

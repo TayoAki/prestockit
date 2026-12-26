@@ -89,6 +89,7 @@
     "unavailable": "Această variantă nu poate fi comandată aici momentan. Deschide pagina produsului pentru detalii.",
     "none": "Momentan nu există nimic de precomandat și nicio alertă la care să te înscrii.",
     "withdraw": "Pentru a retrage cererea mai târziu, deschide pagina produsului și introdu acest cod.",
+    "confirm": "Verifică-ți e-mailul. Dacă cererea îndeplinește condițiile, folosește linkul de confirmare pentru a activa alerta.",
     "editor_off": "Precomanda și alerta rapide sunt dezactivate. Activează-le din setările blocului, apoi verifică un produs la precomandă și un produs epuizat înainte de a salva.",
     "editor_cards": "Precomanda și alerta rapide sunt activate. Sub fiecare card de produs cu precomandă sau cu o variantă epuizată cu alerte apare un buton. Adaugă mai întâi blocul Preorder în șablonul de produs.",
     "editor_product": "Alege un produs publicat pentru acest bloc.",

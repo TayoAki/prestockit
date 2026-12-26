@@ -41,7 +41,7 @@
           }
           word(key) {
             const value = this.getAttribute("data-msg-" + key);
-            return !value || /{{|Translation missing/.test(value)
+            return !value || /\{\{|Translation missing/.test(value)
               ? this.getAttribute("data-en-" + key)
               : value;
           }

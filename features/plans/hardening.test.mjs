@@ -39,7 +39,9 @@ function setup(billing, choose) {
       choose.alerts ?? "pause",
       choose.cap ?? null,
       JSON.stringify(
-        "consent" in choose ? choose.consent : { orders: 0.2, alerts: 0.01 },
+        "consent" in choose
+          ? choose.consent
+          : { orders: 0.2, alerts: 0.01, at: cycle.start },
       ),
       shop,
     );
@@ -199,6 +201,47 @@ test("the owner's cap is never exceeded, whatever mix of units arrives and whate
   const unconsented = setup(lite, { orders: "overage", consent: null });
   assert.deepEqual(unconsented.add("orders", 5), Array(5).fill("counted"));
   assert.equal(count(unconsented.d, "select count(*) n from plans_charges"), 0);
+});
+
+test("late usage needs uninterrupted consent for its own meter and price", async () => {
+  const { d } = setup(lite);
+  const save = async (at, orders, alerts, billing = lite) => {
+    const result = await feature.actions.plansChoose.handler({
+      d,
+      shop,
+      now: at,
+      env: on,
+      staff: { owner: true },
+      expires: Date.now() + day,
+      body: { action: "plansChoose", orders, alerts, cap: null },
+      entitlement: async () => billing,
+    });
+    assert.equal(result.ok, true);
+  };
+  const record = (kind, key, at) =>
+    meter.recordUsage(d, shop, kind, key, at, now);
+  for (const kind of meter.KINDS)
+    for (let i = 0; i < lite.limits[kind]; i++)
+      record(kind, String(i), now - day);
+
+  await save(now - 4000, "overage", "pause");
+  await save(now - 3000, "overage", "overage");
+  assert.equal(record("orders", "late", now - 5000), "counted");
+  assert.equal(record("orders", "active", now - 3500), "billable");
+  assert.equal(record("alerts", "late", now - 3500), "counted");
+  await save(now - 2000, "pause", "overage");
+  await save(now - 1000, "overage", "overage");
+  assert.equal(record("orders", "paused", now - 1500), "counted");
+  assert.equal(record("orders", "renewed", now - 1000), "billable");
+  assert.equal(record("alerts", "continuous", now - 2500), "billable");
+  await save(now - 500, "overage", "overage", {
+    ...lite,
+    overage: { orders: 0.3, alerts: 0.01 },
+  });
+  assert.equal(record("orders", "old-price", now - 750), "counted");
+  assert.equal(record("orders", "new-price", now - 250), "billable");
+  assert.equal(record("orders", "late", now - 5000), "duplicate");
+  assert.equal(count(d, "select count(*) n from plans_charges"), 4);
 });
 
 test("a unit keeps its one row and its one charge across replays, periods and plan changes", () => {

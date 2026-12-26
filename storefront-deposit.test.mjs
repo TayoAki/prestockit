@@ -4,7 +4,10 @@
 // date stated, never with "pay in full today".
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { JSDOM } from "jsdom";
 
 const js = readFileSync("extensions/preorder/assets/stock.js", "utf8");
@@ -25,10 +28,7 @@ const part = (text = sentence, plan = "31") =>
 // Liquid tag removed, then the charge markup replaced by the case under test.
 function html(charge, { reminder = false } = {}) {
   const root = body
-    .replace(
-      /{% assign allocations[\s\S]*?{% endfor %}\s*(?=<p data-loading)/,
-      "CHARGE",
-    )
+    .replace(/{% render 'preorder-charges'.*?%}/, "CHARGE")
     .replace(/{% comment %}[\s\S]*?{% endcomment %}/g, "")
     .replace(
       /{% if psi_line != blank %}(data-msg-reminder="[^"]*"){% endif %}/,
@@ -155,31 +155,39 @@ test("a deposit plan without readable terms is still refused", async (t) => {
 });
 
 test("the block prints deposit terms from Shopify's own amounts and the app's balance date", () => {
-  // Full charge first, unchanged; a deposit only with both amounts.
   assert.match(
     body,
+    /render 'preorder-charges', allocations: product\.selected_or_first_available_variant\.selling_plan_allocations/,
+  );
+  const charges = readFileSync(
+    "extensions/preorder/snippets/preorder-charges.liquid",
+    "utf8",
+  );
+  // Full charge first, unchanged; a deposit only with both amounts.
+  assert.match(
+    charges,
     /{% if allocation\.checkout_charge_amount == allocation\.price %}\s*<span hidden data-full-charge="{{ allocation\.selling_plan\.id }}">/,
   );
   assert.match(
-    body,
+    charges,
     /{% elsif allocation\.checkout_charge_amount > 0 and allocation\.remaining_balance_charge_amount > 0 %}/,
   );
   for (const filter of [
     "allocation.checkout_charge_amount | money_with_currency | strip_html",
     "allocation.remaining_balance_charge_amount | money_with_currency | strip_html",
   ])
-    assert.ok(body.includes(filter), filter);
+    assert.ok(charges.includes(filter), filter);
   // The date is the one the app wrote ("balance due YYYY-MM-DD"), checked to
   // be a real date, and nothing is printed without it.
-  assert.ok(body.includes("split: 'balance due ' | last | slice: 0, 10"));
+  assert.ok(charges.includes("split: 'balance due ' | last | slice: 0, 10"));
   assert.ok(
-    body.includes(
+    charges.includes(
       "{% if psi_due_check != psi_due %}{% assign psi_due = '' %}{% endif %}",
     ),
   );
-  const printed = body.slice(
-    body.indexOf("{% if psi_due != '' %}"),
-    body.indexOf("</span>", body.indexOf("<span hidden data-part=")),
+  const printed = charges.slice(
+    charges.indexOf("{% if psi_due != '' %}"),
+    charges.indexOf("</span>", charges.indexOf("<span hidden data-part=")),
   );
   assert.ok(
     printed.includes(
@@ -202,6 +210,59 @@ test("the block prints deposit terms from Shopify's own amounts and the app's ba
   ])
     assert.ok(printed.includes(words), words);
 });
+
+if (process.env.PS_THEME_RENDER === "1") {
+  test("Liquid passes the selected variant and translation choice into the charge snippet", () => {
+    const root = execFileSync("npm", ["root", "-g"], {
+      encoding: "utf8",
+    }).trim();
+    const { Liquid } = createRequire(
+      join(root, "@shopify", "theme", "package.json"),
+    )("liquidjs");
+    const engine = new Liquid({
+      root: "extensions/preorder/snippets",
+      extname: ".liquid",
+      timezoneOffset: 0,
+    });
+    const fr = JSON.parse(
+      readFileSync("extensions/preorder/locales/fr.json", "utf8"),
+    );
+    engine.registerFilter("t", (key) =>
+      key.split(".").reduce((obj, k) => obj?.[k], fr),
+    );
+    engine.registerFilter(
+      "money_with_currency",
+      (amount) => "$" + (amount / 100).toFixed(2) + " USD",
+    );
+    const render = (translate, description) =>
+      engine.parseAndRenderSync(body, {
+        block: { settings: { translate } },
+        product: {
+          selected_or_first_available_variant: {
+            selling_plan_allocations: [
+              {
+                price: 5000,
+                checkout_charge_amount: 1000,
+                remaining_balance_charge_amount: 4000,
+                selling_plan: { id: "31", description },
+              },
+            ],
+          },
+        },
+      });
+    const due = "balance due 2099-04-01";
+    assert.ok(render(false, due).includes(part()));
+    const localized = fr.preorder.deposit_date
+      .replace("[today]", "$10.00 USD")
+      .replace("[later]", "$40.00 USD")
+      .replace("[date]", "2099-04-01");
+    assert.ok(render(true, due).includes(part(localized)));
+    assert.doesNotMatch(
+      render(true, "missing date"),
+      /data-part=|data-full-charge=/,
+    );
+  });
+}
 
 test("fixed wording never promises full payment on a product with a deposit plan", () => {
   // The check covers every plan of the product, so the wording is true for

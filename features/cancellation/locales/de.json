@@ -18,7 +18,7 @@
   "doneRefunded": "Deine Vorbestellung ist storniert und {amount} wurden auf deine ursprüngliche Zahlungsmethode erstattet. Es kann einige Werktage dauern, bis der Betrag auf deinem Kontoauszug erscheint.",
   "donePending": "Deine Vorbestellung ist storniert. Deine Erstattung von {amount} ist auf dem Weg zu deiner ursprünglichen Zahlungsmethode.",
   "doneNothing": "Deine Vorbestellung ist storniert. Für diese Artikel wurde nichts abgebucht, daher gibt es nichts zu erstatten.",
-  "doneReview": "Deine Vorbestellung ist storniert. Der Shop wurde gebeten, deine Erstattung von {amount} zu prüfen.",
+  "doneReview": "Deine Vorbestellung ist storniert. Wir konnten deine Erstattung von {amount} nicht bestätigen. Der Shop muss sie prüfen.",
   "alreadyTitle": "Bereits storniert",
   "alreadyText": "Diese Bestellung wurde bereits storniert. Du musst nichts weiter tun.",
   "ineligibleTitle": "Diese Vorbestellung kann hier nicht mehr storniert werden",

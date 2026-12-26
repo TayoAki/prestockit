@@ -759,6 +759,74 @@ test("a line refund whose answer is lost is confirmed by reading and can never r
   assert.equal(k.fake.net(k.fake.store.get("5002")), 8500);
 });
 
+test("a line refund the gateway has not resolved reserves its amount and is not called arrived", async (t) => {
+  // Shopify creates the refund, the gateway leaves it pending.
+  const f = fixture(t, [mixed()], { pendingRefund: true });
+  assert.deepEqual(await f.refund(5002, 1, "80.00"), {
+    ok: true,
+    state: "refund_pending",
+    amount: "80.00",
+    currencyCode: "EUR",
+  });
+  const stored = f.fake.store.get("5002");
+  const credit = stored.transactions.find((tx) => tx.kind === "REFUND");
+  assert.equal(credit.status, "PENDING");
+  // Reading again proves nothing while it is pending, and sends nothing.
+  f.d.run("update cancellation_refunds set recheck=1");
+  await f.work();
+  assert.equal(f.refundRow(5002, 1).state, "done");
+  assert.equal(f.refundRow(5002, 1).refund_state, "pending");
+  // Any status the gateway may still complete counts the same way.
+  for (const status of ["AWAITING_RESPONSE", "UNKNOWN"]) {
+    credit.status = status;
+    f.d.run("update cancellation_refunds set recheck=1");
+    await f.work();
+    assert.equal(f.refundRow(5002, 1).refund_state, "pending");
+  }
+  assert.deepEqual(writes(f.fake), ["CancellationRefund"]);
+  // Only the successful transaction proves it.
+  credit.status = "SUCCESS";
+  await f.hook("refunds/create", { order_id: 5002 }).expect(200);
+  await f.work();
+  assert.equal(f.refundRow(5002, 1).refund_state, "verified");
+  assert.deepEqual(writes(f.fake), ["CancellationRefund"]);
+
+  // The answer is lost and the gateway has not resolved the refund: the
+  // read finds it on the order, so it is never requested a second time.
+  const g = fixture(t, [mixed()], {
+    pendingRefund: true,
+    faults: { CancellationRefund: "lost" },
+  });
+  assert.equal((await g.refund(5002, 1, "80.00")).state, "in_progress");
+  delete g.fake.faults.CancellationRefund;
+  g.d.run("update cancellation_refunds set sent=sent-120000");
+  await g.work();
+  assert.equal(g.refundRow(5002, 1).state, "done");
+  assert.equal(g.refundRow(5002, 1).refund_state, "pending");
+  assert.deepEqual(writes(g.fake), ["CancellationRefund"]);
+
+  // A refund made elsewhere that the gateway may still complete is not
+  // money this app can refund again.
+  for (const status of ["PENDING", "AWAITING_RESPONSE", "UNKNOWN"]) {
+    const order = mixed();
+    order.transactions.push({
+      id: "gid://shopify/OrderTransaction/elsewhere",
+      kind: "REFUND",
+      status,
+      gateway: "bogus",
+      amount: 1000,
+      parent: order.transactions[0].id,
+    });
+    const h = fixture(t, [order]);
+    assert.deepEqual(await h.refund(5002, 1, "80.00"), {
+      ok: true,
+      state: "ineligible",
+      reason: "not_paid",
+    });
+    assert.deepEqual(writes(h.fake), []);
+  }
+});
+
 test("a refund Shopify certainly refused changes nothing and can be asked again", async (t) => {
   for (const [fault, reason] of [
     ["refused", "refused"],
@@ -872,6 +940,7 @@ test("a table from before merchant cancellations accepts the new source and keep
       checked: 3,
       updated: 4,
       announced: 0,
+      authority_checked: 0,
     },
   );
   db.exec(
@@ -982,6 +1051,9 @@ test("every money message the panel can show exists in three languages", () => {
     "refund_unverified",
     "refund_unconfirmed",
     "order_changed",
+    // Told to the buyer with state "pending" (engine outcome). The panel
+    // shows the row's status word, "needs_review".
+    "refund_review",
   ])
     reasons.delete(stored);
   for (const reason of reasons)

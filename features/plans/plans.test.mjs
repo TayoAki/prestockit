@@ -63,7 +63,7 @@ const subscriptionFor = (handle, amount, extra = {}) => ({
 });
 const order = (
   id,
-  { plan = "900", test: isTest = false, at = Date.now() - 60000 } = {},
+  { plan = "900", test: isTest = false, at = Date.now() } = {},
 ) => ({
   id: "gid://shopify/Order/" + id,
   test: isTest,
@@ -342,7 +342,7 @@ function fixture(t, { flag = "1", plan = ["lite", "10"], extra = {} } = {}) {
       accepted ? "accepted" : "processing",
       key,
       accepted ? "tag-" + key : null,
-      Date.now() - 1000,
+      Date.now(),
       Date.now(),
     );
     return key;
@@ -502,6 +502,14 @@ test("the choice is the owner's: unauthenticated, forged, staff and malformed re
     0,
   );
   assert.equal((await admin(choose("pause")).expect(200)).body.ok, true);
+  // Only an order meter. The owner cannot accept an unknown alert rate.
+  world.subscription = subscriptionFor("lite", "10", {
+    items: [flat("lite", "10"), usageMeters.lite[0]],
+  });
+  assert.deepEqual((await admin(choose("pause", "overage")).expect(200)).body, {
+    ok: false,
+    reason: "not_offered",
+  });
   world.subscription = subscriptionFor("lite", "10");
   const saved = (
     await admin({ ...choose("overage", "pause", 3), language: "fr" }).expect(
@@ -641,6 +649,28 @@ test("at the limit new preorders pause by default, and chosen overage is reporte
     "partners.shopify.com",
     shop,
   ]);
+});
+
+test("a delayed webhook and sweep count pre-consent orders without billing them", async (t) => {
+  silence(t);
+  const { work, world, admin, d, hook, used } = fixture(t);
+  const before = Date.now() - 60000;
+  for (let i = 0; i < 5; i++)
+    world.sweep.push(order(String(100 + i), { at: before - 3600000 }));
+  await work();
+  assert.equal(used("orders"), 5);
+  await admin(choose("overage")).expect(200);
+  world.orders.set("201", order("201", { at: before - 20 * 60000 }));
+  await hook("orders/create", { id: 201 }).expect(200);
+  world.sweep.push(order("202", { at: before }), order("203"));
+  d.run("update plans_state set swept=NULL");
+  await work();
+  assert.equal(used("orders"), 8);
+  assert.equal(world.events.length, 1);
+  assert.deepEqual(
+    d.all("select key from plans_charges").map((row) => row.key),
+    ["203"],
+  );
 });
 
 test("a refused usage event is never resent and is shown as not billed", async (t) => {

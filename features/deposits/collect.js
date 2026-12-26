@@ -190,12 +190,14 @@ function trackedPlans(current) {
   }
   return new Set(current.plan ? [current.plan] : []);
 }
-function linesRemoved(current, order) {
+function depositLines(current, order) {
   const plans = trackedPlans(current);
-  if (!plans.size) return false;
-  const lines = (order.lineItems?.nodes ?? []).filter((line) =>
+  return (order.lineItems?.nodes ?? []).filter((line) =>
     plans.has(line?.sellingPlan?.sellingPlanId?.split("/").pop()),
   );
+}
+function linesRemoved(current, order) {
+  const lines = depositLines(current, order);
   return lines.length > 0 && lines.every((line) => line.currentQuantity === 0);
 }
 const row = (ctx, order) =>
@@ -415,26 +417,21 @@ export async function intake(ctx, g, current) {
   const order = await read(ctx, g, id);
   if (!order) return wait(600000);
   const plans = depositPlans(ctx);
-  const matched = (order.lineItems?.nodes ?? [])
-    .map((line) => plans.get(line.sellingPlan?.sellingPlanId?.split("/").pop()))
+  const sold = (order.lineItems?.nodes ?? [])
+    .map((line) => line.sellingPlan?.sellingPlanId?.split("/").pop())
     .filter(Boolean);
-  if (!matched.length) {
-    // A publish with deposit terms is still unrecorded (deposits_publish)
-    // and this order was sold on a plan nobody has a row for: it may be
-    // that plan. Look again once the publish is recorded or released.
-    // expire() ends the wait for an order nobody could identify.
-    const unknown = (order.lineItems?.nodes ?? []).some(
-      (line) => line.sellingPlan?.sellingPlanId,
-    );
-    if (
-      unknown &&
-      ctx.d.one("SELECT 1 FROM deposits_publish WHERE shop=?", ctx.shop)
-    )
-      return wait(600000);
-    return forget(ctx, id);
-  }
   const seen = figures(order);
   if (order.cancelledAt || minor(seen.owed) === 0n) return forget(ctx, id);
+  // An unknown plan may be the one still being published, even if another
+  // line already matched. Scheduling only the known subset can lose the
+  // entire balance when the known plan was a discount paid in full.
+  if (
+    sold.some((plan) => !plans.has(plan)) &&
+    ctx.d.one("SELECT 1 FROM deposits_publish WHERE shop=?", ctx.shop)
+  )
+    return wait(600000);
+  const matched = sold.map((plan) => plans.get(plan)).filter(Boolean);
+  if (!matched.length) return forget(ctx, id);
   // The plan's first terms are still being confirmed (the write may have
   // landed and its answer been lost). Decide once the plan row is settled.
   if (matched.some((plan) => !plan.terms)) return wait(60000);
@@ -534,6 +531,11 @@ function failed(ctx, current, code) {
         notice: null,
         closed: ctx.now,
       });
+      event(ctx, id, "failed", { code, attempt: attempts, final: true });
+    } else if (ctx.existingOrdersOnly === true) {
+      // During agreement rollover we may settle the old attempt, but cannot
+      // schedule another charge or promise the buyer a retry.
+      set(ctx, id, { state: "action", reason: code, notice: null });
       event(ctx, id, "failed", { code, attempt: attempts, final: true });
     } else if (attempts < maxAttempts) {
       const next =
@@ -815,11 +817,46 @@ async function referenceFailed(g, current) {
   }
 }
 
+// If the first request never arrived, a resend can actually move money.
+// Only retry the same open instalment while a deposit line is still owed.
+// If the evidence changed, keep watching the original attempt instead.
+function stillDue(ctx, current, seen) {
+  const open = openSchedule(seen);
+  if (
+    seen.termsDenied ||
+    seen.paymentTerms?.paymentTermsType === "FULFILLMENT" ||
+    !current.schedule ||
+    open?.id !== current.schedule ||
+    !depositLines(current, seen).some((line) => line.currentQuantity > 0)
+  )
+    return false;
+  if (current.mode === "fulfillment") {
+    if (current.fulfilled && seen.displayFulfillmentStatus === "FULFILLED")
+      return true;
+    const item = ctx.d.one(
+      "SELECT eta FROM items WHERE shop=? AND plan=?",
+      ctx.shop,
+      current.plan,
+    );
+    if (item?.eta && Date.parse(item.eta + "T12:00:00Z") > ctx.now)
+      return false;
+  }
+  return (
+    current.agreed <= ctx.now &&
+    (open.dueAt == null || Date.parse(open.dueAt) <= ctx.now)
+  );
+}
+
 // Decide the outcome of the recorded attempt by reading the order.
 export async function confirm(ctx, g, order) {
   const current = row(ctx, order);
   if (current?.state !== "charging") return "not_charging";
-  const seen = await read(ctx, g, order);
+  const readOnly = ctx.existingOrdersOnly === true;
+  if (readOnly && !ctx.cancellationAuthority?.covers(ctx.shop, order))
+    return "waiting";
+  const seen = readOnly
+    ? (await g(basicState, { id: gid(order) })).order
+    : await read(ctx, g, order);
   // Nothing can be decided without the order. It is read again in an hour.
   if (!seen) return unreadable(ctx, current);
   if (settle(ctx, current, seen)) return row(ctx, order).state;
@@ -849,7 +886,12 @@ export async function confirm(ctx, g, order) {
   const processing = inFlight(payments(seen));
   // No transaction yet. A payment that failed before reaching the gateway
   // never shows one, so ask Shopify about the payment itself.
-  if (!processing && current.reference && (await referenceFailed(g, current)))
+  if (
+    !processing &&
+    current.reference &&
+    (!readOnly || ctx.cancellationAuthority?.covers(ctx.shop, order)) &&
+    (await referenceFailed(g, current))
+  )
     return failed(ctx, row(ctx, order), "payment_error");
   // The answer to the request was lost (a dropped connection, or the
   // process stopped between recording the attempt and hearing back), and
@@ -857,14 +899,15 @@ export async function confirm(ctx, g, order) {
   // same key: if Shopify has the first one it answers with that payment,
   // and if it never arrived this is the charge that was due.
   if (
+    !readOnly &&
     !processing &&
     !current.reference &&
     !current.resent &&
     current.mandate &&
-    current.schedule &&
     ctx.now - current.attempt_started >= resendAfter &&
     ctx.now - current.attempt_started <= confirmWindow &&
     !reversed(seen, figures(seen)) &&
+    stillDue(ctx, current, seen) &&
     !cancelling(ctx.d, ctx.shop, order)
   ) {
     ctx.d.atomic(() => {
@@ -1030,10 +1073,11 @@ async function refresh(ctx, g, current) {
 // One bounded pass for one shop. A failing order is skipped until the next
 // pass and never stops the others.
 export async function collectDue(ctx, g) {
+  const readOnly = ctx.existingOrdersOnly === true;
   // An unreadable order is read again once an hour, and a cancelled order
   // that still holds money every six hours, instead of on every pass.
   const due = ctx.d.all(
-    `SELECT order_id FROM deposits_orders WHERE shop=? AND (
+    `SELECT order_id FROM deposits_orders WHERE shop=? AND (?=0 OR state='charging') AND (
        dirty=1
        OR (blocked='order_unreadable' AND checked<=?)
        OR (coalesce(blocked,'')<>'order_unreadable' AND (
@@ -1042,6 +1086,7 @@ export async function collectDue(ctx, g) {
        OR (notice IS NOT NULL AND notice_next<=?))
      ORDER BY checked,order_id LIMIT ?`,
     ctx.shop,
+    Number(readOnly),
     ctx.now - hour,
     ctx.now,
     ctx.now - 6 * hour,
@@ -1059,6 +1104,12 @@ export async function collectDue(ctx, g) {
       order,
     );
     try {
+      // An unresolved payment blocks buyer cancellation. During an agreement
+      // change, inspect only those attempts. Never run intake, charge or mail.
+      if (readOnly) {
+        await confirm(ctx, g, order);
+        continue;
+      }
       const blocked = current.blocked === "order_unreadable";
       if (!blocked || current.dirty || idle >= hour) {
         if (current.state === "new") {

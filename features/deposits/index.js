@@ -360,10 +360,12 @@ export default {
   },
 
   async tick(ctx) {
-    await reconcilePlans(ctx, ctx.g);
+    if (ctx.existingOrdersOnly !== true) await reconcilePlans(ctx, ctx.g);
     // Before collecting: a postponed date reaches Shopify before the old
-    // one falls due.
-    await moveOrders(ctx, ctx.g);
+    // one falls due. Not in the existing-orders pass, which only reads the
+    // state of charges already in flight and starts no collection, so no
+    // old date can fall due there.
+    if (ctx.existingOrdersOnly !== true) await moveOrders(ctx, ctx.g);
     await collectDue(ctx, ctx.g);
   },
 

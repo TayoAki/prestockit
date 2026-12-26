@@ -47,43 +47,39 @@ import { gzipSync } from "node:zlib";
 // Market rules on every block (features/markets): cards.js, review.js and
 // quick.js each accept the market path as their proxy path (one longer
 // pattern, 25 to 27 gzip bytes each), and quick.js prints the market wording
-// in its dialog (41 bytes). cards.js fits its budget. review.js had 2 bytes
-// left and quick.js 39, so those two limits rose by 30 each: review 3,850 to
-// 3,880 and quick 4,850 to 4,880. Both totals below are the sums of the
-// per-asset budgets, so they rose by the same 60. The scripts as built grew
-// by 119 gzip bytes in all (16,733 to 16,852).
+// in its dialog. cards.js fits its budget. review.js had 2 bytes left, so
+// its limit rose by 30: 3,850 to 3,880.
+//
+// Theme Check enforces 10,000 raw bytes per script named in a block
+// schema. The quick dialog markup and fallback copy live in a shared
+// Liquid template (snippets/quick-dialog.liquid), which took quick.js from
+// 12,455 raw bytes to under that limit; with the market rules it is built at
+// 9,995. The stock and quick scripts use a local block reference in long
+// methods so the minifier can shorten repeated element references.
+//
+// Each limit is the smallest round number that fits the built size: tens
+// for gzip, hundreds for raw. Both totals below are the sums of the
+// per-asset gzip budgets.
 //
 //                 raw    gzip   (built 2026-12-26: raw / gzip)
 export const budget = {
-  stock: { raw: 10400, gzip: 3950 }, //  10,334 / 3,907
-  cards: { raw: 10000, gzip: 2400 }, //   5,189 / 2,393
-  review: { raw: 10000, gzip: 3880 }, //   8,550 / 3,875
-  signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
-  quick: { raw: 12600, gzip: 4880 }, //  12,590 / 4,878
-  sms: { raw: 3000, gzip: 1280 }, //    2,907 / 1,232
-  terms: { raw: 6100, gzip: 2970 }, //    5,997 / 2,921
+  stock: { raw: 10000, gzip: 3940 }, //   9,941 / 3,932
+  cards: { raw: 5200, gzip: 2400 }, //    5,189 / 2,393
+  review: { raw: 8600, gzip: 3880 }, //   8,550 / 3,875
+  signup: { raw: 1400, gzip: 710 }, //    1,393 /   708
+  quick: { raw: 10000, gzip: 3990 }, //   9,995 / 3,988
+  sms: { raw: 3000, gzip: 1240 }, //    2,907 / 1,232
+  terms: { raw: 6000, gzip: 2930 }, //    5,997 / 2,921
 };
-// Scripts a block's schema loads on its own page type. Together they sit at
-// 10,123 gzip bytes, 123 over Shopify's suggested 10 KB: stock.js grew by
-// 165 bytes for the hooks signup.js needs (load on demand, extra request
-// fields, the confirmation notice). Deposit plans (features/deposits) cost
-// no budget: Liquid prints the deposit sentence and stock.js only chooses
-// between it and the pay-in-full words (8 bytes smaller than before), and
-// review.js gained 20 bytes for the cart review's deposit wording.
-//
-// quick.js is loaded by its blocks' schema, so it is listed here, and both
-// totals grew by exactly its budget (4,850): 10,200 to 15,050 and 10,950 to
-// 15,800. Without the quick blocks a store loads what it loaded before. A
-// collection page with badges and quick cards loads cards.js and quick.js:
-// 7,179 gzip bytes built, under the suggested 10 KB.
+// Scripts a block's schema loads on its own page type: 14,188 gzip bytes
+// built. The three original block scripts (stock, cards, review) cost
+// 10,200. quick.js loads only where a merchant adds a quick block: a
+// collection page with both badges and quick cards loads 6,381.
 export const eager = ["stock", "cards", "review", "quick"];
-// Market rules (above): 15,050 to 15,110.
-export const eagerTotal = 15110;
-// Everything in the assets directory, including on-demand scripts. It grew
-// by exactly the budget of sms.js (1,130): 15,800 to 16,930, by the 150 that
-// budget was raised for the marketing consent box: 17,080, by exactly the
-// budget of terms.js (2,970): 20,050, and by 60 for market rules: 20,110.
-export const total = 20110;
+export const eagerTotal = 14210;
+// Everything in the assets directory, including the on-demand scripts
+// signup.js, sms.js and terms.js: 19,049 gzip bytes built.
+export const total = 19090;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
 }

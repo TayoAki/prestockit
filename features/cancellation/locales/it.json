@@ -18,7 +18,7 @@
   "doneRefunded": "Il tuo preordine è annullato e {amount} sono stati rimborsati sul metodo di pagamento originale. Possono servire alcuni giorni lavorativi prima che il rimborso compaia sull’estratto conto.",
   "donePending": "Il tuo preordine è annullato. Il rimborso di {amount} è in arrivo sul metodo di pagamento originale.",
   "doneNothing": "Il tuo preordine è annullato. Per questi articoli non era stato addebitato nulla, quindi non c’è nulla da rimborsare.",
-  "doneReview": "Il tuo preordine è annullato. Il negozio è stato avvisato di verificare il tuo rimborso di {amount}.",
+  "doneReview": "Il tuo preordine è annullato. Non siamo riusciti a confermare il tuo rimborso di {amount}. Il negozio deve verificarlo.",
   "alreadyTitle": "Già annullato",
   "alreadyText": "Questo ordine era già stato annullato. Non devi fare altro.",
   "ineligibleTitle": "Questo preordine non può più essere annullato qui",

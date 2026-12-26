@@ -15,17 +15,22 @@ below comes from a page, the page is named.
 >
 > | Asset       | Raw bytes | Raw budget | Gzip bytes | Gzip budget |
 > | ----------- | --------- | ---------- | ---------- | ----------- |
-> | `stock.js`  | 10,334    | 10,400     | 3,907      | 3,950       |
+> | `stock.js`  | 9,941     | 10,000     | 3,932      | 3,950       |
 > | `cards.js`  | 5,161     | 10,000     | 2,368      | 2,400       |
 > | `review.js` | 8,522     | 10,000     | 3,848      | 3,850       |
 > | `signup.js` | 1,393     | 1,500      | 708        | 750         |
-> | `quick.js`  | 12,455    | 12,600     | 4,811      | 4,850       |
+> | `quick.js`  | 9,901     | 10,000     | 3,920      | 4,850       |
 > | `sms.js`    | 2,286     | 2,400      | 1,091      | 1,130       |
 >
-> Scripts a block's schema loads: 14,934 of 15,050. All scripts: 16,733 of
+> After the merge with the market rules, the cart drawer terms embed and the
+> SMS consent box, the sizes and budgets are the ones in
+> `extensions/storefront-source/README.md` (quick.js 9,995 raw and 3,988
+> gzip, seven scripts, 19,049 of 19,090 gzip bytes). The table above is the
+> safety line's own build:
+> scripts a block's schema loads: 14,068 of 15,050. All scripts: 15,867 of
 > 16,930. `sms.js` is new and is requested only on a store with text messages
 > on. `review.js` has 2 gzip bytes left. The theme extension now has 13
-> blocks and the largest locale file is `th.json`, 13,851 bytes of the 15,000
+> blocks and the largest locale file is `th.json`, 14,088 bytes of the 15,000
 > the tests allow. The TypeScript check of the five projects was run again
 > after the change to `extensions/shared-admin/Plans.jsx`: 0 errors. Nothing
 > was built or deployed by Shopify's tooling in this pass either.

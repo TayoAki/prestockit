@@ -162,6 +162,8 @@ export function featureRuntime(loaded, host) {
     planGate,
     channel,
     withinPlan,
+    allowUnits,
+    cancellationAuthority,
   } = host;
   const enabled = loaded.filter(
     ({ feature }) => !feature.flag || env[feature.flag] === "1",
@@ -258,6 +260,8 @@ export function featureRuntime(loaded, host) {
         throw new FeatureError(code, status);
       },
       serial,
+      allowUnits,
+      cancellationAuthority,
       accepted,
       permitted,
       offline: async (shop) => graphql(shop, await access(shop)),
@@ -457,13 +461,29 @@ export function featureRuntime(loaded, host) {
     // With ungatedOnly (a shop that has not accepted the current merchant
     // agreement) only features that declare `ungated: true` run, so a
     // buyer's cancellation is still completed and confirmed.
-    async tick(shop, g, { ungatedOnly = false } = {}) {
+    // With existingOrdersOnly (such a shop that holds a qualifying earlier
+    // grant) the three features that service orders already placed run, and
+    // each is told so.
+    async tick(
+      shop,
+      g,
+      { ungatedOnly = false, existingOrdersOnly = false } = {},
+    ) {
       let ok = true;
       for (const item of enabled) {
+        if (
+          existingOrdersOnly &&
+          !["cancellation", "order-mail", "deposits"].includes(item.name)
+        )
+          continue;
         if (!item.feature.tick) continue;
         if (ungatedOnly && item.feature.ungated !== true) continue;
         try {
-          await item.feature.tick({ ...forShop(item, shop), g });
+          await item.feature.tick({
+            ...forShop(item, shop),
+            g,
+            existingOrdersOnly,
+          });
         } catch (error) {
           ok = false;
           report("Feature tick failed", item.name, error);

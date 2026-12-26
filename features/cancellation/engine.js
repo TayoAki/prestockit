@@ -22,7 +22,7 @@ export const queries = Object.freeze({
   order: `query CancellationOrder($id:ID!,$after:String){
     shop{name}
     order(id:$id){
-      id name test cancelledAt taxesIncluded presentmentCurrencyCode
+      id name test createdAt cancelledAt taxesIncluded presentmentCurrencyCode
       netPaymentSet${money} currentTotalPriceSet${money}
       transactions(first:50){id kind status gateway amountSet${money} parentTransaction{id}}
       lineItems(first:100,after:$after){
@@ -130,17 +130,16 @@ const requestsTable = (name) => `
       checked INTEGER NOT NULL,
       updated INTEGER NOT NULL,
       announced INTEGER NOT NULL DEFAULT 0,
+      authority_checked INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(shop,order_id));`;
 const requestsIndex =
   "CREATE INDEX IF NOT EXISTS cancellation_requests_work ON cancellation_requests(shop,state,updated);";
 
 export function migrateRequests(db) {
   db.exec(requestsTable("cancellation_requests") + requestsIndex);
-  const names = () =>
-    db
-      .prepare("SELECT name FROM pragma_table_info('cancellation_requests')")
-      .all()
-      .map(({ name }) => name);
+  const info = (table) =>
+    db.prepare(`SELECT * FROM pragma_table_info('${table}')`).all();
+  const names = () => info("cancellation_requests").map(({ name }) => name);
   const columns = new Set(names());
   for (const [name, type] of [
     ["refunded_before", "TEXT NOT NULL DEFAULT '0'"],
@@ -148,24 +147,45 @@ export function migrateRequests(db) {
     ["removed", "TEXT"],
     // 1 once the other features were told (see announce below).
     ["announced", "INTEGER NOT NULL DEFAULT 0"],
+    // Rotate requests with missing or suspended authority independently
+    // from the refund verification clock.
+    ["authority_checked", "INTEGER NOT NULL DEFAULT 0"],
   ])
     if (!columns.has(name))
       db.exec(`ALTER TABLE cancellation_requests ADD COLUMN ${name} ${type}`);
   // A table created before the merchant could cancel (features/fulfillment)
   // only accepts the two buyer sources. SQLite cannot alter a CHECK, so the
   // table is copied once into the current definition. Nothing refers to this
-  // table by foreign key, and the copy is one transaction.
+  // table by foreign key, and the copy is one transaction. The table may come
+  // from another release line (the staging database had authority_checked
+  // before this definition did), so a column the definition does not know is
+  // added to the copy with its own type and default. Nothing is left behind.
   const { sql } = db
     .prepare(
       "SELECT sql FROM sqlite_master WHERE type='table' AND name='cancellation_requests'",
     )
     .get();
   if (!sql.includes("'merchant'")) {
-    const list = names().join(",");
+    const old = info("cancellation_requests");
+    const list = old.map(({ name }) => `"${name}"`).join(",");
     db.exec("BEGIN IMMEDIATE");
     try {
       db.exec(`DROP TABLE IF EXISTS cancellation_requests_copy;
-        ${requestsTable("cancellation_requests_copy")}
+        ${requestsTable("cancellation_requests_copy")}`);
+      const known = new Set(
+        info("cancellation_requests_copy").map(({ name }) => name),
+      );
+      for (const column of old)
+        if (!known.has(column.name))
+          db.exec(
+            `ALTER TABLE cancellation_requests_copy ADD COLUMN "${column.name}" ${column.type}` +
+              (column.dflt_value === null
+                ? ""
+                : (column.notnull ? " NOT NULL" : "") +
+                  " DEFAULT " +
+                  column.dflt_value),
+          );
+      db.exec(`
         INSERT INTO cancellation_requests_copy(${list}) SELECT ${list} FROM cancellation_requests;
         DROP TABLE cancellation_requests;
         ALTER TABLE cancellation_requests_copy RENAME TO cancellation_requests;
@@ -236,6 +256,38 @@ export function ownedPlan(d, shop, line) {
     return;
   return plan;
 }
+
+// A buyer may arrive before the confirmation worker. Older requests also
+// predate order bindings. A committed edit leaves the original selling plan
+// on a line with quantity zero, which still identifies the preorder.
+//
+// Buyers cancel without the merchant (App Store requirement 5.4.8), so by
+// default nothing here refuses a buyer for the shop's agreement state (owner
+// decision, docs/review-notes.md G6). Only with CANCELLATION_REQUIRE_GRANT=1
+// (docs/flags.md) is the host's per-order authority required: an order can
+// then be cancelled by its buyer only if it was placed under an accepted
+// agreement that carries the cancellation and refund grant.
+export const requiredAuthority = (ctx) =>
+  ctx.env?.CANCELLATION_REQUIRE_GRANT === "1"
+    ? ctx.cancellationAuthority
+    : undefined;
+export async function authorizeOrder(ctx, shop, id, g) {
+  const authority = requiredAuthority(ctx);
+  if (!authority) return true;
+  if (authority.covers(shop, id)) return true;
+  const order = await readOrder(g, id);
+  if (!order || order.id !== "gid://shopify/Order/" + id || order.incomplete)
+    return false;
+  // A wholesale preorder has no selling plan (see assess below).
+  const wholesale = wholesaleLines(ctx.d, shop, order.id);
+  if (
+    !order.lines.some(
+      (line) => ownedPlan(ctx.d, shop, line) || wholesale.has(line.id),
+    )
+  )
+    return false;
+  return authority.bind(shop, id, order);
+}
 function shipDate(d, shop, line, plan) {
   const live = d.one(
     "SELECT eta FROM items WHERE shop=? AND plan=? AND eta IS NOT NULL",
@@ -262,12 +314,34 @@ export function refunds(order, statuses) {
       sum += amount(tx.amountSet);
   return sum;
 }
-export const refunded = (order) => refunds(order, ["SUCCESS", "PENDING"]);
+// A gateway may still complete any of these transactions. Reserve the
+// amount against both the order and its original payment until resolved.
+// Exported for the merchant's line refund (refund.js), which reserves the
+// same amounts.
+export const unsettledRefunds = ["PENDING", "AWAITING_RESPONSE", "UNKNOWN"];
+const reservedRefunds = ["SUCCESS", ...unsettledRefunds];
+export const credited = (order) => refunds(order, reservedRefunds);
 // Overpaid and not already on its way back. The net payment is taken to
 // leave out refunds that are still pending (to be proven on a dev store).
 function outstanding(order) {
-  return positive(owed(order) - refunds(order, ["PENDING"]));
+  return positive(owed(order) - refunds(order, unsettledRefunds));
 }
+
+// A pending credit reserves money against another refund. Only successful
+// transactions can prove it arrived. Check the amount as well as the balance:
+// an unrelated edit can absorb an overpayment without returning any money.
+function refundEvidence(row, order) {
+  const expected = units(row.refund_amount);
+  const settled =
+    row.mode === "full"
+      ? amount(order.netPaymentSet) <= 0n
+      : owed(order) <= units(row.owed_before);
+  if (expected === 0n) return settled ? "none" : null;
+  const target = units(row.refunded_before) + expected;
+  if (settled && refunds(order, ["SUCCESS"]) >= target) return "verified";
+  return credited(order) >= target ? "pending" : null;
+}
+
 export function lineValue(order, line) {
   let value =
     amount(line.discountedUnitPriceAfterAllDiscountsSet) *
@@ -330,7 +404,7 @@ export function assess(d, env, shop, order) {
   const eligible = ours.filter(({ line }) => open(line));
   if (!eligible.length) return no("fulfilled");
   const full = eligible.length === current.length && order.lines.every(open);
-  const waiting = refunds(order, ["PENDING"]);
+  const waiting = refunds(order, unsettledRefunds);
   const net = positive(amount(order.netPaymentSet) - waiting);
   const before = outstanding(order);
   const removed = eligible.reduce(
@@ -350,7 +424,7 @@ export function assess(d, env, shop, order) {
     refund: { amount: decimal(refund), currencyCode },
     owedBefore: decimal(before),
     // The baseline for the mixed-order refund, see refundDue() below.
-    refundedBefore: decimal(refunded(order)),
+    refundedBefore: decimal(credited(order)),
     totalBefore: decimal(amount(order.currentTotalPriceSet)),
     removed: decimal(removed),
     targets: eligible.map(({ line }) => ({
@@ -385,7 +459,12 @@ const touch = (d, row) => set(d, row, {});
 
 // What the buyer is told. Contract of POST /f/cancellation/account/cancel.
 export function outcome(row) {
-  if (row.state === "pending") return { state: "pending" };
+  // A cancelled response shows a refund success banner in the account
+  // block. An edit alone does not establish that money reached the buyer.
+  if (row.state === "review")
+    return { state: "pending", reason: "refund_review" };
+  if (row.state === "pending" || row.refund_state === "pending")
+    return { state: "pending" };
   if (row.state === "failed")
     return { state: "ineligible", reason: row.reason ?? "try_again" };
   return { state: "cancelled" };
@@ -567,7 +646,7 @@ export function planRefund(order, total) {
   for (const tx of order.transactions ?? [])
     if (
       tx.kind === "REFUND" &&
-      ["SUCCESS", "PENDING"].includes(tx.status) &&
+      reservedRefunds.includes(tx.status) &&
       tx.parentTransaction?.id
     )
       returned.set(
@@ -623,8 +702,7 @@ async function sendRefund(ctx, row, g) {
   });
   try {
     const order = await readOrder(g, row.order_id);
-    // owed_before now holds the overpayment expected after this refund.
-    if (order && owed(order) <= units(row.owed_before))
+    if (order && refundEvidence(row, order) === "verified")
       row = set(d, row, { refund_state: "verified" });
   } catch {
     // The worker verifies on a later pass.
@@ -645,7 +723,7 @@ async function sendRefund(ctx, row, g) {
 //     fell by more than the removed lines are worth, something else changed
 //     the order too: nothing is refunded and the merchant is told to check.
 function refundDue(row, order) {
-  const since = positive(refunded(order) - units(row.refunded_before));
+  const since = positive(credited(order) - units(row.refunded_before));
   const baseline = positive(units(row.owed_before) - since);
   let value = positive(outstanding(order) - baseline);
   if (row.total_before === null || row.removed === null)
@@ -668,15 +746,11 @@ export async function reconcile(ctx, row, g) {
   if (row.step === "edit") return fail(d, row, "try_again");
   const order = await readOrder(g, row.order_id);
   if (!order) return fail(d, row, "refused");
-  const before = units(row.owed_before);
-
   if (row.state === "done") {
     // Cancelled, refund not yet visible on the order.
-    const settled =
-      row.mode === "full"
-        ? amount(order.netPaymentSet) <= 0n
-        : owed(order) <= before;
-    if (settled) return set(d, row, { refund_state: "verified" });
+    const evidence = refundEvidence(row, order);
+    if (evidence === "verified" || evidence === "none")
+      return set(d, row, { refund_state: evidence });
     if (now - row.updated > refundCheckWindow)
       return set(d, row, { state: "review", reason: "refund_unverified" });
     d.run(
@@ -691,16 +765,10 @@ export async function reconcile(ctx, row, g) {
 
   if (row.mode === "full") {
     const finish = (seen) => {
-      const net = amount(seen.netPaymentSet);
       return set(d, row, {
         state: "done",
         step: "complete",
-        refund_state:
-          net > 0n
-            ? "pending"
-            : units(row.refund_amount) > 0n
-              ? "verified"
-              : "none",
+        refund_state: refundEvidence(row, seen) ?? "pending",
       });
     };
     if (order.cancelledAt) return finish(order);
@@ -746,33 +814,32 @@ export async function reconcile(ctx, row, g) {
       // expected and no refund has appeared on the order since the request,
       // the totals may be stale or something else absorbed the money. Read
       // again for a while, then ask the merchant to check. Never guess.
-      const expected = units(row.refund_amount);
-      const seen = positive(refunded(order) - units(row.refunded_before));
-      if (expected > expected / 50n + 10n && seen === 0n) {
+      const evidence = refundEvidence(row, order);
+      if (!evidence) {
         if (now - row.sent <= confirmWindow) return touch(d, row);
         return set(d, row, { state: "review", reason: "refund_unverified" });
       }
       return set(d, row, {
         state: "done",
         step: "complete",
-        refund_state: expected > 0n ? "verified" : "none",
+        refund_state: evidence,
       });
     }
     const { transactions, planned } = planRefund(order, due);
-    if (!transactions.length)
+    if (planned !== due)
       return set(d, row, {
         state: "review",
         reason: "refund_unavailable",
         refund_amount: decimal(due),
       });
     // Intent first: the key, the exact input and the amount are stored
-    // before the refund is requested. From here on owed_before is the
-    // overpayment expected once this refund has arrived, so later reads
-    // compare against one fixed number and this request's own refund is
-    // never mistaken for someone else's.
+    // before the refund is requested. Freeze both the credits already seen
+    // and the overpayment expected after all pending credits and this plan
+    // settle. An earlier credit cannot prove this plan succeeded.
     row = set(d, row, {
       step: "refund_sent",
-      owed_before: decimal(positive(owed(order) - due)),
+      owed_before: decimal(outstanding(order) - due),
+      refunded_before: decimal(credited(order)),
       refund_key: randomUUID(),
       refund_plan: JSON.stringify({
         orderId: order.id,
@@ -790,12 +857,21 @@ export async function reconcile(ctx, row, g) {
   }
 
   if (row.step === "refund_sent") {
-    if (owed(order) <= before)
+    const evidence = refundEvidence(row, order);
+    if (evidence)
       return set(d, row, {
         state: "done",
         step: "complete",
-        refund_state: "verified",
+        refund_state: evidence,
       });
+    // A lost request might never have reached Shopify. Replaying its key
+    // could pay the entire saved amount for the first time. If another credit
+    // or edit changed the balance, keep the original intent for review.
+    if (
+      credited(order) !== units(row.refunded_before) ||
+      outstanding(order) !== units(row.owed_before) + units(row.refund_amount)
+    )
+      return set(d, row, { state: "review", reason: "order_changed" });
     if (
       row.refund_attempts >= refundAttempts ||
       now - row.refund_started > refundRetryWindow
@@ -870,6 +946,61 @@ export const status = (row) =>
             ? "refund_pending"
             : "cancelled";
 
+// The merchant's own cancellation (source "merchant") needs no grant: the
+// merchant is the one acting.
+const bound = `(source='merchant' OR EXISTS (SELECT 1 FROM cancellation_authority a
+  WHERE a.shop=cancellation_requests.shop AND a.order_id=cancellation_requests.order_id))`;
+
+// Keep unbound rows out of the delivery queues until the worker recovers
+// them. A stored binding is only a candidate. Check its grant before use,
+// rotating a suspended grant to the back without marking anything sent.
+export const boundOnly = (ctx) =>
+  requiredAuthority(ctx) ? "AND " + bound : "";
+function rotate(ctx, shop, row, now) {
+  ctx.d.run(
+    "UPDATE cancellation_requests SET authority_checked=? WHERE shop=? AND order_id=? AND id=?",
+    now,
+    shop,
+    row.order_id,
+    row.id,
+  );
+}
+export function covered(ctx, shop, row) {
+  const authority = requiredAuthority(ctx);
+  if (!authority || row.source === "merchant") return true;
+  try {
+    if (authority.covers(shop, row.order_id)) return true;
+  } catch {
+    console.error("Cancellation authority could not be verified");
+  }
+  rotate(ctx, shop, row, Date.now());
+  return false;
+}
+
+// Recover a bounded batch of outstanding work from before this migration.
+// A missing or invalid grant never closes a request or authorizes a write.
+async function recoverAuthority(ctx, g, now) {
+  const { d, shop } = ctx;
+  let ok = true;
+  for (const row of d.all(
+    `SELECT order_id,id FROM cancellation_requests
+     WHERE shop=? AND NOT ${bound} AND authority_checked<=? AND (
+       state='pending' OR (state IN('review','done') AND
+         (announced=0 OR notice='pending' OR refund_state='pending')))
+     ORDER BY authority_checked, checked LIMIT 5`,
+    shop,
+    now - minute,
+  )) {
+    try {
+      if (await authorizeOrder(ctx, shop, row.order_id, g)) continue;
+    } catch {
+      ok = false;
+    }
+    rotate(ctx, shop, row, now);
+  }
+  return ok;
+}
+
 // Tell the other features, once per request, that a buyer cancellation took
 // effect in Shopify: the order is cancelled, or its preorder lines are
 // removed. The refund may still be on its way. Listeners (registry "events")
@@ -884,9 +1015,11 @@ export function announce(ctx, shop) {
     `SELECT order_id,id,mode,source,targets FROM cancellation_requests
      WHERE shop=? AND announced=0 AND (state IN('done','review')
        OR (state='pending' AND step IN('committed','refund_sent','complete')))
-     ORDER BY created LIMIT 50`,
+     ${boundOnly(ctx)}
+     ORDER BY authority_checked,created LIMIT 50`,
     shop,
   )) {
+    if (!covered(ctx, shop, row)) continue;
     if (
       !d.run(
         "UPDATE cancellation_requests SET announced=1 WHERE shop=? AND order_id=? AND id=? AND announced=0",
@@ -927,16 +1060,26 @@ export function mark(d, shop, orderId) {
 // the caller can count the pass as failed after the other rows were handled.
 export async function reconcileShop(ctx, g, now = Date.now()) {
   const { d, shop } = ctx;
+  let ok = requiredAuthority(ctx) ? await recoverAuthority(ctx, g, now) : true;
   const rows = d.all(
     `SELECT * FROM cancellation_requests WHERE shop=? AND (
        state='pending' OR (state='done' AND refund_state='pending' AND (recheck=1 OR checked<?)))
+     ${boundOnly(ctx)}
      ORDER BY checked LIMIT 20`,
     shop,
     now - 10 * minute,
   );
-  let ok = true;
   for (const row of rows) {
     try {
+      if (!covered(ctx, shop, row)) {
+        d.run(
+          "UPDATE cancellation_requests SET checked=?,recheck=0 WHERE shop=? AND order_id=?",
+          now,
+          shop,
+          row.order_id,
+        );
+        continue;
+      }
       await reconcile(ctx, row, g);
     } catch {
       ok = false;

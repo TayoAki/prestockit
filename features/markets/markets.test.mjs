@@ -1548,6 +1548,8 @@ test("the market notice block shows only what the server decided, as text", asyn
     "utf8",
   );
   const script = liquid.split("<script>")[1].split("</script>")[0];
+  // Literal opening braces inside script text start a Liquid expression.
+  assert.doesNotMatch(script, /\{\{/);
   const w = new JSDOM(
     `<!doctype html><html lang="fr-CA"><body><div class="shopify-section">
       <stock-options data-section="s1"></stock-options>
@@ -1579,6 +1581,9 @@ test("the market notice block shows only what the server decided, as text", asyn
   assert.equal(notice.hidden, false);
   assert.equal(text("closed"), "Fermé ici.");
   // A missing translation falls back to the English sentence.
+  assert.equal(text("signup"), "No alerts here.");
+  notice.dataset.msgSignup = "{{ markets.signup_closed }}";
+  notice.draw();
   assert.equal(text("signup"), "No alerts here.");
   assert.equal(text("note"), "<img src=x onerror=alert(1)>");
   assert.equal(notice.querySelector("img"), null);

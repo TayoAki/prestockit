@@ -89,6 +89,7 @@
     "unavailable": "This option can’t be ordered here right now. Open the product page for details.",
     "none": "Nothing to preorder or sign up for right now.",
     "withdraw": "To withdraw later, open the product page and enter this code.",
+    "confirm": "Check your inbox. If eligible, use the confirmation link to activate your alert.",
     "editor_off": "Quick preorder and restock is off. Turn it on in the block settings, then check a preorder product and a sold-out product before saving.",
     "editor_cards": "Quick preorder and restock is on. A button appears under each product card that has a preorder or a sold-out option with alerts. Add the Preorder block to your product template first.",
     "editor_product": "Choose a published product for this block.",

@@ -18,7 +18,7 @@
   "doneRefunded": "Forhåndsbestillingen din er kansellert, og {amount} er refundert til den opprinnelige betalingsmåten. Det kan ta noen virkedager før beløpet vises på kontoutskriften din.",
   "donePending": "Forhåndsbestillingen din er kansellert. Refusjonen på {amount} er på vei til den opprinnelige betalingsmåten.",
   "doneNothing": "Forhåndsbestillingen din er kansellert. Ingenting var belastet for disse varene, så det er ingenting å refundere.",
-  "doneReview": "Forhåndsbestillingen din er kansellert. Butikken er bedt om å kontrollere refusjonen din på {amount}.",
+  "doneReview": "Forhåndsbestillingen din er kansellert. Vi kunne ikke bekrefte refusjonen din på {amount}. Butikken må kontrollere den.",
   "alreadyTitle": "Allerede kansellert",
   "alreadyText": "Denne bestillingen var allerede kansellert. Du trenger ikke å gjøre noe mer.",
   "ineligibleTitle": "Denne forhåndsbestillingen kan ikke lenger kanselleres her",

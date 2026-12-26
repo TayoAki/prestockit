@@ -174,7 +174,8 @@ test("a batch is one charge row whose amount counts toward the owner's cap and t
   const d = setup();
   d.run(
     "UPDATE plans_state SET orders_mode='overage',cap=0.3,consent=? WHERE shop=?",
-    JSON.stringify({ orders: 0.2, alerts: null }),
+    // Overage is billed only for usage after the consent was given.
+    JSON.stringify({ orders: 0.2, alerts: null, at: now - 2000 }),
     shop,
   );
   for (const bad of [

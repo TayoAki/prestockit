@@ -10,15 +10,6 @@
       {% endunless %}
     {% endfor %}
   {% endif %}
-  {% comment %}
-    Deposits (features/deposits). A plan that charges less than the full
-    price at checkout makes "pay in full today" untrue. The check covers
-    every plan of the product, not only the selected variant, because many
-    themes change the variant without rendering this block again: the fixed
-    wording below (selector, confirmation, cart reminder) must be true for
-    every variant. The exact amounts and dates are printed per plan further
-    down and are read again by the script for the selected variant.
-  {% endcomment %}
   {% assign psi_part = false %}
   {% for group in product.selling_plan_groups %}
     {% for plan in group.selling_plans %}
@@ -69,11 +60,6 @@
       {% assign psi_signup = '' %}
     {% endif %}
   {% endif %}
-  {% comment %}
-    Wording the merchant applied in the app (app-owned metafield, plain text
-    under the same limits). A value that is set replaces the block setting
-    above. Without one the block setting stays in use.
-  {% endcomment %}
   {% assign psi_app = app.metafields.prestockit.wording.value %}
   {% assign psi_app_buy = '' %}
   {% assign psi_app_notify = '' %}
@@ -168,55 +154,19 @@
       data-msg-received="{% if block.settings.translate %}{{ 'preorder.received' | t | escape }}{% else %}If eligible, you’ll receive one restock email. Already signed up? Keep your original withdrawal code.{% endif %}{% if psi_signup != blank %} {{ psi_signup | escape }}{% endif %}"
     {% endif %}
     data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}" {{ block.shopify_attributes }}>
-    {% if request.design_mode and psi_line != blank %}
-      <p data-psi-line-preview>Cart reminder · {{ psi_line | escape }}</p>
-    {% endif %}
-    {% if request.design_mode and block.settings.custom_design and contrast < 4.5 %}
-      <p role="status">Colors were reset to an accessible pair. Choose more contrast between button and text.</p>
-    {% elsif request.design_mode and block.settings.custom_design and psi_tokens == 'invalid' %}
-      <p role="status">Button rules were ignored. Use each supported property once with a listed value. Separate rules with a semicolon. Selectors, links and other properties are unsupported.</p>
-    {% elsif request.design_mode and block.settings.custom_tokens and block.settings.custom_design == false %}
-      <p role="status">Enable Customize buttons to preview button rules.</p>
-    {% endif %}
-    {% assign allocations = product.selected_or_first_available_variant.selling_plan_allocations %}
-    {% for allocation in allocations %}
-      {% if block.settings.choice and guard_offer and allocations.size != 1 %}{% break %}{% endif %}
-      {% if allocation.checkout_charge_amount == allocation.price %}
-        <span hidden data-full-charge="{{ allocation.selling_plan.id }}">{{ allocation.checkout_charge_amount | money_with_currency | strip_html | escape }}</span>
-      {% elsif allocation.checkout_charge_amount > 0 and allocation.remaining_balance_charge_amount > 0 %}
-        {% comment %}
-          A deposit plan. Both amounts are Shopify's own for this buyer's
-          currency. The balance date is the one the app wrote into the plan
-          description ("... balance due YYYY-MM-DD"), as the Cart payment
-          terms block reads it. Without a readable date nothing is printed
-          and the script refuses to sell, as it did before deposits.
-        {% endcomment %}
-        {% assign psi_plan_text = allocation.selling_plan.description | default: '' %}
-        {% assign psi_due = '' %}
-        {% if psi_plan_text contains 'balance due ' %}
-          {% assign psi_due = psi_plan_text | split: 'balance due ' | last | slice: 0, 10 %}
-          {% assign psi_due_check = psi_due | date: '%Y-%m-%d' %}
-          {% if psi_due_check != psi_due %}{% assign psi_due = '' %}{% endif %}
-        {% endif %}
-        {% if psi_due != '' %}
-          {% assign psi_today = allocation.checkout_charge_amount | money_with_currency | strip_html %}
-          {% assign psi_later = allocation.remaining_balance_charge_amount | money_with_currency | strip_html %}
-          {% assign psi_deposit = '' %}
-          {% if block.settings.translate %}
-            {% if psi_plan_text contains 'balance at shipping' %}
-              {% assign psi_deposit = 'preorder.deposit_ship' | t %}
-            {% else %}
-              {% assign psi_deposit = 'preorder.deposit_date' | t %}
-            {% endif %}
-            {% comment %}The sentence carries three markers. Without all of them the English sentence is used.{% endcomment %}
-            {% unless psi_deposit contains '[today]' and psi_deposit contains '[later]' and psi_deposit contains '[date]' %}{% assign psi_deposit = '' %}{% endunless %}
-            {% if psi_deposit contains 'Translation missing' or psi_deposit contains '{{' %}{% assign psi_deposit = '' %}{% endif %}
-            {% assign psi_deposit = psi_deposit | replace: '[today]', psi_today | replace: '[later]', psi_later | replace: '[date]', psi_due %}
-          {% endif %}
-          <span hidden data-part="{{ allocation.selling_plan.id }}">{% if psi_deposit != '' %}{{ psi_deposit | strip_html | escape }}{% elsif psi_plan_text contains 'balance at shipping' %}{{ psi_today | escape }} per item is charged today as a deposit. The remaining {{ psi_later | escape }} per item is charged to the payment method you use at checkout when your order ships, no later than {{ psi_due | escape }}. Amounts are before discounts. Expected ship date{% else %}{{ psi_today | escape }} per item is charged today as a deposit. The remaining {{ psi_later | escape }} per item is charged to the payment method you use at checkout on {{ psi_due | escape }}. Amounts are before discounts. Expected ship date{% endif %}</span>
-        {% endif %}
+    {% if request.design_mode %}
+      {% if psi_line != blank %}
+        <p data-psi-line-preview>Cart reminder · {{ psi_line | escape }}</p>
       {% endif %}
-    {% endfor %}
+      {% if block.settings.custom_design and contrast < 4.5 %}
+        <p role="status">Colors were reset to an accessible pair. Choose more contrast between button and text.</p>
+      {% elsif block.settings.custom_design and psi_tokens == 'invalid' %}
+        <p role="status">Button rules were ignored. Use each supported property once with a listed value. Separate rules with a semicolon. Selectors, links and other properties are unsupported.</p>
+      {% elsif block.settings.custom_tokens and block.settings.custom_design == false %}
+        <p role="status">Enable Customize buttons to preview button rules.</p>
+      {% endif %}
+    {% endif %}
+    {% render 'preorder-charges', allocations: product.selected_or_first_available_variant.selling_plan_allocations, choice: block.settings.choice, guard_offer: guard_offer, translate: block.settings.translate %}
     <p data-loading role="status" {% unless guard_offer %}hidden{% endunless %}>{% if block.settings.translate %}{{ 'preorder.checking' | t | escape }}{% else %}Checking preorder availability…{% endif %}</p>
     <button type="button" data-retry hidden>{% if block.settings.translate %}{{ 'preorder.retry' | t | escape }}{% else %}Check availability again{% endif %}</button>
     {% if guard_offer %}<noscript>{% if block.settings.translate %}{{ 'preorder.noscript' | t | escape }}{% else %}Enable JavaScript to check preorder availability.{% endif %}</noscript>{% endif %}

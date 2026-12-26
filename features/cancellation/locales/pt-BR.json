@@ -18,7 +18,7 @@
   "doneRefunded": "Sua pré-venda foi cancelada e {amount} foram reembolsados na forma de pagamento original. Pode levar alguns dias úteis para aparecer no seu extrato.",
   "donePending": "Sua pré-venda foi cancelada. Seu reembolso de {amount} está a caminho da forma de pagamento original.",
   "doneNothing": "Sua pré-venda foi cancelada. Nada havia sido cobrado por estes itens, então não há nada a reembolsar.",
-  "doneReview": "Sua pré-venda foi cancelada. A loja foi avisada para verificar seu reembolso de {amount}.",
+  "doneReview": "Sua pré-venda foi cancelada. Não conseguimos confirmar seu reembolso de {amount}. A loja precisa verificá-lo.",
   "alreadyTitle": "Já cancelado",
   "alreadyText": "Este pedido já foi cancelado. Não há mais nada a fazer.",
   "ineligibleTitle": "Esta pré-venda não pode mais ser cancelada aqui",

@@ -183,12 +183,18 @@ The same step purges `feature_mail` rows older than 30 days for you.
 
 ### `tick(ctx)`
 
-Called once per shop on every worker pass (30 seconds), after the built-in
-steps, inside the per-shop lock, with `ctx.g` as an offline-token GraphQL
-reader. It does not run for a shop that has not accepted the merchant
-agreement (unless the feature declares `ungated: true`, which only buyer
-cancellation does), nor with the flag off, so never rely on it to delete data on a
-schedule: use `expire`. A throw is logged by class name, counted as a worker
+Enabled features normally run once per shop on every worker pass (30 seconds),
+after the built-in steps, inside the per-shop lock, with `ctx.g` as an
+offline-token GraphQL reader. For a shop that has not accepted the merchant
+agreement only a feature that declares `ungated: true` runs, which only buyer
+cancellation does. If such a shop holds a verified continuing grant, `cancellation`,
+`order-mail` and `deposits` run instead with `ctx.existingOrdersOnly` set to `true`.
+They can service cancellations and confirmations and check payments
+already in flight. They cannot start a new collection. See the
+[order eligibility checks](../docs/verification/cancellation-rollover.md).
+
+Use `expire` for scheduled deletion because disabled features never tick.
+A throw is logged by class name, counted as a worker
 failure (three failing passes in a row turn `/health` to 503) and does not
 stop other features. Bound the work per pass and continue on the next one.
 
@@ -337,7 +343,7 @@ the app context plus `shop`, `now`, and `offline()` defaulting to this shop.
 In `tick`, `erase`, `expire`, `load` and `actions` the lock is already held,
 so `serial(shop, fn)` simply runs `fn`.
 
-- `tick` adds `g` (offline reader).
+- `tick` adds `g` (offline reader) and `existingOrdersOnly` (defaults to `false`).
 - `actions` and `load` add `body`, `res`, `staff` (`owner`, `canEdit`,
   `canReport`, `canTagOrders`, `canFulfill`, never the access token), `subject`
   (`claims.sub` as a string), `expires` (session expiry, ms), `revision`

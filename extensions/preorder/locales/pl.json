@@ -89,6 +89,7 @@
     "unavailable": "Tego wariantu nie można teraz tutaj zamówić. Szczegóły znajdziesz na stronie produktu.",
     "none": "Obecnie nie ma nic do zamówienia w przedsprzedaży ani powiadomień do zapisania się.",
     "withdraw": "Aby później wycofać zgłoszenie, otwórz stronę produktu i wpisz ten kod.",
+    "confirm": "Sprawdź pocztę. Jeśli zgłoszenie spełnia warunki, użyj linku potwierdzającego, aby włączyć powiadomienie.",
     "editor_off": "Szybka przedsprzedaż i powiadomienia o dostępności są wyłączone. Włącz je w ustawieniach bloku, a przed zapisaniem sprawdź produkt w przedsprzedaży i produkt wyprzedany.",
     "editor_cards": "Szybka przedsprzedaż i powiadomienia o dostępności są włączone. Pod każdą kartą produktu z przedsprzedażą lub wyprzedanym wariantem z powiadomieniami pojawia się przycisk. Najpierw dodaj blok Preorder do szablonu produktu.",
     "editor_product": "Wybierz opublikowany produkt dla tego bloku.",

@@ -18,7 +18,7 @@
   "doneRefunded": "Din förbeställning är avbokad och {amount} har återbetalats till din ursprungliga betalningsmetod. Det kan ta några bankdagar innan beloppet syns på ditt kontoutdrag.",
   "donePending": "Din förbeställning är avbokad. Din återbetalning på {amount} är på väg till din ursprungliga betalningsmetod.",
   "doneNothing": "Din förbeställning är avbokad. Inget hade dragits för dessa varor, så det finns inget att återbetala.",
-  "doneReview": "Din förbeställning är avbokad. Butiken har ombetts att kontrollera din återbetalning på {amount}.",
+  "doneReview": "Din förbeställning är avbokad. Vi kunde inte bekräfta din återbetalning på {amount}. Butiken behöver kontrollera den.",
   "alreadyTitle": "Redan avbokad",
   "alreadyText": "Den här ordern var redan avbokad. Du behöver inte göra något mer.",
   "ineligibleTitle": "Den här förbeställningen kan inte längre avbokas här",

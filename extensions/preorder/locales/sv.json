@@ -89,6 +89,7 @@
     "unavailable": "Den här varianten kan inte beställas här just nu. Öppna produktsidan för mer information.",
     "none": "Det finns inget att förbeställa eller anmäla sig till just nu.",
     "withdraw": "Om du vill återkalla aviseringen senare öppnar du produktsidan och anger den här koden.",
+    "confirm": "Kontrollera din inkorg. Om din förfrågan uppfyller kraven kan du aktivera aviseringen via bekräftelselänken.",
     "editor_off": "Snabb förbeställning och lageravisering är avstängda. Slå på dem i blockinställningarna och kontrollera en förbeställningsprodukt och en slutsåld produkt innan du sparar.",
     "editor_cards": "Snabb förbeställning och lageravisering är påslagna. En knapp visas under varje produktkort som har en förbeställning eller en slutsåld variant med avisering. Lägg först till blocket Preorder i din produktmall.",
     "editor_product": "Välj en publicerad produkt för det här blocket.",

@@ -18,33 +18,9 @@
       data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
       data-after="{{ block.settings.after | escape }}"
       {% if block.settings.offer != 'both' %}data-offer="{{ block.settings.offer | escape }}"{% endif %}
-      data-t-preorder="{{ 'quick.preorder' | t | escape }}"
-      data-t-notify="{{ 'quick.notify' | t | escape }}"
-      data-t-both="{{ 'quick.both' | t | escape }}"
-      data-t-title="{{ 'quick.title' | t | escape }}"
-      data-t-variant="{{ 'quick.variant' | t | escape }}"
-      data-t-quantity="{{ 'quick.quantity' | t | escape }}"
-      data-t-details="{{ 'quick.details' | t | escape }}"
-      data-t-close="{{ 'quick.close' | t | escape }}"
-      data-t-loading="{{ 'quick.loading' | t | escape }}"
-      data-t-unavailable="{{ 'quick.unavailable' | t | escape }}"
-      data-t-none="{{ 'quick.none' | t | escape }}"
-      data-t-withdraw="{{ 'quick.withdraw' | t | escape }}"
-      data-t-terms="{{ 'preorder.terms' | t | escape }}"
-      data-t-each="{{ 'preorder.each' | t | escape }}"
-      data-t-acknowledge="{{ 'preorder.acknowledge' | t | escape }}"
-      data-t-buy="{{ 'preorder.buy' | t | escape }}"
-      data-t-email="{{ 'preorder.email' | t | escape }}"
-      data-t-disclosure="{{ 'preorder.disclosure' | t | escape }}"
-      data-t-received="{{ 'preorder.received' | t | escape }}"
-      data-t-save="{{ 'preorder.save' | t | escape }}"
-      data-t-changed="{{ 'preorder.changed' | t | escape }}"
-      data-t-cart="{{ 'preorder.cart' | t | escape }}"
-      data-t-unsaved="{{ 'preorder.unsaved' | t | escape }}"
-      data-t-unconfirmed="{{ 'preorder.unconfirmed' | t | escape }}"
-      data-t-amount="{{ 'preorder.quantity' | t | escape }}"
       {{ block.shopify_attributes }}
   >
+    {% render 'quick-dialog', block_id: block.id %}
     {% for variant in item.variants limit: 50 %}
       {% for allocation in variant.selling_plan_allocations %}
         {% if allocation.checkout_charge_amount == allocation.price %}

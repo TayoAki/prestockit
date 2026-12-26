@@ -89,6 +89,7 @@
     "unavailable": "Esta variante não pode ser pedida aqui no momento. Abra a página do produto para ver os detalhes.",
     "none": "Não há nada para comprar na pré-venda nem avisos disponíveis no momento.",
     "withdraw": "Para retirar o pedido de aviso depois, abra a página do produto e informe este código.",
+    "confirm": "Confira seu e-mail. Se a solicitação atender aos requisitos, use o link de confirmação para ativar o aviso.",
     "editor_off": "A pré-venda e o aviso rápidos estão desativados. Ative-os nas configurações do bloco e confira um produto em pré-venda e um produto esgotado antes de salvar.",
     "editor_cards": "A pré-venda e o aviso rápidos estão ativados. Um botão aparece abaixo de cada card de produto com pré-venda ou com uma variante esgotada com avisos. Adicione primeiro o bloco Preorder ao seu modelo de produto.",
     "editor_product": "Escolha um produto publicado para este bloco.",

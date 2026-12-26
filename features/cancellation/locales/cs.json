@@ -18,7 +18,7 @@
   "doneRefunded": "Vaše předobjednávka je zrušena a částka {amount} byla vrácena na původní platební metodu. Může trvat několik pracovních dnů, než se objeví na vašem výpisu.",
   "donePending": "Vaše předobjednávka je zrušena. Vrácená částka {amount} je na cestě na původní platební metodu.",
   "doneNothing": "Vaše předobjednávka je zrušena. Za tyto položky nebylo nic strženo, takže není co vracet.",
-  "doneReview": "Vaše předobjednávka je zrušena. Obchod byl požádán, aby zkontroloval vrácení částky {amount}.",
+  "doneReview": "Vaše předobjednávka je zrušena. Vrácení částky {amount} se nám nepodařilo potvrdit. Obchod ho musí zkontrolovat.",
   "alreadyTitle": "Již zrušeno",
   "alreadyText": "Tato objednávka již byla zrušena. Nemusíte dělat nic dalšího.",
   "ineligibleTitle": "Tuto předobjednávku zde už nelze zrušit",

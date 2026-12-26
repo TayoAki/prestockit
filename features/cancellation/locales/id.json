@@ -18,7 +18,7 @@
   "doneRefunded": "Pre-order Anda telah dibatalkan dan {amount} telah dikembalikan ke metode pembayaran awal Anda. Mungkin perlu beberapa hari kerja hingga muncul di laporan rekening Anda.",
   "donePending": "Pre-order Anda telah dibatalkan. Pengembalian dana sebesar {amount} sedang dikirim ke metode pembayaran awal Anda.",
   "doneNothing": "Pre-order Anda telah dibatalkan. Belum ada biaya yang ditagihkan untuk item ini, jadi tidak ada yang perlu dikembalikan.",
-  "doneReview": "Pre-order Anda telah dibatalkan. Toko telah diminta untuk memeriksa pengembalian dana Anda sebesar {amount}.",
+  "doneReview": "Pre-order Anda telah dibatalkan. Kami tidak dapat mengonfirmasi pengembalian dana Anda sebesar {amount}. Toko perlu memeriksanya.",
   "alreadyTitle": "Sudah dibatalkan",
   "alreadyText": "Pesanan ini sudah dibatalkan sebelumnya. Tidak ada lagi yang perlu Anda lakukan.",
   "ineligibleTitle": "Pre-order ini tidak dapat lagi dibatalkan di sini",

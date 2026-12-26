@@ -18,7 +18,7 @@
   "doneRefunded": "Precomanda ta este anulată, iar suma de {amount} a fost rambursată prin metoda de plată inițială. Poate dura câteva zile lucrătoare până apare pe extrasul tău.",
   "donePending": "Precomanda ta este anulată. Rambursarea de {amount} este în drum spre metoda de plată inițială.",
   "doneNothing": "Precomanda ta este anulată. Nu s-a încasat nimic pentru aceste articole, deci nu este nimic de rambursat.",
-  "doneReview": "Precomanda ta este anulată. Magazinul a fost anunțat să verifice rambursarea ta de {amount}.",
+  "doneReview": "Precomanda ta este anulată. Nu am putut confirma rambursarea ta de {amount}. Magazinul trebuie să o verifice.",
   "alreadyTitle": "Deja anulată",
   "alreadyText": "Această comandă fusese deja anulată. Nu mai ai nimic de făcut.",
   "ineligibleTitle": "Această precomandă nu mai poate fi anulată aici",

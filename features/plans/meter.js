@@ -253,13 +253,41 @@ export function committed(d, shop, period, kind) {
   );
 }
 
-// May one more unit of `kind` be billed as overage right now?
-function billable(d, shop, row, kind, period, now) {
+// Existing choices have a single acceptance time. New choices keep the
+// start of each meter's uninterrupted consent, so editing one choice does
+// not move the other one's start. A pause or a higher rate needs a new start.
+function consentStart(row, kind) {
+  const consent = row?.consent;
+  return consent?.since ? consent.since[kind] : consent?.at;
+}
+export function nextConsent(row, input, rates, now) {
+  const consent = { at: now, since: {} };
+  for (const kind of KINDS) {
+    const rate = input[kind] === "overage" ? rates[kind] : null;
+    consent[kind] = rate;
+    if (rate == null) continue;
+    const prior = consentStart(row, kind);
+    consent.since[kind] =
+      row[kind + "_mode"] === "overage" &&
+      row.consent?.[kind] >= rate &&
+      Number.isSafeInteger(prior)
+        ? prior
+        : now;
+  }
+  return consent;
+}
+
+// The gate checks prospective usage. The ledger checks when the order was
+// placed or alert sent, which can precede its webhook or sweep by hours.
+function billable(d, shop, row, kind, period, now, at = now) {
   const snapshot = row?.snapshot;
   const unit = snapshot?.overage?.[kind];
+  const since = consentStart(row, kind);
   if (
     !snapshot ||
     row[kind + "_mode"] !== "overage" ||
+    !Number.isSafeInteger(since) ||
+    at < since ||
     !(unit > 0) ||
     !period.cycle ||
     snapshot.trial ||
@@ -428,7 +456,7 @@ export function recordUsage(d, shop, kind, key, at, now = Date.now()) {
       // A unit from a closed period is counted there and never billed.
       if (at < period.start || at >= period.end) return "counted";
       if (used(d, shop, kind, period) <= limit) return "counted";
-      if (!billable(d, shop, row, kind, period, now)) return "counted";
+      if (!billable(d, shop, row, kind, period, now, at)) return "counted";
       d.run(
         `INSERT OR IGNORE INTO plans_charges(shop,id,kind,key,at,unit,period,state,created,updated)
        VALUES(?,?,?,?,?,?,?,'pending',?,?)`,

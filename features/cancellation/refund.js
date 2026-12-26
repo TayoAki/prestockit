@@ -9,8 +9,11 @@
 //     refund total seen on the order are stored before anything is sent;
 //   - refundCreate carries Shopify's @idempotent key, so the only request
 //     that is ever repeated is the identical one, which cannot refund twice;
-//   - the outcome counts once a read shows the order's refund transactions
-//     grew by the amount. Without that proof the request ends in review;
+//   - the refund exists once a read shows the order's refund transactions
+//     grew by the amount, and counts as arrived only when successful
+//     transactions alone cover it: a refund the gateway has not resolved
+//     (PENDING, AWAITING_RESPONSE, UNKNOWN) reserves its amount and proves
+//     nothing. Without proof the request ends in review;
 //   - one refund per order line through the app. Only a request that
 //     certainly changed nothing ("failed") can be replaced by a new one.
 //
@@ -22,6 +25,7 @@ import { collecting } from "../deposits/collect.js";
 import {
   amount,
   cancelling,
+  credited,
   decimal,
   lineValue,
   ownedPlan,
@@ -29,11 +33,11 @@ import {
   positive,
   queries,
   readOrder,
-  refunded,
   refunding,
   refunds,
   refused,
   units,
+  unsettledRefunds,
 } from "./engine.js";
 
 const minute = 60000;
@@ -110,9 +114,9 @@ export const refundStatus = (row) =>
 
 const tail = (gid) => String(gid ?? "").replace(/^.*\//, "");
 // Money on the order that a refund can still return: received, minus
-// refunded, minus refunds that are on their way.
+// refunded, minus refunds the gateway may still complete.
 const available = (order) =>
-  positive(amount(order.netPaymentSet) - refunds(order, ["PENDING"]));
+  positive(amount(order.netPaymentSet) - refunds(order, unsettledRefunds));
 
 // Decide from one fresh read which preorder lines can be refunded.
 //   { state: "ok" | "ineligible", reason?, currencyCode,
@@ -184,9 +188,16 @@ const answer = (row) => ({
   currencyCode: row.currency,
 });
 
-// Does this read prove the refund is on the order?
-const proven = (row, order) =>
-  refunded(order) - units(row.refunded_before) >= units(row.amount);
+// What this read shows of the refund, as in the engine's refundEvidence:
+// "verified" when successful refund transactions alone reach the total seen
+// before plus this amount, "pending" when the order's credits grew by the
+// amount but the gateway has not resolved them all, null when it is not on
+// the order.
+function evidence(row, order) {
+  const target = units(row.refunded_before) + units(row.amount);
+  if (refunds(order, ["SUCCESS"]) >= target) return "verified";
+  return credited(order) >= target ? "pending" : null;
+}
 
 async function send(ctx, row, g) {
   const { d } = ctx;
@@ -219,7 +230,7 @@ async function send(ctx, row, g) {
   row = set(d, row, { state: "done", refund_state: "pending" });
   try {
     const order = await readOrder(g, row.order_id);
-    if (order && proven(row, order))
+    if (order && evidence(row, order) === "verified")
       row = set(d, row, { refund_state: "verified" });
   } catch {
     // The worker verifies on a later pass.
@@ -234,8 +245,14 @@ export async function reconcileRefund(ctx, row, g) {
   if (row.state === "done" && row.refund_state !== "pending") return row;
   if (row.state !== "pending" && row.state !== "done") return row;
   const order = await readOrder(g, row.order_id);
-  if (order && proven(row, order))
+  const seen = order ? evidence(row, order) : null;
+  if (seen === "verified")
     return set(d, row, { state: "done", refund_state: "verified" });
+  if (seen === "pending" && row.state === "pending") {
+    // The refund is on the order and the gateway has not resolved it. It is
+    // never requested again; the arrival is confirmed on a later pass.
+    return set(d, row, { state: "done", refund_state: "pending" });
+  }
   if (row.state === "done") {
     if (now - row.created > checkWindow)
       return set(d, row, { state: "review", reason: "refund_unverified" });
@@ -291,7 +308,7 @@ export async function refundLine(ctx, shop, orderId, line, source, g, options) {
       source,
       target.amount,
       verdict.currencyCode,
-      decimal(refunded(order)),
+      decimal(credited(order)),
       randomUUID(),
       JSON.stringify({
         orderId: order.id,

@@ -228,6 +228,32 @@ test("a market signup that waits for confirmation keeps its market", async (t) =
   assert.equal(none.rows("markets_signups"), 0);
 });
 
+test("plain and market signup forms follow the shop's requested-units switch", async (t) => {
+  for (const prefix of ["", "f/markets/c/CA/"]) {
+    const f = setup(t, ["markets", "signup"], { REQUESTED_UNITS: "1" });
+    f.market("canada", ["CA"]);
+    await f.save();
+    const item = { id: "101", version: 2 };
+    const signup = () =>
+      f.proxy(prefix + "f/signup/subscribe", {
+        ...item,
+        email: buyer,
+        requestedUnits: 3,
+      });
+    await signup().expect(400);
+    await f.admin({ action: "requestedUnits", enabled: true }).expect(200);
+    const status = await f.proxy(prefix + "status", item).expect(200);
+    assert.equal(status.body.signup, true);
+    assert.equal(status.body.requestedUnits, true);
+    assert.equal((await signup().expect(202)).body.confirm, true);
+    await f.confirm();
+    assert.equal(f.d.one("select units from alert_quantities").units, 3);
+    await f.admin({ action: "requestedUnits", enabled: false }).expect(200);
+    await signup().expect(400);
+    assert.equal(f.rows("alerts"), 1);
+  }
+});
+
 test("the signup form's routes answer behind the market path", async (t) => {
   const f = setup(t, ["markets", "signup"]);
   await f.save({ confirm: "off" });

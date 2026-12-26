@@ -18,7 +18,7 @@
   "doneRefunded": "Ennakkotilauksesi on peruutettu ja {amount} on hyvitetty alkuperäiselle maksutavallesi. Voi kestää muutaman arkipäivän, ennen kuin hyvitys näkyy tiliotteellasi.",
   "donePending": "Ennakkotilauksesi on peruutettu. Hyvityksesi {amount} on matkalla alkuperäiselle maksutavallesi.",
   "doneNothing": "Ennakkotilauksesi on peruutettu. Näistä tuotteista ei ollut veloitettu mitään, joten hyvitettävää ei ole.",
-  "doneReview": "Ennakkotilauksesi on peruutettu. Kauppaa on pyydetty tarkistamaan hyvityksesi {amount}.",
+  "doneReview": "Ennakkotilauksesi on peruutettu. Emme voineet vahvistaa hyvitystäsi {amount}. Kaupan on tarkistettava se.",
   "alreadyTitle": "Jo peruutettu",
   "alreadyText": "Tämä tilaus oli jo peruutettu. Sinun ei tarvitse tehdä muuta.",
   "ineligibleTitle": "Tätä ennakkotilausta ei voi enää peruuttaa täällä",

@@ -1,0 +1,42 @@
+# Evidence for the ten review findings
+
+## Local checks
+
+Node 24.22.3, locked dependencies and the original external private rehearsal fixture. The final run passed 2,132 tests with zero failures or skips using `PS_THEME_RENDER=1 node --test` and the installed Shopify theme LiquidJS package. This includes the new refund, deposit, consent, rollover, erasure, quantity, rejoin, quick-price and confirmation regressions. The two standalone refund failures from review also pass. Earlier integration runs caught a missing privacy export and a flaky substring test. Both were corrected and rechecked.
+
+`node extensions/storefront-source/build.mjs --check` passed. The final quick and stock scripts measure 9,901 and 9,941 bytes. All 20 checked Admin operations validated against the 2026-10 GraphQL schema. CLI 5.2.9 validated the isolated staging configuration and built four extensions with no remaining theme errors or warnings.
+
+## Staging observations
+
+The encrypted backup rehearsal verified a single store and three plans. Railway successfully deployed the isolated 194-file runtime to the staging service. Health returned 200. Invalid cancellation links returned 404. Unauthenticated buyer-account, admin and webhook requests returned 401. Production continued reporting merchant access closed.
+
+ThemeLizard was verified as a development store using Shopify's test gateway. Nonbinding acceptance of the updated test documents opened the embedded dashboard and was independently verified on the service. The three existing QA preorder variants remained accessible.
+
+## Version 28 on December 26, 2026
+
+After approval, Shopify granted extension network access and activated version 28. An independent pull matched all nine configured scopes and 13 webhook bindings. ThemeLizard granted order writes, edits and customer reads. The Admin API IP allowlist remained enabled. Production stayed closed.
+
+Two test checkouts ran on the unpublished Dawn theme using the test gateway. Both receipts used the QA inbox. Resend reported delivery of each confirmation. The tests opened the actual signed links from the delivered messages in Resend and used the buyer portal to confirm. Neither cancellation required a merchant action.
+
+| Test in USD | Shopify at checkout | Buyer action | Shopify after cancellation |
+| --- | --- | --- | --- |
+| Preorder only | Amber, January 5 scheduled fulfillment, $13.07 captured | Cancel whole order | Customer cancellation, one successful $13.07 credit to the original capture, $0 net and closed fulfillment |
+| Mixed basket | Slate, January 12 scheduled fulfillment, plus two standard units, $17.43 paid | Cancel only Slate | Slate quantity zero, scheduled fulfillment closed, both regular units open with $4.36 paid and nothing due. One successful $13.07 credit to the original sale |
+
+The mixed order had a zero-value refund record in addition to the credit. The app submitted one refund for the overpayment. Count successful money movements by transaction and inspect the remaining lines, outstanding amount and net payment separately. A count of refund records or webhook deliveries alone gives a misleading result.
+
+Shopify admin attributed both refunds to PreStockIt. Its timelines showed an order cancellation email on the full order and order edit and refund notifications on the mixed order. These are Shopify send events. Resend delivery was verified separately for the two PreStockIt confirmations.
+
+The embedded cancellation table showed the correct scope and amount on both rows. Railway application logs showed two create events, two paid events, one cancellation, one edit and three refund events. The app created two confirmation jobs. Merchant notices were skipped by the staging recipient restriction.
+
+After the server update for pending account refunds, both original links still displayed the settled amount. Replaying each completed confirmation returned 303, with the same request identifier, timestamp and refund attempt count. Neither produced an extra credit. Unauthenticated account status, cancellation, webhook and admin requests returned 401. An invalid buyer link returned 404.
+
+## Delayed verification and cleanup
+
+The five-minute and ten-minute Shopify checks each showed exactly one successful refund transaction per order. The remaining two standard items were still open and paid at the ten-minute check. For cleanup only, the operator then cancelled those two units with restocking enabled and the extra notification disabled. Shopify recorded a separate $4.36 credit. Both test orders ended fully refunded, with zero net payment, nothing due and all three fulfillment orders closed. PreStockIt retained the $13.07 amount for the buyer action on each order.
+
+The 194-file staging package matched the local source. The deployed contents of the 186 unchanged runtime files matched their local hashes. The other eight files comprise build inputs and files configured during the Docker build. The public branch excludes the private rehearsal PDF, credentials, live app configuration and buyer links.
+
+## Limits
+
+These were synthetic USD orders with immediate settlement. Uncertain gateway statuses, retries, agreement rollover and customer-account responses were exercised in automated tests. The signed-in order status block, real merchant notices, live deposits and App Store approval remain unverified. See [remaining work](TASKS.md).

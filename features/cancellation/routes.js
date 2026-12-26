@@ -9,8 +9,11 @@ import { domain } from "../../shop.js";
 import { manageLink, resolveLink } from "./link.js";
 import {
   announce,
+  authorizeOrder,
+  requiredAuthority,
   assess,
   cancelOrder,
+  outcome,
   queries,
   readOrder,
   reconcile,
@@ -97,6 +100,14 @@ async function inspect(ctx, shop, orderId, g) {
 }
 
 export function routes(router, ctx) {
+  // Buyers cancel without the merchant (App Store requirement 5.4.8): the
+  // shop's agreement state closes nothing here (owner decision,
+  // docs/review-notes.md G6). Only with CANCELLATION_REQUIRE_GRANT=1 does a
+  // shop need a qualifying grant (requiredAuthority in engine.js).
+  const mayServe = (shop) => {
+    const authority = requiredAuthority(ctx);
+    return !authority || authority.canServe(shop);
+  };
   // ---- Buyer portal -------------------------------------------------------
   const page = (req, res, next) => {
     res.set("Content-Security-Policy", policy);
@@ -128,6 +139,7 @@ export function routes(router, ctx) {
     if (
       !target ||
       !ctx.permitted(target.shop) ||
+      !mayServe(target.shop) ||
       !ctx.d.one("SELECT 1 FROM stores WHERE shop=?", target.shop)
     )
       return send(req, res, 404, { kind: "invalid" });
@@ -154,6 +166,8 @@ export function routes(router, ctx) {
       const { shop, orderId, path } = req.portal;
       try {
         const g = await ctx.offline(shop);
+        if (!(await authorizeOrder(ctx, shop, orderId, g)))
+          return send(req, res, 404, { kind: "invalid" });
         const { row, verdict } = await inspect(ctx, shop, orderId, g);
         if (row) {
           if (row.state === "pending")
@@ -200,9 +214,12 @@ export function routes(router, ctx) {
     async (req, res) => {
       const { shop, orderId, path, lang, explicit } = req.portal;
       try {
-        const result = await ctx.serial(shop, async () =>
-          cancelOrder(ctx, shop, orderId, "link", await ctx.offline(shop)),
-        );
+        const result = await ctx.serial(shop, async () => {
+          const g = await ctx.offline(shop);
+          if (!(await authorizeOrder(ctx, shop, orderId, g))) return null;
+          return cancelOrder(ctx, shop, orderId, "link", g);
+        });
+        if (!result) return send(req, res, 404, { kind: "invalid" });
         const query = new URLSearchParams();
         if (
           result.state === "ineligible" &&
@@ -238,6 +255,7 @@ export function routes(router, ctx) {
     if (
       !session ||
       !ctx.permitted(session.shop) ||
+      !mayServe(session.shop) ||
       !ctx.d.one("SELECT 1 FROM stores WHERE shop=?", session.shop)
     )
       return res.status(401).json({ error: "unauthorized" });
@@ -256,7 +274,11 @@ export function routes(router, ctx) {
     try {
       const g = await ctx.offline(shop);
       const owner = await g(queries.owner, { id: body.data.orderId });
-      if (!owner?.order || owner.order.customer?.id !== customer)
+      if (
+        !owner?.order ||
+        owner.order.customer?.id !== customer ||
+        !(await authorizeOrder(ctx, shop, orderId, g))
+      )
         return res.status(404).json({ error: "not_found" });
       return res.json(await fn(shop, orderId, g));
     } catch {
@@ -282,7 +304,8 @@ export function routes(router, ctx) {
       if (row)
         return {
           eligible: false,
-          reason: row.state === "pending" ? "pending" : "cancelled",
+          reason: outcome(row).state,
+          ...(row.state === "review" ? { refundState: "review" } : {}),
           lines: [],
           refund: { amount: row.refund_amount, currencyCode: row.currency },
           manageUrl,

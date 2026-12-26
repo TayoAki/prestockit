@@ -369,7 +369,10 @@ test("PS-06-20 public status exposes only eligibility, plan, dispatch and option
   assert.deepEqual(await status(2), { mode: "blocked", mail: false });
 });
 test("PS-06-20 default storefront and locales have no production counter or reservation guarantee, even with extraneous response fields", async (t) => {
-  const liquid = read("./extensions/preorder/blocks/preorder.liquid");
+  const liquid = read("./extensions/preorder/blocks/preorder.liquid").replace(
+    /{% render 'preorder-charges'.*?%}/,
+    read("./extensions/preorder/snippets/preorder-charges.liquid"),
+  );
   const staticClaims =
     /inventory_quantity|data-(?:capacity|remaining|reserved)|\bonly\s+\d+\s+left\b|\d+\s+(?:units?|places?)\s+(?:left|remaining)\b|stock guaranteed|guaranteed allocation|reserved for you|réservé pour vous|reservado para ti/i;
   assert.doesNotMatch(liquid, staticClaims);

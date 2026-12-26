@@ -9,9 +9,9 @@ How to use this file:
 - Sections are in the order that blocks things. Sections 1 to 11 block App Store
   submission. Section 14 blocks opening production to merchants. The rest is per feature
   and can wait until that feature is switched on.
-- Tick a box when the task is done. **Nothing here has been done yet.** Agents did not
-  push, deploy or contact any outside service. Every account, key, approval and
-  dashboard setting below is still to do.
+- Tick each box for the intended deployment. [Test evidence](../TESTING.md)
+  records the two cancellations using signed links delivered by email on
+  ThemeLizard with staging version 28. Keep review-store checks separate.
 - Tester steps are in `verification.md` (the ten most important checks are at its top).
   Flags are in `flags.md`. Scope paragraphs and the review checklist are in
   `review-notes.md`. Status per feature is in `parity-matrix.md`.
@@ -145,11 +145,9 @@ when a feature that handles it is on.
 
 ## 5. Partner Dashboard: extension network access
 
-- [ ] Request "Allow network access in checkout and account UI extensions" (Dev
-      Dashboard, the app, Settings, Access requests; in the Partner Dashboard under API
-      access). Without approval the order status block cannot reach the server and shows
-      nothing. The exact wording of this setting was not confirmed, and neither was
-      `[extensions.capabilities] network_access = true` for a customer account extension.
+- [ ] Verify network access for the intended app in the Dev Dashboard under
+      Settings, Access requests. Check that the order status block can reach the
+      server from the review store. The email link test bypasses this block.
 
 ## 6. Partner Dashboard: pricing plans
 
@@ -239,11 +237,12 @@ repository root to satisfy both.
 
 - [ ] Build the image and run it once closed (`MERCHANT_ACCESS` unset): `/health` must
       answer `{"ok":1,"merchantAccess":false}` and every other path 503.
-- [ ] Both Dockerfiles use `node:24-bookworm-slim`. Every test here ran on Node 22.
+- [ ] Verify both Dockerfiles use `node:24-bookworm-slim` and run the suite on Node 24.
 
 ## 8. App configuration, Shopify CLI and extensions
 
-Nothing was ever built or deployed by the Shopify CLI.
+The Shopify CLI built four extensions for the isolated staging configuration.
+Verify the following settings separately for the reviewed deployment.
 
 - [ ] Copy `shopify.app.example.toml` to `shopify.app.toml` (or run
       `shopify app config link`), replace every `REPLACE_ME` value, and compare scopes,
@@ -323,6 +322,7 @@ Data Processing Agreement. The document version is `2026-12-26.1`.
       demands. Everything else stays gated. Have counsel confirm that the agreement
       covers cancelling and refunding for a shop between revisions.
       `features/_wiring/cancellation-agreement.test.mjs` pins this.
+- [ ] Only if the per-order grant rule is switched on (`CANCELLATION_REQUIRE_GRANT=1`, off by default): verify continuing authority for all open orders before a revision changes. The historical grant must include explicit authority to cancel and refund. Record each approved hash and its exclusive order creation cutoff as described in [the rollover runbook](verification/cancellation-rollover.md). The old merchant-mediated wording does not qualify. Resolve any uncovered obligations before release. With the rule off, the recorded hashes still decide whether a shop between revisions keeps confirmation mail and payment reconciliation for its existing orders.
 - [ ] Collect every further change to the merchant documents into one version per
       release, so merchants re-accept once. Still waiting for a version: the real support
       address (`agreement.js` says `support@example.test`), retention figures for the new
@@ -362,26 +362,27 @@ pass.
 
 | Script | Loaded | Gzip bytes | Gzip budget | Raw bytes | Raw budget |
 | --- | --- | --- | --- | --- | --- |
-| `stock.js` | Preorder block, product pages | 3,907 | 3,950 | 10,334 | 10,400 |
-| `cards.js` | Collection and featured badges | 2,368 | 2,400 | 5,161 | 10,000 |
-| `review.js` | Offer and cart review blocks | 3,848 | 3,850 | 8,522 | 10,000 |
-| `quick.js` | Only pages where a merchant added a quick block | 4,811 | 4,850 | 12,455 | 12,600 |
-| `signup.js` | On demand, when a restock form is shown | 708 | 750 | 1,393 | 1,500 |
-| `sms.js` | On demand, only on a store with text messages on | 1,232 | 1,280 | 2,907 | 3,000 |
+| `stock.js` | Preorder block, product pages | 3,932 | 3,940 | 9,941 | 10,000 |
+| `cards.js` | Collection and featured badges | 2,393 | 2,400 | 5,189 | 5,200 |
+| `review.js` | Offer and cart review blocks | 3,875 | 3,880 | 8,550 | 8,600 |
+| `quick.js` | Only pages where a merchant added a quick block | 3,988 | 3,990 | 9,995 | 10,000 |
+| `signup.js` | On demand, when a restock form is shown | 708 | 710 | 1,393 | 1,400 |
+| `sms.js` | On demand, only on a store with text messages on | 1,232 | 1,240 | 2,907 | 3,000 |
+| `terms.js` | Only where the Cart drawer terms embed is on | 2,921 | 2,930 | 5,997 | 6,000 |
 
-- The three original block scripts together: 10,123 gzip bytes, 123 over 10 KB.
-- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,934 of a
-  15,050 limit. All six scripts: 16,874 of 17,080.
-- No single page loads them all. A product page loads `stock.js` (3,907, plus 708 if a
-  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 7,179.
+- The three original block scripts together: 10,200 gzip bytes, 200 over 10 KB.
+- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,188 of a
+  14,210 limit. All seven scripts: 19,049 of 19,090.
+- No single page loads them all. A product page loads `stock.js` (3,932, plus 708 if a
+  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 6,381.
 - The developer embed adds about 5 KB of inline script outside these budgets, on stores
   that switch it on.
-- Largest locale file: `th.json`, 13,851 of Shopify's 15,000 bytes. Liquid: 83,941 bytes
+- Largest locale file: `th.json`, 14,088 of Shopify's 15,000 bytes. Liquid: 86,087 bytes
   of Shopify's 100 KB.
 
 - [ ] Accept the per-page reading of the 10 KB suggestion, or ask for the scripts to be
       cut. A reviewer may measure the whole extension.
-- [ ] `review.js` has 2 gzip bytes left and `stock.js` 48. Any further storefront change
+- [ ] `review.js` has 2 gzip bytes left and `stock.js` 18. Any further storefront change
       needs a raised budget or trimming first. One is already waiting: switching the
       scripts to full-sentence translations
       (`docs/verification/open-shared-edits.md`, S5-6), which fixes word order in several

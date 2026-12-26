@@ -18,7 +18,7 @@
   "doneRefunded": "您的預購已取消，{amount} 已退回原付款方式。退款可能需要幾個工作天才會顯示在您的帳單上。",
   "donePending": "您的預購已取消。{amount} 的退款正在退回原付款方式。",
   "doneNothing": "您的預購已取消。這些商品尚未扣款，因此無需退款。",
-  "doneReview": "您的預購已取消。我們已通知商店確認您 {amount} 的退款。",
+  "doneReview": "您的預購已取消。我們無法確認您 {amount} 的退款。商店需要確認。",
   "alreadyTitle": "已取消",
   "alreadyText": "此訂單先前已取消。您無需再進行任何操作。",
   "ineligibleTitle": "此預購已無法在此取消",

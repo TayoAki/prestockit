@@ -18,7 +18,7 @@
   "doneRefunded": "Din forudbestilling er annulleret, og {amount} er refunderet til din oprindelige betalingsmetode. Der kan gå nogle hverdage, før beløbet vises på dit kontoudtog.",
   "donePending": "Din forudbestilling er annulleret. Din refusion på {amount} er på vej til din oprindelige betalingsmetode.",
   "doneNothing": "Din forudbestilling er annulleret. Der var ikke trukket noget for disse varer, så der er intet at refundere.",
-  "doneReview": "Din forudbestilling er annulleret. Butikken er blevet bedt om at kontrollere din refusion på {amount}.",
+  "doneReview": "Din forudbestilling er annulleret. Vi kunne ikke bekræfte din refusion på {amount}. Butikken skal kontrollere den.",
   "alreadyTitle": "Allerede annulleret",
   "alreadyText": "Denne ordre var allerede annulleret. Du skal ikke gøre mere.",
   "ineligibleTitle": "Denne forudbestilling kan ikke længere annulleres her",

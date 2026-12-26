@@ -89,6 +89,7 @@
     "unavailable": "Varian ini belum bisa dipesan di sini saat ini. Buka halaman produk untuk detailnya.",
     "none": "Saat ini tidak ada yang bisa di-pre-order atau didaftarkan.",
     "withdraw": "Untuk menarik permintaan nanti, buka halaman produk dan masukkan kode ini.",
+    "confirm": "Periksa email Anda. Jika permintaan memenuhi syarat, gunakan tautan konfirmasi untuk mengaktifkan notifikasi.",
     "editor_off": "Pre-order dan pemberitahuan stok cepat nonaktif. Aktifkan di pengaturan blok, lalu periksa satu produk pre-order dan satu produk yang habis sebelum menyimpan.",
     "editor_cards": "Pre-order dan pemberitahuan stok cepat aktif. Tombol muncul di bawah setiap kartu produk yang memiliki pre-order atau varian habis dengan pemberitahuan. Tambahkan dulu blok Preorder ke templat produk Anda.",
     "editor_product": "Pilih produk yang sudah dipublikasikan untuk blok ini.",

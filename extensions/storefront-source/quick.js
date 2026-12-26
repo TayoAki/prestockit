@@ -9,45 +9,10 @@
 if (!customElements.get("prestockit-quick")) {
   const json = "application/json";
   const digits = /^[1-9]\d{0,23}$/;
-  const english = {
-    preorder: "Preorder",
-    notify: "Notify me",
-    both: "Preorder or get notified",
-    title: "Choose an option",
-    variant: "Option",
-    quantity: "Quantity",
-    details: "View full details",
-    close: "Close",
-    loading: "Checking availability…",
-    unavailable:
-      "This option can’t be ordered here right now. Open the product page for details.",
-    none: "Nothing to preorder or sign up for right now.",
-    withdraw: "To withdraw later, open the product page and enter this code.",
-    terms: "Pay in full today. Expected ship date",
-    each: "per item before discounts.",
-    acknowledge:
-      "I understand I’ll pay in full today and the ship date is an estimate.",
-    buy: "Preorder now",
-    email: "Email for one restock alert",
-    disclosure: "No charge. This does not reserve stock.",
-    received:
-      "If eligible, you’ll receive one restock email. Already signed up? Keep your original withdrawal code.",
-    save: "Save this private code to withdraw your request here later.",
-    changed:
-      "Availability changed. Review the current purchase options before continuing.",
-    cart: "Check your cart before trying again.",
-    unsaved: "Could not save this alert. Please try again.",
-    unconfirmed:
-      "Check your cart before paying. The preorder plan could not be confirmed.",
-    amount: "Enter a whole quantity of at least one.",
-  };
   // Alert receipts stay in this document only, never in attributes or storage.
   const receipts = new Map();
-  const make = (tag, props, ...children) => {
-    const node = Object.assign(document.createElement(tag), props);
-    node.append(...children);
-    return node;
-  };
+  const make = (tag, props) =>
+    Object.assign(document.createElement(tag), props);
   const handleOf = (link) => {
     if (link.origin !== location.origin) return;
     const match = /\/products\/([^/]+)\/?$/.exec(link.pathname);
@@ -66,7 +31,7 @@ if (!customElements.get("prestockit-quick")) {
         this._psiqueue = new Set();
         this._psirun = 0;
         if (
-          !/^\/(apps|a|tools|community)\/[a-z0-9_-]+(\/f\/markets\/c\/[A-Z]{2})?$/i.test(
+          !/^\/(apps|a|tools|community)\/[\w-]+(\/f\/markets\/c\/[A-Z]{2})?$/i.test(
             data.proxy,
           ) ||
           !/^\/(?!\/)/.test(data.root || "")
@@ -127,10 +92,14 @@ if (!customElements.get("prestockit-quick")) {
         this._psidialog = null;
       }
       _psiword(key) {
-        const value = this.getAttribute("data-t-" + key);
+        const template = this.querySelector("template");
+        const value = template.getAttribute("data-t-" + key);
         return !value || /{{|Translation missing/i.test(value)
-          ? english[key]
+          ? template.getAttribute("data-en-" + key)
           : value;
+      }
+      _psimessage(key) {
+        this._psiui.status.textContent = this._psiword(key);
       }
       async _psifetch(path, body) {
         const url = new URL(path, location.origin);
@@ -254,15 +223,18 @@ if (!customElements.get("prestockit-quick")) {
         if (this._psiqueue.size) this._psihints();
       }
       _psipaint() {
+        // Older cached pages may still lack the shared dialog template.
+        if (!this.querySelector("template")?.content.querySelector("dialog"))
+          return;
+        const only = this.dataset.offer;
         for (const row of this._psicards.values()) {
           const state = this._psistates.get(row.handle);
           const known =
             state &&
             (row.own || state.product === this.dataset.product) &&
-            (this.dataset.offer !== "alert" || state.alert) &&
-            (this.dataset.offer !== "preorder" || state.preorder);
+            (only !== "alert" || state.alert) &&
+            (only !== "preorder" || state.preorder);
           if (known) {
-            const only = this.dataset.offer;
             const text = this._psiword(
               state.preorder && state.alert && !only
                 ? "both"
@@ -301,107 +273,15 @@ if (!customElements.get("prestockit-quick")) {
         this._psiopen(card, row.button);
       }
       _psibuild() {
-        const word = (key) => this._psiword(key);
-        const id = "psi-quick-" + Math.random().toString(36).slice(2, 9);
-        const ui = (this._psiui = {
-          heading: make("h2", { id: id + "-h", textContent: word("title") }),
-          close: make("button", {
-            type: "button",
-            className: "psi-quick-close",
-            textContent: word("close"),
-          }),
-          select: make("select", { id: id + "-v" }),
-          terms: make("p", { id: id + "-t" }),
-          ack: make("input", { type: "checkbox", required: true }),
-          quantity: make("input", {
-            type: "number",
-            id: id + "-q",
-            min: "1",
-            max: "99",
-            step: "1",
-            value: "1",
-            required: true,
-            inputMode: "numeric",
-          }),
-          buy: make("button", {
-            type: "button",
-            className: "button",
-            textContent: word("buy"),
-          }),
-          email: make("input", {
-            type: "email",
-            id: id + "-e",
-            autocomplete: "email",
-            maxLength: 254,
-            required: true,
-          }),
-          send: make("button", {
-            type: "button",
-            className: "button",
-            textContent: word("notify"),
-          }),
-          code: make("code"),
-          status: make("p"),
-          link: make("a", { textContent: word("details") }),
-        });
-        ui.status.setAttribute("role", "status");
-        ui.terms.setAttribute("aria-live", "polite");
-        ui.ack.setAttribute("aria-describedby", ui.terms.id);
-        ui.buy.setAttribute("aria-describedby", ui.terms.id);
-        ui.email.setAttribute("aria-describedby", id + "-d");
-        ui.pick = make(
-          "p",
-          {},
-          make("label", {
-            htmlFor: ui.select.id,
-            textContent: word("variant"),
-          }),
-          ui.select,
-        );
-        ui.sale = make(
-          "div",
-          { hidden: true },
-          ui.terms,
-          make("label", {}, ui.ack, " " + word("acknowledge")),
-          make(
-            "p",
-            {},
-            make("label", {
-              htmlFor: ui.quantity.id,
-              textContent: word("quantity"),
-            }),
-            ui.quantity,
-          ),
-          ui.buy,
-        );
-        ui.receipt = make(
-          "p",
-          { hidden: true },
-          word("save") + " ",
-          ui.code,
-          " " + word("withdraw"),
-        );
-        ui.alert = make(
-          "div",
-          { hidden: true },
-          make("label", { htmlFor: ui.email.id, textContent: word("email") }),
-          ui.email,
-          make("p", { id: id + "-d", textContent: word("disclosure") }),
-          ui.send,
-          ui.receipt,
-        );
-        const dialog = (this._psidialog = make(
-          "dialog",
-          { className: "psi-quick-dialog" },
-          ui.close,
-          ui.heading,
-          ui.pick,
-          ui.sale,
-          ui.alert,
-          ui.status,
-          ui.link,
-        ));
-        dialog.setAttribute("aria-labelledby", ui.heading.id);
+        // Clone only our local Liquid template. Remote prices remain text.
+        const dialog = (this._psidialog = this.querySelector("template")
+          .content.querySelector("dialog")
+          .cloneNode(true));
+        const ui = (this._psiui = {});
+        for (const field of dialog.querySelectorAll("[data-quick]"))
+          ui[field.dataset.quick] = field;
+        for (const label of dialog.querySelectorAll("[data-word]"))
+          label.textContent = this._psiword(label.dataset.word);
         ui.close.onclick = () => dialog.close();
         // A click on the backdrop closes, like Escape.
         dialog.onclick = (e) => {
@@ -417,25 +297,26 @@ if (!customElements.get("prestockit-quick")) {
         document.body.append(dialog);
       }
       async _psiopen(card, opener) {
-        const row = this._psicards.get(card);
-        const state = row && this._psistates.get(row.handle);
+        const block = this;
+        const row = block._psicards.get(card);
+        const state = row && block._psistates.get(row.handle);
         if (!state) return;
-        if (!this._psidialog) this._psibuild();
-        const ui = this._psiui;
-        const run = ++this._psirun;
-        this._psiopener = opener;
-        this._psirow = row;
-        this._psiproduct = state.product;
-        this._psilist = [];
+        if (!block._psidialog) block._psibuild();
+        const ui = block._psiui;
+        const run = ++block._psirun;
+        block._psiopener = opener;
+        block._psirow = row;
+        block._psiproduct = state.product;
+        block._psilist = [];
         ui.select.replaceChildren();
         ui.pick.hidden = ui.sale.hidden = ui.alert.hidden = true;
         ui.link.href = row.url;
-        ui.status.textContent = this._psiword("loading");
-        if (!this._psidialog.open) this._psidialog.showModal();
+        block._psimessage("loading");
+        if (!block._psidialog.open) block._psidialog.showModal();
         try {
-          const proxy = this.dataset.proxy;
+          const proxy = block.dataset.proxy;
           const options = await (
-            await this._psifetch(proxy + "/f/quick-cards/options", {
+            await block._psifetch(proxy + "/f/quick-cards/options", {
               version: 1,
               product: state.product,
             })
@@ -449,20 +330,23 @@ if (!customElements.get("prestockit-quick")) {
           )
             throw Error();
           const live = await (
-            await this._psifetch(proxy + "/cart", { version: 2, variants: ids })
+            await block._psifetch(proxy + "/cart", {
+              version: 2,
+              variants: ids,
+            })
           ).json();
-          if (run !== this._psirun) return;
+          if (run !== block._psirun) return;
           // Market wording (features/markets), when the block uses the
           // market path. Shown as text only.
           const notes = live.market?.notes;
-          this._psinote =
+          block._psinote =
             notes?.[document.documentElement.lang.slice(0, 2)] ?? notes?.en;
-          const only = this.dataset.offer;
+          const only = block.dataset.offer;
           for (const v of live.variants) {
             const title = options.variants.find((o) => o.id === v.id)?.title;
             if (typeof title !== "string") continue;
             if (v.mode === "alert" && only !== "preorder")
-              this._psilist.push({ id: v.id, title });
+              block._psilist.push({ id: v.id, title });
             else if (
               v.mode === "preorder" &&
               only !== "alert" &&
@@ -470,37 +354,36 @@ if (!customElements.get("prestockit-quick")) {
               Date.parse(v.eta + "T12:00Z") > live.serverNow &&
               (v.ends == null || v.ends > live.serverNow)
             )
-              this._psilist.push({ ...v, title });
+              block._psilist.push({ ...v, title });
           }
-          if (!this._psilist.length) {
-            ui.status.textContent = this._psiword("none");
+          if (!block._psilist.length) {
+            block._psimessage("none");
             return;
           }
-          for (const v of this._psilist)
+          for (const v of block._psilist)
             ui.select.append(
               make("option", {
                 value: v.id,
                 textContent:
                   (v.title ? v.title + " · " : "") +
-                  this._psiword(v.plan ? "preorder" : "notify"),
+                  block._psiword(v.plan ? "preorder" : "notify"),
               }),
             );
           ui.pick.hidden =
-            this._psilist.length === 1 && !this._psilist[0].title;
-          await this._psichoose();
+            block._psilist.length === 1 && !block._psilist[0].title;
+          await block._psichoose();
         } catch {
-          if (run === this._psirun)
-            ui.status.textContent = this._psiword("unavailable");
+          if (run === block._psirun) block._psimessage("unavailable");
         }
       }
       // The buyer's real checkout charge, formatted by Shopify in Liquid.
       // The featured block renders it. For a card, read it from the Preorder
       // block on the product page, inside an inert template.
-      async _psicharge(v) {
+      async _psicharge(v, fresh) {
         const own = this.querySelectorAll(
           '[data-charge="' + v.id + ":" + v.plan + '"]',
         );
-        if (own.length === 1 && own[0].textContent.trim())
+        if (!fresh && own.length === 1 && own[0].textContent.trim())
           return own[0].textContent.trim();
         const row = this._psirow;
         const read = async (section) => {
@@ -529,7 +412,7 @@ if (!customElements.get("prestockit-quick")) {
           } catch {}
         return read();
       }
-      async _psichoose() {
+      async _psichoose(price) {
         const ui = this._psiui;
         const run = this._psirun;
         const v = (this._psipick = this._psilist.find(
@@ -543,10 +426,11 @@ if (!customElements.get("prestockit-quick")) {
           ui.alert.hidden = false;
           return;
         }
-        ui.status.textContent = this._psiword("loading");
+        this._psimessage("loading");
         try {
-          const amount = await this._psicharge(v);
+          const amount = price ?? (await this._psicharge(v));
           if (run !== this._psirun || this._psipick !== v) return;
+          v.amount = amount;
           ui.terms.textContent =
             amount +
             " " +
@@ -562,85 +446,105 @@ if (!customElements.get("prestockit-quick")) {
         } catch {
           // No verified price, no sale from here.
           if (run === this._psirun && this._psipick === v)
-            ui.status.textContent = this._psiword("unavailable");
+            this._psimessage("unavailable");
         }
       }
       async _psibuy() {
-        const ui = this._psiui;
-        const v = this._psipick;
-        const run = this._psirun;
-        if (this._psibusy || !v?.plan || ui.sale.hidden) return;
+        const block = this;
+        const ui = block._psiui;
+        const v = block._psipick;
+        const run = block._psirun;
+        if (block._psibusy || !v?.plan || ui.sale.hidden) return;
         if (!ui.ack.checked) return ui.ack.reportValidity();
         const quantity = Number(ui.quantity.value);
         if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 99) {
-          ui.status.textContent = this._psiword("amount");
+          block._psimessage("amount");
           return ui.quantity.focus();
         }
-        this._psibusy = ui.buy.disabled = true;
+        block._psibusy = ui.buy.disabled = true;
         // Once Shopify accepted a cart write, this button never sends another
         // for the same choice, whatever the answer looked like.
         let added = false;
         try {
-          // Ask again right before the cart write. A changed offer is never
-          // sold on the terms the buyer acknowledged a moment ago.
+          // Even the featured block's price may be stale. Read Liquid first
+          // so the final status check covers time spent loading the price.
+          const amount = await block._psicharge(v, true).catch(() => null);
           const now = await (
-            await this._psifetch(this.dataset.proxy + "/status", {
+            await block._psifetch(block.dataset.proxy + "/status", {
               id: v.id,
               version: 2,
             })
           ).json();
-          if (run !== this._psirun) return;
+          if (
+            run !== block._psirun ||
+            block._psipick !== v ||
+            !ui.ack.checked ||
+            quantity !== Number(ui.quantity.value)
+          )
+            return;
           if (
             now.mode !== "preorder" ||
             now.plan !== v.plan ||
             now.eta !== v.eta ||
             (now.ends ?? null) !== (v.ends ?? null)
           ) {
-            await this._psiopen(
-              [...this._psicards].find(([, r]) => r === this._psirow)[0],
-              this._psiopener,
+            await block._psiopen(
+              [...block._psicards].find(([, r]) => r === block._psirow)[0],
+              block._psiopener,
             );
-            ui.status.textContent = this._psiword("changed");
+            block._psimessage("changed");
             return;
           }
-          const response = await this._psifetch(this._psiroot + "cart/add.js", {
-            items: [
-              {
-                id: v.id,
-                quantity,
-                selling_plan: v.plan,
-                properties: {
-                  _preorder_plan: v.plan,
-                  "Expected shipment": v.eta,
+          if (!amount) {
+            ui.sale.hidden = true;
+            return block._psimessage("unavailable");
+          }
+          if (amount !== v.amount) {
+            await block._psichoose(amount);
+            block._psimessage("changed");
+            return;
+          }
+          const response = await block._psifetch(
+            block._psiroot + "cart/add.js",
+            {
+              items: [
+                {
+                  id: v.id,
+                  quantity,
+                  selling_plan: v.plan,
+                  properties: {
+                    _preorder_plan: v.plan,
+                    "Expected shipment": v.eta,
+                  },
                 },
-              },
-            ],
-          });
+              ],
+            },
+          );
           added = true;
           const line = (await response.json()).items[0];
           if (
             String(line.variant_id ?? line.id) !== v.id ||
             String(line.selling_plan_allocation?.selling_plan?.id) !== v.plan
           ) {
-            ui.status.textContent = this._psiword("unconfirmed");
+            block._psimessage("unconfirmed");
             return;
           }
           const review = document.querySelector("prestockit-cart");
           if (review?.review) {
-            this._psidialog.close();
+            block._psidialog.close();
             return review.review(line.key, quantity, v.id, v.plan);
           }
           location.assign(
-            this._psiroot +
-              (this.dataset.after === "checkout" ? "checkout" : "cart"),
+            block._psiroot +
+              (block.dataset.after === "checkout" ? "checkout" : "cart"),
           );
         } catch {
-          if (run === this._psirun) {
+          if (run === block._psirun) {
             ui.ack.checked = false;
-            ui.status.textContent = this._psiword("cart");
+            block._psimessage("cart");
           }
         } finally {
-          this._psibusy = false;
+          block._psibusy = false;
           ui.buy.disabled = added;
         }
       }
@@ -651,11 +555,12 @@ if (!customElements.get("prestockit-quick")) {
         if (this._psibusy || !v || v.plan || ui.alert.hidden) return;
         if (!ui.email.reportValidity()) return;
         const email = ui.email.value.trim();
-        const key = this.dataset.proxy + ":" + v.id + ":" + email.toLowerCase();
+        const proxy = this.dataset.proxy;
+        const key = proxy + ":" + v.id + ":" + email.toLowerCase();
         this._psibusy = ui.send.disabled = ui.email.disabled = true;
         try {
           const data = await (
-            await this._psifetch(this.dataset.proxy + "/subscribe", {
+            await this._psifetch(proxy + "/subscribe", {
               id: v.id,
               email,
               locale: document.documentElement.lang || "en",
@@ -665,19 +570,20 @@ if (!customElements.get("prestockit-quick")) {
           )
             .json()
             .catch(() => null);
+          const confirm = data?.confirm === true;
           if (
+            !confirm &&
             typeof data?.receipt === "string" &&
             (data.receiptCurrent === true || !receipts.has(key))
           )
             receipts.set(key, data.receipt);
           if (run !== this._psirun || this._psipick !== v) return;
           ui.email.value = "";
-          ui.code.textContent = receipts.get(key) ?? "";
-          ui.receipt.hidden = !receipts.has(key);
-          ui.status.textContent = this._psiword("received");
+          ui.code.textContent = confirm ? "" : (receipts.get(key) ?? "");
+          ui.receipt.hidden = !ui.code.textContent;
+          this._psimessage(confirm ? "confirm" : "received");
         } catch {
-          if (run === this._psirun)
-            ui.status.textContent = this._psiword("unsaved");
+          if (run === this._psirun) this._psimessage("unsaved");
         } finally {
           this._psibusy = ui.send.disabled = ui.email.disabled = false;
         }
