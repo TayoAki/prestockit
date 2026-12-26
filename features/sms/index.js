@@ -20,6 +20,8 @@ import {
   restockText,
 } from "./messages.js";
 import { twilio } from "./twilio.js";
+import { enabled as wideLanguages, legacyLocales } from "../i18n/t.js";
+import { buyerLanguage, noticeLanguage } from "../i18n/buyer.js";
 
 const day = 86400000;
 const proxyPath = "/apps/stock-options/f/sms";
@@ -542,7 +544,18 @@ export function createSms({
             )?.eta ?? null,
         ),
       );
-      const body = confirmText(order.customerLocale, {
+      // Texts exist in English, French and Spanish. With FEATURE_I18N the
+      // order's language, the customer's and the shop's primary language
+      // are tried in that order before English.
+      const spoken = wideLanguages(ctx.env)
+        ? await noticeLanguage(ctx.d, ctx.env, ctx.shop, {
+            orderLocale: order.customerLocale ?? null,
+            g: ctx.g,
+            orderId: id,
+            allowed: legacyLocales,
+          })
+        : order.customerLocale;
+      const body = confirmText(spoken, {
         brand: settings.brand,
         name: order.name,
         eta: etas.size === 1 ? [...etas][0] : null,
@@ -1012,7 +1025,14 @@ export function createSms({
             id,
             tag,
             ctx.v.seal(shop, parsed.e164),
-            language(input.data.locale),
+            wideLanguages(ctx.env)
+              ? buyerLanguage(
+                  ctx.d,
+                  shop,
+                  { recorded: input.data.locale },
+                  legacyLocales,
+                )
+              : language(input.data.locale),
             parsed.country,
             parsed.area,
             consentVersion,

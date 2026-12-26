@@ -10,7 +10,12 @@ import request from "supertest";
 import { build } from "../../server.js";
 import { database } from "../../db.js";
 import { featureRuntime, loadFeatures } from "../../registry.js";
-import { applyMailDesign, mailAdmin, rememberLocale } from "../../mail.js";
+import {
+  applyMailDesign,
+  copyTag,
+  mailAdmin,
+  rememberLocale,
+} from "../../mail.js";
 import feature, {
   keys,
   legacyLocales,
@@ -1209,69 +1214,93 @@ test("an older i18n_adapt table gains the translatable column once", () => {
   );
 });
 
-// --------------------------------------------- delay wording is not published
+// ------------------------------------------------- delay wording is published
 
-test("delay wording is neither published nor reported as translated, because delay emails cannot use it", async () => {
+test("delay wording is published with the restock wording, and a translation reaches a delay email in the buyer's language", async () => {
   const { d, env } = fixture("1");
   publish(d, "en");
   publish(d, "en", "delay", delayDesign);
   const s = shopify();
   const now = Date.now();
-  assert.deepEqual(adapt.kinds, ["restock"]);
+  assert.deepEqual(adapt.kinds, ["restock", "delay"]);
   assert.deepEqual(await adapt.sync(d, shop, env, s.g, now), {
     ok: true,
-    written: 2,
+    written: 4,
   });
   assert.deepEqual(
-    s.writes.flat().map((m) => m.key),
-    ["mail_restock_subject", "mail_restock_body"],
+    s.writes
+      .flat()
+      .map((m) => m.key)
+      .sort(),
+    [
+      "mail_delay_body",
+      "mail_delay_subject",
+      "mail_restock_body",
+      "mail_restock_subject",
+    ],
   );
-  // Rows left by an earlier build that did publish the delay wording.
-  for (const field of ["subject", "body"])
-    d.run(
-      "insert into i18n_adapt(shop,key,kind,field,value,source,state,metafield,started,updated,translatable) values(?,?,'delay',?,?,'s','confirmed',?,?,?,1)",
-      shop,
-      "mail_delay_" + field,
-      field,
-      delayDesign[field],
-      s.id("mail_delay_" + field),
-      now,
-      now,
-    );
+  let view = adapt.status(d, shop, env);
+  assert.deepEqual([...new Set(view.entries.map((e) => e.kind))].sort(), [
+    "delay",
+    "restock",
+  ]);
+  const context = {
+    when: "2099-01-08",
+    lines: [{ title: "Tee", count: 1, original: "2099-01-01" }],
+    order: "#1001",
+  };
+  // No translation yet: a German buyer gets the merchant's English design.
+  assert.match(
+    applyMailDesign(d, shop, env, "delay", { ...context, locale: "de" }, {})
+      .subject,
+    /^Your order is late/,
+  );
   d.run(
-    "insert into mail_translations(shop,kind,locale,source,subject,body,fetched) values(?,'delay','de','s','Verspätet',?,?)",
+    "insert into mail_translations(shop,kind,locale,source,subject,body,fetched) values(?,'delay','de',?,'Verspätet',?,?)",
     shop,
-    delayDesign.body,
+    copyTag(delayDesign),
+    "[delay]\n[date]\n[items]\n[cancellation]\nEntschuldigung",
     now,
   );
-  // The panel is never told that a delay translation is in use.
-  let view = adapt.status(d, shop, env);
-  assert.deepEqual(view.translations, []);
-  assert.ok(view.entries.every((e) => e.kind === "restock"));
-  // The worker asks Shopify about the restock metafields only and drops
-  // the unusable delay copy.
-  assert.equal(await adapt.fetchTranslations(d, shop, env, s.g, now), "done");
-  assert.deepEqual(s.lookups[0].ids, [
-    s.id("mail_restock_subject"),
-    s.id("mail_restock_body"),
-  ]);
-  assert.equal(d.one("select count(*) n from mail_translations").n, 0);
   view = adapt.status(d, shop, env);
-  assert.deepEqual(view.translations, []);
-  // What the claim would have to match: a delay email has no buyer language.
-  const mail = applyMailDesign(
+  assert.deepEqual(view.translations, [{ kind: "delay", locale: "de" }]);
+  const german = applyMailDesign(
     d,
     shop,
     env,
     "delay",
-    {
-      when: "2099-01-08",
-      lines: [{ title: "Tee", count: 1, original: "2099-01-01" }],
-      order: "#1001",
-    },
+    { ...context, locale: "de" },
     {},
   );
-  assert.match(mail.subject, /^Your order is late/);
+  assert.match(german.subject, /^Verspätet/);
+  assert.match(german.text, /Entschuldigung/);
+  assert.match(german.text, new RegExp(t("de", "mail.delay")));
+  // Without a buyer language, and for a language without a translation,
+  // the merchant's own wording goes out.
+  for (const locale of [undefined, "ja"])
+    assert.match(
+      applyMailDesign(
+        d,
+        shop,
+        env,
+        "delay",
+        { ...context, ...(locale ? { locale } : {}) },
+        {},
+      ).subject,
+      /^Your order is late/,
+    );
+  // With the flag off the delay design ignores any language.
+  assert.match(
+    applyMailDesign(
+      d,
+      shop,
+      { ...env, FEATURE_I18N: "0" },
+      "delay",
+      { ...context, locale: "de" },
+      {},
+    ).subject,
+    /^Your order is late/,
+  );
 });
 
 // ------------------------------------------------------------------ panel
@@ -1367,11 +1396,11 @@ test("the panel never claims success for wording Shopify does not offer for tran
   assert.doesNotMatch(ok.text("status"), /does not offer/);
 });
 
-test("the panel says in three languages that delay emails are not translated", () => {
+test("the panel says in three languages which language delay emails use", () => {
   const wording = {
-    en: /Delay emails are not translated yet\./,
-    fr: /Les e-mails de retard ne sont pas encore traduits\./,
-    es: /Los correos de retraso aún no se traducen\./,
+    en: /Delay emails use the language of the buyer’s order/,
+    fr: /Les e-mails de retard utilisent la langue de la commande/,
+    es: /Los correos de retraso usan el idioma del pedido/,
   };
   for (const [language, sentence] of Object.entries(wording)) {
     const p = panel(language);

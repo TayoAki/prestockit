@@ -77,6 +77,11 @@ export const coverage = Object.freeze({
   html_templates: "none",
   i18n_adapt: "none",
   i18n_adapt_fetch: "none",
+  // The shop's primary language, and the language code chosen for one
+  // notification under a keyed tag of that notification's own record key.
+  // The tag cannot be traced back to a buyer or an order.
+  i18n_shop_language: "none",
+  i18n_notice_language: "none",
   klaviyo_account: "none",
   klaviyo_outbox: "marketing",
   klaviyo_inbox: "marketing",

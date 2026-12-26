@@ -22,6 +22,7 @@ import {
   checkText,
   confirmation,
   confirmPage,
+  mailLocale,
   message,
   page,
   pickLocale,
@@ -530,7 +531,7 @@ async function followupStep(ctx, cache, sources) {
       mail = {
         key: "fu." + row.seq + "." + (row.count + 1),
         to: v.open(shop, row.email),
-        ...message("followup", pickLocale(row.locale), {
+        ...message("followup", mailLocale(env, d, shop, row.locale), {
           title: row.title,
           link,
           remove: privateAlertLink(env, shop, row.code),
@@ -755,7 +756,7 @@ async function waitlistStep(ctx, cache, sources) {
       mail = {
         key: "wl." + row.seq,
         to: v.open(shop, row.email),
-        ...message(row.kind, pickLocale(row.locale), {
+        ...message(row.kind, mailLocale(env, d, shop, row.locale), {
           title,
           link,
           remove:
@@ -813,7 +814,7 @@ export async function sendConfirmation(ctx, shop, seq) {
     mail = {
       key: "wc." + row.seq,
       to: v.open(shop, row.email),
-      ...confirmation(pickLocale(row.locale), {
+      ...confirmation(mailLocale(env, d, shop, row.locale), {
         title:
           (row.kind === "launch" ? row.launch_title : row.item_title) ?? "",
         link:
@@ -1069,7 +1070,7 @@ export function join(ctx, shop, body, now = Date.now()) {
         recipient,
         v.seal(shop, email),
         code,
-        pickLocale(locale),
+        mailLocale(env, d, shop, locale),
         now,
         JSON.stringify(seen),
         confirm ? 1 : 0,

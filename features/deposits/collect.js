@@ -43,6 +43,8 @@ import { balanceDay, exact as money, minor, termsInput } from "./plan.js";
 import { notice } from "./strings.js";
 import { cancelling } from "../cancellation/engine.js";
 import { manageLink } from "../order-mail/manage.js";
+import { enabled as wideLanguages } from "../i18n/t.js";
+import { noticeLanguage } from "../i18n/buyer.js";
 
 export const maxAttempts = 4;
 // Wait after the first, second and third failed attempt.
@@ -906,9 +908,21 @@ export async function sendNotice(ctx, g, order) {
     ctx.shop,
     order,
   );
+  // With FEATURE_I18N the language is resolved once per notice and only its
+  // code is kept, so a retry sends the identical message.
+  const wide = wideLanguages(ctx.env);
   const message = notice(current.notice, {
     manage,
-    locale: buyer.customerLocale,
+    wide,
+    locale: wide
+      ? await noticeLanguage(ctx.d, ctx.env, ctx.shop, {
+          scope: "deposit",
+          ref: [order, current.notice, current.notice_n].join(":"),
+          orderLocale: buyer.customerLocale ?? null,
+          g,
+          orderId: order,
+        })
+      : buyer.customerLocale,
     name: buyer.name,
     amount: owed.amount,
     currency: owed.currencyCode,

@@ -1,5 +1,8 @@
 // Buyer emails about a remaining preorder balance, in English, French and
 // Spanish. Merchant-facing strings live in panel.html.
+import { resolveLocale } from "../i18n/t.js";
+import { depositCopy } from "../i18n/notify.js";
+
 const copy = {
   en: {
     subject: {
@@ -88,12 +91,15 @@ export function language(locale) {
 // link the message says nothing about cancelling.
 export function notice(
   kind,
-  { locale, name, amount, currency, retryAt, url, manage },
+  { locale, name, amount, currency, retryAt, url, manage, wide = false },
 ) {
   if (manage != null && !/^https:\/\/[^\s<>"']{1,2000}$/.test(manage))
     throw Error("Unsupported transactional URL");
-  const lang = language(locale);
-  const text = copy[lang];
+  // `wide` (FEATURE_I18N): `locale` is one of the app's 24 languages and
+  // the 21 beyond the three above come from features/i18n/notify.js.
+  const other = wide ? depositCopy(locale) : undefined;
+  const lang = other ? resolveLocale(locale) : language(locale);
+  const text = other ?? copy[lang];
   const sum = new Intl.NumberFormat(lang, {
     style: "currency",
     currency,

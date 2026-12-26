@@ -18,6 +18,7 @@ import {
   expireSignup,
   flag,
   localeOf,
+  mailWords,
   migrateSignup,
   readConfirmLink,
   readRejoinLink,
@@ -115,7 +116,7 @@ async function sendConfirmation(ctx, shop, ref) {
   if (!row) return;
   ctx.v.audit(shop, "signup_confirmation");
   const { email, locale, name, title } = ctx.v.open(shop, row.details);
-  const w = words[localeOf(locale)];
+  const w = mailWords(ctx.env, locale);
   const state = await ctx.mail.send(shop, {
     key: "confirm-" + row.ref,
     to: email,

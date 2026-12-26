@@ -3,6 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { signLink, verifyLink } from "../../feature-kit.js";
+import { activeFor, enabled, resolveLocale } from "../i18n/t.js";
+import { signupCopy } from "../i18n/notify.js";
 
 export const flag = "FEATURE_SIGNUP";
 const day = 86400000;
@@ -29,6 +31,18 @@ export function localeOf(value) {
     typeof value === "string" ? value.toLowerCase().split(/[-_]/)[0] : "";
   return locales.includes(base) ? base : "en";
 }
+
+// The language kept with a request. With FEATURE_I18N active for this
+// database it is any of the app's 24 languages, so the confirmation mail and
+// the alert that follows can use it. Otherwise one of the three above.
+export const heldLocale = (d, value) =>
+  (activeFor(d) && resolveLocale(value)) || localeOf(value);
+// The wording of the two mails of this feature: the three languages below,
+// and with FEATURE_I18N the others from features/i18n/notify.js.
+export const mailWords = (env, locale) => ({
+  ...words[localeOf(locale)],
+  ...(enabled(env) ? signupCopy(locale) : {}),
+});
 
 // Every string a buyer sees from this feature, in the three shipped languages.
 export const words = {
@@ -332,7 +346,7 @@ export function holdSignupRow(d, v, shop, request, now = Date.now()) {
       recipient,
       v.seal(shop, {
         email,
-        locale: localeOf(locale),
+        locale: heldLocale(d, locale),
         ...(units === undefined ? {} : { units }),
         ...extras,
         ...(market ? { market } : {}),
@@ -488,15 +502,13 @@ const escape = (value) =>
 export function withRejoin(d, v, env, shop, row, email, message) {
   const policy = signupPolicy(d, env, shop);
   if (!policy?.rejoin || !env.APP_URL) return message;
-  const language = localeOf(
-    d.one(
-      "SELECT locale FROM mail_languages WHERE shop=? AND code=?",
-      shop,
-      row.code,
-    )?.locale,
-  );
+  const language = d.one(
+    "SELECT locale FROM mail_languages WHERE shop=? AND code=?",
+    shop,
+    row.code,
+  )?.locale;
   const link = rejoinLink(env, v, shop, row.code, email);
-  const { rejoinLine, rejoinLink: label } = words[language];
+  const { rejoinLine, rejoinLink: label } = mailWords(env, language);
   return {
     ...message,
     text: message.text + "\n\n" + rejoinLine + "\n" + link,

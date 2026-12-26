@@ -16,7 +16,9 @@ import {
   locales,
   resolveLocale,
   t,
+  tText,
 } from "./features/i18n/t.js";
+import { pick, shopLanguage } from "./features/i18n/buyer.js";
 
 const day = 86400000,
   lifetime = 90 * day;
@@ -1465,8 +1467,13 @@ export function applyMailDesign(d, shop, env, kind, context, base) {
   // unchanged when its flag is off, no template is live or rendering fails.
   const html = (message) =>
     applyHtmlTemplate(d, shop, env, kind, context, message);
-  if (env.MAIL_TEMPLATES !== "1") return html(base);
-  const locale =
+  const wide = wideLanguages(env);
+  if (env.MAIL_TEMPLATES !== "1" && !wide) return html(base);
+  // The buyer's language. A restock alert has the one recorded with the
+  // signup. With FEATURE_I18N a delay notice has the one delays.js resolved
+  // from the order (context.locale), and either falls back to the shop's
+  // primary language (features/i18n/buyer.js).
+  const recorded =
     kind === "restock"
       ? d.one(
           "select locale from mail_languages where shop=? and code=?",
@@ -1474,14 +1481,65 @@ export function applyMailDesign(d, shop, env, kind, context, base) {
           context.code,
         )?.locale
       : undefined;
-  let current = published(d, shop, kind, locale, env);
-  if (!current) return html(base);
-  if (wideLanguages(env) && locale && locale !== current.locale)
+  const locale = wide
+    ? (pick(locales, recorded, context.locale) ?? shopLanguage(d, shop))
+    : recorded;
+  let current =
+    env.MAIL_TEMPLATES === "1" ? published(d, shop, kind, locale, env) : null;
+  // No design applies: the built-in message, in the buyer's language when
+  // FEATURE_I18N is on.
+  if (!current)
+    return html(wide ? builtIn(shop, kind, locale, context, base) : base);
+  if (wide && locale && locale !== current.locale)
     current = merchantTranslation(d, shop, kind, locale, current) ?? current;
   return html({
     ...base,
     ...compose(current.design, kind, current.locale, context),
   });
+}
+// The message sent without a design, in one of the built-in languages. The
+// English one is the caller's own text, unchanged. The others say the same
+// from features/i18n/strings/, with the same links and no HTML part.
+function builtIn(shop, kind, locale, context, base) {
+  if (!locale || locale === "en" || !Object.hasOwn(labels, locale)) return base;
+  const l = labels[locale];
+  if (kind === "restock")
+    return {
+      ...base,
+      subject: l.restockSubject + " · " + shop,
+      text:
+        tText(locale, "mail.stock_line", { title: context.title }) +
+        "\n" +
+        context.variantLink +
+        "\n\n" +
+        l.one +
+        ": " +
+        context.forget,
+    };
+  const fmt = (iso) =>
+    new Intl.DateTimeFormat(locale, {
+      dateStyle: "long",
+      timeZone: "UTC",
+    }).format(new Date(iso + "T12:00:00Z"));
+  return {
+    ...base,
+    subject: l.delaySubject + " · " + context.order,
+    text: [
+      tText(locale, "mail.delay_line", { order: context.order }),
+      l.ship + ": " + fmt(context.when) + " (UTC)",
+      "",
+      ...context.lines.map((x) =>
+        tText(locale, "mail.item_line", {
+          count: x.count,
+          title: x.title,
+          date: fmt(x.original),
+        }),
+      ),
+      "",
+      cancellationCopy(locale, { manage: context.manage, late: context.late })
+        .text,
+    ].join("\n"),
+  };
 }
 function sampleData(kind) {
   return kind === "restock"
