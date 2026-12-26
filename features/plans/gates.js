@@ -149,6 +149,10 @@ export const FEATURE_TIERS = Object.freeze({
   plans: { rows: [1, 2, 63], tier: "free", gates: {} },
   "public-api": { rows: [85, 101], tier: "free", gates: {} },
   "quantity-caps": { rows: [18, 29], tier: "free", gates: {} },
+  // Row 87 (collection and home page placement) is Free. Rows 46 and 88
+  // (quick purchase) are Lite at STOQ. The feature has no admin action: the
+  // merchant switches it on in the theme editor, so nothing can be gated.
+  "quick-cards": { rows: [46, 87, 88], tier: "free", gates: {} },
   // A reply-to address and sender name are Free (finish-plan 3.4). Sending
   // from the merchant's own domain is rows 41 and 71: Lite.
   sender: {
@@ -189,6 +193,8 @@ export const FEATURE_TIERS = Object.freeze({
             : "sms",
     },
   },
+  // The scheduled re-check of the Preorder block. Part of selling safely.
+  "storefront-check": { rows: [], tier: "free", gates: {} },
   subscribers: { rows: [92], tier: "free", gates: {} },
   support: { rows: [104], tier: "free", gates: {} },
   switch: { rows: [], tier: "free", gates: {} },

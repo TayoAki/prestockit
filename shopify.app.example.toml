@@ -71,6 +71,8 @@ scopes = "read_products,write_products,read_inventory,read_purchase_options,writ
 #    read_companies or read_customers)         channels (FEATURE_CHANNELS)    company and company location search for that draft order
 #   read_markets                               markets (FEATURE_MARKETS)      import the shop's Shopify Markets as market rules. Optional:
 #                                                                             without it markets are entered by hand
+#   read_themes (optional)                     storefront-check (FEATURE_STOREFRONT_CHECK)  only to receive themes/publish. The app reads and
+#                                                                             writes no theme file
 #   read_locations (optional, unconfirmed)     alert-triggers, fulfillment    location names in the inventory source report, and whether a
 #                                                                             location is served by a third-party fulfillment service
 #
@@ -150,6 +152,10 @@ uri = "/hooks"
 #   "orders/create",
 #   # deposits (a balance sold "at fulfillment" falls due when the order ships).
 #   "orders/fulfilled",
+#   # storefront-check (a newly published theme makes every placement answer
+#   # due again). Needs the read_themes scope, which the app does not request
+#   # today. Without this topic the checks still run on their schedule.
+#   "themes/publish",
 # ]
 # uri = "/hooks"
 

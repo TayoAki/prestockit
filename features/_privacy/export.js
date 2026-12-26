@@ -124,6 +124,11 @@ export const coverage = Object.freeze({
   sms_links: "none",
   sms_clicks: "none",
   sms_ledger: "none",
+  // Whether the Preorder block was found for a variant on the published
+  // theme, the scheduler's state and webhook event IDs. No buyer, no order.
+  storefront_check_results: "none",
+  storefront_check_state: "none",
+  storefront_check_events: "none",
   // A merchant's support ticket. The text is the merchant's own.
   support_tickets: "none",
   switch_progress: "none",
