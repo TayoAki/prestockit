@@ -155,38 +155,55 @@ function fakeShopify() {
             id: variables.id,
             name: record.name,
             cancelledAt: record.cancelledAt,
+            displayFinancialStatus: record.finance ?? "PAID",
+            // Every line of the order, whoever ships it.
+            lineItems: {
+              nodes: record.groups.flatMap((fo) =>
+                fo.lines.map((item) => ({
+                  ...item.lineItem,
+                  currentQuantity: item.remainingQuantity,
+                  unfulfilledQuantity: item.remainingQuantity,
+                })),
+              ),
+            },
             fulfillmentOrders: {
               pageInfo: { hasNextPage: Boolean(record.more) },
-              nodes: record.groups.map((fo) => ({
-                id: fo.id,
-                status: fo.status,
-                fulfillAt: fo.fulfillAt,
-                requestStatus: fo.requestStatus,
-                supportedActions: actions(fo).map((action) => ({ action })),
-                fulfillmentHolds: fo.holds,
-                ...(name === "FulfillmentState"
-                  ? {
-                      assignedLocation: {
-                        location: {
-                          fulfillmentService: fo.service && {
-                            type: fo.service,
+              // Like Shopify without the third-party scope: a fulfillment
+              // order at a fulfillment service location is not returned.
+              nodes: record.groups
+                .filter((fo) => fo.visible !== false)
+                .map((fo) => ({
+                  id: fo.id,
+                  status: fo.status,
+                  fulfillAt: fo.fulfillAt,
+                  requestStatus: fo.requestStatus,
+                  supportedActions: actions(fo).map((action) => ({ action })),
+                  fulfillmentHolds: fo.holds,
+                  ...(name === "FulfillmentState"
+                    ? {
+                        assignedLocation: {
+                          location: {
+                            fulfillmentService: fo.service && {
+                              type: fo.service,
+                            },
                           },
                         },
-                      },
-                    }
-                  : {}),
-                lineItems: {
-                  pageInfo: { hasNextPage: false },
-                  nodes: fo.lines,
-                },
-              })),
+                      }
+                    : {}),
+                  lineItems: {
+                    pageInfo: { hasNextPage: false },
+                    nodes: fo.lines,
+                  },
+                })),
             },
           },
         },
       });
     }
     sent.push(name);
-    const fault = faults.find((item) => item.write);
+    const fault = faults.find(
+      (item) => item.write && (!item.name || item.name === name),
+    );
     if (fault) faults.splice(faults.indexOf(fault), 1);
     if (fault?.write === "denied") return errors("ACCESS_DENIED");
     if (fault?.write === "throttled") return errors("THROTTLED");
@@ -311,6 +328,7 @@ function fixture(t, { flag = "1" } = {}) {
       .send(payload);
   return { app, d, work, admin, start, runJob, perform, hook, store, v, env };
 }
+const tailOf = (gid) => gid.replace(/^.*\//, "");
 const outcome = (report) =>
   report.results.map(({ state, reason }) =>
     reason ? state + ":" + reason : state,
@@ -464,8 +482,12 @@ test("hold separates preorder items so the rest of a mixed order ships now", asy
   const mixed = store.order(1, [
     store.group("OPEN", [store.line(10, 2), store.line(20, 1, false)]),
   ]);
+  // Scheduled, and Shopify offers neither a hold nor opening it.
   store.order(2, [
-    store.group("SCHEDULED", [store.line(10, 1)], { fulfillAt: later }),
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: later,
+      actions: [],
+    }),
   ]);
   store.order(3, [
     store.group("ON_HOLD", [store.line(10, 1)], {
@@ -598,6 +620,302 @@ test("reschedule moves only scheduled preorder items to the new date", async (t)
     "refused:not_scheduled",
   ]);
   assert.equal(store.sent.length, 1);
+});
+
+test("a variant batch never changes other lines of a shared fulfillment order", async (t) => {
+  const { perform, admin, store } = fixture(t);
+  // Two preorder variants with the same ship date share one fulfillment order.
+  const shared = (id, actions) =>
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(11, 1), store.line(22, 2)], {
+        fulfillAt: soon + "T12:00:00Z",
+        ...(actions ? { actions } : {}),
+      }),
+    ]);
+  const variants = (record) =>
+    record.groups.map((fo) => [
+      fo.lines.map((item) => tailOf(item.lineItem.variant.id)).join("+"),
+      fo.status,
+      Date.parse(fo.fulfillAt),
+    ]);
+  const one = shared(1, ["MARK_AS_OPEN", "SPLIT"]);
+  const two = shared(2);
+  const moved = await perform("reschedule", [1, 2], {
+    date: later,
+    variant: "11",
+    release: soon,
+  });
+  assert.deepEqual(outcome(moved), ["done", "refused:mixed_fulfillment_order"]);
+  // Only the selected variant moved. Variant 22 keeps its date, so its
+  // buyers get no delay email.
+  assert.deepEqual(store.sent, ["FulfillmentSplit", "FulfillmentReschedule"]);
+  assert.deepEqual(variants(one), [
+    ["22", "SCHEDULED", noon(soon)],
+    ["11", "SCHEDULED", noon(later)],
+  ]);
+  assert.deepEqual(variants(two), [["11+22", "SCHEDULED", noon(soon)]]);
+  assert.deepEqual(
+    outcome(
+      await perform("reschedule", [1], {
+        date: later,
+        variant: "11",
+        release: soon,
+      }),
+    ),
+    ["already"],
+  );
+  // Releasing one variant opens only that variant's units.
+  const three = shared(3, ["MARK_AS_OPEN", "SPLIT"]);
+  shared(4);
+  store.sent.length = 0;
+  const released = await perform("release", [3, 4], {
+    variant: "22",
+    release: soon,
+  });
+  assert.deepEqual(outcome(released), [
+    "done",
+    "refused:mixed_fulfillment_order",
+  ]);
+  assert.deepEqual(store.sent, ["FulfillmentSplit", "FulfillmentOpen"]);
+  assert.deepEqual(variants(three), [
+    ["11", "SCHEDULED", noon(soon)],
+    ["22", "OPEN", noon(soon)],
+  ]);
+  // So does holding a scheduled variant, which has to open it first.
+  const five = shared(5, ["MARK_AS_OPEN", "SPLIT"]);
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("hold", [5], { variant: "11" })), [
+    "done",
+  ]);
+  assert.deepEqual(store.sent, [
+    "FulfillmentSplit",
+    "FulfillmentOpen",
+    "FulfillmentHold",
+  ]);
+  assert.deepEqual(variants(five), [
+    ["22", "SCHEDULED", noon(soon)],
+    ["11", "ON_HOLD", noon(soon)],
+  ]);
+  // The whole order selected: nothing is outside, so nothing is separated.
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("release", [2, 4])), ["done", "done"]);
+  assert.deepEqual(store.sent, ["FulfillmentOpen", "FulfillmentOpen"]);
+  const inspect = await admin({ action: "fulfillmentOrder", order: "1" });
+  assert.equal(inspect.body.groups.length, 2);
+  // The decision itself, for each kind that acts on a whole fulfillment order.
+  const fo = (extra) => ({
+    id: "fo1",
+    status: "SCHEDULED",
+    at: noon(soon),
+    actions: new Set(["MARK_AS_OPEN"]),
+    holds: [],
+    selected: [{ id: "a", remainingQuantity: 1, lineItem: { id: "L11" } }],
+    others: [{ id: "b", remainingQuantity: 1, lineItem: { id: "L22" } }],
+    thirdParty: false,
+    ...extra,
+  });
+  const held = {
+    status: "ON_HOLD",
+    holds: [{ id: "H1", heldByRequestingApp: true }],
+  };
+  for (const [job, group] of [
+    [{ kind: "reschedule", fulfill_at: noon(later) }, fo()],
+    [{ kind: "release" }, fo()],
+    [{ kind: "hold" }, fo()],
+    [{ kind: "release" }, fo({ ...held, actions: new Set(["RELEASE_HOLD"]) })],
+  ]) {
+    assert.deepEqual(decide(job, group), { refuse: "mixed_fulfillment_order" });
+    group.actions.add("SPLIT");
+    const plan = decide(job, group);
+    assert.equal(plan.op, "split");
+    assert.deepEqual(plan.variables.splits, [
+      {
+        fulfillmentOrderId: "fo1",
+        fulfillmentOrderLineItems: [{ id: "a", quantity: 1 }],
+      },
+    ]);
+  }
+});
+
+test("scheduled preorder items are opened and then held until release", async (t) => {
+  const { perform, start, runJob, admin, work, store } = fixture(t);
+  const scheduled = (id, extra = {}) =>
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(10, 1)], {
+        fulfillAt: soon + "T12:00:00Z",
+        ...extra,
+      }),
+    ]);
+  // Shopify lists no hold on order 1's scheduled fulfillment order, and
+  // lists one on order 2's.
+  const one = scheduled(1);
+  const two = scheduled(2, { actions: ["MARK_AS_OPEN", "HOLD"] });
+  const inspect = await admin({ action: "fulfillmentOrder", order: "1" });
+  assert.equal(inspect.body.groups[0].can.hold, "ok");
+  assert.deepEqual(outcome(await perform("hold", [1, 2])), ["done", "done"]);
+  assert.deepEqual(store.sent, [
+    "FulfillmentOpen",
+    "FulfillmentHold",
+    "FulfillmentHold",
+  ]);
+  for (const record of [one, two]) {
+    assert.equal(record.groups[0].status, "ON_HOLD");
+    assert.equal(record.groups[0].holds.length, 1);
+  }
+  assert.deepEqual(outcome(await perform("hold", [1, 2])), [
+    "already",
+    "already",
+  ]);
+  // Opened, but Shopify refuses the hold: the result says the items are
+  // now ready, and a repeat only places the hold.
+  const three = scheduled(3);
+  store.sent.length = 0;
+  store.faults.push({ write: "refuse", name: "FulfillmentHold" });
+  assert.deepEqual(outcome(await perform("hold", [3])), [
+    "failed:opened_not_held",
+  ]);
+  assert.equal(three.groups[0].status, "OPEN");
+  assert.deepEqual(outcome(await perform("hold", [3])), ["done"]);
+  assert.deepEqual(store.sent, [
+    "FulfillmentOpen",
+    "FulfillmentHold",
+    "FulfillmentHold",
+  ]);
+  assert.equal(three.groups[0].status, "ON_HOLD");
+  // The response to the open is lost: the worker proves it by reading and
+  // sends nothing. The job stays unfinished, and continuing it places the
+  // hold without opening again.
+  const four = scheduled(4);
+  store.sent.length = 0;
+  store.faults.push({ write: "lost" });
+  const begun = await start("hold", [4]).expect(200);
+  assert.deepEqual(outcome((await runJob(begun.body.job)).body), [
+    "uncertain:awaiting_confirmation",
+  ]);
+  await work();
+  const load = await admin({ action: "load" }).expect(200);
+  assert.deepEqual(
+    load.body.features.fulfillment.jobs
+      .filter((job) => !job.finished)
+      .map((job) => job.job),
+    [begun.body.job],
+  );
+  assert.deepEqual(outcome((await runJob(begun.body.job)).body), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentOpen", "FulfillmentHold"]);
+  assert.equal(four.groups[0].status, "ON_HOLD");
+  // Release removes the hold. It does not return to the old schedule.
+  assert.deepEqual(outcome(await perform("release", [1])), ["done"]);
+  assert.equal(one.groups[0].status, "OPEN");
+});
+
+test("release refuses an order that is not fully paid", async (t) => {
+  const { perform, admin, store } = fixture(t);
+  const group = () =>
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: soon + "T12:00:00Z",
+    });
+  const unpaid = store.order(1, [group()], { finance: "PARTIALLY_PAID" });
+  store.order(2, [group()], { finance: "PENDING" });
+  store.order(3, [group()]);
+  const inspect = await admin({ action: "fulfillmentOrder", order: "1" });
+  assert.equal(inspect.body.paid, false);
+  assert.equal(inspect.body.groups[0].can.release, "payment_pending");
+  assert.equal(inspect.body.groups[0].can.reschedule, "ok");
+  const paid = await admin({ action: "fulfillmentOrder", order: "3" });
+  assert.equal(paid.body.paid, true);
+  assert.equal(paid.body.groups[0].can.release, "ok");
+  assert.deepEqual(outcome(await perform("release", [1, 2, 3])), [
+    "refused:payment_pending",
+    "refused:payment_pending",
+    "done",
+  ]);
+  assert.deepEqual(store.sent, ["FulfillmentOpen"]);
+  assert.equal(unpaid.groups[0].status, "SCHEDULED");
+  // A hold placed by this app is not released on an unpaid order either.
+  assert.deepEqual(outcome(await perform("hold", [1])), ["done"]);
+  assert.deepEqual(outcome(await perform("release", [1])), [
+    "refused:payment_pending",
+  ]);
+  assert.equal(unpaid.groups[0].status, "ON_HOLD");
+  // Other actions do not depend on payment.
+  assert.deepEqual(outcome(await perform("reschedule", [2], { date: later })), [
+    "done",
+  ]);
+});
+
+test("preorder items in no visible fulfillment order are reported as not visible", async (t) => {
+  const { perform, admin, store } = fixture(t);
+  // The app's scope does not return fulfillment orders that are assigned to
+  // a fulfillment service, so Shopify shows none for order 1.
+  store.order(1, [
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: later,
+      service: "THIRD_PARTY",
+      visible: false,
+    }),
+  ]);
+  // Mixed: the in-stock item is visible, the preorder item is not.
+  store.order(2, [
+    store.group("OPEN", [store.line(20, 1, false)]),
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: later,
+      visible: false,
+    }),
+  ]);
+  // Nothing hidden: only an in-stock item, or the preorder already shipped.
+  store.order(3, [store.group("OPEN", [store.line(20, 1, false)])]);
+  store.order(4, [store.group("CLOSED", [store.line(10, 0)])]);
+  // Hidden, but of another variant than the batch.
+  store.order(5, [
+    store.group("SCHEDULED", [store.line(11, 1)], {
+      fulfillAt: later,
+      visible: false,
+    }),
+  ]);
+  for (const kind of ["release", "hold", "split"])
+    assert.deepEqual(outcome(await perform(kind, [1, 2, 3, 4])), [
+      "refused:not_visible",
+      "refused:not_visible",
+      "refused:nothing_to_do",
+      "refused:nothing_to_do",
+    ]);
+  assert.deepEqual(
+    outcome(await perform("reschedule", [1, 5], { date: soon, variant: "10" })),
+    ["refused:not_visible", "refused:nothing_to_do"],
+  );
+  assert.deepEqual(store.sent, []);
+  const hiddenOrder = await admin({ action: "fulfillmentOrder", order: "1" });
+  assert.equal(hiddenOrder.body.hidden, true);
+  assert.deepEqual(hiddenOrder.body.groups, []);
+  const plain = await admin({ action: "fulfillmentOrder", order: "3" });
+  assert.equal(plain.body.hidden, false);
+});
+
+test("every unfinished job is listed so each one can be continued", async (t) => {
+  const { start, runJob, admin, store } = fixture(t);
+  for (let id = 1; id <= 8; id++)
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(10, 1)], { fulfillAt: later }),
+    ]);
+  const jobs = [];
+  for (let id = 1; id <= 8; id++)
+    jobs.push((await start("release", [id]).expect(200)).body.job);
+  // Recorded, none run: nothing was sent, and all eight can be continued.
+  assert.deepEqual(store.sent, []);
+  let load = await admin({ action: "load" }).expect(200);
+  let listed = load.body.features.fulfillment.jobs;
+  assert.equal(listed.length, 8);
+  assert.deepEqual(listed.map((job) => job.job).sort(), [...jobs].sort());
+  assert.ok(listed.every((job) => !job.finished && !("results" in job)));
+  for (const job of jobs.slice(0, 7)) await runJob(job).expect(200);
+  load = await admin({ action: "load" }).expect(200);
+  listed = load.body.features.fulfillment.jobs;
+  // The unfinished one is always there, beside the five most recent.
+  assert.deepEqual(
+    listed.filter((job) => !job.finished).map((job) => job.job),
+    [jobs[7]],
+  );
+  assert.ok(listed.length <= 6);
 });
 
 test("third-party fulfillment is detected and refused before any write", async (t) => {
@@ -1057,4 +1375,126 @@ test("the panel drives a job with a stable request key, in three languages", asy
     assert.equal(el("fulfillmentResume").querySelectorAll("button").length, 1);
     window.close();
   }
+});
+
+test("the panel records every job of a selection before it runs the first", async () => {
+  const html = readFileSync(new URL("panel.html", import.meta.url), "utf8");
+  const { window } = new JSDOM("<main id=wrap></main>" + html, {
+    runScripts: "dangerously",
+  });
+  // The panel's retry pauses do not need real time here.
+  window.setTimeout = (callback) => void callback();
+  const el = (id) => window.document.getElementById(id);
+  const wait = () => new Promise((done) => setTimeout(done, 30));
+  const calls = [];
+  let failing = false;
+  let reloads = 0;
+  const report = (finished) => ({
+    ok: true,
+    total: 1,
+    counts: { planned: finished ? 0 : 1, done: finished ? 1 : 0 },
+    finished,
+    results: [],
+  });
+  const requestAction = async (body) => {
+    if (body.action === "orders")
+      return {
+        groups: [10, 11].map((variant) => ({
+          release: "2030-01-0" + (variant - 9),
+          variant: "gid://shopify/ProductVariant/" + variant,
+          title: "Variant " + variant,
+          units: 1,
+          orders: [{ id: "gid://shopify/Order/" + (variant - 5) }],
+        })),
+      };
+    calls.push(JSON.parse(JSON.stringify(body)));
+    if (body.action === "fulfillmentStart") {
+      // The second batch cannot be recorded.
+      if (failing && body.variant === "11") throw Error("offline");
+      return report(false);
+    }
+    return report(true);
+  };
+  window.psFeatures.fulfillment(
+    el("wrap"),
+    { canAct: true, jobs: [] },
+    {},
+    requestAction,
+    async () => void reloads++,
+  );
+  el("fulfillmentLoadBatches").click();
+  await wait();
+  for (const box of el("fulfillmentBatches").querySelectorAll("input")) {
+    box.checked = true;
+    box.onchange();
+  }
+  el("fulfillmentApply").click();
+  failing = true;
+  el("fulfillmentConfirm").click();
+  await wait();
+  // The save failed after four attempts. No job ran, and the selection
+  // can be confirmed again.
+  assert.deepEqual(
+    calls.map((call) => call.action + "/" + call.variant),
+    ["fulfillmentStart/10", ...Array(4).fill("fulfillmentStart/11")],
+  );
+  assert.equal(el("fulfillmentConfirm").hidden, false);
+  assert.match(el("fulfillmentStatus").textContent, /Could not save/);
+  const keys = [calls[0].request, calls[1].request];
+  assert.notEqual(keys[0], keys[1]);
+  calls.length = 0;
+  failing = false;
+  el("fulfillmentConfirm").click();
+  await wait();
+  // Both jobs are recorded, with the same keys as before, and only then
+  // does the first one run.
+  assert.deepEqual(
+    calls.map((call) => [call.action, call.request ?? call.job]),
+    [
+      ["fulfillmentStart", keys[0]],
+      ["fulfillmentStart", keys[1]],
+      ["fulfillmentRun", keys[0]],
+      ["fulfillmentRun", keys[1]],
+    ],
+  );
+  assert.deepEqual(
+    calls.slice(0, 2).map((call) => [call.variant, call.release, call.orders]),
+    [
+      ["10", "2030-01-01", ["5"]],
+      ["11", "2030-01-02", ["6"]],
+    ],
+  );
+  assert.equal(el("fulfillmentConfirm").hidden, true);
+  assert.match(el("fulfillmentStatus").textContent, /^Finished/);
+  assert.equal(reloads, 1);
+  // Every unfinished job gets its own Continue button, however many.
+  window.psFeatures.fulfillment(
+    el("wrap"),
+    {
+      canAct: true,
+      jobs: Array.from({ length: 7 }, (_, index) => ({
+        job: String(index).repeat(16),
+        kind: "release",
+        total: 2,
+        finished: false,
+        counts: { planned: 2 },
+      })),
+    },
+    {},
+    requestAction,
+    async () => {},
+  );
+  assert.equal(el("fulfillmentResume").querySelectorAll("button").length, 7);
+  // Every reason the engine can report is worded in all three languages.
+  const engine = readFileSync(new URL("engine.js", import.meta.url), "utf8");
+  for (const reason of [
+    "mixed_fulfillment_order",
+    "not_visible",
+    "payment_pending",
+    "opened_not_held",
+  ]) {
+    assert.ok(engine.includes('"' + reason + '"'));
+    assert.equal(html.split("r_" + reason + ":").length, 4);
+  }
+  window.close();
 });

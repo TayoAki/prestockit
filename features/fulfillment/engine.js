@@ -18,7 +18,12 @@ export const retention = 30 * day;
 export const settleWindow = 5 * 60000;
 const giveUp = day;
 
-const stateFields = (location) => `id name cancelledAt
+// The order's own line items are read as well: a fulfillment order assigned
+// to a fulfillment service is not returned without the third-party scope,
+// so a preorder line that is in no visible fulfillment order is the only
+// sign that someone else ships it.
+const stateFields = (location) => `id name cancelledAt displayFinancialStatus
+ lineItems(first:50){nodes{id currentQuantity unfulfilledQuantity variant{id} sellingPlan{sellingPlanId}}}
  fulfillmentOrders(first:8){pageInfo{hasNextPage} nodes{
   id status fulfillAt requestStatus supportedActions{action}
   fulfillmentHolds{id handle heldByRequestingApp}${
@@ -167,12 +172,49 @@ export function relevant(order, owned, job) {
     );
 }
 
+// Preorder lines of the selection that still have units to ship but appear
+// in no fulfillment order this token can read.
+export function hidden(order, owned, job) {
+  const seen = new Set();
+  for (const node of order.fulfillmentOrders?.nodes ?? [])
+    for (const line of node.lineItems?.nodes ?? []) seen.add(line.lineItem?.id);
+  return (order.lineItems?.nodes ?? []).some(
+    (line) =>
+      line.unfulfilledQuantity > 0 &&
+      (line.currentQuantity ?? 1) > 0 &&
+      owned.has(line.sellingPlan?.sellingPlanId) &&
+      (!job.variant || tail(line.variant?.id) === job.variant) &&
+      !seen.has(line.id),
+  );
+}
+
 const lineInput = (fo) =>
   fo.selected.map((line) => ({
     id: line.id,
     quantity: line.remainingQuantity,
   }));
 const orderLines = (fo) => fo.selected.map((line) => line.lineItem.id);
+
+// Open, release and reschedule act on a whole fulfillment order. When it
+// also carries lines outside the selection (another preorder variant with
+// the same ship date, or items that are not preorders), the selected lines
+// are first moved to their own fulfillment order. The next step then acts
+// on that one, decided again from a fresh read.
+function apart(fo, base) {
+  if (!fo.actions.has("SPLIT")) return { refuse: "mixed_fulfillment_order" };
+  return {
+    op: "split",
+    variables: {
+      splits: [
+        {
+          fulfillmentOrderId: fo.id,
+          fulfillmentOrderLineItems: lineInput(fo),
+        },
+      ],
+    },
+    record: base,
+  };
+}
 
 // What one fulfillment order needs for this kind of job, from a fresh read:
 //   { already: true }            nothing to do
@@ -186,6 +228,7 @@ export function decide(job, fo) {
     if (fo.status === "ON_HOLD") {
       if (!mine.length) return { refuse: "held_by_other" };
       if (!fo.actions.has("RELEASE_HOLD")) return { refuse: "not_supported" };
+      if (fo.others.length) return apart(fo, base);
       // Only this app's holds. Releasing every hold could ship an order
       // that another app or the merchant stopped for a different reason.
       const holds = mine.map((hold) => hold.id);
@@ -197,6 +240,7 @@ export function decide(job, fo) {
     }
     if (fo.status !== "SCHEDULED") return { already: true };
     if (!fo.actions.has("MARK_AS_OPEN")) return { refuse: "not_supported" };
+    if (fo.others.length) return apart(fo, base);
     return {
       op: "open",
       variables: { id: fo.id },
@@ -205,10 +249,20 @@ export function decide(job, fo) {
   }
   if (job.kind === "hold") {
     if (mine.length) return { already: true };
-    if (!fo.actions.has("HOLD"))
+    if (!fo.actions.has("HOLD")) {
+      if (fo.status !== "SCHEDULED") return { refuse: "not_supported" };
+      // A scheduled fulfillment order opens by itself on its date, so it is
+      // not held until release. Where Shopify offers no hold on it, take it
+      // off its schedule first. The hold is the next recorded step, decided
+      // from the read that confirms this one.
+      if (!fo.actions.has("MARK_AS_OPEN")) return { refuse: "scheduled" };
+      if (fo.others.length) return apart(fo, base);
       return {
-        refuse: fo.status === "SCHEDULED" ? "scheduled" : "not_supported",
+        op: "open",
+        variables: { id: fo.id },
+        record: { ...base, was: fo.at },
       };
+    }
     // Shopify cannot hold part of a fulfillment order that is already held.
     if (fo.others.length && fo.status === "ON_HOLD")
       return { refuse: "held_by_other" };
@@ -235,21 +289,11 @@ export function decide(job, fo) {
   if (job.kind === "split") {
     if (!fo.others.length) return { already: true };
     if (!fo.actions.has("SPLIT")) return { refuse: "not_supported" };
-    return {
-      op: "split",
-      variables: {
-        splits: [
-          {
-            fulfillmentOrderId: fo.id,
-            fulfillmentOrderLineItems: lineInput(fo),
-          },
-        ],
-      },
-      record: base,
-    };
+    return apart(fo, base);
   }
   if (fo.status !== "SCHEDULED") return { refuse: "not_scheduled" };
   if (fo.at === job.fulfill_at) return { already: true };
+  if (fo.others.length) return apart(fo, base);
   return {
     op: "reschedule",
     variables: { id: fo.id, at: new Date(job.fulfill_at).toISOString() },
@@ -501,6 +545,11 @@ export async function processTarget(ctx, job, target, memo = {}) {
   );
   if (order.cancelledAt)
     return setTarget(ctx, target, "refused", "order_cancelled");
+  // The batch worksheet keeps unpaid orders out of batches. Releasing marks
+  // items ready to ship, so it has the same rule wherever the order was
+  // picked from.
+  if (job.kind === "release" && order.displayFinancialStatus !== "PAID")
+    return setTarget(ctx, target, "refused", "payment_pending");
   const tooLarge = (o) =>
     o.fulfillmentOrders?.pageInfo?.hasNextPage ||
     (o.fulfillmentOrders?.nodes ?? []).some(
@@ -508,48 +557,78 @@ export async function processTarget(ctx, job, target, memo = {}) {
     );
   if (tooLarge(order)) return setTarget(ctx, target, "refused", "too_large");
   const owned = ownedPlans(ctx);
-  const ids = relevant(order, owned, job).map((fo) => fo.id);
-  if (!ids.length)
-    return current.applied
-      ? setTarget(ctx, target, "done")
-      : setTarget(ctx, target, "refused", "nothing_to_do");
+  const first = relevant(order, owned, job);
+  if (!first.length) {
+    if (current.applied) return setTarget(ctx, target, "done");
+    return setTarget(
+      ctx,
+      target,
+      "refused",
+      hidden(order, owned, job) ? "not_visible" : "nothing_to_do",
+    );
+  }
   let applied = 0;
   let refused = null;
-  for (const foId of ids) {
-    // Releasing a hold can return a fulfillment order to its schedule, so
-    // one fulfillment order may need a second step.
-    for (let step = 0; step < 2; step++) {
-      const fo = relevant(order, owned, job).find((item) => item.id === foId);
-      if (!fo) break;
-      const plan = decide(job, fo);
-      if (plan.already) break;
-      if (plan.refuse) {
-        refused ??= plan.refuse;
-        break;
+  // A hold job that opened a scheduled fulfillment order and has not held
+  // it yet. If the job stops here, the result must say so.
+  let opened = false;
+  const skip = new Set();
+  // One fulfillment order needs at most three steps (separate, release its
+  // hold or open it, then open or hold it). Every step is decided from the
+  // read that confirmed the one before, because a split changes IDs.
+  const most = 3 * first.length + 3;
+  for (let step = 0; ; step++) {
+    let plan = null;
+    for (const fo of relevant(order, owned, job)) {
+      if (skip.has(fo.id)) continue;
+      const choice = decide(job, fo);
+      if (choice.already) continue;
+      if (choice.refuse) {
+        refused ??= choice.refuse;
+        skip.add(fo.id);
+        continue;
       }
-      const result = await write(ctx, target, id, plan, memo);
-      if (result.state === "uncertain")
-        return setTarget(
-          ctx,
-          target,
-          "uncertain",
-          "awaiting_confirmation",
-          applied,
-        );
-      if (result.state === "rejected") {
-        // A throttle proves nothing was changed, so the same step is safe
-        // to plan again later.
-        if (result.reason === "throttled") {
-          setTarget(ctx, target, "planned", null, applied);
-          throw new Stall("throttled");
-        }
-        return setTarget(ctx, target, "failed", result.reason, applied);
+      plan = choice;
+      break;
+    }
+    if (!plan) break;
+    if (step >= most) {
+      refused ??= "too_large";
+      break;
+    }
+    const result = await write(ctx, target, id, plan, memo);
+    if (result.state === "uncertain")
+      return setTarget(
+        ctx,
+        target,
+        "uncertain",
+        "awaiting_confirmation",
+        applied,
+      );
+    if (result.state === "rejected") {
+      // A throttle proves nothing was changed, so the same step is safe
+      // to plan again later.
+      if (result.reason === "throttled") {
+        setTarget(ctx, target, "planned", null, applied);
+        throw new Stall("throttled");
       }
-      applied++;
-      order = result.order;
-      if (tooLarge(order)) break;
+      return setTarget(
+        ctx,
+        target,
+        "failed",
+        opened ? "opened_not_held" : result.reason,
+        applied,
+      );
+    }
+    applied++;
+    if (job.kind === "hold") opened = plan.op === "open";
+    order = result.order;
+    if (tooLarge(order)) {
+      refused ??= "too_large";
+      break;
     }
   }
+  if (opened) refused = "opened_not_held";
   const total =
     applied +
     ctx.d.one(
@@ -672,6 +751,10 @@ export async function inspect(ctx, id) {
     adminUrl: adminUrl(ctx.shop, id),
     cancelled: Boolean(order.cancelledAt),
     complete: !order.fulfillmentOrders?.pageInfo?.hasNextPage,
+    paid: order.displayFinancialStatus === "PAID",
+    // Preorder items no visible fulfillment order carries: most likely a
+    // fulfillment service ships them.
+    hidden: hidden(order, owned, {}),
     groups: relevant(order, owned, {}).map((fo) => ({
       status: fo.status,
       fulfillAt: fo.at,
@@ -682,9 +765,12 @@ export async function inspect(ctx, id) {
       can: Object.fromEntries(
         ["hold", "release", "split", "reschedule"].map((kind) => {
           const plan = decide({ kind, fulfill_at: sample }, fo);
+          if (!plan.op) return [kind, plan.already ? "already" : plan.refuse];
           return [
             kind,
-            plan.op ? "ok" : plan.already ? "already" : plan.refuse,
+            kind === "release" && order.displayFinancialStatus !== "PAID"
+              ? "payment_pending"
+              : "ok",
           ];
         }),
       ),

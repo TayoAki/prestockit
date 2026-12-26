@@ -1,5 +1,11 @@
 // Fulfillment control for preorders (parity rows 21, 22 and 34).
 // Contract: features/README.md. Logic and safety notes: engine.js.
+//
+// Owner tasks (access scopes, Partner Dashboard and shopify.app.example.toml):
+//   write_merchant_managed_fulfillment_orders  every mutation here
+//   read_third_party_fulfillment_orders        read only. Without it Shopify
+//     does not return fulfillment orders assigned to a fulfillment service,
+//     so they are reported as "not_visible" instead of "third_party".
 import { z } from "zod";
 import {
   closeIfComplete,
@@ -156,15 +162,23 @@ export default {
       },
     },
   },
-  // Recent jobs without any order detail, so an interrupted job can be
-  // continued. Order details are only returned by the actions above.
+  // Every unfinished job and the five most recent ones, without any order
+  // detail, so each interrupted or never-run job can be continued. Jobs
+  // expire after the retention period and at most 60 start per hour. Order
+  // details are only returned by the actions above.
   load(ctx) {
     if (!ctx.staff.canReport) return { canAct: false, jobs: [] };
     return {
       canAct: true,
       jobs: ctx.d
         .all(
-          "SELECT * FROM fulfillment_jobs WHERE shop=? ORDER BY created DESC LIMIT 5",
+          `SELECT * FROM fulfillment_jobs j WHERE shop=? AND (
+             EXISTS(SELECT 1 FROM fulfillment_targets t WHERE t.shop=j.shop
+               AND t.job=j.id AND t.state IN('planned','uncertain'))
+             OR id IN(SELECT id FROM fulfillment_jobs WHERE shop=?
+               ORDER BY created DESC,id LIMIT 5))
+           ORDER BY created DESC,id`,
+          ctx.shop,
           ctx.shop,
         )
         .map((job) => progress(ctx, job, false)),

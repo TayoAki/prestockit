@@ -81,9 +81,9 @@
         confirm: "Confirm",
         cancel: "Cancel",
         helpRelease:
-          "Preorder items become ready to fulfill in Shopify. Holds placed by this app are removed. Holds placed by anyone else stay.",
+          "Preorder items become ready to fulfill in Shopify. Holds placed by this app are removed. Holds placed by anyone else stay. Orders that are not fully paid are not released.",
         helpHold:
-          "Preorder items that are ready to fulfill are put on hold. In a mixed order the other items are separated and can ship now. Items still scheduled for a future date are already waiting: change the ship date to keep them longer.",
+          "Preorder items are put on hold until you release them. Items scheduled for a date are taken off that schedule first, so they no longer become ready on their own. In a mixed order the other items are separated and can ship now.",
         helpSplit:
           "Preorder items move to their own fulfillment order so the rest of the order can ship now.",
         helpReschedule:
@@ -110,7 +110,7 @@
         finished:
           "Finished. {done} changed, {already} already as requested, {refused} not changed, {failed} failed, {uncertain} to check.",
         interrupted:
-          "Interrupted. Nothing is repeated blindly: choose Continue to pick up where it stopped.",
+          "Interrupted. Nothing is repeated blindly. Every part of the selection is saved: choose Continue on each unfinished line above to pick up where it stopped.",
         resume: "Unfinished: {action}, {done} of {total} orders",
         continue: "Continue",
         state_planned: "Waiting",
@@ -132,7 +132,17 @@
         r_not_supported:
           "Shopify does not allow this in the current fulfillment state.",
         r_scheduled:
-          "Still scheduled, so Shopify is already holding it until its date. Change the ship date to keep it longer.",
+          "Still scheduled, and Shopify does not allow holding it now. It becomes ready on its date. Change the ship date to keep it longer.",
+        r_mixed_fulfillment_order:
+          "These items share a fulfillment order with items outside this selection, and Shopify does not allow separating them now. Nothing was changed. Select the whole order from the order list, or change it in Shopify.",
+        r_not_visible:
+          "The preorder items are handled by a fulfillment service or are not accessible to this app. Nothing was changed.",
+        r_payment_pending:
+          "The order is not fully paid, so it was not released. Release it in Shopify if you want to ship it anyway.",
+        r_opened_not_held:
+          "The items were taken off their schedule but the hold could not be placed, so they are ready to fulfill now. Hold them again or check the order in Shopify.",
+        startFailed:
+          "Could not save the selection. Nothing has been changed in Shopify. Choose Confirm to try again.",
         r_held_by_other:
           "On hold for another reason, not placed by this app. Release it in Shopify.",
         r_not_scheduled:
@@ -180,9 +190,9 @@
         confirm: "Confirmer",
         cancel: "Annuler",
         helpRelease:
-          "Les articles en précommande deviennent prêts à traiter dans Shopify. Les retenues posées par cette application sont levées. Celles posées par d’autres restent.",
+          "Les articles en précommande deviennent prêts à traiter dans Shopify. Les retenues posées par cette application sont levées. Celles posées par d’autres restent. Les commandes qui ne sont pas entièrement payées ne sont pas libérées.",
         helpHold:
-          "Les articles en précommande prêts à traiter sont retenus. Dans une commande mixte, les autres articles sont séparés et peuvent partir maintenant. Les articles encore planifiés à une date future attendent déjà : modifiez la date d’expédition pour les garder plus longtemps.",
+          "Les articles en précommande sont retenus jusqu’à ce que vous les libériez. Les articles planifiés à une date sont d’abord retirés de cette planification : ils ne deviennent plus prêts d’eux-mêmes. Dans une commande mixte, les autres articles sont séparés et peuvent partir maintenant.",
         helpSplit:
           "Les articles en précommande passent dans leur propre ordre de traitement afin que le reste de la commande puisse partir maintenant.",
         helpReschedule:
@@ -209,7 +219,7 @@
         finished:
           "Terminé. {done} modifiées, {already} déjà conformes, {refused} non modifiées, {failed} en échec, {uncertain} à vérifier.",
         interrupted:
-          "Interrompu. Rien n’est répété à l’aveugle : choisissez Continuer pour reprendre là où cela s’est arrêté.",
+          "Interrompu. Rien n’est répété à l’aveugle. Chaque partie de la sélection est enregistrée : choisissez Continuer sur chaque ligne inachevée ci-dessus pour reprendre là où cela s’est arrêté.",
         resume: "Inachevé : {action}, {done} commandes sur {total}",
         continue: "Continuer",
         state_planned: "En attente",
@@ -232,7 +242,17 @@
         r_not_supported:
           "Shopify ne le permet pas dans l’état de traitement actuel.",
         r_scheduled:
-          "Encore planifiée : Shopify la retient déjà jusqu’à sa date. Modifiez la date d’expédition pour la garder plus longtemps.",
+          "Encore planifiée, et Shopify ne permet pas de la retenir pour le moment. Elle deviendra prête à sa date. Modifiez la date d’expédition pour la garder plus longtemps.",
+        r_mixed_fulfillment_order:
+          "Ces articles partagent un ordre de traitement avec des articles hors de cette sélection, et Shopify ne permet pas de les séparer pour le moment. Rien n’a changé. Sélectionnez la commande entière dans la liste des commandes, ou modifiez-la dans Shopify.",
+        r_not_visible:
+          "Les articles en précommande sont gérés par un service de traitement ou ne sont pas accessibles à cette application. Rien n’a changé.",
+        r_payment_pending:
+          "La commande n’est pas entièrement payée : elle n’a pas été libérée. Libérez-la dans Shopify si vous souhaitez l’expédier malgré tout.",
+        r_opened_not_held:
+          "Les articles ont été retirés de leur planification mais la retenue n’a pas pu être posée : ils sont prêts à traiter maintenant. Retenez-les de nouveau ou vérifiez la commande dans Shopify.",
+        startFailed:
+          "Impossible d’enregistrer la sélection. Rien n’a été modifié dans Shopify. Choisissez Confirmer pour réessayer.",
         r_held_by_other:
           "Retenue pour une autre raison, pas par cette application. Libérez-la dans Shopify.",
         r_not_scheduled:
@@ -280,9 +300,9 @@
         confirm: "Confirmar",
         cancel: "Cancelar",
         helpRelease:
-          "Los artículos en preventa quedan listos para preparar en Shopify. Se quitan las retenciones puestas por esta aplicación. Las de otros se mantienen.",
+          "Los artículos en preventa quedan listos para preparar en Shopify. Se quitan las retenciones puestas por esta aplicación. Las de otros se mantienen. Los pedidos que no están totalmente pagados no se liberan.",
         helpHold:
-          "Los artículos en preventa listos para preparar quedan retenidos. En un pedido mixto, los demás artículos se separan y pueden enviarse ya. Los artículos aún programados para una fecha futura ya están esperando: cambia la fecha de envío para retenerlos más tiempo.",
+          "Los artículos en preventa quedan retenidos hasta que los liberes. Los artículos programados para una fecha se quitan primero de esa programación, así que ya no quedan listos por sí solos. En un pedido mixto, los demás artículos se separan y pueden enviarse ya.",
         helpSplit:
           "Los artículos en preventa pasan a su propia orden de preparación para que el resto del pedido pueda enviarse ya.",
         helpReschedule:
@@ -309,7 +329,7 @@
         finished:
           "Terminado. {done} modificados, {already} ya estaban así, {refused} sin cambios, {failed} con error, {uncertain} por comprobar.",
         interrupted:
-          "Interrumpido. Nada se repite a ciegas: elige Continuar para seguir donde se detuvo.",
+          "Interrumpido. Nada se repite a ciegas. Cada parte de la selección está guardada: elige Continuar en cada línea sin terminar de arriba para seguir donde se detuvo.",
         resume: "Sin terminar: {action}, {done} de {total} pedidos",
         continue: "Continuar",
         state_planned: "En espera",
@@ -332,7 +352,17 @@
         r_not_supported:
           "Shopify no lo permite en el estado de preparación actual.",
         r_scheduled:
-          "Sigue programado: Shopify ya lo retiene hasta su fecha. Cambia la fecha de envío para retenerlo más tiempo.",
+          "Sigue programado, y Shopify no permite retenerlo ahora. Quedará listo en su fecha. Cambia la fecha de envío para retenerlo más tiempo.",
+        r_mixed_fulfillment_order:
+          "Estos artículos comparten una orden de preparación con artículos fuera de esta selección, y Shopify no permite separarlos ahora. No se cambió nada. Selecciona el pedido completo en la lista de pedidos, o cámbialo en Shopify.",
+        r_not_visible:
+          "Los artículos en preventa los gestiona un servicio de logística o no son accesibles para esta aplicación. No se cambió nada.",
+        r_payment_pending:
+          "El pedido no está totalmente pagado, así que no se liberó. Libéralo en Shopify si quieres enviarlo de todos modos.",
+        r_opened_not_held:
+          "Los artículos se quitaron de su programación pero no se pudo poner la retención, así que están listos para preparar ahora. Retenlos de nuevo o comprueba el pedido en Shopify.",
+        startFailed:
+          "No se pudo guardar la selección. No se ha cambiado nada en Shopify. Elige Confirmar para volver a intentarlo.",
         r_held_by_other:
           "Retenido por otro motivo, no por esta aplicación. Libéralo en Shopify.",
         r_not_scheduled:
@@ -435,7 +465,10 @@
           });
           out.replaceChildren();
           if (!info.ok) return void add(out, "li", t("r_" + info.reason));
-          if (!info.groups.length) add(out, "li", t("r_nothing_to_do"));
+          if (info.hidden) add(out, "li", t("r_not_visible"));
+          else if (!info.groups.length) add(out, "li", t("r_nothing_to_do"));
+          if (info.paid === false && info.groups.length)
+            add(out, "li", t("r_payment_pending"));
           for (const group of info.groups) {
             const item = add(
               out,
@@ -617,28 +650,64 @@
     }
     async function drive(jobs) {
       busy = true;
-      confirming(false);
+      // Hidden while the jobs are recorded. The pending selection is kept
+      // until then, so a failed save can be confirmed again.
+      el("fulfillmentConfirm").hidden = true;
+      el("fulfillmentCancel").hidden = true;
       const bar = el("fulfillmentProgress");
       const reports = jobs.map(() => null);
       const total = jobs.reduce((sum, job) => sum + job.total, 0);
-      bar.hidden = false;
-      bar.max = total;
       const settled = () =>
         reports.reduce(
           (sum, report) =>
             sum + (report ? report.total - report.counts.planned : 0),
           0,
         );
+      // Record every job before the first one runs. Starting a job makes no
+      // Shopify request, so after this point the whole selection is stored
+      // and each part can be continued from the dashboard, whatever happens
+      // to this tab.
+      let refusal = null;
+      try {
+        for (const job of jobs) {
+          if (!job.start) continue;
+          const begun = await steady({
+            action: "fulfillmentStart",
+            ...job.start,
+          });
+          if (!begun.ok) {
+            refusal = begun.reason;
+            break;
+          }
+        }
+      } catch {
+        // Nothing has run. The same keys are sent again on Confirm, so the
+        // jobs already recorded are found, not duplicated.
+        busy = false;
+        el("fulfillmentConfirm").hidden = false;
+        el("fulfillmentCancel").hidden = false;
+        el("fulfillmentApply").hidden = true;
+        status(t("startFailed"));
+        return;
+      }
+      confirming(false);
+      if (refusal) {
+        // Nothing has run and nothing is run now. Jobs recorded before the
+        // refusal show up as unfinished and can be continued or left.
+        busy = false;
+        status(t("r_" + refusal));
+        try {
+          await api.reload();
+        } catch {
+          // The next dashboard load shows any unfinished job.
+        }
+        return;
+      }
+      bar.hidden = false;
+      bar.max = total;
       try {
         for (const [index, job] of jobs.entries()) {
           let report;
-          if (job.start) {
-            report = await steady({ action: "fulfillmentStart", ...job.start });
-            if (!report.ok) {
-              status(t("r_" + report.reason));
-              return;
-            }
-          }
           let idle = 0;
           for (;;) {
             report = await steady({
