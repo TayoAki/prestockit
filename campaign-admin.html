@@ -228,7 +228,12 @@
       if (header.length !== 3 || header.join(",") !== "variant,sku,dispatch")
         throw Error("Expected header variant,sku,dispatch.");
       if (!lines.length || lines.length > 25)
-        throw Error("Choose 1–25 CSV rows.");
+        throw Error(
+          "Choose 1–25 CSV rows." +
+            (lines.length && window.psFeatures?.["catalog-rules"]
+              ? " For a larger file, use Catalog-scale drafts on the dashboard."
+              : ""),
+        );
       const seen = new Set();
       return lines.map((line, i) => {
         const bad = (reason) => {
