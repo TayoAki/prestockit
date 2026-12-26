@@ -65,7 +65,9 @@ test("5.4.8 merchant terms, privacy policy and processing agreement describe the
   for (const qa of [false, true]) {
     const { bundle, revision } = acceptanceReview(qa);
     assert.match(revision, /^[a-f0-9]{64}$/);
-    assert.equal(bundle.version, "2026-12-26.1");
+    // Format only: the integrator bumps the version once per release, and a
+    // literal here would fail on every later bump.
+    assert.match(bundle.version, /^\d{4}-\d{2}-\d{2}\.\d+$/);
     const section = (document, title) =>
       bundle.documents
         .find(([name]) => name === document)[1]
@@ -157,4 +159,95 @@ test("review notes cover every listed requirement, each scope and both documents
       text,
       /themelizard|@(?!example\.test)[a-z0-9-]+\.[a-z]{2,}/i,
     );
+});
+
+const stateOf = (notes, number) => {
+  const line = new RegExp(
+    "^\\| " + number.replaceAll(".", "\\.") + " +\\|.*$",
+    "m",
+  ).exec(notes)[0];
+  const cells = line.split("|").map((cell) => cell.trim());
+  return { how: cells[3], state: cells[5] };
+};
+// Old wording that sends a buyer to the merchant or to Shopify's request.
+const oldRoute = /Cancel items|contact the store with your order number/;
+
+test("review notes do not claim the manage link where the delay email or dashboard still say otherwise", () => {
+  const notes = read("./docs/review-notes.md");
+  const stale = ["./mail.js", "./delays.js", "./admin.html"].filter((name) =>
+    oldRoute.test(read(name)),
+  );
+  // Once the owners of those files have replaced the wording, the rows may
+  // go back to "Code, flag" (section 6.2 says how).
+  if (!stale.length) return;
+  for (const number of ["5.4.8", "5.4.9", "5.4.17"]) {
+    const { how, state } = stateOf(notes, number);
+    assert.match(
+      state,
+      /Open: delay email and dashboard section still use the old wording \(section 6\.2\)/,
+      number,
+    );
+    assert.doesNotMatch(state, /^Code, flag$/, number);
+    assert.match(how, /Not true yet/, number);
+  }
+  assert.doesNotMatch(
+    notes,
+    /The app never sends buyers to Shopify's cancellation request/,
+  );
+  const blockers = notes.slice(
+    notes.indexOf("### 6.2 Submission blockers"),
+    notes.indexOf("### 6.3"),
+  );
+  for (const phrase of [
+    "`mail.js` and `delays.js`",
+    "Order-mail team",
+    '`admin.html`, `<details id="buyerHelp">`',
+    "`buyer-help.test.mjs` and `cancellation-review.test.mjs`",
+    "Integrator",
+  ])
+    assert.ok(blockers.includes(phrase), phrase);
+  assert.match(
+    notes,
+    /Until the delay-email blocker in section 6\.2 is closed/,
+  );
+});
+
+test("review notes record the release gates for the self-cancellation copy and the agreement hash", () => {
+  const notes = read("./docs/review-notes.md");
+  const start = notes.indexOf("### 6.1 Release gates");
+  assert.ok(start > notes.indexOf("## 6. Release gates"));
+  const gates = notes.slice(start, notes.indexOf("### 6.2"));
+  for (const phrase of [
+    "Do not deploy this branch on its own",
+    "One version bump of `agreement.js` per release",
+    "proven end to end on a development store",
+    "Only after G3",
+    "The server does not start without the new hash",
+    "`APPROVED_AGREEMENT_SHA256`",
+    "Review merchant documents before activation",
+    "The storefront is gated until re-acceptance",
+    "ready to re-accept immediately",
+  ])
+    assert.ok(gates.replace(/\s+/g, " ").includes(phrase), phrase);
+  // The gate text must match what the code does: the copy that cannot be
+  // flag-gated names the link, and nothing in this repository sends it yet
+  // unless a feature module provides it.
+  assert.match(
+    read("./extensions/preorder/locales/en.default.json"),
+    /Manage or cancel your preorder/,
+  );
+  assert.match(
+    read("./agreement.js"),
+    /env\.APPROVED_AGREEMENT_SHA256 !== revision\)\s+throw Error\("Review merchant documents before activation"\)/,
+  );
+  assert.match(
+    read("./docs/data-processing.md").replace(/\s+/g, " "),
+    /the server does not start without it/,
+  );
+  // The top of the notes must not let a reader miss that the link is not
+  // on this branch.
+  assert.match(
+    notes.slice(0, notes.indexOf("## 1. Requirement table")),
+    /At this commit the buyer cancellation link does not exist/,
+  );
 });
