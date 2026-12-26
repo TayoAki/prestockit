@@ -1,0 +1,8 @@
+{
+  "note": "Reference price charged to the merchant per SMS segment, in millionths of a US dollar, by destination country (ISO 3166-1 alpha-2). A country without a price cannot be texted. The SMS_PRICES environment variable (JSON object of country to US dollars per segment, or null to remove a country) overrides this file.",
+  "currency": "USD",
+  "perSegmentMicros": {
+    "US": 25000,
+    "CA": 25000
+  }
+}
