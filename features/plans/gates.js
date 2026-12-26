@@ -123,6 +123,18 @@ export const FEATURE_TIERS = Object.freeze({
     tier: "lite",
     gates: { mailchimpConnect: "integrations", mailchimpSave: "integrations" },
   },
+  // Rows 23, 47, 62 and 75 are all Lite. Adding a market (by hand or from
+  // Shopify Markets) is the switch. Editing, deleting, the settings, the
+  // per-variant exceptions and republishing the checkout rule are never
+  // gated, so a downgraded shop can still change or remove what is running.
+  markets: {
+    rows: [23, 47, 62, 75],
+    tier: "lite",
+    gates: {
+      marketsSave: when((body) => body?.key === undefined, "markets"),
+      marketsImport: "markets",
+    },
+  },
   metafields: { rows: [102], tier: "free", gates: {} },
   milestones: { rows: [], tier: "free", gates: {} },
   omnisend: {

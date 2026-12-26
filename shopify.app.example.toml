@@ -69,6 +69,8 @@ scopes = "read_products,write_products,read_inventory,read_purchase_options,writ
 #   write_draft_orders, read_draft_orders      channels (FEATURE_CHANNELS)    the B2B draft order for a wholesale preorder
 #   (company read scope, name unconfirmed:
 #    read_companies or read_customers)         channels (FEATURE_CHANNELS)    company and company location search for that draft order
+#   read_markets                               markets (FEATURE_MARKETS)      import the shop's Shopify Markets as market rules. Optional:
+#                                                                             without it markets are entered by hand
 #   read_locations (optional, unconfirmed)     alert-triggers, fulfillment    location names in the inventory source report, and whether a
 #                                                                             location is served by a third-party fulfillment service
 #
@@ -176,6 +178,8 @@ embedded = false
 #   extensions/prestockit-cap-guard checkout validation Function (features/quantity-caps).
 #                                   Source only: needs a build step and activation per store
 #   extensions/prestockit-pos       POS UI extension (features/channels). App URL in src/config.js
+#   extensions/prestockit-market-guard  checkout validation Function (features/markets). Source only:
+#                                   its toml is an .example file, never built or deployed
 #   extensions/flow-trigger-*       seven Shopify Flow triggers (features/flow)
 #   extensions/flow-action-*        three Shopify Flow actions (features/flow), POST /f/flow/action
 #   extensions/flow-lifecycle       Flow trigger lifecycle callback (features/flow), POST /f/flow/lifecycle

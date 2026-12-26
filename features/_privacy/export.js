@@ -82,6 +82,14 @@ export const coverage = Object.freeze({
   klaviyo_schedule: "marketing",
   mailchimp_account: "none",
   mailchimp_outbox: "marketing",
+  // Merchant configuration: market rules, per-variant exceptions and the
+  // checkout rule document.
+  markets_settings: "none",
+  markets_markets: "none",
+  markets_offers: "none",
+  markets_guard: "none",
+  // The market and two-letter country recorded with a restock alert signup.
+  markets_signups: "markets",
   metafields_settings: "none",
   metafields_definitions: "none",
   metafields_state: "none",
@@ -690,6 +698,27 @@ export function featureRecords(db, key, shop, subject) {
               }),
             );
       return found;
+    },
+
+    // Keyed by the alert code, which never leaves: the variant names the
+    // signup instead.
+    markets() {
+      if (!recipient || !has("markets_signups", "alerts")) return [];
+      return all(
+        `select a.id,m.market,m.country,m.created from markets_signups m
+         join alerts a on a.shop=m.shop and a.code=m.code
+         where m.shop=? and a.recipient=? order by m.created,a.id`,
+        shop,
+        recipient,
+      ).map((row) =>
+        tidy({
+          kind: "restock_alert_market",
+          variantId: row.id,
+          market: row.market,
+          country: row.country,
+          requestedAtMs: row.created,
+        }),
+      );
     },
 
     channels() {
