@@ -1,6 +1,10 @@
 // Buyer-facing copy for the alert-triggers feature, in English, French and
 // Spanish. Fixed strings only: the product title and the links are the only
 // interpolated values, and both are escaped for the HTML part.
+import { enabled, locales as wideLocales, resolveLocale } from "../i18n/t.js";
+import { pick, shopLanguage } from "../i18n/buyer.js";
+import { triggersCopy } from "../i18n/notify.js";
+
 const copy = {
   en: {
     followup: {
@@ -194,6 +198,16 @@ export function pickLocale(value) {
   return "en";
 }
 
+// The language a buyer's messages are written in. Without FEATURE_I18N it
+// is one of the three above. With it: the language given at signup, in any
+// of the app's languages, then the shop's primary language, then English
+// (features/i18n/buyer.js). The emails then use features/i18n/notify.js.
+export function mailLocale(env, d, shop, value) {
+  return enabled(env)
+    ? (pick(wideLocales, value) ?? shopLanguage(d, shop) ?? "en")
+    : pickLocale(value);
+}
+
 const escape = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -211,7 +225,8 @@ const line = (value) =>
     .slice(0, 190) || "-";
 
 export function message(kind, locale, { title, link, remove }) {
-  const l = copy[locales.includes(locale) ? locale : "en"];
+  const l =
+    triggersCopy(locale) ?? copy[locales.includes(locale) ? locale : "en"];
   const t = l[kind];
   const name = line(title).slice(0, 150);
   return {
@@ -262,10 +277,13 @@ export function page(locale, done) {
 // The double opt-in message for a waitlist request. Sent to an address that
 // nobody has verified yet, so it says nothing but the request itself.
 export function confirmation(locale, { kind, title, link }) {
-  const l = copy[locales.includes(locale) ? locale : "en"];
-  const t = l.confirm;
-  const name = title?.trim() ? line(title).slice(0, 150) : "";
-  const lead = kind === "any" ? t.anyLead(name) : t.lead(name);
+  const code = resolveLocale(locale) ?? "en";
+  const translated = triggersCopy(code);
+  const t = (translated ?? copy[code]).confirm;
+  const product = title?.trim() ? line(title).slice(0, 150) : "";
+  // Translated prompts present the optional product as a separate heading.
+  const name = translated && product ? product + " —" : product;
+  const lead = (kind === "any" ? t.anyLead(name) : t.lead(name)).trim();
   return {
     subject: t.subject,
     text: lead + "\n\n" + t.steps + "\n" + link + "\n\n" + t.expires,
@@ -286,6 +304,8 @@ export function confirmation(locale, { kind, title, link }) {
 
 // What the storefront shows after a signup that still needs confirming.
 export function checkText(locale) {
+  const translated = triggersCopy(locale);
+  if (translated) return translated.confirm.steps;
   const l = copy[locales.includes(locale) ? locale : "en"];
   return l.check + " " + l.confirm.steps;
 }

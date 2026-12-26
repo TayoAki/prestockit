@@ -637,8 +637,9 @@ test("a failed re-read from the sign-in prompt keeps the prompt", async () => {
 
 test("locales: en, fr and es have the same keys and placeholders", () => {
   const dir = new URL("../locales/", here);
-  const files = readdirSync(dir).sort();
-  assert.deepEqual(files, ["en.default.json", "es.json", "fr.json"]);
+  // The other 21 languages are checked in features/i18n/surfaces.test.mjs.
+  const files = ["en.default.json", "es.json", "fr.json"];
+  for (const file of files) assert.ok(readdirSync(dir).includes(file));
   const flat = (obj, prefix = "") =>
     Object.entries(obj).flatMap(([k, v]) =>
       typeof v === "string" ? [[prefix + k, v]] : flat(v, prefix + k + "."),

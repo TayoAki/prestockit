@@ -1,0 +1,52 @@
+{
+  "name": "PreStockIt forudbestillinger",
+  "menu": "Forudbestillingslink eller lagerbesked",
+  "back": "Vælg et andet produkt",
+  "loading": "Tjekker produktet…",
+  "email": "Kundens e-mail",
+  "none": "Denne variant har ingen aktiv forudbestilling og er ikke udsolgt, så der er intet at registrere.",
+  "noneMail": "E-mail er ikke sat op for denne butik, så links og lagerbeskeder kan ikke sendes fra kassen.",
+  "tile": {
+    "heading": "Forudbestilling og besked",
+    "subheading": "Send et link eller registrer en besked"
+  },
+  "search": {
+    "placeholder": "Produktnavn eller SKU",
+    "action": "Søg",
+    "empty": "Intet produkt fundet.",
+    "more": "Flere resultater"
+  },
+  "preorder": {
+    "ships": "Forudbestilling. Afsendes den {{date}} eller senere.",
+    "why": "Shopify POS kan ikke modtage betaling for en forudbestilling. Send linket til kunden, så kunden kan forudbestille online.",
+    "consent": "Kunden har bedt om at få dette link på e-mail",
+    "send": "Send forudbestillingslink på e-mail",
+    "scan": "Eller åbn dette link på kundens telefon:",
+    "done": "Forudbestillingslink sendt.",
+    "queued": "Linket er sat i kø og sendes om lidt.",
+    "quantity": "Antal",
+    "qr": "Vis QR-kode",
+    "qrHelp": "Kunden scanner denne kode for at gennemføre forudbestillingen på sin egen telefon. Antallet er allerede udfyldt.",
+    "link": "Eller læs dette link op:"
+  },
+  "alert": {
+    "intro": "Udsolgt. Registrer kunden til én e-mail, når varen er på lager igen.",
+    "consent": "Kunden har bedt om at få én e-mail, når varen er på lager igen",
+    "send": "Registrer lagerbesked",
+    "confirm": "Bed kunden om at bekræfte lagerbeskeden via e-mail.",
+    "done": "Lagerbesked registreret."
+  },
+  "error": {
+    "config": "Denne udvidelse er endnu ikke forbundet til appserveren. Spørg butiksejeren.",
+    "offline": "Ingen forbindelse til appen. Tjek netværket, og prøv igen.",
+    "session": "Din konto har ikke tilladelse til at bruge denne app.",
+    "testInbox": "Denne testbutik kan kun sende til sin testindbakke.",
+    "mail": "E-mail er ikke sat op for denne butik.",
+    "unavailable": "Dette er ikke længere tilgængeligt for denne variant.",
+    "limit": "For mange anmodninger. Prøv igen om et minut.",
+    "email": "Indtast en gyldig e-mailadresse.",
+    "consent": "Bekræft, at kunden har bedt om denne e-mail.",
+    "generic": "Noget gik galt. Intet blev sendt.",
+    "quantity": "Angiv et antal fra 1 til 99."
+  }
+}

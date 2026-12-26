@@ -1,0 +1,52 @@
+{
+  "name": "PreStockIt forhåndsbestilling",
+  "menu": "Forhåndsbestillingslenke eller lagervarsel",
+  "back": "Velg et annet produkt",
+  "loading": "Sjekker produktet…",
+  "email": "Kundens e-post",
+  "none": "Denne varianten har ingen aktiv forhåndsbestilling og er ikke utsolgt, så det er ingenting å registrere.",
+  "noneMail": "E-post er ikke satt opp for denne butikken, så lenker og varsler kan ikke sendes fra kassen.",
+  "tile": {
+    "heading": "Forhåndsbestilling og varsel",
+    "subheading": "Send en lenke eller registrer et varsel"
+  },
+  "search": {
+    "placeholder": "Produktnavn eller SKU",
+    "action": "Søk",
+    "empty": "Fant ingen produkter.",
+    "more": "Flere resultater"
+  },
+  "preorder": {
+    "ships": "Forhåndsbestilling. Sendes {{date}} eller senere.",
+    "why": "Shopify POS kan ikke ta betalt for en forhåndsbestilling. Send lenken til kunden, slik at kunden kan forhåndsbestille på nett.",
+    "consent": "Kunden har bedt om å få denne lenken på e-post",
+    "send": "Send forhåndsbestillingslenke på e-post",
+    "scan": "Eller åpne denne lenken på kundens telefon:",
+    "done": "Forhåndsbestillingslenken er sendt.",
+    "queued": "Lenken står i kø og sendes straks.",
+    "quantity": "Antall",
+    "qr": "Vis QR-kode",
+    "qrHelp": "Kunden skanner denne koden for å fullføre forhåndsbestillingen på sin egen telefon. Antallet er allerede fylt ut.",
+    "link": "Eller les opp denne lenken:"
+  },
+  "alert": {
+    "intro": "Utsolgt. Registrer kunden for én e-post når varen er på lager igjen.",
+    "consent": "Kunden har bedt om å få én e-post når varen er på lager igjen",
+    "send": "Registrer lagervarsel",
+    "confirm": "Be kunden bekrefte lagervarselet via e-post.",
+    "done": "Lagervarselet er registrert."
+  },
+  "error": {
+    "config": "Denne utvidelsen er ikke koblet til appserveren ennå. Spør butikkeieren.",
+    "offline": "Ingen tilkobling til appen. Sjekk nettverket og prøv på nytt.",
+    "session": "Kontoen din har ikke tillatelse til å bruke denne appen.",
+    "testInbox": "Denne testbutikken kan bare sende til testinnboksen sin.",
+    "mail": "E-post er ikke satt opp for denne butikken.",
+    "unavailable": "Dette er ikke lenger tilgjengelig for denne varianten.",
+    "limit": "For mange forespørsler. Prøv på nytt om et minutt.",
+    "email": "Skriv inn en gyldig e-postadresse.",
+    "consent": "Bekreft at kunden har bedt om denne e-posten.",
+    "generic": "Noe gikk galt. Ingenting ble sendt.",
+    "quantity": "Angi et antall fra 1 til 99."
+  }
+}

@@ -20,12 +20,14 @@ import { catalogLevels } from "../../inventory.js";
 import { retryWindow } from "../../mail.js";
 import { planGate } from "../plans/meter.js";
 import { confirmationNeeded, signupPolicy } from "../signup/core.js";
+import { signupGate, storefrontCountry } from "../markets/gate.js";
 import {
   checkText,
   confirmation,
   confirmPage,
   reminderPage,
   appendReminder,
+  mailLocale,
   message,
   page,
   pickLocale,
@@ -627,7 +629,7 @@ async function followupStep(ctx, cache, sources) {
       mail = {
         key: "fu." + row.seq + "." + (row.count + 1),
         to: v.open(shop, row.email),
-        ...message("followup", pickLocale(row.locale), {
+        ...message("followup", mailLocale(env, d, shop, row.locale), {
           title: row.title,
           link,
           remove: privateAlertLink(env, shop, row.code),
@@ -880,7 +882,7 @@ async function waitlistStep(ctx, cache, sources, published) {
       mail = {
         key: "wl." + row.seq,
         to: v.open(shop, row.email),
-        ...message(row.kind, pickLocale(row.locale), {
+        ...message(row.kind, mailLocale(env, d, shop, row.locale), {
           title,
           link,
           remove:
@@ -938,7 +940,7 @@ export async function sendConfirmation(ctx, shop, seq) {
     mail = {
       key: "wc." + row.seq,
       to: v.open(shop, row.email),
-      ...confirmation(pickLocale(row.locale), {
+      ...confirmation(mailLocale(env, d, shop, row.locale), {
         kind: row.kind,
         title: row.product_title,
         link:
@@ -1100,9 +1102,8 @@ export function join(ctx, shop, body, now = Date.now()) {
   // Decided before anything about the address is read, so the answer is the
   // same for every address.
   const confirm = confirmRequired(d, env, shop, country);
-  const told = confirm
-    ? { confirm: true, check: checkText(pickLocale(locale)) }
-    : {};
+  const language = mailLocale(env, d, shop, locale);
+  const told = confirm ? { confirm: true, check: checkText(language) } : {};
   let seen = [];
   if (kind === "launch") {
     if (
@@ -1195,7 +1196,7 @@ export function join(ctx, shop, body, now = Date.now()) {
         recipient,
         v.seal(shop, email),
         code,
-        pickLocale(locale),
+        language,
         now,
         JSON.stringify(seen),
         confirm ? 1 : 0,
@@ -1280,6 +1281,10 @@ function proxy(router, ctx) {
   router.post("/join", limit(), (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!mailReady(ctx.env)) return res.sendStatus(503);
+    // Market signup rule (features/markets): the market path's country,
+    // never the body's. Refused like any other unavailable waitlist.
+    if (!signupGate(ctx.d, ctx.env, req.query.shop, storefrontCountry(req)).ok)
+      return res.status(409).json({ error: "unavailable" });
     const result = join(ctx, req.query.shop, req.body);
     res.status(result.status).json(result.body);
     // Mail after answering, so timing says nothing about the address. A

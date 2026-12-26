@@ -125,7 +125,11 @@ test("every action has an extension pointing at the signed endpoint", () => {
       Object.keys(schema.shape).sort(),
     );
     for (const field of extension.fields) {
-      assert.equal(field.required, true);
+      // A field is required in Flow exactly when the action needs it.
+      assert.equal(
+        field.required,
+        !schema.shape[field.key].safeParse(undefined).success,
+      );
       assert.ok(field.name && field.description);
     }
   }

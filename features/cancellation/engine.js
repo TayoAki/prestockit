@@ -4,6 +4,9 @@
 // The one exception is refundCreate, which carries Shopify's idempotency key:
 // repeating it with the same key and the same input cannot refund twice.
 //
+// The merchant's cancel action (features/fulfillment/money.js) runs this same
+// engine with source "merchant". Its line refund is refund.js.
+//
 // API shapes (Admin GraphQL 2026-10):
 // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderCancel
 // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderEditBegin
@@ -12,6 +15,7 @@
 // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/refundCreate
 import { randomUUID } from "node:crypto";
 import { collecting } from "../deposits/collect.js";
+import { wholesaleLines } from "../channels/units.js";
 
 const money = "{presentmentMoney{amount currencyCode}}";
 export const queries = Object.freeze({
@@ -35,6 +39,14 @@ export const queries = Object.freeze({
   owner: `query CancellationOwner($id:ID!){order(id:$id){id customer{id}}}`,
   cancel: `mutation CancellationCancel($orderId:ID!,$staffNote:String){
     orderCancel(orderId:$orderId,reason:CUSTOMER,restock:true,notifyCustomer:true,refundMethod:{originalPaymentMethodsRefund:true},staffNote:$staffNote){
+      job{id done} orderCancelUserErrors{code field}
+    }
+  }`,
+  // The same request for a cancellation started by the merchant (source
+  // "merchant", features/fulfillment), who chooses the reason.
+  // OrderCancelReason: CUSTOMER, DECLINED, FRAUD, INVENTORY, OTHER, STAFF.
+  cancelStaff: `mutation CancellationCancelStaff($orderId:ID!,$reason:OrderCancelReason!,$staffNote:String){
+    orderCancel(orderId:$orderId,reason:$reason,restock:true,notifyCustomer:true,refundMethod:{originalPaymentMethodsRefund:true},staffNote:$staffNote){
       job{id done} orderCancelUserErrors{code field}
     }
   }`,
@@ -75,6 +87,9 @@ export const queries = Object.freeze({
 });
 
 const staffNote = "Cancelled by the buyer through PreStockIt";
+const merchantNote = "Cancelled by the merchant through PreStockIt";
+const noteOf = (row) => (row.source === "merchant" ? merchantNote : staffNote);
+export const cancelReasons = Object.freeze(["CUSTOMER", "INVENTORY", "OTHER"]);
 const minute = 60000;
 // A write whose answer was lost is treated as not applied only after a fresh
 // negative read this long after it was sent. The buyer must then ask again.
@@ -84,13 +99,12 @@ const refundRetryWindow = 30 * minute;
 const refundCheckWindow = 24 * 60 * minute;
 const refundAttempts = 3;
 
-export function migrateRequests(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS cancellation_requests(
+const requestsTable = (name) => `
+    CREATE TABLE IF NOT EXISTS ${name}(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       order_id TEXT NOT NULL,
       id TEXT NOT NULL UNIQUE,
-      source TEXT NOT NULL CHECK(source IN('link','account')),
+      source TEXT NOT NULL CHECK(source IN('link','account','merchant')),
       mode TEXT NOT NULL CHECK(mode IN('full','partial')),
       state TEXT NOT NULL CHECK(state IN('pending','done','failed','review')),
       step TEXT NOT NULL CHECK(step IN('cancel_sent','cancel_job','edit','commit_sent','committed','refund_sent','complete')),
@@ -115,15 +129,18 @@ export function migrateRequests(db) {
       sent INTEGER NOT NULL,
       checked INTEGER NOT NULL,
       updated INTEGER NOT NULL,
-      PRIMARY KEY(shop,order_id));
-    CREATE INDEX IF NOT EXISTS cancellation_requests_work ON cancellation_requests(shop,state,updated);
-  `);
-  const columns = new Set(
-    db
-      .prepare("SELECT name FROM pragma_table_info('cancellation_requests')")
-      .all()
-      .map(({ name }) => name),
-  );
+      announced INTEGER NOT NULL DEFAULT 0,
+      authority_checked INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(shop,order_id));`;
+const requestsIndex =
+  "CREATE INDEX IF NOT EXISTS cancellation_requests_work ON cancellation_requests(shop,state,updated);";
+
+export function migrateRequests(db) {
+  db.exec(requestsTable("cancellation_requests") + requestsIndex);
+  const info = (table) =>
+    db.prepare(`SELECT * FROM pragma_table_info('${table}')`).all();
+  const names = () => info("cancellation_requests").map(({ name }) => name);
+  const columns = new Set(names());
   for (const [name, type] of [
     ["refunded_before", "TEXT NOT NULL DEFAULT '0'"],
     ["total_before", "TEXT"],
@@ -136,6 +153,49 @@ export function migrateRequests(db) {
   ])
     if (!columns.has(name))
       db.exec(`ALTER TABLE cancellation_requests ADD COLUMN ${name} ${type}`);
+  // A table created before the merchant could cancel (features/fulfillment)
+  // only accepts the two buyer sources. SQLite cannot alter a CHECK, so the
+  // table is copied once into the current definition. Nothing refers to this
+  // table by foreign key, and the copy is one transaction. The table may come
+  // from another release line (the staging database had authority_checked
+  // before this definition did), so a column the definition does not know is
+  // added to the copy with its own type and default. Nothing is left behind.
+  const { sql } = db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='cancellation_requests'",
+    )
+    .get();
+  if (!sql.includes("'merchant'")) {
+    const old = info("cancellation_requests");
+    const list = old.map(({ name }) => `"${name}"`).join(",");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`DROP TABLE IF EXISTS cancellation_requests_copy;
+        ${requestsTable("cancellation_requests_copy")}`);
+      const known = new Set(
+        info("cancellation_requests_copy").map(({ name }) => name),
+      );
+      for (const column of old)
+        if (!known.has(column.name))
+          db.exec(
+            `ALTER TABLE cancellation_requests_copy ADD COLUMN "${column.name}" ${column.type}` +
+              (column.dflt_value === null
+                ? ""
+                : (column.notnull ? " NOT NULL" : "") +
+                  " DEFAULT " +
+                  column.dflt_value),
+          );
+      db.exec(`
+        INSERT INTO cancellation_requests_copy(${list}) SELECT ${list} FROM cancellation_requests;
+        DROP TABLE cancellation_requests;
+        ALTER TABLE cancellation_requests_copy RENAME TO cancellation_requests;
+        ${requestsIndex}`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
 }
 
 // Decimal strings to thousandths, so no currency loses precision.
@@ -155,8 +215,8 @@ export function decimal(value) {
     (fraction.endsWith("0") ? fraction.slice(0, 2) : fraction)
   );
 }
-const amount = (bag) => units(bag?.presentmentMoney?.amount ?? "0");
-const positive = (value) => (value > 0n ? value : 0n);
+export const amount = (bag) => units(bag?.presentmentMoney?.amount ?? "0");
+export const positive = (value) => (value > 0n ? value : 0n);
 
 // A mutation that Shopify certainly did not run: a throttle, a denied scope
 // or a 4xx. Anything else is uncertain and is settled by reading: a timeout,
@@ -183,7 +243,7 @@ export async function readOrder(g, orderId) {
   return { ...order, lines, incomplete: true };
 }
 
-function ownedPlan(d, shop, line) {
+export function ownedPlan(d, shop, line) {
   const plan = /^gid:\/\/shopify\/SellingPlan\/(\d+)$/.exec(
     line.sellingPlan?.sellingPlanId ?? "",
   )?.[1];
@@ -200,16 +260,26 @@ function ownedPlan(d, shop, line) {
 // A buyer may arrive before the confirmation worker. Older requests also
 // predate order bindings. A committed edit leaves the original selling plan
 // on a line with quantity zero, which still identifies the preorder.
+//
+// Preserve order-time authority on existing deployments. Only the explicit
+// alternate policy can disable this check. Unknown or missing values never do.
+export const requiredAuthority = (ctx) =>
+  ctx.env?.CANCELLATION_REQUIRE_GRANT === "0"
+    ? undefined
+    : ctx.cancellationAuthority;
 export async function authorizeOrder(ctx, shop, id, g) {
-  const authority = ctx.cancellationAuthority;
-  if (!authority) return ctx.accepted(shop);
+  const authority = requiredAuthority(ctx);
+  if (!authority) return true;
   if (authority.covers(shop, id)) return true;
   const order = await readOrder(g, id);
+  if (!order || order.id !== "gid://shopify/Order/" + id || order.incomplete)
+    return false;
+  // A wholesale preorder has no selling plan (see assess below).
+  const wholesale = wholesaleLines(ctx.d, shop, order.id);
   if (
-    !order ||
-    order.id !== "gid://shopify/Order/" + id ||
-    order.incomplete ||
-    !order.lines.some((line) => ownedPlan(ctx.d, shop, line))
+    !order.lines.some(
+      (line) => ownedPlan(ctx.d, shop, line) || wholesale.has(line.id),
+    )
   )
     return false;
   return authority.bind(shop, id, order);
@@ -233,7 +303,7 @@ function owed(order) {
   );
 }
 // Refund transactions on the order, by status.
-function refunds(order, statuses) {
+export function refunds(order, statuses) {
   let sum = 0n;
   for (const tx of order.transactions ?? [])
     if (tx.kind === "REFUND" && statuses.includes(tx.status))
@@ -242,9 +312,11 @@ function refunds(order, statuses) {
 }
 // A gateway may still complete any of these transactions. Reserve the
 // amount against both the order and its original payment until resolved.
-const unsettledRefunds = ["PENDING", "AWAITING_RESPONSE", "UNKNOWN"];
+// Exported for the merchant's line refund (refund.js), which reserves the
+// same amounts.
+export const unsettledRefunds = ["PENDING", "AWAITING_RESPONSE", "UNKNOWN"];
 const reservedRefunds = ["SUCCESS", ...unsettledRefunds];
-const credited = (order) => refunds(order, reservedRefunds);
+export const credited = (order) => refunds(order, reservedRefunds);
 // Overpaid and not already on its way back. The net payment is taken to
 // leave out refunds that are still pending (to be proven on a dev store).
 function outstanding(order) {
@@ -266,7 +338,7 @@ function refundEvidence(row, order) {
   return credited(order) >= target ? "pending" : null;
 }
 
-function lineValue(order, line) {
+export function lineValue(order, line) {
   let value =
     amount(line.discountedUnitPriceAfterAllDiscountsSet) *
     BigInt(line.currentQuantity);
@@ -293,14 +365,23 @@ export function assess(d, env, shop, order) {
     };
   const currencyCode = order.presentmentCurrencyCode;
   const current = order.lines.filter((line) => line.currentQuantity > 0);
+  // A wholesale preorder has no selling plan (Shopify allows none in B2B).
+  // Its lines are the ones features/channels recorded for this order.
+  const wholesale = wholesaleLines(d, shop, order.id);
   const ours = current
-    .map((line) => ({ line, plan: ownedPlan(d, shop, line) }))
-    .filter(({ plan }) => plan);
+    .map((line) => ({
+      line,
+      plan: ownedPlan(d, shop, line),
+      wholesale: wholesale.has(line.id),
+    }))
+    .filter((entry) => entry.plan || entry.wholesale);
   const view = (list) =>
     list.map(({ line, plan }) => ({
       title: String(line.name ?? ""),
       quantity: line.currentQuantity,
-      shipDate: shipDate(d, shop, line, plan),
+      shipDate: plan
+        ? shipDate(d, shop, line, plan)
+        : (wholesale.get(line.id) ?? null),
     }));
   const base = {
     name: String(order.name ?? ""),
@@ -388,14 +469,20 @@ export function outcome(row) {
 // Call inside the shop's lock. One cancellation per order: an open request
 // is reconciled, never started again. Only a request that definitely changed
 // nothing ("failed") can be replaced by a new deliberate one.
-export async function cancelOrder(ctx, shop, orderId, source, g) {
+//
+// options, for a cancellation started by the merchant (source "merchant"):
+//   reason  one of cancelReasons, recorded on a whole-order cancellation
+//   expect  { mode, amount } as shown to the merchant before confirming. When
+//           the fresh read decides anything else, nothing is changed and the
+//           answer is { state: "ineligible", reason: "changed" }.
+export async function cancelOrder(ctx, shop, orderId, source, g, options = {}) {
   try {
-    return await begin(ctx, shop, orderId, source, g);
+    return await begin(ctx, shop, orderId, source, g, options);
   } finally {
     announce(ctx, shop);
   }
 }
-async function begin(ctx, shop, orderId, source, g) {
+async function begin(ctx, shop, orderId, source, g, options) {
   const { d, env, v } = ctx;
   let row = request(d, shop, orderId);
   if (row?.state === "pending") row = await reconcile(ctx, row, g);
@@ -405,10 +492,20 @@ async function begin(ctx, shop, orderId, source, g) {
   // changed and the buyer is asked to try again in a moment.
   if (collecting(d, shop, orderId))
     return { state: "ineligible", reason: "try_again" };
+  // A refund the merchant started for a line of this order is still being
+  // confirmed (refund.js). The amount paid is not settled until it is.
+  if (refunding(d, shop, orderId))
+    return { state: "ineligible", reason: "try_again" };
   const verdict = assess(d, env, shop, await readOrder(g, orderId));
   if (verdict.state === "cancelled") return { state: "already_cancelled" };
   if (verdict.state !== "eligible")
     return { state: "ineligible", reason: verdict.reason };
+  if (
+    options.expect &&
+    (options.expect.mode !== verdict.mode ||
+      options.expect.amount !== verdict.refund.amount)
+  )
+    return { state: "ineligible", reason: "changed" };
   const now = Date.now();
   const full = verdict.mode === "full";
   d.atomic(() => {
@@ -441,19 +538,25 @@ async function begin(ctx, shop, orderId, source, g) {
     );
   });
   row = request(d, shop, orderId);
-  row = full ? await cancelWhole(ctx, row, g) : await removeLines(ctx, row, g);
+  row = full
+    ? await cancelWhole(ctx, row, g, options.reason)
+    : await removeLines(ctx, row, g);
   return outcome(row);
 }
 
-async function cancelWhole(ctx, row, g) {
+async function cancelWhole(ctx, row, g, reason) {
   const { d, env } = ctx;
+  const orderId = "gid://shopify/Order/" + row.order_id;
   let result;
   try {
     result = (
-      await g(queries.cancel, {
-        orderId: "gid://shopify/Order/" + row.order_id,
-        staffNote,
-      })
+      row.source === "merchant"
+        ? await g(queries.cancelStaff, {
+            orderId,
+            reason: cancelReasons.includes(reason) ? reason : "OTHER",
+            staffNote: merchantNote,
+          })
+        : await g(queries.cancel, { orderId, staffNote })
     )?.orderCancel;
   } catch (error) {
     if (refused(error)) return fail(d, row, "try_again");
@@ -516,8 +619,9 @@ async function removeLines(ctx, row, g) {
   row = set(d, row, { step: "commit_sent", sent: Date.now() });
   let committed;
   try {
-    committed = (await g(queries.commit, { id: calculated.id, staffNote }))
-      ?.orderEditCommit;
+    committed = (
+      await g(queries.commit, { id: calculated.id, staffNote: noteOf(row) })
+    )?.orderEditCommit;
   } catch (error) {
     if (refused(error)) return fail(d, row, "try_again");
     return row;
@@ -533,7 +637,7 @@ async function removeLines(ctx, row, g) {
 
 // Allocate the owed amount to the buyer's original payments. Each refund
 // transaction names its parent, so the money returns the way it came.
-function planRefund(order, total) {
+export function planRefund(order, total) {
   const returned = new Map();
   for (const tx of order.transactions ?? [])
     if (
@@ -736,7 +840,7 @@ export async function reconcile(ctx, row, g) {
       refund_plan: JSON.stringify({
         orderId: order.id,
         notify: true,
-        note: staffNote,
+        note: noteOf(row),
         currency: order.presentmentCurrencyCode,
         transactions,
       }),
@@ -802,14 +906,52 @@ export function cancelling(d, shop, orderId) {
   );
 }
 
-const bound = `EXISTS (SELECT 1 FROM cancellation_authority a
-  WHERE a.shop=cancellation_requests.shop AND a.order_id=cancellation_requests.order_id)`;
+// True while a refund the merchant started for one line of this order has
+// no confirmed outcome (refund.js). Safe when that table is missing.
+const withRefunds = new WeakSet();
+export function refunding(d, shop, orderId) {
+  if (!withRefunds.has(d)) {
+    if (
+      !d.one(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cancellation_refunds'",
+      )
+    )
+      return false;
+    withRefunds.add(d);
+  }
+  return Boolean(
+    d.one(
+      "SELECT 1 FROM cancellation_refunds WHERE shop=? AND order_id=? AND state='pending'",
+      shop,
+      String(orderId),
+    ),
+  );
+}
+
+// One word for where a request stands, for the merchant's lists.
+export const status = (row) =>
+  row.state === "pending"
+    ? "in_progress"
+    : row.state === "failed"
+      ? "not_completed"
+      : row.state === "review"
+        ? "needs_review"
+        : row.refund_state === "verified"
+          ? "refunded"
+          : row.refund_state === "pending"
+            ? "refund_pending"
+            : "cancelled";
+
+// The merchant's own cancellation (source "merchant") needs no grant: the
+// merchant is the one acting.
+const bound = `(source='merchant' OR EXISTS (SELECT 1 FROM cancellation_authority a
+  WHERE a.shop=cancellation_requests.shop AND a.order_id=cancellation_requests.order_id))`;
 
 // Keep unbound rows out of the delivery queues until the worker recovers
 // them. A stored binding is only a candidate. Check its grant before use,
 // rotating a suspended grant to the back without marking anything sent.
 export const boundOnly = (ctx) =>
-  ctx.cancellationAuthority ? "AND " + bound : "";
+  requiredAuthority(ctx) ? "AND " + bound : "";
 function rotate(ctx, shop, row, now) {
   ctx.d.run(
     "UPDATE cancellation_requests SET authority_checked=? WHERE shop=? AND order_id=? AND id=?",
@@ -820,9 +962,10 @@ function rotate(ctx, shop, row, now) {
   );
 }
 export function covered(ctx, shop, row) {
-  if (!ctx.cancellationAuthority) return true;
+  const authority = requiredAuthority(ctx);
+  if (!authority || row.source === "merchant") return true;
   try {
-    if (ctx.cancellationAuthority.covers(shop, row.order_id)) return true;
+    if (authority.covers(shop, row.order_id)) return true;
   } catch {
     console.error("Cancellation authority could not be verified");
   }
@@ -913,9 +1056,7 @@ export function mark(d, shop, orderId) {
 // the caller can count the pass as failed after the other rows were handled.
 export async function reconcileShop(ctx, g, now = Date.now()) {
   const { d, shop } = ctx;
-  let ok = ctx.cancellationAuthority
-    ? await recoverAuthority(ctx, g, now)
-    : true;
+  let ok = requiredAuthority(ctx) ? await recoverAuthority(ctx, g, now) : true;
   const rows = d.all(
     `SELECT * FROM cancellation_requests WHERE shop=? AND (
        state='pending' OR (state='done' AND refund_state='pending' AND (recheck=1 OR checked<?)))

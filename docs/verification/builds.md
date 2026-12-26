@@ -22,7 +22,12 @@ below comes from a page, the page is named.
 > | `quick.js`  | 9,901     | 10,000     | 3,920      | 4,850       |
 > | `sms.js`    | 2,286     | 2,400      | 1,091      | 1,130       |
 >
-> Scripts a block's schema loads: 14,068 of 15,050. All scripts: 15,867 of
+> After the merge with the market rules, the cart drawer terms embed and the
+> SMS consent box, the sizes and budgets are the ones in
+> `extensions/storefront-source/README.md` (quick.js 9,973 raw and 3,988
+> gzip, seven scripts, 19,049 of 19,090 gzip bytes). The table above is the
+> safety line's own build:
+> scripts a block's schema loads: 14,068 of 15,050. All scripts: 15,867 of
 > 16,930. `sms.js` is new and is requested only on a store with text messages
 > on. `review.js` has 2 gzip bytes left. The theme extension now has 13
 > blocks and the largest locale file is `th.json`, 14,088 bytes of the 15,000

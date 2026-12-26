@@ -94,6 +94,7 @@ import {
   fromStock,
 } from "./shop.js";
 import { vault, database, expireRecords } from "./db.js";
+import { signupGate, storefrontCountry } from "./features/markets/gate.js";
 import { featureMigrations, featureRuntime, loadFeatures } from "./registry.js";
 import {
   notifications,
@@ -356,6 +357,7 @@ export function build(env, createClient = client, options = {}) {
     channel,
     withinPlan,
     allowUnits,
+    // Confirmations, renewal and buyer cancellation share the order grant.
     cancellationAuthority:
       env.FEATURE_CANCELLATION === "1"
         ? signing?.cancellationAuthority
@@ -1597,6 +1599,10 @@ export function build(env, createClient = client, options = {}) {
       // At a plan limit (FEATURE_PLANS) no NEW signup is accepted. Signups
       // already stored and alerts already queued are not touched.
       if (!withinPlan(req.query.shop, "alerts")) return res.sendStatus(409);
+      // Market signup rule (features/markets, FEATURE_MARKETS=1). The
+      // country is the market path's, never the body's.
+      if (!signupGate(d, env, req.query.shop, storefrontCountry(req)).ok)
+        return res.sendStatus(409);
       const result = alerts.subscribePublic(
         req.query.shop,
         id,
@@ -1728,10 +1734,10 @@ export function build(env, createClient = client, options = {}) {
             if (signing && !signing.accepted(shop)) {
               // Service only independently verified preorder obligations.
               // No new sales, launches, billing or other feature workers.
-              if (
+              const serving =
                 env.FEATURE_CANCELLATION === "1" &&
-                signing.cancellationAuthority?.canServe(shop)
-              ) {
+                Boolean(signing.cancellationAuthority?.canServe(shop));
+              if (serving) {
                 const g = graphql(shop, await access(shop));
                 if (
                   !(await features.tick(shop, g, { existingOrdersOnly: true }))
@@ -1746,6 +1752,17 @@ export function build(env, createClient = client, options = {}) {
               )
                 await expirePlans(d, shop, graphql(shop, await access(shop)));
               await runLaunches(d, shop, null, env);
+              // Only the explicit alternate policy can reconcile cancellation
+              // without a qualifying grant. Never repeat the restricted pass.
+              if (
+                !serving &&
+                env.FEATURE_CANCELLATION === "1" &&
+                env.CANCELLATION_REQUIRE_GRANT === "0" &&
+                !(await features.tick(shop, graphql(shop, await access(shop)), {
+                  ungatedOnly: true,
+                }))
+              )
+                failed = true;
               return;
             }
             const g = graphql(shop, await access(shop));

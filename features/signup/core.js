@@ -1,8 +1,15 @@
 // Signup quality: storage and rules shared by alerts.js (subscribe) and the
 // feature module. This file must not import alerts.js: alerts.js imports it.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { signLink, verifyLink } from "../../feature-kit.js";
+import {
+  activeFor,
+  enabled,
+  machineTranslated,
+  resolveLocale,
+} from "../i18n/t.js";
 
 export const flag = "FEATURE_SIGNUP";
 const day = 86400000;
@@ -30,14 +37,47 @@ export function localeOf(value) {
   return locales.includes(base) ? base : "en";
 }
 
-// Every string a buyer sees from this feature, in the three shipped languages.
+// The other 21 languages of features/i18n (./locales/<code>.json, machine
+// translated, see docs/translations.md): every string except the consent
+// wording. They are used only with FEATURE_I18N=1.
+const translated = Object.fromEntries(
+  machineTranslated.map((code) => [
+    code,
+    JSON.parse(
+      readFileSync(new URL("./locales/" + code + ".json", import.meta.url)),
+    ),
+  ]),
+);
+// The language of a page, a form label or a mail for a buyer's language tag:
+// one of the 24 with FEATURE_I18N=1, otherwise one of the three.
+export function pageLanguage(env, value) {
+  return enabled(env) ? (resolveLocale(value) ?? "en") : localeOf(value);
+}
+// The strings of one of our own language codes. English for anything else.
+export function wordsIn(code) {
+  return Object.hasOwn(words, code)
+    ? words[code]
+    : Object.hasOwn(translated, code)
+      ? translated[code]
+      : words.en;
+}
+// The language kept with a request: any of the 24 with FEATURE_I18N active
+// for this database, otherwise one of the three.
+export const heldLocale = (d, value) =>
+  (activeFor(d) && resolveLocale(value)) || localeOf(value);
+// The wording of this feature's mails for a buyer's language.
+export const mailWords = (env, locale) => wordsIn(pageLanguage(env, locale));
+
+// Every string a buyer sees from this feature, in the three original
+// languages. The marketing consent wording exists in these three only: it is
+// the text the server records, and a merchant may replace it per language.
 export const words = {
   en: {
     consent:
       "Also email me news and offers from this store. I can unsubscribe at any time.",
     name: "First name (optional)",
     check:
-      "Almost done. If eligible, we sent a confirmation link to that address. The alert starts once you open it.",
+      "Almost done. If eligible, we sent a confirmation link to that address. Open the link and press the confirmation button on the page.",
     subject: "Confirm your stock alert",
     hello: "Hi",
     ask: "Please confirm that you want one email when this item is back in stock:",
@@ -73,7 +113,7 @@ export const words = {
       "Envoyez-moi aussi les nouveautés et offres de cette boutique. Je peux me désabonner à tout moment.",
     name: "Prénom (facultatif)",
     check:
-      "Presque terminé. Si la demande est admissible, un lien de confirmation a été envoyé à cette adresse. L’alerte démarre dès que vous l’ouvrez.",
+      "Presque terminé. Si la demande est admissible, un lien de confirmation a été envoyé à cette adresse. Ouvrez le lien, puis appuyez sur le bouton de confirmation de la page.",
     subject: "Confirmez votre alerte de stock",
     hello: "Bonjour",
     ask: "Veuillez confirmer que vous souhaitez recevoir un e-mail lorsque cet article sera de nouveau en stock :",
@@ -110,7 +150,7 @@ export const words = {
       "Envíenme también novedades y ofertas de esta tienda. Puedo darme de baja en cualquier momento.",
     name: "Nombre (opcional)",
     check:
-      "Casi listo. Si la solicitud es válida, enviamos un enlace de confirmación a esa dirección. El aviso empieza cuando lo abras.",
+      "Casi listo. Si la solicitud es válida, enviamos un enlace de confirmación a esa dirección. Abre el enlace y pulsa el botón de confirmación de la página.",
     subject: "Confirma tu aviso de disponibilidad",
     hello: "Hola",
     ask: "Confirma que quieres recibir un correo cuando este artículo vuelva a estar disponible:",
@@ -145,6 +185,22 @@ export const words = {
   },
 };
 
+// One row per address (or, for an SMS-only consent, per number) whose consent
+// goes to Shopify. state: queued (intent), sending (one write is out, named
+// by kind), done (read back from Shopify), skipped (Shopify's own state
+// stands), failed (refused), unconfirmed (a write whose outcome Shopify never
+// showed), ending (a withdrawal here waits to be mirrored), ended
+// (unsubscribed in both). marks holds, per channel this app subscribed, the
+// consent time Shopify reported. Rules: customers.js.
+const customersTable = `CREATE TABLE IF NOT EXISTS signup_customers(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      recipient TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN('queued','sending','done','skipped','failed','unconfirmed','ending','ended')),
+      kind TEXT,payload TEXT NOT NULL DEFAULT '',customer TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      checks INTEGER NOT NULL DEFAULT 0,marks TEXT,ended INTEGER,
+      PRIMARY KEY(shop,recipient));`;
+
 export function migrateSignup(db) {
   const now = "(unixepoch()*1000)";
   // True when the built-in retention purge is the one deleting the alert.
@@ -165,6 +221,24 @@ export function migrateSignup(db) {
       .some(({ name }) => name === "consent_at")
   )
     db.exec("ALTER TABLE signup_profiles ADD COLUMN consent_at INTEGER");
+  // The customer sync grew states and columns. SQLite cannot alter a CHECK,
+  // so an older table is rebuilt once, keeping every row.
+  const customers = db
+    .prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='signup_customers'",
+    )
+    .get()?.sql;
+  if (customers && !customers.includes("'ending'"))
+    db.exec(`
+      SAVEPOINT signup_customers_rebuild;
+      DROP TRIGGER IF EXISTS signup_alert_removed;
+      ALTER TABLE signup_customers RENAME TO signup_customers_old;
+      ${customersTable}
+      INSERT INTO signup_customers(shop,recipient,state,kind,payload,customer,attempts,created,updated)
+        SELECT shop,recipient,state,kind,payload,customer,attempts,created,updated FROM signup_customers_old;
+      DROP TABLE signup_customers_old;
+      RELEASE signup_customers_rebuild;
+    `);
   db.exec(`
     CREATE TABLE IF NOT EXISTS signup_settings(
       shop TEXT PRIMARY KEY REFERENCES stores(shop) ON DELETE CASCADE,
@@ -186,13 +260,10 @@ export function migrateSignup(db) {
       PRIMARY KEY(shop,code));
     CREATE INDEX IF NOT EXISTS signup_profiles_person ON signup_profiles(shop,recipient);
     CREATE INDEX IF NOT EXISTS signup_profiles_age ON signup_profiles(shop,created);
-    CREATE TABLE IF NOT EXISTS signup_customers(
-      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
-      recipient TEXT NOT NULL,
-      state TEXT NOT NULL CHECK(state IN('queued','sending','done','skipped','failed','unconfirmed')),
-      kind TEXT,payload TEXT NOT NULL DEFAULT '',customer TEXT,
-      attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL,
-      PRIMARY KEY(shop,recipient));
+    ${customersTable}
+    CREATE TABLE IF NOT EXISTS signup_access(
+      shop TEXT PRIMARY KEY REFERENCES stores(shop) ON DELETE CASCADE,
+      granted INTEGER NOT NULL,checked INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS signup_customers_work ON signup_customers(shop,state,updated);
     -- A withdrawal, an owner stop, a customer erasure or a deleted product
     -- removes the alert at once. What this feature holds for that alert goes
@@ -204,7 +275,19 @@ export function migrateSignup(db) {
       UPDATE signup_profiles SET name=NULL,ended=${now}
         WHERE shop=OLD.shop AND code=OLD.code;
       DELETE FROM signup_customers WHERE shop=OLD.shop AND recipient=OLD.recipient
-        AND state='queued' AND NOT ${natural};
+        AND state='queued' AND NOT ${natural}
+        AND NOT EXISTS(SELECT 1 FROM signup_profiles p WHERE p.shop=OLD.shop
+          AND p.recipient=OLD.recipient AND p.consent IS NOT NULL);
+      -- The buyer (or the owner) removed the last alert that carried
+      -- marketing consent: the subscription this app made in Shopify is
+      -- withdrawn too, from tick. Not when the product itself was deleted
+      -- (its item row is gone by then): that is not the buyer's choice.
+      UPDATE signup_customers SET state='ending',ended=${now},updated=${now},attempts=0,checks=0
+        WHERE shop=OLD.shop AND recipient=OLD.recipient AND state='done'
+        AND customer IS NOT NULL AND marks IS NOT NULL AND marks<>'{}' AND NOT ${natural}
+        AND EXISTS(SELECT 1 FROM items i WHERE i.shop=OLD.shop AND i.id=OLD.id)
+        AND NOT EXISTS(SELECT 1 FROM signup_profiles p WHERE p.shop=OLD.shop
+          AND p.recipient=OLD.recipient AND p.consent IS NOT NULL);
     END;
   `);
 }
@@ -343,6 +426,11 @@ export function holdSignupRow(d, v, shop, request, now = Date.now()) {
       v.seal(shop, {
         email,
         locale: localeOf(locale),
+        // With FEATURE_I18N=1 the buyer's own language is frozen here too,
+        // so the confirmation mail and every retry use the same wording.
+        ...(activeFor(d) && resolveLocale(locale)
+          ? { lang: resolveLocale(locale) }
+          : {}),
         ...(units === undefined ? {} : { units }),
         ...extras,
         ...(market ? { market } : {}),
@@ -401,7 +489,7 @@ export function recordSignup(d, v, policy, shop, signup, now = Date.now()) {
     d.run(
       `INSERT INTO signup_customers(shop,recipient,state,payload,created,updated) VALUES(?,?,'queued',?,?,?)
        ON CONFLICT(shop,recipient) DO UPDATE SET state='queued',kind=NULL,customer=NULL,attempts=0,
-         payload=excluded.payload,updated=excluded.updated
+         checks=0,ended=NULL,payload=excluded.payload,updated=excluded.updated
        WHERE signup_customers.state NOT IN('queued','sending')`,
       shop,
       recipient,
@@ -498,7 +586,8 @@ const escape = (value) =>
 export function withRejoin(d, v, env, shop, row, email, message) {
   const policy = signupPolicy(d, env, shop);
   if (!policy?.rejoin || !env.APP_URL) return message;
-  const language = localeOf(
+  const language = pageLanguage(
+    env,
     d.one(
       "SELECT locale FROM mail_languages WHERE shop=? AND code=?",
       shop,
@@ -506,7 +595,7 @@ export function withRejoin(d, v, env, shop, row, email, message) {
     )?.locale,
   );
   const link = rejoinLink(env, v, shop, row.code, email);
-  const { rejoinLine, rejoinLink: label } = words[language];
+  const { rejoinLine, rejoinLink: label } = wordsIn(language);
   return {
     ...message,
     text: message.text + "\n\n" + rejoinLine + "\n" + link,
@@ -552,7 +641,15 @@ export function expireSignup(d, shop, now = Date.now()) {
       now - alertPending - alertClosed,
     ),
     purge("signup_profiles", "created<=?", now - consentRetention),
-    purge("signup_customers", "updated<=?", now - customerRetention),
+    // A synced customer's row is needed for as long as the consent it
+    // carries is on record, to mirror a later unsubscribe. Every other row
+    // goes after 30 days.
+    purge(
+      "signup_customers",
+      "updated<=? AND (state<>'done' OR NOT EXISTS(SELECT 1 FROM signup_profiles p WHERE p.shop=signup_customers.shop AND p.recipient=signup_customers.recipient AND p.consent IS NOT NULL))",
+      now - customerRetention,
+    ),
+    purge("signup_customers", "updated<=?", now - consentRetention),
   ];
   return more.includes(true);
 }

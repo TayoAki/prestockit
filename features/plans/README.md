@@ -169,10 +169,34 @@ Klaviyo). A text message is counted from the `alert.sent` event the SMS
 feature emits once the carrier's segment count is final: one alert per
 segment, keyed `sms:<message>:<segment>`.
 
+## Batch kinds (text message segments)
+
+`features/sms` meters its own units and bills them through this feature, so
+there is one charge ledger and one transport. `usageTerms(d, env, shop,
+"sms", now)` says whether segments can be billed now (the subscription
+carries the `sms_segment` meter as one flat rate, the plan is fresh, the
+cycle is an open monthly one, no trial) and at what unit price.
+`recordBatch(d, shop, "sms", { quantity, unit, at, period })` writes ONE
+`plans_charges` row (`kind='sms'`, `quantity` units) inside the caller's
+transaction and returns its idempotency key. The worker delivers it like any
+other charge, as one event whose `attributes.value` is the quantity, after
+reading the plan again: a new cycle, a trial or a higher meter price expires
+it unbilled. `batchTotals` reports billed, waiting and unbilled quantities.
+
+Batch amounts count toward the owner's cap (`committed` without a kind) and
+toward `next.overage` and `next.amount` of the usage card (`next.sms` is
+their part). They are not units of `plans_usage`: there is no included
+amount and no limit gate for them.
+
+`plans_charges` gained `quantity` and the kind `sms`. A table from before is
+copied into the new shape at startup, in one transaction.
+
 ## Billing model
 
 Shopify App Pricing (formerly managed pricing) bills usage through usage
 meters fed by the App Events API. The app sends one event per unit above the
 included amount, only when the store owner chose overage. Shopify App Pricing
 has no usage cap, so the owner's optional cap is enforced here. The app never
-creates, changes or cancels a subscription.
+creates, changes or cancels a subscription. The Billing API (usage records,
+capped amounts) is not available to an app on Shopify App Pricing and is
+never called (`hardening.test.mjs` checks that).

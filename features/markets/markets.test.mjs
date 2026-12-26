@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import request from "supertest";
 import { JSDOM } from "jsdom";
 import { build } from "../../server.js";
@@ -1252,26 +1252,12 @@ test("theme sources pass the country to the market path and ship three languages
   const suffix = `{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}`;
   const schemaOf = (source) =>
     JSON.parse(source.split("{% schema %}")[1].split("{% endschema %}")[0]);
-  {
-    const source = read("preorder/blocks/preorder.liquid");
-    // The suffix is written with tags only, so the proxy attribute is
-    // unchanged for every renderer when the setting is off.
-    assert.ok(
-      source.includes(
-        `data-proxy="{{ block.settings.proxy | escape }}${suffix}"`,
-      ),
-    );
-    const setting = schemaOf(source).settings.find(
-      (s) => s.id === "market_rules",
-    );
-    assert.equal(setting.type, "checkbox");
-    assert.equal(setting.default, false);
-    assert.match(setting.info, /Cart review block does not apply market rules/);
-  }
-  // A block may only send the market path to a script that accepts it. The
-  // shipped cart review script refuses any proxy path with more than one
-  // segment after the prefix (the dialog then shows its error text and
-  // never offers checkout), so that block must not offer the setting.
+  // Every block that calls the app carries the same setting and the same
+  // suffix, so the product page, the collection and featured badges, the
+  // quick cards, the cart review, the waitlist and the text alert block all
+  // reach the server through one market path and get one answer. The suffix
+  // is written with tags only, so the proxy attribute is unchanged for
+  // every renderer when the setting is off.
   const marketPath = "/apps/stock-options/f/markets/c/CA";
   const proxyChecks = (script) =>
     [
@@ -1279,33 +1265,76 @@ test("theme sources pass the country to the market path and ship three languages
         /\/(\^\\\/\(apps\|a\|tools\|community\)[^\s]*?\$)\/(i?)\.test\(/g,
       ),
     ].map((match) => new RegExp(match[1], match[2]));
-  const review = proxyChecks(read("preorder/assets/review.js"));
-  assert.equal(review.length, 1);
-  assert.equal(review[0].test("/apps/stock-options"), true);
-  const reviewAcceptsMarketPath = review[0].test(marketPath);
-  for (const name of [
+  const marketBlocks = [
     "preorder",
     "cart-review",
     "collection-badge",
     "featured-badge",
-    "offer",
-    "market-notice",
-  ]) {
+    "quick-cards",
+    "quick-featured",
+    "sms-signup",
+    "waitlist",
+  ];
+  for (const name of marketBlocks) {
     const source = read("preorder/blocks/" + name + ".liquid");
-    if (!source.includes("/f/markets/c/")) continue;
-    const script = schemaOf(source).javascript;
-    assert.ok(script, name);
-    for (const check of proxyChecks(read("preorder/assets/" + script)))
-      assert.equal(check.test(marketPath), true, name + " " + script);
-  }
-  const cart = read("preorder/blocks/cart-review.liquid");
-  if (!reviewAcceptsMarketPath) {
-    assert.ok(!cart.includes("market_rules"));
     assert.ok(
-      cart.includes(`data-proxy="{{ block.settings.proxy | escape }}"`),
+      source.includes(
+        `data-proxy="{{ block.settings.proxy | escape }}${suffix}"`,
+      ),
+      name,
     );
-    // The limit is stated where the merchant configures markets.
-    assert.match(panelSource, /together with the Cart review block/);
+    const schema = schemaOf(source);
+    const setting = schema.settings.find((s) => s.id === "market_rules");
+    assert.equal(setting.type, "checkbox", name);
+    assert.equal(setting.default, false, name);
+    assert.equal(setting.label, "t:markets.rules.label", name);
+    assert.equal(setting.info, "t:markets.rules.info", name);
+    // A block may only send the market path to a script that accepts it:
+    // each script that validates its proxy path must accept this one, and
+    // still accept the plain path and refuse anything else.
+    if (!schema.javascript) continue;
+    const checks = proxyChecks(read("preorder/assets/" + schema.javascript));
+    if (name !== "preorder") assert.equal(checks.length, 1, name);
+    for (const check of checks) {
+      assert.equal(check.test(marketPath), true, name);
+      assert.equal(check.test("/apps/stock-options"), true, name);
+      for (const bad of [
+        "/apps/stock-options/f/markets/c/CAN",
+        "/apps/stock-options/f/markets/c/CA/x",
+        "/apps/stock-options/f/other/c/CA",
+        "https://example.test/apps/stock-options/f/markets/c/CA",
+        "/apps/stock-options/f/markets/c/",
+      ])
+        assert.equal(check.test(bad), false, name + " " + bad);
+    }
+  }
+  // No other block names the app proxy, so none can bypass the market path.
+  for (const file of readdirSync(
+    new URL("../../extensions/preorder/blocks/", import.meta.url),
+  )) {
+    const name = file.replace(/\.liquid$/, "");
+    if (marketBlocks.includes(name)) continue;
+    assert.doesNotMatch(
+      read("preorder/blocks/" + file),
+      /block\.settings\.proxy/,
+      name,
+    );
+  }
+  // The setting's words, in the three theme editor languages.
+  for (const locale of ["en.default", "fr", "es"]) {
+    const words = JSON.parse(
+      read("preorder/locales/" + locale + ".schema.json"),
+    ).markets.rules;
+    assert.ok(words.label.length > 5 && words.info.length > 40, locale);
+  }
+  // The Cart review block uses the market path too, so a market with extra
+  // ship days no longer conflicts with it, and the panel no longer says so.
+  assert.doesNotMatch(panelSource, /together with the Cart review block/);
+  // Prices on cards are never computed: the quick dialog shows the charge
+  // Shopify rendered for the buyer's market, and the badges show no price.
+  for (const name of ["cards", "quick"]) {
+    const source = read("storefront-source/" + name + ".js");
+    assert.doesNotMatch(source, /Intl\.NumberFormat|\/\s*100\b|toFixed\(/);
   }
   const notice = read("preorder/blocks/market-notice.liquid");
   assert.match(notice, /customElements.define\(\s*"prestockit-market"/);
@@ -1480,6 +1509,33 @@ test("the admin panel renders markets and saves through the shell's request", as
   );
   draw(view());
   for (const node of pending) assert.equal(node.hidden, false);
+
+  // The country of in-person signups (Shopify POS) is shown and saved with
+  // the other shop-wide settings, in upper case, or cleared.
+  const shopSettings = root.querySelector("[data-m-settings]");
+  const pos = shopSettings.elements.posCountry;
+  assert.equal(pos.value, "");
+  const drawn = view();
+  drawn.settings.posCountry = "CA";
+  draw(drawn);
+  assert.equal(pos.value, "CA");
+  assert.match(
+    root.querySelector('[data-m="pos_country"]').textContent,
+    /Shopify POS/,
+  );
+  const save = async () => {
+    sent.length = 0;
+    shopSettings.dispatchEvent(
+      new w.Event("submit", { cancelable: true, bubbles: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return sent.find((body) => body.action === "marketsSettings");
+  };
+  pos.value = " de ";
+  assert.equal((await save()).posCountry, "DE");
+  pos.value = "";
+  assert.equal((await save()).posCountry, null);
+  draw(view());
 
   // Staff who cannot edit get no controls that would end in a 403.
   draw(view(false));

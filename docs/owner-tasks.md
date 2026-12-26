@@ -68,9 +68,10 @@ justification for every requested scope.
 
 | Scope | Feature (flag) | Justification | Without it |
 | --- | --- | --- | --- |
-| `write_customers` | Signup (`FEATURE_SIGNUP`) | Save a consenting, confirmed signup as a Shopify customer and record its email marketing consent | Saving ends as "failed" after 10 attempts. Nothing else is affected |
+| `write_customers` | Signup (`FEATURE_SIGNUP`) | Save a consenting, confirmed signup as a Shopify customer (created, or matched by email and then phone), record its email and SMS marketing consent with the opt-in level and time, add the `PreStockIt` tag, and unsubscribe the customer again when the buyer withdraws in the app | The customer sync does nothing and the signup panel says the permission is missing. Signups wait and are saved once it is granted. Nothing else is affected |
 | `write_payment_mandate`, `read_payment_mandate`, `read_customer_payment_methods` | Deposits (`FEATURE_DEPOSITS`) | Charge the saved payment method when a deposit's balance falls due | **Shopify must approve these three before they can be requested. Lead time unknown: ask early.** Until granted, due orders stay scheduled and nothing is charged |
 | `read_payment_terms` | Deposits | Read the due date and schedule of a deferred balance before charging it | The panel shows "grant scope" and no balance is ever charged |
+| `write_payment_terms` | Deposits, changing a balance date (parity row 15) | Move the due date on the payment terms of orders already placed when the merchant changes a plan's balance date, so the buyer's order page shows the date they will be charged | Not yet in `shopify.app.example.toml` or `review-notes.md`: add it to both before requesting it. Without it every order's move ends as "failed: the store owner must approve the permission to change payment terms"; a later date still postpones the app's own charge, an earlier date is never charged early, and no buyer is emailed |
 | `write_merchant_managed_fulfillment_orders` | Fulfillment (`FEATURE_FULFILLMENT`) | Hold, release, split and reschedule the fulfillment of preorder items | No fulfillment action works. Merchants must approve the new scope |
 | `read_third_party_fulfillment_orders` (optional) | Fulfillment | Recognise orders handled by a fulfillment service and say so | Those orders report "not visible" |
 | `read_locales`, `read_translations` | Languages (`FEATURE_I18N`) | The shop's languages, and email wording the merchant translated in Translate & Adapt | The hourly read fails and the panel says so |
@@ -135,7 +136,7 @@ when a feature that handles it is on.
 | Topic | Features that handle it | What stops working without it |
 | --- | --- | --- |
 | `orders/paid` | Order mail, `ORDER_TAGS`, attribution, plans, alert triggers, Klaviyo, deposits, Flow, SMS | No confirmation email or text, no order tags, no attribution, no "Preorder placed". Plans still count orders from an hourly sweep, up to an hour late |
-| `orders/create` | Order mail, plans, quantity caps, deposits, alert triggers, Flow | An order not paid at checkout (authorized only, pending, deposit) gets its confirmation and emailed cancel link only once it is paid. Deposit orders are never discovered. Caps count sold units late |
+| `orders/create` | Order mail, plans, quantity caps, deposits, alert triggers, Flow, SMS (order texts) | An order not paid at checkout (authorized only, pending, deposit) gets its confirmation (email and text) and emailed cancel link only once it is paid. Deposit orders are never discovered. Caps count sold units late |
 | `orders/cancelled` | Cancellation, quantity caps, deposits, attribution, Klaviyo, Flow | Cancellations reconcile only by reading; caps do not release units promptly |
 | `orders/edited`, `refunds/create` | Cancellation, quantity caps, deposits; attribution (`refunds/create`) | The same for partial cancellations and refunds. A refunded order keeps counting in full as recovered revenue |
 | `orders/fulfilled` | Deposits | A balance sold "at fulfillment" never falls due |
@@ -173,6 +174,13 @@ Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
       only when its meter is exactly that shape; a graduated meter, included units or a
       missing meter means that kind pauses at the limit and bills nothing. No meter on
       the free plan or on `unlimited`.
+- [ ] If texts are to be charged per segment: on every plan that may send texts (`lite`,
+      `pro`, `unlimited`) add a usage meter with handle `sms_segment`, **Fixed**
+      structure, **0 included units**, unit price equal to the price per segment in
+      `features/sms/prices.json` ($0.025). Without the meter texts are sent and nothing
+      is billed. A segment whose table price differs from the meter's price is not
+      billed, so a second destination price needs a decision first. Shopify allows five
+      active meters per plan.
 - [ ] Do not offer `lite` and `pro` as yearly only. Shopify does not combine usage
       charges with yearly billing.
 - [ ] The Partner API client behind `PARTNER_TOKEN` needs the "Manage apps" permission.
@@ -306,9 +314,15 @@ Data Processing Agreement. The document version is `2026-12-26.1`.
 - [ ] Have counsel review "Buyer cancellations and refunds".
 - [ ] Have every installed shop's owner (today: the pilot store) ready to re-accept at
       deploy time. Until a shop's owner accepts the new revision, its storefront block
-      and alert signup are off and ordinary mail pauses. Covered preorders retain
-      cancellation and confirmation access under the continuing grant below.
-- [ ] Verify continuing authority for all open orders before a revision changes. The historical grant must include explicit authority to cancel and refund. Record each approved hash and its exclusive order creation cutoff as described in [the rollover runbook](verification/cancellation-rollover.md). The old merchant-mediated wording does not qualify. Resolve any uncovered obligations before release.
+      and alert signup are off and its emails are skipped.
+- [x] **Buyer cancellation does not wait for re-acceptance (decided by the owner).**
+      For a shop that has not accepted the current revision the emailed "Manage or
+      cancel your preorder" link, the order status block and the cancellation worker
+      pass (completion and confirmation email) keep working, as review requirement 5.4.8
+      demands. Everything else stays gated. Have counsel confirm that the agreement
+      covers cancelling and refunding for a shop between revisions.
+      `features/_wiring/cancellation-agreement.test.mjs` pins this.
+- [ ] Verify continuing cancellation and refund authority for all open orders before a revision changes. Record each approved hash and its exclusive order creation cutoff as described in [the rollover runbook](verification/cancellation-rollover.md).
 - [ ] Collect every further change to the merchant documents into one version per
       release, so merchants re-accept once. Still waiting for a version: the real support
       address (`agreement.js` says `support@example.test`), retention figures for the new
@@ -348,18 +362,19 @@ pass.
 
 | Script | Loaded | Gzip bytes | Gzip budget | Raw bytes | Raw budget |
 | --- | --- | --- | --- | --- | --- |
-| `stock.js` | Preorder block, product pages | 3,932 | 3,950 | 9,941 | 10,000 |
-| `cards.js` | Collection and featured badges | 2,368 | 2,400 | 5,161 | 10,000 |
-| `review.js` | Offer and cart review blocks | 3,848 | 3,850 | 8,522 | 10,000 |
-| `quick.js` | Only pages where a merchant added a quick block | 3,920 | 4,850 | 9,901 | 10,000 |
-| `signup.js` | On demand, when a restock form is shown | 708 | 750 | 1,393 | 1,500 |
-| `sms.js` | On demand, only on a store with text messages on | 1,091 | 1,130 | 2,286 | 2,400 |
+| `stock.js` | Preorder block, product pages | 3,932 | 3,940 | 9,941 | 10,000 |
+| `cards.js` | Collection and featured badges | 2,393 | 2,400 | 5,189 | 5,200 |
+| `review.js` | Offer and cart review blocks | 3,875 | 3,880 | 8,550 | 8,600 |
+| `quick.js` | Only pages where a merchant added a quick block | 3,988 | 3,990 | 9,995 | 10,000 |
+| `signup.js` | On demand, when a restock form is shown | 708 | 710 | 1,393 | 1,400 |
+| `sms.js` | On demand, only on a store with text messages on | 1,232 | 1,240 | 2,907 | 3,000 |
+| `terms.js` | Only where the Cart drawer terms embed is on | 2,921 | 2,930 | 5,997 | 6,000 |
 
-- The three original block scripts together: 10,148 gzip bytes, 148 over 10 KB.
-- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,068 of a
-  15,050 limit. All six scripts: 15,867 of 16,930.
+- The three original block scripts together: 10,200 gzip bytes, 200 over 10 KB.
+- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,188 of a
+  14,210 limit. All seven scripts: 19,049 of 19,090.
 - No single page loads them all. A product page loads `stock.js` (3,932, plus 708 if a
-  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 6,288.
+  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 6,381.
 - The developer embed adds about 5 KB of inline script outside these budgets, on stores
   that switch it on.
 - Largest locale file: `th.json`, 14,088 of Shopify's 15,000 bytes. Liquid: 86,087 bytes
@@ -397,13 +412,16 @@ pass.
 
 Launch and review:
 
-- [ ] **Timed launch and first publication.** In staging and production, publishing an
-      offer and scheduling a launch are refused unless an operator recorded a review of
-      that product in `PILOT_CHANNEL_REVIEWS`. A merchant cannot record one. This is the
-      largest gap to self-serve use. The channels feature now has a check a merchant can
-      complete (with `FEATURE_CHANNELS=1` a first publication needs a channel check under
-      24 hours old with its warnings confirmed), but it does not replace the operator
-      review, and its Shopify queries are unverified. Decide what replaces
+- [ ] **First publication.** In staging and production, publishing an offer
+      immediately is refused unless an operator recorded a review of that product in
+      `PILOT_CHANNEL_REVIEWS`. A merchant cannot record one. This is the largest gap to
+      self-serve use. With `FEATURE_CHANNELS=1` a first publication also needs the
+      merchant's channel check (under 24 hours old, warnings confirmed), which does not
+      replace the operator review there. **A timed launch is different:** with
+      `LAUNCH_SCHEDULER=1` and `FEATURE_CHANNELS=1` the merchant's check replaces the
+      operator review, is made again right before the start, and a new warning holds the
+      launch (`flags.md` section 1). Its Shopify queries are unverified
+      (`verification/channels.md` step 10). Decide what replaces
       `PILOT_CHANNEL_REVIEWS`.
 - [ ] **Defaults.** Every flag is opt-in. The finish plan said "make them default on";
       setting them in the production environment has the same effect.
@@ -446,7 +464,11 @@ Money and stock:
 - [ ] **A waitlist import at the alert limit.** Storefront signups stop at the limit; an
       import does not.
 - [ ] **How SMS is charged.** Segments are recorded and count toward the plan's alert
-      allowance. No per-segment Shopify charge exists.
+      allowance. With `FEATURE_PLANS` and the `sms_segment` meter on the plan, each
+      segment is also billed through Shopify at the meter's price (see
+      `verification/sms.md`, "Billing through Shopify"). Decide whether a text should
+      both use up the alert allowance and carry the segment charge, and whether texts
+      sent during a trial (never billed by Shopify) should be allowed.
 
 Buyers and consent:
 
@@ -543,7 +565,7 @@ Each was a judgement call made while applying shared edits.
       `RESEND_WEBHOOK_SENDER`. Without them the app cannot show delivered versus
       accepted.
 - [ ] Set the launch flags you want from `flags.md` section 6. Leave `LAUNCH_SCHEDULER`
-      unset.
+      unset until `verification/channels.md` step 10 has passed.
 - [ ] `PLACEMENT_URL` and `PLACEMENT_TOKEN` (32 characters or more) for the storefront
       inspector that checks the Preorder block before a publish. The inspector service is
       not in this repository.

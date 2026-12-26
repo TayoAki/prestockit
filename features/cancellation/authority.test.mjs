@@ -27,6 +27,8 @@ function worker(f) {
   const notices = [];
   const ctx = {
     ...f.ctx,
+    // Verify the explicit grant setting as well as the default in rollover tests.
+    env: { ...f.ctx.env, CANCELLATION_REQUIRE_GRANT: "1" },
     shop,
     v: f.v,
     g: graphql(shop, "test", f.fake.fetch),

@@ -7,7 +7,7 @@
         name: "klaviyo",
         title: "Klaviyo",
         list: "select",
-        options: ["events", "scope", "delivery"],
+        options: ["events", "scope", "delivery", "smsMarketing"],
       },
       mailchimp: {
         name: "mailchimp",
@@ -66,6 +66,19 @@
         deliveryHelp:
           "With Klaviyo selected, PreStockIt sends no message itself. Build a flow for each metric, filtered on SendMessage is true, or shoppers receive nothing.",
         doubleOptIn: "Ask new contacts to confirm by email (double opt-in)",
+        smsMarketing:
+          "Ask for SMS marketing consent on the restock text form (a separate, unticked box) and subscribe those numbers in Klaviyo",
+        smsHelp:
+          "Needs the Restock text alerts block, SMS set up in Klaviyo with a sending number, and a key with profiles:read. Klaviyo sends the texts from your flows: build a flow on Back In Stock filtered on Channel equals sms. STOP is passed on both ways.",
+        smsCounts: (c) =>
+          "SMS consent. Waiting for Klaviyo: " +
+          c.pending +
+          " · Subscribed: " +
+          c.subscribed +
+          " · Ended: " +
+          c.ended +
+          " · Restock requests: " +
+          c.waiting,
         failed: "Something went wrong. Try again.",
         reason: {
           invalid_key: "That key was not accepted. Check it and try again.",
@@ -80,6 +93,8 @@
           auth: "The API key was rejected. Syncing is paused. Connect again with a valid key.",
           network: "The service could not be reached. We will keep trying.",
           http_429: "The service is limiting requests. We will keep trying.",
+          sms_scope:
+            "The API key cannot read profiles, so SMS consent cannot be confirmed. Create a key that includes profiles:read and connect again.",
           other: (code) =>
             "The service refused a request (" +
             code +
@@ -132,6 +147,19 @@
           "Avec Klaviyo, PreStockIt n’envoie aucun message. Créez un flux par indicateur, filtré sur SendMessage égal à true, sinon les clients ne reçoivent rien.",
         doubleOptIn:
           "Demander aux nouveaux contacts de confirmer par e-mail (double opt-in)",
+        smsMarketing:
+          "Demander le consentement au marketing par SMS sur le formulaire d’alerte SMS (une case distincte, non cochée) et abonner ces numéros dans Klaviyo",
+        smsHelp:
+          "Nécessite le bloc d’alertes SMS de retour en stock, les SMS configurés dans Klaviyo avec un numéro d’envoi, et une clé avec profiles:read. Klaviyo envoie les SMS depuis vos flux : créez un flux sur Back In Stock filtré sur Channel égal à sms. Un STOP est transmis dans les deux sens.",
+        smsCounts: (c) =>
+          "Consentement SMS. En attente de Klaviyo : " +
+          c.pending +
+          " · Abonnés : " +
+          c.subscribed +
+          " · Terminés : " +
+          c.ended +
+          " · Demandes de retour en stock : " +
+          c.waiting,
         failed: "Une erreur s’est produite. Réessayez.",
         reason: {
           invalid_key:
@@ -148,6 +176,8 @@
           network: "Le service est injoignable. Nous continuons d’essayer.",
           http_429:
             "Le service limite les requêtes. Nous continuons d’essayer.",
+          sms_scope:
+            "La clé API ne peut pas lire les profils : le consentement SMS ne peut pas être confirmé. Créez une clé incluant profiles:read et reconnectez-vous.",
           other: (code) =>
             "Le service a refusé une requête (" +
             code +
@@ -200,6 +230,19 @@
           "Con Klaviyo, PreStockIt no envía ningún mensaje. Crea un flujo por métrica, filtrado por SendMessage igual a true, o los compradores no recibirán nada.",
         doubleOptIn:
           "Pedir a los contactos nuevos que confirmen por correo (doble opt-in)",
+        smsMarketing:
+          "Pedir el consentimiento de marketing por SMS en el formulario de aviso por SMS (una casilla aparte, sin marcar) y suscribir esos números en Klaviyo",
+        smsHelp:
+          "Requiere el bloque de avisos de reposición por SMS, los SMS configurados en Klaviyo con un número de envío y una clave con profiles:read. Klaviyo envía los mensajes desde tus flujos: crea un flujo sobre Back In Stock filtrado por Channel igual a sms. Un STOP se transmite en ambos sentidos.",
+        smsCounts: (c) =>
+          "Consentimiento SMS. Esperando a Klaviyo: " +
+          c.pending +
+          " · Suscritos: " +
+          c.subscribed +
+          " · Finalizados: " +
+          c.ended +
+          " · Solicitudes de reposición: " +
+          c.waiting,
         failed: "Algo salió mal. Inténtalo de nuevo.",
         reason: {
           invalid_key:
@@ -217,6 +260,8 @@
             "No se pudo contactar con el servicio. Seguimos intentándolo.",
           http_429:
             "El servicio está limitando las solicitudes. Seguimos intentándolo.",
+          sms_scope:
+            "La clave de API no puede leer perfiles, así que el consentimiento por SMS no se puede confirmar. Crea una clave que incluya profiles:read y conecta de nuevo.",
           other: (code) =>
             "El servicio rechazó una solicitud (" +
             code +
@@ -360,7 +405,7 @@
       }
       const controls = {};
       for (const name of cfg.options) {
-        if (name === "events" || name === "doubleOptIn") {
+        if (name !== "scope" && name !== "delivery") {
           const c = document.createElement("input");
           c.type = "checkbox";
           c.checked = Boolean(view.settings?.[name]);
@@ -368,6 +413,10 @@
           const l = add(wrap, "label");
           l.append(c, " " + t[name]);
           controls[name] = () => c.checked;
+          if (name === "smsMarketing") {
+            add(box, "p", t.smsHelp);
+            if (view.sms) add(box, "p", t.smsCounts(view.sms));
+          }
         } else {
           const c = document.createElement("select");
           for (const value of name === "scope"

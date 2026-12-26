@@ -1,0 +1,62 @@
+{
+  "name": "Administrer forudbestilling",
+  "heading": "Administrer eller annuller din forudbestilling",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Forventes afsendt {{date}}",
+  "shipDateUnknown": "Afsendelsesdato bekræftes senere",
+  "intro": "Har du ombestemt dig? Du kan selv annullere denne forudbestilling, indtil afsendelsen begynder.",
+  "cancel": "Annuller forudbestilling",
+  "working": "Annullerer…",
+  "retry": "Prøv igen",
+  "checkStatus": "Tjek status",
+  "portal": "Administrer eller annuller din forudbestilling",
+  "confirm": {
+    "heading": "Annuller denne forudbestilling?",
+    "bodyRefund": "Vi annullerer de forudbestilte varer ovenfor og refunderer {{amount}} til din oprindelige betalingsmetode. Dette kan ikke fortrydes.",
+    "bodyNothing": "Vi annullerer de forudbestilte varer ovenfor. Der er endnu ikke trukket noget for dem, så der er intet at refundere. Dette kan ikke fortrydes.",
+    "body": "Vi annullerer de forudbestilte varer ovenfor og refunderer det, du har betalt for dem, til din oprindelige betalingsmetode. Dette kan ikke fortrydes.",
+    "yes": "Ja, annuller forudbestilling",
+    "no": "Behold min forudbestilling"
+  },
+  "cancelled": {
+    "heading": "Forudbestilling annulleret",
+    "bodyRefund": "Din refusion på {{amount}} er på vej til din oprindelige betalingsmetode. Banker er normalt nogle hverdage om at vise den.",
+    "body": "Din refusion er på vej til din oprindelige betalingsmetode. Banker er normalt nogle hverdage om at vise den.",
+    "bodyNothing": "Der var ikke trukket noget for disse varer, så der er intet at refundere."
+  },
+  "alreadyCancelled": {
+    "heading": "Denne forudbestilling er allerede annulleret",
+    "body": "Du skal ikke gøre mere. En eventuel refusion går til din oprindelige betalingsmetode."
+  },
+  "pending": {
+    "heading": "Annullering i gang",
+    "body": "Vi har modtaget din anmodning og er ved at afslutte annulleringen og refusionen. Du behøver ikke at bede om det igen."
+  },
+  "ineligible": {
+    "heading": "Denne forudbestilling kan ikke længere annulleres her"
+  },
+  "reason": {
+    "fulfilled": "En del af denne forudbestilling er allerede afsendt. Kontakt butikken, hvis du har brug for hjælp til en returnering.",
+    "refunded": "Denne forudbestilling er allerede refunderet.",
+    "window_closed": "Fristen for at annullere denne forudbestilling er udløbet. Kontakt butikken, hvis du har brug for hjælp.",
+    "try_again": "Vi kunne ikke gennemføre annulleringen. Intet blev ændret. Prøv igen.",
+    "unavailable": "Vi kan ikke kontrollere denne forudbestilling lige nu. Intet blev ændret. Prøv igen om lidt.",
+    "other": "Kontakt butikken, hvis du har brug for hjælp til denne ordre."
+  },
+  "failed": {
+    "heading": "Vi kunne ikke annullere din forudbestilling",
+    "body": "Intet blev ændret i din ordre. Prøv igen om lidt."
+  },
+  "unconfirmed": {
+    "heading": "Vi kunne ikke bekræfte din annullering",
+    "body": "Forbindelsen blev afbrudt, før vi fik svar. Din forudbestilling er måske annulleret, måske ikke. Tjek status, før du prøver igen."
+  },
+  "error": {
+    "heading": "Vi kunne ikke indlæse din forudbestilling",
+    "body": "Intet blev ændret i din ordre. Prøv igen om lidt."
+  },
+  "signin": {
+    "body": "Log ind for at se afsendelsesdatoen eller annullere din forudbestilling.",
+    "action": "Log ind"
+  }
+}

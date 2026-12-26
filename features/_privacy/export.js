@@ -18,6 +18,7 @@ import { createHmac } from "node:crypto";
 import { recipientDigest } from "../../alerts.js";
 import { vault } from "../../db.js";
 import { signLink } from "../../feature-kit.js";
+import { customerTag } from "../channels/wholesale.js";
 import { signupExport } from "../signup/export.js";
 import { orderTag as capOrderTag } from "../quantity-caps/engine.js";
 import { parsePhone } from "../sms/phone.js";
@@ -38,6 +39,9 @@ export const coverage = Object.freeze({
   alert_triggers_released: "none",
   alert_triggers_products: "none",
   assist_drafts: "none",
+  // Merchant storefront wording and the undo record of an offer draft.
+  assist_applied: "none",
+  assist_wording: "none",
   assist_usage: "none",
   assist_jobs: "none",
   attribution_matches: "attribution",
@@ -47,11 +51,19 @@ export const coverage = Object.freeze({
   attribution_refunds: "none",
   cancellation_requests: "cancellation",
   cancellation_links: "cancellation",
+  cancellation_refunds: "cancellation",
   cancellation_authority: "cancellation",
   catalog_rules_jobs: "none",
   catalog_rules_products: "none",
   catalog_rules_rows: "none",
   channels_handoffs: "channels",
+  // A digest of an online order that came from a POS hand-off link, with
+  // units, location and staff IDs. No buyer field.
+  channels_pos_orders: "none",
+  channels_wholesale: "channels",
+  // One row per wholesale notice; the sealed message is reached only
+  // through its channels_wholesale row and is erased with it.
+  channels_wholesale_mail: "channels",
   channels_checks: "none",
   channels_b2b: "none",
   // A draft order intent: variant, quantity and Shopify's draft ID. The
@@ -78,12 +90,20 @@ export const coverage = Object.freeze({
   html_templates: "none",
   i18n_adapt: "none",
   i18n_adapt_fetch: "none",
+  // The shop's primary language, and the language code chosen for one
+  // notification under a keyed tag of that notification's own record key.
+  // The tag cannot be traced back to a buyer or an order.
+  i18n_shop_language: "none",
+  i18n_notice_language: "none",
   klaviyo_account: "none",
   klaviyo_outbox: "marketing",
   klaviyo_inbox: "marketing",
   // Keyed by a digest of the fulfillment order, with the order ID and a
   // ship time. Listed under marketing for the requested orders.
   klaviyo_schedule: "marketing",
+  // SMS marketing consent collected at the text signup, by number.
+  klaviyo_sms_consent: "marketing",
+  klaviyo_sms_watch: "marketing",
   mailchimp_account: "none",
   mailchimp_outbox: "marketing",
   // Merchant configuration: market rules, per-variant exceptions and the
@@ -117,12 +137,16 @@ export const coverage = Object.freeze({
   sender_history: "none",
   sender_domains: "none",
   signup_pending: "signup",
+  // Whether the app holds write_customers, per shop.
+  signup_access: "none",
   signup_profiles: "signup",
   signup_customers: "signup",
   signup_settings: "none",
   sms_subs: "textMessages",
   sms_messages: "textMessages",
   sms_orders: "textMessages",
+  sms_delay_texts: "textMessages",
+  sms_order_links: "textMessages",
   sms_optouts: "textMessages",
   sms_settings: "none",
   sms_links: "none",
@@ -218,6 +242,25 @@ export function featureRecords(db, key, shop, subject) {
                 scope: row.mode === "full" ? "whole_order" : "preorder_lines",
                 status: row.state,
                 refundAmount: row.refund_amount,
+                currency: row.currency,
+                refundStatus: row.refund_state,
+                requestedAtMs: row.created,
+                updatedAtMs: row.updated,
+              }),
+            );
+        if (has("cancellation_refunds"))
+          for (const row of all(
+            "select * from cancellation_refunds where shop=? and order_id=?",
+            shop,
+            id,
+          ))
+            found.push(
+              tidy({
+                kind: "line_refund",
+                orderId: id,
+                requestedFrom: row.source,
+                status: row.state,
+                refundAmount: row.amount,
                 currency: row.currency,
                 refundStatus: row.refund_state,
                 requestedAtMs: row.created,
@@ -430,14 +473,18 @@ export function featureRecords(db, key, shop, subject) {
             });
         if (has("sms_messages"))
           for (const row of all(
-            "select kind,state,reason,country,segments,started,updated from sms_messages where shop=? and tag=? order by started",
+            "select kind,ref like 'delay:%' delay,state,reason,country,segments,started,updated from sms_messages where shop=? and tag=? order by started",
             shop,
             tag,
           ))
             found.push(
               tidy({
                 kind:
-                  row.kind === "restock" ? "text_alert" : "text_confirmation",
+                  row.kind === "restock"
+                    ? "text_alert"
+                    : row.delay
+                      ? "text_delay_notice"
+                      : "text_confirmation",
                 status: row.state,
                 reason: row.reason,
                 country: row.country,
@@ -466,6 +513,34 @@ export function featureRecords(db, key, shop, subject) {
               orderId: id,
               status: row.state,
               queuedAtMs: row.queued,
+            });
+      // Order texts (features/sms/order-texts.js): a delay notice that was
+      // considered for a text, and the short link to the buyer's manage
+      // page. The link's code is a key to that page and is not exported.
+      if (has("sms_delay_texts"))
+        for (const id of orders)
+          for (const row of all(
+            "select state,queued from sms_delay_texts where shop=? and order_id=?",
+            shop,
+            id,
+          ))
+            found.push({
+              kind: "text_delay_notice_check",
+              orderId: id,
+              status: row.state,
+              queuedAtMs: row.queued,
+            });
+      if (has("sms_order_links"))
+        for (const id of orders)
+          for (const row of all(
+            "select created from sms_order_links where shop=? and order_id=?",
+            shop,
+            id,
+          ))
+            found.push({
+              kind: "text_manage_link",
+              orderId: id,
+              createdAtMs: row.created,
             });
       return found;
     },
@@ -667,6 +742,42 @@ export function featureRecords(db, key, shop, subject) {
             }),
           );
       }
+      // SMS marketing consent for the customer's number (features/klaviyo/sms.js).
+      if (number && has("klaviyo_sms_consent")) {
+        const tag = hmac(["klaviyo-sms-v1", shop, number], 40);
+        for (const row of all(
+          "select version,wording,locale,source,at,state,reason,updated from klaviyo_sms_consent where shop=? and tag=?",
+          shop,
+          tag,
+        ))
+          found.push(
+            tidy({
+              kind: "sms_marketing_consent",
+              sentTo: "klaviyo",
+              consentWording: row.version,
+              wordingLanguage: row.wording,
+              language: row.locale,
+              source: row.source,
+              consentedAtMs: row.at,
+              status: row.state,
+              reason: row.reason,
+              updatedAtMs: row.updated,
+            }),
+          );
+        if (has("klaviyo_sms_watch"))
+          for (const row of all(
+            "select id,state,created from klaviyo_sms_watch where shop=? and tag=? order by created",
+            shop,
+            tag,
+          ))
+            found.push({
+              kind: "sms_restock_request",
+              sentTo: "klaviyo",
+              variantId: row.id,
+              status: row.state,
+              requestedAtMs: row.created,
+            });
+      }
       for (const id of orders) {
         if (has("klaviyo_inbox"))
           for (const row of all(
@@ -774,18 +885,41 @@ export function featureRecords(db, key, shop, subject) {
     },
 
     channels() {
-      if (!recipient || !has("channels_handoffs")) return [];
-      return all(
-        "select id,state,created,updated from channels_handoffs where shop=? and recipient=? order by created",
-        shop,
-        recipient,
-      ).map((row) => ({
-        kind: "preorder_link_sent_from_point_of_sale",
-        variantId: row.id,
-        status: row.state,
-        requestedAtMs: row.created,
-        updatedAtMs: row.updated,
-      }));
+      const found = [];
+      if (recipient && has("channels_handoffs"))
+        for (const row of all(
+          "select id,state,created,updated from channels_handoffs where shop=? and recipient=? order by created",
+          shop,
+          recipient,
+        ))
+          found.push({
+            kind: "preorder_link_sent_from_point_of_sale",
+            variantId: row.id,
+            status: row.state,
+            requestedAtMs: row.created,
+            updatedAtMs: row.updated,
+          });
+      // Wholesale preorders of this customer (features/channels/wholesale.js).
+      const buyer = customerTag(env, shop, subject.customerId);
+      if (buyer && has("channels_wholesale"))
+        for (const row of all(
+          "select id,quantity,eta,state,name,created,updated from channels_wholesale where shop=? and customer_tag=? order by created",
+          shop,
+          buyer,
+        ))
+          found.push(
+            tidy({
+              kind: "wholesale_preorder",
+              variantId: row.id,
+              quantity: row.quantity,
+              shipDate: row.eta,
+              status: row.state,
+              orderName: row.name,
+              requestedAtMs: row.created,
+              updatedAtMs: row.updated,
+            }),
+          );
+      return found;
     },
   };
 

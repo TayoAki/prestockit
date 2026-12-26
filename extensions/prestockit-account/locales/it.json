@@ -1,0 +1,62 @@
+{
+  "name": "Gestisci il preordine",
+  "heading": "Gestisci o annulla il preordine",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Spedizione prevista il {{date}}",
+  "shipDateUnknown": "Data di spedizione da confermare",
+  "intro": "Hai cambiato idea? Puoi annullare tu stesso questo preordine finché non inizia la spedizione.",
+  "cancel": "Annulla preordine",
+  "working": "Annullamento in corso…",
+  "retry": "Riprova",
+  "checkStatus": "Controlla lo stato",
+  "portal": "Gestisci o annulla il preordine",
+  "confirm": {
+    "heading": "Annullare questo preordine?",
+    "bodyRefund": "Annulleremo gli articoli in preordine elencati sopra e rimborseremo {{amount}} sul metodo di pagamento originale. Questa operazione non può essere annullata.",
+    "bodyNothing": "Annulleremo gli articoli in preordine elencati sopra. Non è ancora stato addebitato nulla, quindi non c’è nulla da rimborsare. Questa operazione non può essere annullata.",
+    "body": "Annulleremo gli articoli in preordine elencati sopra e rimborseremo quanto hai pagato sul metodo di pagamento originale. Questa operazione non può essere annullata.",
+    "yes": "Sì, annulla il preordine",
+    "no": "Mantieni il preordine"
+  },
+  "cancelled": {
+    "heading": "Preordine annullato",
+    "bodyRefund": "Il rimborso di {{amount}} è in arrivo sul metodo di pagamento originale. Di solito le banche impiegano alcuni giorni lavorativi a mostrarlo.",
+    "body": "Il rimborso è in arrivo sul metodo di pagamento originale. Di solito le banche impiegano alcuni giorni lavorativi a mostrarlo.",
+    "bodyNothing": "Per questi articoli non era stato addebitato nulla, quindi non c’è nulla da rimborsare."
+  },
+  "alreadyCancelled": {
+    "heading": "Questo preordine è già annullato",
+    "body": "Non devi fare altro. Eventuali rimborsi vengono effettuati sul metodo di pagamento originale."
+  },
+  "pending": {
+    "heading": "Annullamento in corso",
+    "body": "Abbiamo ricevuto la tua richiesta e stiamo completando l’annullamento e il rimborso. Non serve inviarla di nuovo."
+  },
+  "ineligible": {
+    "heading": "Questo preordine non può più essere annullato qui"
+  },
+  "reason": {
+    "fulfilled": "Una parte di questo preordine è già stata spedita. Contatta il negozio se ti serve aiuto per un reso.",
+    "refunded": "Questo preordine è già stato rimborsato.",
+    "window_closed": "Il termine per annullare questo preordine è scaduto. Contatta il negozio se ti serve aiuto.",
+    "try_again": "Non siamo riusciti a completare l’annullamento. Non è stato modificato nulla. Riprova.",
+    "unavailable": "Al momento non possiamo verificare questo preordine. Non è stato modificato nulla. Riprova tra poco.",
+    "other": "Contatta il negozio se ti serve aiuto per questo ordine."
+  },
+  "failed": {
+    "heading": "Non siamo riusciti ad annullare il tuo preordine",
+    "body": "Nel tuo ordine non è stato modificato nulla. Riprova tra poco."
+  },
+  "unconfirmed": {
+    "heading": "Non siamo riusciti a confermare l’annullamento",
+    "body": "La connessione si è interrotta prima di ricevere una risposta. Il tuo preordine potrebbe essere stato annullato oppure no. Controlla lo stato prima di riprovare."
+  },
+  "error": {
+    "heading": "Non siamo riusciti a caricare il tuo preordine",
+    "body": "Nel tuo ordine non è stato modificato nulla. Riprova tra poco."
+  },
+  "signin": {
+    "body": "Accedi per vedere la data di spedizione o annullare il tuo preordine.",
+    "action": "Accedi"
+  }
+}

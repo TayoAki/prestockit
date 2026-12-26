@@ -1,0 +1,10 @@
+{% if psi_line != blank %}
+  <p data-psi-line-preview>Cart reminder · {{ psi_line | escape }}</p>
+{% endif %}
+{% if custom_design and contrast < 4.5 %}
+  <p role="status">Colors were reset to an accessible pair. Choose more contrast between button and text.</p>
+{% elsif custom_design and psi_tokens == 'invalid' %}
+  <p role="status">Button rules were ignored. Use each supported property once with a listed value. Separate rules with a semicolon. Selectors, links and other properties are unsupported.</p>
+{% elsif custom_tokens and custom_design == false %}
+  <p role="status">Enable Customize buttons to preview button rules.</p>
+{% endif %}

@@ -8,7 +8,9 @@ Flag `FEATURE_CHANNELS`. Code: `features/channels/`,
 Automated tests (`node --test features/channels/`) cover everything that
 does not need Shopify. The steps below need a real store, a POS device or
 the owner. They are ordered by what breaks worst if the assumption is
-wrong. **Keep the flag off in production until steps 1 to 4 pass.**
+wrong. **Keep the flag off in production until steps 1 to 4 pass**, and do
+not offer wholesale draft orders to merchants before steps 10 to 13, or the
+POS hand-off link before step 14.
 
 Prerequisites for all steps:
 
@@ -22,6 +24,11 @@ Prerequisites for all steps:
 - for steps 2 to 4: a store with B2B (Shopify Plus or a Plus development
   store), one company "Atelier Nord" with one location "Lyon" and a main
   contact;
+- for steps 10 to 13 also: `FEATURE_CANCELLATION=1` and, for step 12,
+  `FEATURE_QUANTITY_CAPS=1`; the app's `orders/create`, `orders/cancelled`
+  and `orders/edited` subscriptions active; mail configured, with the QA
+  inbox as the email address of the company's main contact (outside
+  production no other address receives mail);
 - GraphiQL (Shopify GraphiQL app or `shopify app dev` → `g`) on API version
   2026-10.
 
@@ -312,6 +319,239 @@ Record which trace, if any, the app leaves. If none matches the signature,
 remove the app from `bundleSignatures` or correct the pattern, and update
 its row in `docs/compatibility.md`. No vendor has confirmed a signature.
 
+## 10. Self-serve timed launch (`LAUNCH_SCHEDULER` with `FEATURE_CHANNELS`)
+
+Why: with both flags on, the merchant's channel check replaces the operator
+channel review for a scheduled start (parity row 9, `launches.js`). The
+automated tests (`node --test launches.test.mjs`, tests named "row 9", and
+`features/channels/launch.test.mjs`) cover the logic against stand-ins. Not
+proven anywhere: that the worker's offline token reads the same channels as
+the owner's session, that the three reads fit inside the two-minute start
+window on a real store, and that the hold email arrives. The code adds no new
+Shopify write and no new query shape: the re-check uses the three reads of
+steps 2 and 5, and the email uses `shop { name contactEmail }` and the
+optional `shopLocales { locale primary }` that buyer cancellation already
+uses.
+
+After steps 2 and 5 pass. Deployment: staging, `LAUNCH_SCHEDULER=1`,
+`FEATURE_CHANNELS=1`, `PLACEMENT_URL` and `PLACEMENT_TOKEN` set, mail
+configured with the QA inbox, and **no** `PILOT_CHANNEL_REVIEWS` entry for the
+products used (leave the variable unset or `[]`). Signed in as the store
+owner. Product **A** as in the prerequisites (sold out, "Continue selling
+when out of stock", checkout protection on, a saved draft that is not live,
+the Preorder block on the live theme), published to the Online Store only.
+
+1. Without a check: in "Channels, wholesale and bundles" make sure product A
+   shows "Not checked yet" (or wait until its last check is more than 24
+   hours old). In "Timed launches" choose its draft, a start five minutes
+   ahead, press "Preview start". Expected: refused with "Check this product
+   in “Channels, wholesale and bundles” below, and confirm its warnings…"
+   (`channels_check_required`), nothing scheduled. It must **not** say "Ask
+   support to verify sales channels" (`channel_review_required`): that would
+   mean the feature flag is not seen by the scheduler.
+2. Press "Check channels" on product A. Expected: no warning. Preview and
+   confirm the start. Expected: "Start scheduled. No selling plan created
+   yet." and the launch listed as `queued`.
+3. Wait for the start time. Expected within one minute after it: the launch
+   is listed as `published`, the product has the PreStockIt purchase option
+   in Shopify, the storefront offers the preorder, and "Last checked" of
+   product A in the channels panel shows a time at the start (the re-check).
+   No operator did anything. Record the time between the start and
+   `published`.
+4. The hold. Product **C**, prepared like A. Check channels (clean), schedule
+   a start ten minutes ahead. Then, in Shopify, publish product C to a
+   second sales channel (Point of Sale or Shop) and do **not** open the
+   PreStockIt dashboard. Expected at the start time:
+   - the launch is listed as `held` with "Held: the channel check made right
+     before the start found a warning you have not confirmed. Nothing was
+     published…";
+   - a notice at the top of the dashboard and in "Channels, wholesale and
+     bundles": "The scheduled start of … was held and nothing was published…";
+   - product C has **no** purchase option in Shopify and the storefront does
+     not offer a preorder;
+   - one email "Scheduled preorder start held: `<title>`" in the QA inbox
+     (the shop's contact email must be the QA inbox on staging; in production
+     it goes to the shop's contact email in Shopify → Settings → General).
+     Wait five more minutes: no second email.
+5. Still on product C: the channels panel shows the new warning ("When this
+   offer goes live, Shopify removes the product from: …"). Press "I have
+   read these warnings", then in "Timed launches" choose the same draft
+   again (it must be offered without saving a new draft), schedule a start
+   five minutes ahead. Expected: `published` at the start, and the list
+   shows one row for that draft, not the held one beside it.
+6. Confirmed warnings carry over. Product **D**, prepared like A but already
+   on Point of Sale. Check channels, confirm the warning, schedule. Change
+   nothing in Shopify. Expected: `published` at the start. If it is `held`
+   instead, the offline token sees other channels or B2B catalogs than the
+   owner's session did (compare the warnings shown after the hold with the
+   ones confirmed before). Report both lists: the check at scheduling time
+   must then be made with the offline token as well.
+7. Same as 6, but the check is pressed by a staff member **without** the
+   "Companies" permission on a store with B2B catalogs (the panel shows "The
+   app could not read this store's B2B catalogs"), confirmed, then scheduled
+   by the owner. Expected: `held` at the start, because the worker can read
+   the catalogs and reports them as a new warning. That is the safe outcome.
+   Record it.
+8. The flag is the switch. Schedule product A's next draft with both flags
+   on, then unset `FEATURE_CHANNELS` and redeploy before the start.
+   Expected: the launch is `skipped` with "Ask support to verify sales
+   channels and checkout paths through the launch date", nothing published.
+   With `FEATURE_CHANNELS` unset, "Preview start" is refused with the same
+   text (tasklist step T7).
+9. Remove the app's `read_publications` scope (or use a store where it was
+   not approved) and repeat step 2. Expected: the check shows "The app
+   cannot read this product's sales channels"; scheduling is refused until
+   that warning is confirmed; after confirming, the launch publishes (the
+   same unknown is reported at the start). Decide with the owner whether a
+   launch may run at all without that scope; if not, report it.
+
+Not built, by decision of scope: an **immediate** first publication still
+needs the operator review in staging and production, with or without
+`FEATURE_CHANNELS` (`guardOffer` in `campaigns.js`). Only the timed launch
+passes the merchant's check in its place.
+
+## 11. Wholesale preorder: who may buy (company location and catalog)
+
+Why: the read `ChannelsLocation` (`features/channels/shopify.js`) was
+written from the reference and has never met a store with B2B.
+`CompanyLocation.roleAssignments` with `companyContact { id customer { id } }`,
+`CompanyLocation.catalogs` with `status` and `publication { id }`, and
+`resourcePublicationsV2(catalogType: COMPANY_LOCATION)` on the product are
+each unverified.
+
+1. In GraphiQL run the query text of `locationQuery` with the ID of
+   location "Lyon" and product B's variant ID. Expected: no error;
+   `roleAssignments.nodes` lists the main contact; `catalogs.nodes` lists
+   "W-all" and "W-some" with `status: "ACTIVE"`; "W-some" has a
+   `publication.id` that also appears under the product's
+   `resourcePublicationsV2.nodes` with `isPublished: true`. If a field
+   errors, copy the error and correct `locationQuery`.
+2. Remove product B from "W-some" and unassign "W-all" from "Lyon". In the
+   panel create a draft for "Atelier Nord · Lyon". Expected: "This company
+   location has no active catalog that includes this product…" and no draft
+   in Shopify.
+3. Put product B back into "W-some". Expected: the draft is created.
+4. Create a location "Nantes" with **no** catalog at all and try a draft
+   for it. Expected by the app's rule: refused, same message. Then, signed
+   in as a contact of "Nantes" on the storefront, record whether Shopify
+   lets that buyer see and order ordinary products. If it does, the rule
+   "no catalog is not a yes" is stricter than Shopify, and
+   `eligibility()` in `wholesale.js` should allow a location without any
+   catalog. Report it.
+5. Give "Lyon" a second contact with the role "Ordering only" and remove the
+   main contact's role at "Lyon" (keep it main contact of the company).
+   Create a draft. Expected: the draft in Shopify names the second contact
+   as the customer. If Shopify rejects the draft, report `userErrors`.
+
+## 12. Wholesale preorder: draft, completion, confirmation, buyer cancellation
+
+1. Create a draft for 3 units of product B (step 3.2). Expected in the
+   panel, section "Wholesale preorders": one row with the marker
+   "Wholesale", "#D… · Atelier Nord · Lyon · product · Quantity: 3 · Ships
+   on or after `<date>` · Draft order, not completed by the buyer yet", and
+   the same totals, marked "Wholesale", after the order figures at the top
+   of the dashboard.
+2. In Shopify change the draft's line quantity to 5. Within ten minutes the
+   row shows 5.
+3. Send the invoice and pay it as the company contact with a test payment.
+   Expected within about a minute (after `orders/create`; without the
+   webhook within ten minutes): the row says "Order placed", and the QA
+   inbox receives "Your preorder is confirmed · #…" with "5 × product ·
+   expected to ship `<date>`" and the link "Manage or cancel your
+   preorder".
+4. If the row never leaves "Draft order": in GraphiQL run
+   `{ draftOrder(id: "…") { status order { id } } }`. Expected
+   `status: "COMPLETED"` and an order. Then check the order's tags:
+   expected `prestockit-preorder` and the `psk-…` tag (an order made from a
+   draft is assumed to keep the draft's tags; if it does not, only the
+   periodic read applies, which is slower but enough).
+5. Check that the order has **no** second confirmation from the app (the
+   order-mail feature skips it: no selling plan).
+6. Open the link. Expected: the cancellation page lists the product with
+   quantity 5 and the ship date. Confirm. Expected: the order is cancelled
+   in Shopify, refunded to the original payment method, the row says
+   "Cancelled", and the merchant notice arrives. For an order on payment
+   terms that was never paid, record what the page shows as the refund
+   (expected: 0).
+7. Repeat steps 1 and 3, adding a second, ordinary product to the draft
+   before sending it. Cancel through the link. Expected: only the preorder
+   line is removed (an order edit), the other line stays, and the buyer is
+   refunded the difference.
+8. Repeat steps 1 and 3 and fulfil the order. Expected: the row says
+   "Fulfilled" within six hours (or at once after any order edit), and the
+   link then says the order can no longer be cancelled.
+9. As the company contact, open the order in the customer account.
+   Expected: the PreStockIt cancellation block offers the same
+   cancellation (it uses the same eligibility).
+
+## 13. Wholesale preorder: quantity cap, delete, delay notice
+
+1. Set a quantity cap of 10 on product B (quantity caps panel). Create a
+   draft for 8. Expected: the caps panel counts 8 sold. Create another for 3. Expected: "Only 2 unit(s) are left under this product's quantity
+   cap. Nothing was created." and no second draft.
+2. In the wholesale list press "Cancel and delete the draft" on the open
+   draft. Expected: "The draft order was deleted.", the draft is gone from
+   Shopify → Drafts, the row says "Draft deleted", and the caps panel
+   counts 0 again.
+3. Create a draft, open its checkout link as the buyer and stay on the
+   payment page; press "Cancel and delete the draft". Expected: "Shopify
+   did not delete the draft order…", the draft still exists. Record the
+   `userErrors` message Shopify gave (documented: "Draft order cannot be
+   deleted while a checkout is in progress.").
+4. As a staff member without the "Delete draft orders" permission press
+   the button. Expected: the permissions message and no change.
+5. With one open draft and one placed order (steps 11.1 and 11.3), change
+   the ship date of product B's offer. Expected within a minute: two
+   emails "New ship date for your preorder …", one naming the draft, one
+   the order, each with the previous and the new date; the order's email
+   also has the cancel link. Record which address Shopify returns as
+   `DraftOrder.email` for a B2B draft (expected: the contact's). If it is
+   empty the notice for an open draft is skipped (`no_contact`); report it.
+6. Change the date back and forth twice within a few seconds. Expected: no
+   more than one email per change that the worker saw, never two for the
+   same change.
+
+## 14. Wholesale preorder: privacy
+
+1. In the Partner Dashboard send a `customers/redact` test for the company
+   contact's customer. Expected: that contact's wholesale rows disappear
+   from the panel.
+2. `customers/data_request`: the export (`privacy-export.mjs`) does not
+   include `channels_wholesale` yet. Until the integrator adds it, answer
+   such a request for a B2B contact by hand from the wholesale list.
+
+## 15. POS hand-off link: device test script
+
+Device: a phone or tablet with the Shopify POS app 10.6.0 or later, signed
+in to the test store, at a location named "Shop A". A second phone as "the
+customer". Product B (live preorder, ship date D). Staff member "Sam"
+pinned in. Do the steps in order and write down each result.
+
+| #   | On the POS device                                                      | Expected                                                                                                           | If not                                                                                                                                                                                                                            |
+| --- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Tap the tile "Preorders and alerts", search product B, tap its variant | Title, "Preorder. Ships on or after D.", a "Quantity" field showing 1, the button "Show QR code", the email form   | No "Show QR code": the server's `APP_URL` is not https, or the offer is not live                                                                                                                                                  |
+| 2   | Set Quantity to 3, tap "Show QR code"                                  | A QR code image, the text "The customer scans this code…", and a link `https://<app>/f/channels/h/<16 characters>` | Link but no image: POS did not load the remote PNG. Open the link's `/q/<code>.png` form in the device browser; if that shows the code, `s-image` does not load remote images in this modal: report it, the text link still works |
+| 3   | Change Quantity to 2                                                   | The QR code and link disappear                                                                                     | They stay: report (a stale code would carry the wrong quantity)                                                                                                                                                                   |
+| 4   | Tap "Show QR code" again                                               | A different code and link                                                                                          | —                                                                                                                                                                                                                                 |
+| 5   | Enter 0, then 100, tap "Show QR code"                                  | "Enter a quantity from 1 to 99." and no request                                                                    | —                                                                                                                                                                                                                                 |
+
+| #   | On the customer's phone                     | Expected                                                                                                                                                                                     | If not                                                                                                                                                                                                                |
+| --- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6   | Scan the code from step 4 with the camera   | The browser opens a page: product title, "Quantity: 2", "Expected to ship on or after D", a button "Continue to preorder"                                                                    | The camera does not recognise the code: photograph the screen and report; the PNG is tested against a reference encoder, so check screen brightness and size first                                                    |
+| 7   | Tap "Continue to preorder"                  | The shop's cart with product B, quantity 2, and the preorder purchase option on the line                                                                                                     | Cart without the purchase option, an error page, or an empty cart: Shopify did not accept the cross-site form post to `/cart/add`. Record what is shown. The fallback is the "View the product" link on the same page |
+| 8   | Check out with a test payment               | Order placed online                                                                                                                                                                          | —                                                                                                                                                                                                                     |
+| 9   | In Shopify admin open the order             | The line shows the property `_prestockit_pos` with the code; the order has the preorder purchase option                                                                                      | Property missing: the theme or Shopify dropped it. Attribution then cannot work; report                                                                                                                               |
+| 10  | In the PreStockIt dashboard, channels panel | "Last 30 days: 2 preorder link(s) handed over in store, 1 opened, 1 online order(s) with 2 unit(s)." and a line "POS location `<id of Shop A>` · staff `<id of Sam>`: 2 link(s), 1 order(s)" | Location or staff "not reported": the POS Session API did not give `currentSession.locationId` or `staffMember`. Record which                                                                                         |
+
+| #   | Email path, on the POS device                                                                               | Expected                                                                          | If not             |
+| --- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------ |
+| 11  | Quantity 4, enter the QA inbox, switch on the consent, tap "Email preorder link"                            | "Preorder link sent." and one email whose link is a `/f/channels/h/…` link        | —                  |
+| 12  | Open the emailed link on any device                                                                         | The page says "Quantity: 4"                                                       | —                  |
+| 13  | Unpin Sam (lock the POS), pin in as another staff member, repeat step 2 and place an order through the code | The panel shows a second line for the other staff member                          | —                  |
+| 14  | Pause product B's offer in PreStockIt, then open any earlier link                                           | "This preorder is no longer open…" with a link to the product, and no cart button | —                  |
+| 15  | Open a link 31 days old (or change the server date)                                                         | "This link is no longer valid."                                                   | —                  |
+| 16  | At no point                                                                                                 | a line is added to the POS cart, or POS takes a payment                           | Report immediately |
+
 ## Owner actions
 
 - App configuration: add `read_publications`, `read_draft_orders`,
@@ -320,6 +560,19 @@ its row in `docs/compatibility.md`. No vendor has confirmed a signature.
   which the app already requests.
 - `extensions/prestockit-pos/src/config.js`: set `backend`; commit the `uid`
   the CLI writes.
+- Timed launch: with `LAUNCH_SCHEDULER=1` this feature's check replaces the
+  operator channel review for a scheduled start (step 10). Confirm that is
+  wanted before setting both flags in production, and that the shop's
+  contact email in Shopify is one the merchant reads: the hold notice goes
+  there.
+- `privacy-export.mjs` (integrator): include `channels_wholesale` (company
+  label, quantity, ship date, state per order or draft) in the customer
+  data export, keyed by the customer digest of `customerTag()` in
+  `features/channels/wholesale.js`.
+- `shopify.app.example.toml`: the comments of `orders/create`,
+  `orders/cancelled` and `orders/edited` now name channels. With
+  `FEATURE_CHANNELS=1` the offline token also needs `read_draft_orders` and
+  `read_orders` for the worker's reads of wholesale drafts and orders.
 - The go-live gate below is wired in: with the flag on, a first publication
   needs the product's channel check. Confirm that is wanted.
 

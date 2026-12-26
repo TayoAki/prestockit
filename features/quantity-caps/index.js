@@ -48,7 +48,7 @@ function ruleOf(d, shop, id) {
 }
 function itemOf(d, shop, id) {
   return d.one(
-    `SELECT i.id,i.title,i.stock,i.policy,i.plan,i.url,
+    `SELECT i.id,i.title,i.stock,i.policy,i.plan,i.url,i.planonly,i.product_gid,
        exists(select 1 from pending_plans p where p.shop=i.shop and p.id=i.id) pending
      FROM items i WHERE i.shop=? AND i.id=?`,
     shop,
@@ -60,8 +60,42 @@ function itemOf(d, shop, id) {
 const retired = (rule) =>
   rule.cap == null && rule.per_order == null && rule.source === "backorder";
 
+// Presale from stock makes the whole product plan-only, so every variant of
+// it is then bought as a preorder. A sibling that holds stock and was not
+// declared would have to keep selling as an ordinary item beside the presale,
+// which is not supported (DESIGN.md, "Not built"): protect and publish refuse
+// the product while one exists. These are the siblings in the way.
+const shownSiblings = 5;
+function ordinarySiblings(d, shop, item) {
+  if (!item?.product_gid) return [];
+  return d.all(
+    `SELECT s.id,s.title,s.stock FROM items s
+     WHERE s.shop=? AND s.product_gid=? AND s.id<>? AND s.url IS NOT NULL AND s.stock>0
+       AND NOT EXISTS(SELECT 1 FROM quantity_caps_rules r
+         WHERE r.shop=s.shop AND r.id=s.id AND r.source='stock')
+     ORDER BY s.id LIMIT ?`,
+    shop,
+    item.product_gid,
+    item.id,
+    shownSiblings + 1,
+  );
+}
+// What stands between a declared stock source and a published presale, in
+// the order the merchant has to deal with it. null once the offer is live.
+function nextStep(item, siblings) {
+  if (!item || item.plan || item.pending) return null;
+  if (item.policy !== "DENY") return "policy";
+  if (!(item.stock > 0)) return "empty";
+  if (siblings.length) return "siblings";
+  return item.planonly ? "publish" : "protect";
+}
+
 function view(d, shop, rule) {
   const item = itemOf(d, shop, rule.id);
+  const siblings =
+    rule.source === "stock" && !item?.plan
+      ? ordinarySiblings(d, shop, item)
+      : [];
   const units = sold(d, shop, rule);
   const remaining = left(rule, units);
   const stopped = d.one(
@@ -83,6 +117,14 @@ function view(d, shop, rule) {
     over: rule.cap == null ? 0 : Math.max(0, units - rule.cap),
     live: Boolean(item?.plan),
     stock: item?.stock ?? null,
+    // Stock sources only: the step that is still open before the presale is
+    // live, and the in-stock siblings that block it (a few, and whether
+    // there are more).
+    next: rule.source === "stock" ? nextStep(item, siblings) : null,
+    siblings: siblings
+      .slice(0, shownSiblings)
+      .map((row) => ({ id: row.id, title: row.title, stock: row.stock })),
+    moreSiblings: siblings.length > shownSiblings,
     guard:
       rule.sync === "idle" &&
       rule.wanted != null &&
@@ -100,6 +142,16 @@ function views(d, shop) {
     .all("SELECT * FROM quantity_caps_rules WHERE shop=? ORDER BY id", shop)
     .filter((rule) => !retired(rule))
     .map((rule) => view(d, shop, rule));
+}
+
+function stockIds(d, shop) {
+  return d
+    .all(
+      "SELECT id FROM quantity_caps_rules WHERE shop=? AND source='stock' ORDER BY id LIMIT ?",
+      shop,
+      maxStockSources,
+    )
+    .map((row) => row.id);
 }
 
 // A saved limit takes effect locally at once. The Shopify side is brought up
@@ -185,14 +237,7 @@ export default {
       // action refuses more than maxStockSources, and the limit here keeps
       // that statement valid whatever the table holds: a variant beyond it
       // is treated as undeclared, so it is not offered. It is never oversold.
-      ids: (shop) =>
-        d
-          .all(
-            "SELECT id FROM quantity_caps_rules WHERE shop=? AND source='stock' ORDER BY id LIMIT ?",
-            shop,
-            maxStockSources,
-          )
-          .map((row) => row.id),
+      ids: (shop) => stockIds(d, shop),
     });
   },
 
@@ -228,6 +273,30 @@ export default {
           ).n >= maxStockSources
         )
           return { ok: false, reason: "too_many_stock" };
+        if (input.source === "stock") {
+          // A new declaration must describe a variant Shopify itself will
+          // stop at zero: it tracks stock (only such variants are synced), denies
+          // overselling and has units to sell. Later drift pauses the offer.
+          if (existing?.source !== "stock") {
+            if (item.policy !== "DENY")
+              return { ok: false, reason: "stock_policy" };
+            if (!(item.stock > 0)) return { ok: false, reason: "no_stock" };
+          }
+          // The limit of a presale from stock cannot promise more units than
+          // the variant holds: what it may still sell (the limit less what
+          // was counted) must fit in the stock Shopify reports.
+          if (
+            input.cap != null &&
+            Number.isSafeInteger(item.stock) &&
+            input.cap - (existing ? sold(d, shop, existing) : 0) >
+              Math.max(0, item.stock)
+          )
+            return {
+              ok: false,
+              reason: "cap_over_stock",
+              stock: Math.max(0, item.stock),
+            };
+        }
         d.atomic(() => {
           d.run(
             `INSERT INTO quantity_caps_rules(shop,id,cap,per_order,hold_back,source,started,updated)
@@ -338,6 +407,9 @@ export default {
           : "unsupported",
       checkoutDetected: detected.state,
       rules: views(ctx.d, ctx.shop),
+      // The variants declared as presold from stock, for the dashboard's own
+      // eligibility checks (admin.html): the same list the server checks use.
+      presold: stockIds(ctx.d, ctx.shop),
     };
   },
 

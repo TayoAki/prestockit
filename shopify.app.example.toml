@@ -56,7 +56,8 @@ scopes = "read_products,write_products,read_inventory,read_purchase_options,writ
 #
 #   scope                                      feature (flag)                 what it is used for
 #   read_customers                             signup (FEATURE_SIGNUP)        find an existing customer before saving a consenting signup
-#   write_customers                            signup (FEATURE_SIGNUP)        customerCreate and the email marketing consent update
+#   write_customers                            signup (FEATURE_SIGNUP)        customerCreate, the email and SMS marketing consent updates and
+#                                                                             tagsAdd on the customer. Without it the sync does nothing
 #   read_customers                             sms (FEATURE_SMS)              the order's customer phone number and SMS consent, for confirmations
 #   read_customers                             cancellation (FEATURE_CANCELLATION)  the account endpoints behind the order status block: the
 #                                                                             signed-in customer and Order.customer. Already requested above
@@ -145,10 +146,12 @@ topics = [
   "orders/paid",
   # cancellation (reconcile a cancellation by reading). Also: quantity-caps
   # (release units), deposits (stop collection), attribution, klaviyo
-  # (Preorder Cancelled), flow (Preorder cancelled by buyer).
+  # (Preorder Cancelled), flow (Preorder cancelled by buyer), channels
+  # (a wholesale preorder's order was cancelled).
   "orders/cancelled",
   # cancellation (a mixed order's preorder lines were removed). Also:
-  # quantity-caps (recount the order), deposits (deposit lines removed).
+  # quantity-caps (recount the order), deposits (deposit lines removed),
+  # channels (recount a wholesale preorder).
   "orders/edited",
   # cancellation (the refund arrived). Also: quantity-caps, deposits,
   # attribution (refunded units leave recovered revenue).
@@ -159,7 +162,9 @@ topics = [
   # cancellation link late). Also: plans (order metering at checkout),
   # quantity-caps (count sold units at once), deposits (discover a deposit
   # order), alert-triggers (stop reminders after a purchase), flow (Preorder
-  # placed at checkout).
+  # placed at checkout), sms (confirmation text for an order not paid at
+  # checkout, only with FEATURE_ORDER_MAIL=1), channels (a wholesale draft
+  # became an order; an online order that came from a POS hand-off link).
   "orders/create",
 ]
 uri = "/hooks"
@@ -175,6 +180,11 @@ uri = "/hooks"
 #   # due again). Needs the read_themes scope, which the app does not request
 #   # today. Without this topic the checks still run on their schedule.
 #   "themes/publish",
+#   # signup (an email unsubscribe made in Shopify removes the marketing
+#   # consent recorded by the app). Needs read_customers.
+#   "customers_email_marketing_consent/update",
+#   # signup (the same for SMS marketing consent). Needs read_customers.
+#   "customers_marketing_consent/update",
 # ]
 # uri = "/hooks"
 

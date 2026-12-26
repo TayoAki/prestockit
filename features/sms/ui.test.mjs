@@ -135,6 +135,85 @@ test("the panel is read-only for staff and explains budget and provider states",
   assert.ok(english.el("smsPanel").hidden);
 });
 
+test("the panel shows billed, waiting and unbilled segments and says which limit stopped sending", (t) => {
+  const request = async () => assert.fail("nothing is saved here");
+  const billing = {
+    active: true,
+    accepted: true,
+    unitUsd: 0.025,
+    periodEnd: Date.UTC(2026, 6, 1),
+    billed: { segments: 12, usd: 0.3 },
+    pending: { segments: 3, usd: 0.075 },
+    unbilled: { segments: 1, usd: 0.025 },
+    reported: { quantity: 12, cost: 0.3 },
+    stopped: null,
+  };
+  const { el, draw } = panel(t, "en");
+  const show = (patch) =>
+    draw(el("cards"), { ...view, ...patch }, {}, request, async () => {});
+  // Without plans nothing about billing is said.
+  for (const none of [undefined, null, { active: false, reason: "no_meter" }]) {
+    show({ billing: none });
+    for (const id of ["smsBilling", "smsBilled", "smsReported", "smsStop"]) {
+      assert.ok(el(id).hidden, id);
+      assert.equal(el(id).textContent, "");
+    }
+  }
+  show({ billing });
+  assert.equal(
+    el("smsBilling").textContent,
+    "Texts are billed on your Shopify bill for this app at 0.025 USD per segment.",
+  );
+  assert.equal(
+    el("smsBilled").textContent,
+    "This billing cycle: 12 segments billed (0.30 USD), 3 waiting to be billed (0.075 USD), 1 not billed (0.025 USD).",
+  );
+  assert.equal(
+    el("smsReported").textContent,
+    "Shopify reports 12 segments and 0.30 USD on this meter so far.",
+  );
+  assert.ok(el("smsStop").hidden);
+  assert.ok(!el("smsBilled").hidden);
+  // Not accepted yet: the price, and that saving accepts it.
+  show({ billing: { ...billing, accepted: false, reported: null } });
+  assert.match(el("smsBilling").textContent, /Save these settings to accept/);
+  assert.match(el("smsBilling").textContent, /0\.025 USD/);
+  assert.ok(el("smsReported").hidden);
+  // Each limit has its own sentence, in a live region.
+  show({ billing: { ...billing, stopped: "budget" } });
+  assert.equal(el("smsStop").getAttribute("role"), "status");
+  assert.match(el("smsStop").textContent, /SMS budget is used up/);
+  show({ billing: { ...billing, stopped: "cap" } });
+  assert.match(el("smsStop").textContent, /spending limit for usage charges/);
+  show({ billing: { active: false, reason: "trial" } });
+  assert.equal(
+    el("smsBilling").textContent,
+    "During your trial, texts are not billed.",
+  );
+  assert.ok(el("smsBilled").hidden);
+  // French and Spanish have the same lines.
+  const french = panel(t, "fr");
+  french.draw(
+    french.el("cards"),
+    { ...view, billing: { ...billing, stopped: "cap" } },
+    {},
+    request,
+    async () => {},
+  );
+  assert.match(french.el("smsBilled").textContent, /12 segments facturés/);
+  assert.match(french.el("smsStop").textContent, /plafond de dépenses/);
+  const spanish = panel(t, "es");
+  spanish.draw(
+    spanish.el("cards"),
+    { ...view, billing: { ...billing, stopped: "budget" } },
+    {},
+    request,
+    async () => {},
+  );
+  assert.match(spanish.el("smsBilled").textContent, /12 segmentos cobrados/);
+  assert.match(spanish.el("smsStop").textContent, /presupuesto de SMS/);
+});
+
 function storefront(t, { config, out = "11", selected = "11" }) {
   const w = new JSDOM(
     `<div class="shopify-section"><form action="/cart/add"><input name="id" value="${selected}"></form>

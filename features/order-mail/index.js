@@ -21,6 +21,8 @@ import { retryWindow } from "../../mail.js";
 import { confirmation, localeOf } from "./copy.js";
 import { manageLink } from "./manage.js";
 import { applyHtmlTemplate } from "../html-templates/render.js";
+import { enabled as wideLanguages } from "../i18n/t.js";
+import { noticeLanguage } from "../i18n/buyer.js";
 
 const retention = 30 * 86400000;
 const lease = 600000;
@@ -142,7 +144,16 @@ async function prepare(ctx, row) {
     return "blocked";
   if (!z.email().max(254).safeParse(order.email).success) return "no_contact";
   const manage = await manageLink({ d, v, env }, shop, id);
-  const locale = localeOf(order.customerLocale);
+  // With FEATURE_I18N: the order's language in any of the app's languages,
+  // then the customer's, then the shop's primary language. The composed
+  // message is stored below, so a retry never resolves it again.
+  const locale = wideLanguages(env)
+    ? await noticeLanguage(d, env, shop, {
+        orderLocale: order.customerLocale ?? null,
+        g: ctx.g,
+        orderId: id,
+      })
+    : localeOf(order.customerLocale);
   const dated = lines.filter((line) => line.ships);
   const message = {
     to: order.email,

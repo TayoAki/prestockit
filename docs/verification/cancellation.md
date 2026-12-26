@@ -105,13 +105,18 @@ and one refund.
 
 ## 9. Agreement renewal
 
-Follow the [rollover runbook](cancellation-rollover.md). Before re-acceptance,
-check the emailed link and account block for a preorder covered by a continuing
-cancellation and refund grant. Verify the same installation, acceptance by the
-time Shopify created the order and creation strictly before the revision cutoff.
-The buyer should still be able to cancel that preorder and receive confirmation.
-Check that missing proof or an order at or after the cutoff prevents access under
-the old grant. A signed link alone cannot authorize a refund.
+- **Decided: cancellation works without the shop's current agreement acceptance.** To
+  see it: on staging, deploy a new agreement revision, open an emailed link before
+  re-accepting (the order page loads), cancel, and check the order is cancelled and the
+  confirmation email arrives while the rest of the storefront is still off.
+- **Order-level grant check (default).** Follow
+  the [rollover runbook](cancellation-rollover.md). Before re-acceptance, check the
+  emailed link and account block for a preorder covered by a continuing cancellation
+  and refund grant. Verify the same installation, acceptance by the time Shopify
+  created the order and creation strictly before the revision cutoff. The buyer should
+  still be able to cancel that preorder and receive confirmation. Check that missing
+  proof or an order at or after the cutoff prevents access under the old grant. With
+  the rule on, a signed link alone cannot authorize a refund.
 
 ## Decisions to confirm with the owner
 

@@ -481,7 +481,7 @@ for (const [description, query] of [
   ],
   [
     "timed launch",
-    "insert into launches values(?,'23','test',1,100,'UTC','2099-04-02',1,'test','test','queued',null)",
+    "insert into launches values(?,'23','test',1,100,'UTC','2099-04-02',1,'test','test','queued',null,null)",
   ],
 ]) {
   test("PS-04-02 no sibling changes on " + description, async (t) => {

@@ -24,9 +24,10 @@
 // "a row with consent exists" is the whole test. Anything else, including
 // a missing table or an unreadable row, is "no consent".
 //
-// Only email consent exists. The SMS feature's tick box covers one restock
-// text for one item, which is not marketing consent, so channel "sms" is
-// always false.
+// This adapter answers for email only. The SMS feature's tick box covers
+// one restock text for one item, which is not marketing consent, so channel
+// "sms" is always false here. SMS marketing consent is a separate record
+// with its own rules, owned by features/klaviyo/sms.js.
 const known = new WeakSet();
 
 function available(d) {

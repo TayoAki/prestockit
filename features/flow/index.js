@@ -21,6 +21,7 @@ import {
 } from "../../alerts.js";
 import { privateAlertLink } from "../../alert-link.js";
 import { signLink } from "../../feature-kit.js";
+import { rememberMarket, signupGate } from "../markets/gate.js";
 import {
   checkGroup,
   domain,
@@ -960,8 +961,28 @@ async function perform(ctx, shop, run, handle, input) {
     // The built-in signup rules apply unchanged. A repeat is harmless. With
     // double opt-in on (features/signup) the address is not enrolled: the
     // request waits until the buyer confirms from the emailed link.
-    const result = waitlist(ctx).subscribeOnBehalf(shop, item.id, input.email);
-    return result === false ? set("refused", "not_accepted") : set("done");
+    // The store's market signup rule (features/markets). The country is
+    // the action's own optional field, filled in by the merchant's
+    // workflow. A store that restricts signups by market refuses a run
+    // without it.
+    const market = signupGate(d, ctx.env, shop, input.country || undefined);
+    if (!market.ok) return set("refused", "market_closed");
+    const started = Date.now();
+    const result = waitlist(ctx).subscribeOnBehalf(
+      shop,
+      item.id,
+      input.email,
+      market.market,
+    );
+    if (result === false) return set("refused", "not_accepted");
+    if (market.market)
+      rememberMarket(d, ctx.env, shop, {
+        id: item.id,
+        email: input.email,
+        market: market.market,
+        since: started,
+      });
+    return set("done");
   }
 
   // pause-preorder-offer

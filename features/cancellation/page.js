@@ -1,9 +1,21 @@
 // The buyer portal page and every string a buyer or merchant reads from this
-// feature, in English, French and Spanish. All values that come from Shopify
-// are escaped. Nothing here is logged.
+// feature. English, French and Spanish are below. The buyer page also ships
+// in the other 21 languages of features/i18n (./locales/<code>.json, machine
+// translated, see docs/translations.md); they are offered only with
+// FEATURE_I18N=1. The merchant notice (mail*) stays in the three languages.
+// All values that come from Shopify are escaped. Nothing here is logged.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import {
+  enabled,
+  locales,
+  machineTranslated,
+  pageAttributes,
+} from "../i18n/t.js";
 
 export const languages = ["en", "fr", "es"];
+// The languages the buyer page may answer in for this application.
+export const pageLanguages = (env) => (enabled(env) ? locales : languages);
 
 const copy = {
   en: {
@@ -54,6 +66,11 @@ const copy = {
     errorText:
       "We could not reach the store right now. Nothing was changed. Please try again in a moment.",
     mailSubject: "A buyer cancelled a preorder ({name})",
+    mailStaffSubject: "Check the refund for a cancelled preorder ({name})",
+    mailStaffFull:
+      "Order {name} was cancelled from PreStockIt by your team. The whole order was cancelled and restocked.",
+    mailStaffPartial:
+      "The preorder items on order {name} were cancelled from PreStockIt by your team. Those items were removed and restocked. The rest of the order is unchanged.",
     mailFull:
       "A buyer cancelled order {name} from the PreStockIt preorder page. The whole order was cancelled and restocked.",
     mailPartial:
@@ -115,6 +132,12 @@ const copy = {
     errorText:
       "Nous n’avons pas pu joindre la boutique. Rien n’a été modifié. Veuillez réessayer dans un instant.",
     mailSubject: "Un client a annulé une précommande ({name})",
+    mailStaffSubject:
+      "Vérifiez le remboursement d’une précommande annulée ({name})",
+    mailStaffFull:
+      "La commande {name} a été annulée depuis PreStockIt par votre équipe. Toute la commande a été annulée et remise en stock.",
+    mailStaffPartial:
+      "Les articles en précommande de la commande {name} ont été annulés depuis PreStockIt par votre équipe. Ces articles ont été retirés et remis en stock. Le reste de la commande ne change pas.",
     mailFull:
       "Un client a annulé la commande {name} depuis la page de précommande PreStockIt. Toute la commande a été annulée et remise en stock.",
     mailPartial:
@@ -176,6 +199,12 @@ const copy = {
     errorText:
       "No hemos podido contactar con la tienda. No se ha cambiado nada. Inténtalo de nuevo en un momento.",
     mailSubject: "Un comprador ha cancelado una reserva ({name})",
+    mailStaffSubject:
+      "Comprueba el reembolso de una reserva cancelada ({name})",
+    mailStaffFull:
+      "Tu equipo ha cancelado el pedido {name} desde PreStockIt. Se ha cancelado todo el pedido y se ha repuesto el inventario.",
+    mailStaffPartial:
+      "Tu equipo ha cancelado los artículos reservados del pedido {name} desde PreStockIt. Esos artículos se han retirado y repuesto. El resto del pedido no cambia.",
     mailFull:
       "Un comprador ha cancelado el pedido {name} desde la página de reservas de PreStockIt. Se ha cancelado todo el pedido y se ha repuesto el inventario.",
     mailPartial:
@@ -190,7 +219,17 @@ const copy = {
       "Los compradores pueden cancelar una reserva por su cuenta hasta que se envía. Es un requisito para las aplicaciones de reservas de la Shopify App Store.",
   },
 };
-export const strings = (lang) => copy[languages.includes(lang) ? lang : "en"];
+// A translated table holds the buyer page keys only. English fills the rest
+// (the merchant notice), so every table has every key.
+for (const lang of machineTranslated)
+  copy[lang] = {
+    ...copy.en,
+    ...JSON.parse(
+      readFileSync(new URL("./locales/" + lang + ".json", import.meta.url)),
+    ),
+  };
+export const strings = (lang, allowed = languages) =>
+  copy[allowed.includes(lang) ? lang : "en"];
 
 const escape = (value) =>
   String(value).replace(
@@ -269,10 +308,15 @@ function lineList(t, lang, lines) {
 }
 
 // view: { kind, path, lang, explicit, name, shopName, lines, refund, mode,
-//         refundState, reason, retry }
+//         refundState, reason, retry, languages }
 // kind: review | confirm | done | already | ineligible | progress | invalid | error
+// languages: the list the page may use (pageLanguages(env)). Without it the
+// page knows the three original languages, as before.
 export function render(view) {
-  const lang = languages.includes(view.lang) ? view.lang : "en";
+  const wide = view.languages === locales;
+  const lang = (wide ? locales : languages).includes(view.lang)
+    ? view.lang
+    : "en";
   const t = copy[lang];
   const query = view.explicit ? "?lang=" + lang : "";
   const path = escape(view.path ?? "");
@@ -329,7 +373,7 @@ export function render(view) {
   const order = view.name
     ? `<p class="muted">${escape(fill(t.order, { name: view.name }))}</p>`
     : "";
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escape(title)} · ${escape(view.shopName || "PreStockIt")}</title><style>${style}</style></head><body><main><header>${escape(view.shopName || "PreStockIt")}</header><h1>${escape(title)}</h1>${order}${body}</main></body></html>`;
+  return `<!doctype html><html ${wide ? pageAttributes(lang) : `lang="${lang}"`}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escape(title)} · ${escape(view.shopName || "PreStockIt")}</title><style>${style}</style></head><body><main><header>${escape(view.shopName || "PreStockIt")}</header><h1>${escape(title)}</h1>${order}${body}</main></body></html>`;
 }
 
 // The merchant notice. Built only from the stored request, so a retry sends
@@ -346,12 +390,28 @@ export function notice(lang, row, name) {
       : row.refund_state === "verified"
         ? t.mailRefunded
         : t.mailNothing;
+  // A cancellation the merchant's own team started (features/fulfillment).
+  // The team already saw the result, so this is only sent when the refund
+  // needs a check, and without the note about buyer self-service.
+  const staff = row.source === "merchant";
   return {
-    subject: fill(t.mailSubject, { name }).replace(/[\x00-\x1f\x7f]/g, " "),
+    subject: fill(staff ? t.mailStaffSubject : t.mailSubject, { name }).replace(
+      /[\x00-\x1f\x7f]/g,
+      " ",
+    ),
     text: [
-      fill(row.mode === "full" ? t.mailFull : t.mailPartial, { name }),
+      fill(
+        row.mode === "full"
+          ? staff
+            ? t.mailStaffFull
+            : t.mailFull
+          : staff
+            ? t.mailStaffPartial
+            : t.mailPartial,
+        { name },
+      ),
       fill(outcome, { amount: money }),
-      t.mailFooter,
+      ...(staff ? [] : [t.mailFooter]),
     ].join("\n\n"),
   };
 }

@@ -33,6 +33,7 @@ const OFF = Object.freeze({
   events: false,
   delivery: "app",
   scope: "consented",
+  smsMarketing: false,
 });
 const offOnly = (body) =>
   Boolean(body) &&
@@ -110,11 +111,17 @@ export const FEATURE_TIERS = Object.freeze({
     },
   },
   // Rows 21 and 22. Starting a job is the switch. fulfillmentRun continues
-  // a job that was started while the plan allowed it.
+  // a job that was started while the plan allowed it. Row 34 (cancel,
+  // refund, mark as fulfilled) is Free, so a "fulfill" job is not gated.
   fulfillment: {
     rows: [21, 22, 34],
     tier: "lite",
-    gates: { fulfillmentStart: "fulfillment_holds" },
+    gates: {
+      fulfillmentStart: when(
+        (body) => body?.kind !== "fulfill",
+        "fulfillment_holds",
+      ),
+    },
   },
   "html-templates": {
     rows: [78],
@@ -134,7 +141,10 @@ export const FEATURE_TIERS = Object.freeze({
     gates: {
       klaviyoConnect: "integrations",
       klaviyoSave: (body) =>
-        body?.delivery === "klaviyo" ? "klaviyo_delivery" : marketingSave(body),
+        // Row 77: Klaviyo sends, by email or (SMS marketing consent) by text.
+        body?.delivery === "klaviyo" || body?.smsMarketing === true
+          ? "klaviyo_delivery"
+          : marketingSave(body),
     },
   },
   mailchimp: {

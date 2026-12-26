@@ -1,5 +1,11 @@
 # Changes since 1575651
 
+## December 26, 2026 · Combined release candidate
+
+- Merged the parallel features and staging fixes. Kept the mixed-order refusal, consent controls and market checks, plus direct staff actions, scheduled balance updates and expanded translations.
+- Fixed POS response validation, quantity preservation and translated confirmation prompts. Rechecked all four Shopify translation keys for stock and delay messages.
+- Separated theme editor guidance from the main product block. Removed unverified claims about inventory stopping at zero. Keep the pilot limited to sold-out products with sufficient fulfillment capacity.
+
 ## December 26, 2026 · Staging version 32
 
 - Block scheduled fulfillment opening when Shopify could merge it with an open group. Check all unfulfilled quantities on each read. Explain when a removed hold leaves a preorder scheduled.
@@ -16,6 +22,14 @@
 - Fixed collection retries after rescheduling or line removal and mixed-plan intake during publication. Applied billing consent at usage time.
 - Unified requested quantities, enforced rejoin limits, corrected pending signup feedback and revalidated quick-order prices.
 - Repaired Liquid parsing, extracted shared payment and dialog markup, and reduced both theme scripts below 10,000 bytes. The order erasure test now checks the identifier fields directly.
+
+## Merge with the feature branch
+
+- Merged with merchant order administration, wholesale preorders, the 24-language pages, market rules on every block, SMS billing, Klaviyo SMS, customer sync, the cart drawer terms embed, balance date changes and self-serve launches.
+- Retained both cancellation modes. The merged build requires a valid grant by default, including for the cancellation worker. A missing or invalid setting cannot opt a shop out of order-level checks.
+- The merchant's line refund reserves `PENDING`, `AWAITING_RESPONSE` and `UNKNOWN` credits and reports a refund as arrived only on successful transactions, like the buyer path.
+- A `cancellation_requests` table from either line is migrated without losing a row or a column. The buyer review message changed in the other 21 languages as well.
+- `quick.js` carries the market path and wording at 9,995 bytes. Every script budget is the smallest round number above its built size.
 
 ## ThemeLizard staging version 28
 

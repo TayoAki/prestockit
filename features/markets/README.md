@@ -5,64 +5,133 @@ Per-market rules for preorders and restock alerts (parity rows 23, 47, 62, 75).
 A market here is a named set of countries with its own switches: preorders
 offered or not, extra days on the ship date, buyer wording in English, French
 and Spanish, restock signup allowed or not, alert language, alerts sent or
-not, currency and storefront address. Merchants type markets in by hand or
+not, currency and storefront address. One shop-wide setting names the country
+of in-person signups (Shopify POS). Merchants type markets in by hand or
 import them from Shopify Markets (read only, needs `read_markets`). A variant
 can have an exception inside one market (opened, closed, or its own later
 ship date). Countries in no market follow three shop-wide defaults.
 
 ## How the storefront reaches it
 
-The Preorder block gained one setting, **Apply market rules** (the two badge
-blocks did not: collection and featured badges are the same in every market,
-although the `/badges` route is market-aware on the server). When it is on,
-the block's proxy path becomes
+Every PreStockIt block that calls the app has one setting, **Apply market
+rules** (Preorder, Collection badges, Featured badge, Quick cards, Quick
+featured, Cart review, Waitlist, Restock text alerts). When it is on, the
+block's proxy path becomes
 `<proxy>/f/markets/c/{{ localization.country.iso_code }}`, so every request
-the widget already makes (`/status`, `/subscribe`, `/withdraw`) arrives at
-`POST /proxy/f/markets/c/<country>/<route>`. The feature resolves the market
-from the country, then hands the request to the built-in route and narrows
-its answer. It never widens it: validation, rate limits and every other rule
-of the built-in route still apply. The widget scripts are unchanged.
+the block already makes arrives at
+`/proxy/f/markets/c/<country>/<route>`. The feature resolves the market from
+the country, hands the request to the route it stands in front of, and
+narrows its answer. It never widens it: validation, rate limits and every
+other rule of that route still apply.
 
-### The Cart review block does not apply market rules
+One path means one answer. For a buyer in one country:
 
-The shipped `review.js` accepts a proxy path only when it matches
-`/^\/(apps|a|tools|community)\/[\w-]+$/`. The market path fails that check,
-and the dialog would show its error text and never offer checkout, so the
-Cart review block has no "Apply market rules" setting and always calls the
-built-in `/proxy/cart`. Consequences:
+| Block                         | Route behind the market path                         | What the market changes                                                                                                                                                         |
+| ----------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preorder (product page)       | `status`, `subscribe`, `withdraw`                    | Market ship date, market wording (`market.notes`), no offer where preorders are closed, no alert form where signups are closed                                                  |
+| Collection and featured badge | `badges`                                             | Rebuilt per variant: no badge when every preorder variant is closed in the market, "partial" when some are, and the badge lasts until the market ship date                      |
+| Quick cards, quick featured   | `f/quick-cards/state`, `cart`, `status`, `subscribe` | No quick button for a product the market cannot preorder (or sign up for); the dialog states the market ship date and the market wording, and writes that date on the cart line |
+| Cart review                   | `cart`                                               | Compares each line with the market ship date; a line of a closed market is not current                                                                                          |
+| Waitlist (any option, launch) | `f/alert-triggers/join`                              | Refused where signups are closed                                                                                                                                                |
+| Restock text alerts           | `f/sms/config`, `f/sms/subscribe`                    | Refused where signups are closed, for the storefront country and for the country of the number                                                                                  |
 
-- **A market with extra ship days, or a variant with its own market ship
-  date, is incompatible with the Cart review block.** The Preorder block
-  writes the market date into the "Expected shipment" line property, the
-  cart review compares it with the offer's own date from `/proxy/cart`, and
-  the line is reported as changed. Use one or the other. The panel and the
-  block setting say so.
-- Markets that only open or close preorders or signups work with the Cart
-  review block: the ship date is the offer's own.
-- The server's `/proxy/f/markets/c/<country>/cart` route exists and is
-  tested, but no shipped block calls it. To use it, `review.js` has to
-  accept an optional `/f/markets/c/<2 letters>` suffix (a change to the
-  script source and a rebuild of the asset), after which the setting can
-  return to `cart-review.liquid`. `markets.test.mjs` reads the check from
-  the shipped asset and fails if a block sends the market path to a script
-  that refuses it.
+Any other feature route is forwarded unchanged with the country attached
+(`/c/<country>/f/<feature>/<route>`); the path never leads back into
+`markets`, to an unknown feature or out of the feature routes.
 
-The new **Market notice** block shows the market wording and tells the buyer
-when preorders or alerts are not offered in their region. It reads the answer
-the Preorder block already received (`state.market`) and makes no request.
+**Prices are never computed.** The badges show no price. The quick dialog
+shows the charge Shopify itself rendered for the product in the buyer's
+market (it fetches the product section from the storefront's own
+market-contextual URL and refuses to sell when there is not exactly one
+price), and the Cart review block prints the amounts of Shopify's cart.
+Nothing in the app converts or formats a market price.
+
+**Turn the setting on in every block.** A block without it gets the offer's
+own answer: its badge or date can then differ from the product page, and in
+a shop that restricts signups its signup form is refused (below).
+
+The scripts needed one change each: `cards.js`, `quick.js` and `review.js`
+check the proxy path against a fixed pattern, which now also accepts
+`/f/markets/c/<two letters>`. `quick.js` also prints the market wording
+after the terms. Sizes and the two budgets that rose are in
+`extensions/storefront-source/budget.mjs`.
+
+### The Cart review block and a market ship date
+
+Until this change the Cart review block could not use the market path, so a
+market with extra ship days conflicted with it: the Preorder block wrote the
+market date on the cart line and the review compared it with the offer's
+own date. With "Apply market rules" on in **both** blocks they read the same
+answer and the line is current (`storefront.test.mjs` runs the shipped
+script against the real routes). With the setting on in only one of them the
+review still reports the line as changed, which is the safe direction.
+
+The **Market notice** block shows the market wording on the product page and
+tells the buyer when preorders or alerts are not offered in their region. It
+reads the answer the Preorder block already received (`state.market`) and
+makes no request.
+
+## Signups: one rule on every route
+
+`gate.js` is the only place that decides whether a signup may be stored, and
+every route that can create a signup or alert asks it before storing
+anything (`features/_wiring/market-gate.test.mjs` has a test per route, and
+fails when a new file stores a signup without asking):
+
+| Route                                          | Country the server uses                                                                                      | Refusal                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Built-in `/proxy/subscribe`                    | The market path only                                                                                         | 409                                    |
+| Signup form, `/proxy/f/signup/subscribe`       | The market path only (`body.country` still only decides double opt-in)                                       | 409                                    |
+| Waitlist block, `/proxy/f/alert-triggers/join` | The market path only                                                                                         | 409 `unavailable`                      |
+| Text alerts, `/proxy/f/sms/subscribe`          | The country of the number (derived by the server) and, when present, the market path. Both must take signups | 422 `unsupported_country`              |
+| Public API, `POST /v1/restock-signups`         | The optional `country` field, stated by the merchant's own server with the store's secret key                | 409 `market_closed` / `market_unknown` |
+| Flow action "Add restock subscriber"           | The action's optional "Country code" field, filled in by the merchant's workflow                             | Run refused, `market_closed`           |
+| Shopify POS, `/f/channels/pos/alert`           | "Country of in-person signups", saved in the Markets panel. Never a value the device sends                   | 409 `unavailable`                      |
+| Waitlist import                                | The file's optional `country` column                                                                         | Row skipped, reason `market_closed`    |
+
+The rule:
+
+1. With the flag off nothing changes on any route.
+2. A shop with no signup restriction (every market takes signups, and so do
+   "countries in no market") accepts a signup whatever its country, known or
+   not. Nothing changes for such a shop.
+3. Otherwise a known country gets its market's answer.
+4. Otherwise (no country, or a value that is not a country code) the signup
+   is **refused**. A shop that restricts signups accepts no signup whose
+   country it cannot establish. So once a market is closed: storefront
+   blocks need "Apply market rules", API calls, Flow runs and import rows
+   must carry the country, and POS needs its country saved.
+
+The rule is asked again when a buyer comes back to a signup that waited:
+the confirmation link of a held request (double opt-in) and the rejoin link
+of a restock email, each with the country kept with that request or alert.
+A market closed in the meantime leaves nothing stored, and the link reads
+as no longer valid.
+
+A buyer's request body is never read for this. On the storefront the country
+is the one Liquid printed into the block's path. It is still the buyer's
+storefront context: a buyer can change it with the store's country selector,
+and a crafted request can name another country. Shopify gives an app proxy
+no stronger signal. What the gate removes is the bypass that needed no
+effort: posting to the built-in route, or to a block without the setting.
+
+Allowed signups keep their market (`markets_signups`, or with the held
+request under double opt-in) on every route that creates a restock alert,
+so the per-market alert switch, link and currency apply to them. The
+waitlist block and text alerts keep their own tables and record no market.
 
 ## What is enforced, and what is presentation
 
-| Rule                                                | Where it is applied                                                                                                                                      | Strength                                                                                                                                                                                                                                                                                                                                        |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Preorder closed for a market or variant             | Checkout validation function `extensions/prestockit-market-guard`, reading the rules this feature publishes to the shop metafield `$app:markets`/`guard` | **Enforced at checkout**, for the buyer's country and every delivery country, whatever path put the line in the cart. Only once the owner deploys the function and the merchant activates the rule (see that directory's README). Until then: not enforced                                                                                      |
-| Preorder closed for a market or variant             | Market proxy path: `/status` answers `blocked` (`/cart` and `/badges` too, for a caller that uses them)                                                  | Presentation. The country is whatever the browser says, and the built-in `/proxy/status` and Shopify's own `/cart/add` are still reachable                                                                                                                                                                                                      |
-| Market ship date                                    | Market proxy path replaces `eta` in `/status`                                                                                                            | Presentation and order record: the buyer sees it on the product page and as the "Expected shipment" line property. Not compatible with the Cart review block (above). It can only be later than the offer's date. Shopify's purchase option label and fulfillment schedule keep the offer's date, because there is one selling plan per variant |
-| Market wording                                      | `state.market.notes`, shown by the Market notice block                                                                                                   | Presentation                                                                                                                                                                                                                                                                                                                                    |
-| Signup closed for a market                          | Market proxy path: `/status` hides the form, `/subscribe` answers 409                                                                                    | Presentation. A buyer who posts to the built-in `/proxy/subscribe`, or claims another country, can still sign up                                                                                                                                                                                                                                |
-| Alert language per market                           | Market proxy path sets the signup's `locale` before the built-in route stores it                                                                         | Applied on the server for signups through the market path                                                                                                                                                                                                                                                                                       |
-| Market of each signup                               | `markets_signups` (alert code, market, country)                                                                                                          | Recorded for signups through the market path, also when the request first waited for the buyer's confirmation (features/signup keeps the market with the held request)                                                                                                                                                                          |
-| Which markets are alerted, market link and currency | `alertPlan(d, shop, code)` in `index.js`                                                                                                                 | **Applied.** `alerts.js` calls `alertPlan` before it claims an alert (see below): a market with alerts off is held back, the others get the market link and currency. `alertRulesApplied` in `index.js` is true, so the panel no longer marks these controls "Not applied yet"                                                                  |
+| Rule                                                | Where it is applied                                                                                                                                      | Strength                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preorder closed for a market or variant             | Checkout validation function `extensions/prestockit-market-guard`, reading the rules this feature publishes to the shop metafield `$app:markets`/`guard` | **Enforced at checkout**, for the buyer's country and every delivery country, whatever path put the line in the cart. Only once the owner deploys the function and the merchant activates the rule (see that directory's README). Until then: not enforced                                                                            |
+| Preorder closed for a market or variant             | Market path: `status`, `cart`, `badges` and the quick card hints answer closed                                                                           | Presentation. The country is the storefront's, and Shopify's own `/cart/add` is still reachable                                                                                                                                                                                                                                       |
+| Market ship date                                    | Market path replaces `eta` in `status` and `cart`, and the badge lifetime in `badges`                                                                    | Presentation and order record: the buyer sees it on the product page, in the quick dialog, in the cart review and as the "Expected shipment" line property. It can only be later than the offer's date. Shopify's purchase option label and fulfillment schedule keep the offer's date, because there is one selling plan per variant |
+| Market wording                                      | `market.notes` in `status`, `cart` and `badges`                                                                                                          | Presentation: the Market notice block and the quick dialog show it. The badge itself has no room for it                                                                                                                                                                                                                               |
+| Signup closed for a market                          | `gate.js`, on every route above                                                                                                                          | **Applied on the server on every route.** As strong as the country: see "Signups" above                                                                                                                                                                                                                                               |
+| Alert language per market                           | Market path sets the signup's `locale` before the built-in route stores it                                                                               | Applied on the server for signups through the market path                                                                                                                                                                                                                                                                             |
+| Market of each signup                               | `markets_signups` (alert code, market, country)                                                                                                          | Recorded for every allowed signup whose country is known, also when the request first waited for the buyer's confirmation                                                                                                                                                                                                             |
+| Which markets are alerted, market link and currency | `alertPlan(d, shop, code)` in `index.js`                                                                                                                 | **Applied.** `alerts.js` calls `alertPlan` before it claims an alert (see below): a market with alerts off is held back, the others get the market link and currency                                                                                                                                                                  |
 
 ## Checkout rules: one write, confirmed
 
@@ -115,10 +184,12 @@ reported as `scope` (the app lacks `read_markets`), anything else as
    there, as on the built-in paths (`markets.test.mjs`).
 3. `privacy-export.mjs`: include `markets_signups` rows (market and country)
    for the alert codes of the requested customer.
-4. Optional hardening, so that the built-in `/proxy/status`, `/proxy/cart`
-   and `/proxy/subscribe` apply market rules too when a shop has markets
-   configured: call `marketDecision(d, shop, country, id)` there once the
-   widget sends the country in the body.
+4. Done. `server.js` (`/proxy/subscribe`), `features/signup`,
+   `features/alert-triggers`, `features/sms`, `features/public-api`,
+   `features/flow`, `features/channels` (POS) and `features/waitlist-import`
+   call `signupGate` from `gate.js` before they store a signup.
+   `alerts.js` `subscribeOnBehalf` takes the market to keep with a held
+   request.
 
 ## Data and privacy
 
@@ -140,3 +211,11 @@ logged.
   `currency` parameter it adds when the market has a currency.
 - The 10,000 byte limit on metafields read by a function is taken from the
   Shopify Functions documentation.
+- Everything the theme blocks do with the market path. JSDOM runs the
+  shipped `quick.js` and `review.js` against the real routes, and the server
+  answers are tested, but no theme has rendered the new block setting, and
+  `localization.country.iso_code` inside `{% echo %}` has only been checked
+  for the Preorder block's markup.
+- The Flow action's new optional "Country code" field. Whether Flow omits
+  an optional field left empty or sends an empty string is not verified:
+  the action accepts both. The extension has not been deployed.

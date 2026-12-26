@@ -16,7 +16,7 @@ export function setTransport(transport) {
 // One provider call, classified. The result never carries a provider error
 // body, because those can echo a buyer's address:
 //   { kind: "ok", status, data }   2xx (data is null when there is no JSON)
-//   { kind: "auth", code }         401 or 403: the stored key no longer works
+//   { kind: "auth", code, status } 401 or 403: the stored key no longer works
 //   { kind: "retry", code, after } 429, 408, 409, 425 or 5xx
 //   { kind: "uncertain", code }    no response at all (network, timeout)
 //   { kind: "failed", code }       any other answer: the request is wrong
@@ -47,7 +47,8 @@ export async function request({ url, method = "GET", headers = {}, body }) {
     }
     return { kind: "ok", status, data };
   }
-  if (status === 401 || status === 403) return { kind: "auth", code: "auth" };
+  if (status === 401 || status === 403)
+    return { kind: "auth", code: "auth", status };
   if ([408, 409, 425, 429].includes(status) || status >= 500) {
     // Klaviyo names the wait in a Retry-After header. Omnisend puts it in
     // the problem body as "retryAfter" (seconds). Only that one number is

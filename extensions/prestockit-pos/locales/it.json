@@ -1,0 +1,52 @@
+{
+  "name": "Preordini e avvisi PreStockIt",
+  "menu": "Link di preordine o avviso di disponibilità",
+  "back": "Scegli un altro prodotto",
+  "loading": "Verifica del prodotto…",
+  "email": "Email del cliente",
+  "none": "Questa variante non ha un preordine attivo e non è esaurita, quindi non c’è nulla da registrare.",
+  "noneMail": "L’email non è configurata per questo negozio, quindi link e avvisi non possono essere inviati dalla cassa.",
+  "tile": {
+    "heading": "Preordini e avvisi",
+    "subheading": "Invia un link o registra un avviso"
+  },
+  "search": {
+    "placeholder": "Nome prodotto o SKU",
+    "action": "Cerca",
+    "empty": "Nessun prodotto trovato.",
+    "more": "Altri risultati"
+  },
+  "preorder": {
+    "ships": "Preordine. Spedizione dal {{date}}.",
+    "why": "Shopify POS non può incassare il pagamento di un preordine. Invia il link al cliente, così potrà preordinare online.",
+    "consent": "Il cliente ha chiesto di ricevere questo link via email",
+    "send": "Invia il link di preordine via email",
+    "scan": "Oppure apri questo link sul telefono del cliente:",
+    "done": "Link di preordine inviato.",
+    "queued": "Il link è in coda e verrà inviato a breve.",
+    "quantity": "Quantità",
+    "qr": "Mostra codice QR",
+    "qrHelp": "Il cliente scansiona questo codice per completare il preordine sul proprio telefono. La quantità è già compilata.",
+    "link": "Oppure leggi questo link:"
+  },
+  "alert": {
+    "intro": "Esaurito. Registra il cliente per ricevere un’email quando l’articolo sarà di nuovo disponibile.",
+    "consent": "Il cliente ha chiesto di ricevere una sola email quando l’articolo sarà di nuovo disponibile",
+    "send": "Registra avviso di disponibilità",
+    "confirm": "Chiedi al cliente di confermare l’avviso via email.",
+    "done": "Avviso di disponibilità registrato."
+  },
+  "error": {
+    "config": "Questa estensione non è ancora collegata al server dell’app. Chiedi al titolare del negozio.",
+    "offline": "Nessuna connessione all’app. Controlla la rete e riprova.",
+    "session": "Il tuo account non ha l’autorizzazione per usare questa app.",
+    "testInbox": "Questo negozio di prova può inviare solo alla propria casella di prova.",
+    "mail": "L’email non è configurata per questo negozio.",
+    "unavailable": "Non è più disponibile per questa variante.",
+    "limit": "Troppe richieste. Riprova tra un minuto.",
+    "email": "Inserisci un indirizzo email valido.",
+    "consent": "Conferma che il cliente ha chiesto questa email.",
+    "generic": "Qualcosa è andato storto. Non è stato inviato nulla.",
+    "quantity": "Inserisci una quantità da 1 a 99."
+  }
+}

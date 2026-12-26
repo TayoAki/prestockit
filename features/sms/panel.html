@@ -56,6 +56,10 @@
   <p id="smsStatus" role="status" aria-live="polite"></p>
   <h3 id="smsUsageTitle"></h3>
   <p id="smsUsage"></p>
+  <p id="smsBilling" hidden></p>
+  <p id="smsBilled" hidden></p>
+  <p id="smsReported" hidden></p>
+  <p id="smsStop" role="status" hidden></p>
   <table id="smsLedger">
     <tbody></tbody>
   </table>
@@ -80,6 +84,8 @@
         restock: "Offer restock alerts by text",
         confirm:
           "Text a preorder confirmation to buyers who accepted SMS at checkout",
+        confirmNotices:
+          "Text a preorder confirmation with the cancel link, and a notice when the ship date moves, to buyers who accepted SMS at checkout",
         brand: "Sender name shown in each text",
         cap: "Monthly budget in US dollars (nothing is sent beyond it)",
         link: "Link domain in texts",
@@ -104,6 +110,19 @@
         activity:
           "{waiting} buyers waiting. Last 30 days: {sent} sent, {delivered} delivered, {undelivered} not delivered, {clicks} link visits.",
         ownerOnly: "Only the store owner can change these settings.",
+        billingOn:
+          "Texts are billed on your Shopify bill for this app at {price} USD per segment.",
+        billingAccept:
+          "Your plan bills texts through Shopify at {price} USD per segment. Save these settings to accept that price. Texts sent before you do are not billed.",
+        billingTrial: "During your trial, texts are not billed.",
+        billed:
+          "This billing cycle: {billed} segments billed ({billedUsd} USD), {pending} waiting to be billed ({pendingUsd} USD), {unbilled} not billed ({unbilledUsd} USD).",
+        reported:
+          "Shopify reports {quantity} segments and {cost} USD on this meter so far.",
+        stopBudget:
+          "Your SMS budget is used up for this billing cycle. No more texts are sent until the next cycle or until you raise it.",
+        stopCap:
+          "Your spending limit for usage charges is reached. No more texts are sent until the next billing cycle or until you raise the limit in the plan card.",
       },
       fr: {
         title: "SMS",
@@ -121,6 +140,8 @@
         restock: "Proposer les alertes de retour en stock par SMS",
         confirm:
           "Envoyer par SMS une confirmation de précommande aux acheteurs ayant accepté les SMS au paiement",
+        confirmNotices:
+          "Envoyer par SMS une confirmation de précommande avec le lien d’annulation, et un avis lorsque la date d’expédition change, aux acheteurs ayant accepté les SMS au paiement",
         brand: "Nom d’expéditeur affiché dans chaque SMS",
         cap: "Budget mensuel en dollars américains (rien n’est envoyé au-delà)",
         link: "Domaine des liens dans les SMS",
@@ -146,6 +167,20 @@
           "{waiting} acheteurs en attente. 30 derniers jours : {sent} envoyés, {delivered} remis, {undelivered} non remis, {clicks} visites de liens.",
         ownerOnly:
           "Seul le propriétaire de la boutique peut modifier ces réglages.",
+        billingOn:
+          "Les SMS sont facturés sur votre facture Shopify pour cette application, à {price} USD par segment.",
+        billingAccept:
+          "Votre forfait facture les SMS via Shopify à {price} USD par segment. Enregistrez ces réglages pour accepter ce prix. Les SMS envoyés avant ne sont pas facturés.",
+        billingTrial:
+          "Pendant votre période d’essai, les SMS ne sont pas facturés.",
+        billed:
+          "Ce cycle de facturation : {billed} segments facturés ({billedUsd} USD), {pending} en attente de facturation ({pendingUsd} USD), {unbilled} non facturés ({unbilledUsd} USD).",
+        reported:
+          "Shopify indique {quantity} segments et {cost} USD sur ce compteur à ce jour.",
+        stopBudget:
+          "Votre budget SMS est épuisé pour ce cycle de facturation. Aucun SMS n’est envoyé avant le prochain cycle ou avant que vous l’augmentiez.",
+        stopCap:
+          "Votre plafond de dépenses pour les frais d’usage est atteint. Aucun SMS n’est envoyé avant le prochain cycle de facturation ou avant que vous releviez le plafond dans la carte du forfait.",
       },
       es: {
         title: "Mensajes de texto",
@@ -163,6 +198,8 @@
         restock: "Ofrecer avisos de reposición por mensaje de texto",
         confirm:
           "Enviar por SMS una confirmación del pedido anticipado a quienes aceptaron SMS en el pago",
+        confirmNotices:
+          "Enviar por SMS una confirmación del pedido anticipado con el enlace de cancelación, y un aviso cuando cambie la fecha de envío, a quienes aceptaron SMS en el pago",
         brand: "Nombre del remitente en cada mensaje",
         cap: "Presupuesto mensual en dólares estadounidenses (no se envía nada por encima)",
         link: "Dominio de los enlaces en los mensajes",
@@ -187,6 +224,20 @@
           "{waiting} compradores en espera. Últimos 30 días: {sent} enviados, {delivered} entregados, {undelivered} no entregados, {clicks} visitas a enlaces.",
         ownerOnly:
           "Solo el propietario de la tienda puede cambiar estos ajustes.",
+        billingOn:
+          "Los mensajes se cobran en tu factura de Shopify de esta aplicación, a {price} USD por segmento.",
+        billingAccept:
+          "Tu plan cobra los mensajes a través de Shopify a {price} USD por segmento. Guarda estos ajustes para aceptar ese precio. Los mensajes enviados antes no se cobran.",
+        billingTrial:
+          "Durante tu periodo de prueba, los mensajes no se cobran.",
+        billed:
+          "Este ciclo de facturación: {billed} segmentos cobrados ({billedUsd} USD), {pending} pendientes de cobro ({pendingUsd} USD), {unbilled} sin cobrar ({unbilledUsd} USD).",
+        reported:
+          "Shopify indica {quantity} segmentos y {cost} USD en este medidor hasta ahora.",
+        stopBudget:
+          "Tu presupuesto de SMS se ha agotado en este ciclo de facturación. No se envían más mensajes hasta el próximo ciclo o hasta que lo aumentes.",
+        stopCap:
+          "Has alcanzado tu límite de gasto por cargos de uso. No se envían más mensajes hasta el próximo ciclo de facturación o hasta que subas el límite en la tarjeta del plan.",
       },
     };
     const el = (id) => document.getElementById(id);
@@ -208,7 +259,7 @@
       ["smsPricesCaption", "prices"],
       ["smsEnabledLabel", "enabled"],
       ["smsRestockLabel", "restock"],
-      ["smsConfirmLabel", "confirm"],
+      ["smsConfirmLabel", view.orderTexts ? "confirmNotices" : "confirm"],
       ["smsBrandLabel", "brand"],
       ["smsCapLabel", "cap"],
       ["smsLinkLabel", "link"],
@@ -259,6 +310,53 @@
       spent: money(view.spentUsd),
       cap: money(view.capUsd),
     });
+    // Billing through Shopify. Nothing is shown unless the plan bills texts
+    // (or would, during a trial).
+    const bill = view.billing;
+    const show = (id, value) => {
+      el(id).hidden = !value;
+      el(id).textContent = value || "";
+    };
+    show(
+      "smsBilling",
+      bill?.active
+        ? fill(bill.accepted ? t.billingOn : t.billingAccept, {
+            price: money(bill.unitUsd),
+          })
+        : bill?.reason === "trial"
+          ? t.billingTrial
+          : "",
+    );
+    show(
+      "smsBilled",
+      bill?.active
+        ? fill(t.billed, {
+            billed: bill.billed.segments,
+            billedUsd: money(bill.billed.usd),
+            pending: bill.pending.segments,
+            pendingUsd: money(bill.pending.usd),
+            unbilled: bill.unbilled.segments,
+            unbilledUsd: money(bill.unbilled.usd),
+          })
+        : "",
+    );
+    show(
+      "smsReported",
+      bill?.active && bill.reported
+        ? fill(t.reported, {
+            quantity: bill.reported.quantity,
+            cost: money(bill.reported.cost),
+          })
+        : "",
+    );
+    show(
+      "smsStop",
+      bill?.stopped === "budget"
+        ? t.stopBudget
+        : bill?.stopped === "cap"
+          ? t.stopCap
+          : "",
+    );
     el("smsActivity").textContent = fill(t.activity, view);
     // The renderer runs after every load. Do not overwrite what the owner
     // is typing: fill the form only when the saved values changed.

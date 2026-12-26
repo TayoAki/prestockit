@@ -183,11 +183,13 @@ The same step purges `feature_mail` rows older than 30 days for you.
 
 ### `tick(ctx)`
 
-Enabled features normally run once per shop on every worker pass (30 seconds)
-inside the per-shop lock, with `ctx.g` as an offline-token GraphQL reader.
-During agreement renewal, a verified continuing grant allows only `cancellation`,
-`order-mail` and `deposits` to run with `ctx.existingOrdersOnly` set to `true`.
-They can service covered cancellations and confirmations and check payments
+Enabled features normally run once per shop on every worker pass (30 seconds),
+after the built-in steps, inside the per-shop lock, with `ctx.g` as an
+offline-token GraphQL reader. For a shop that has not accepted the merchant
+agreement only a feature that declares `ungated: true` runs, which only buyer
+cancellation does. If such a shop holds a verified continuing grant, `cancellation`,
+`order-mail` and `deposits` run instead with `ctx.existingOrdersOnly` set to `true`.
+They can service cancellations and confirmations and check payments
 already in flight. They cannot start a new collection. See the
 [order eligibility checks](../docs/verification/cancellation-rollover.md).
 
@@ -236,7 +238,11 @@ imports a small synchronous function from it that is safe when the other
 feature's tables are missing: `cancelling(d, shop, orderId)` in
 `features/cancellation/engine.js`, `collecting(d, shop, orderId)` in
 `features/deposits/collect.js`, `marketingConsent(d, shop, recipient)` in
-`features/_marketing/consent.js`.
+`features/_marketing/consent.js`, and `wholesaleLines(d, shop, orderId)` and
+`wholesaleUnits(d, shop, variant, since)` in `features/channels/units.js`
+(the lines and units of wholesale preorders, which carry no selling plan).
+`channels` also listens to `preorder.cancelled`, to end the wholesale
+preorder of a cancelled order.
 
 ### Plan tiers
 

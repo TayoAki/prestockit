@@ -12,6 +12,7 @@ import {
   paymentStatus,
 } from "./collect.js";
 import { changeTerms, planTerms } from "./plan.js";
+import { fixedTemplates, moveBuyer, moveDue, orderTerms } from "./move.js";
 import feature from "./index.js";
 import { charge, collectDue } from "./collect.js";
 
@@ -169,6 +170,14 @@ export function remoteOrders() {
     //   lose     captured, and the response is lost
     //   drop     the request is lost before Shopify sees it
     outcome: "success",
+    // Every paymentTermsUpdate request that was sent, and how the next one
+    // ends: success | reject (userErrors) | lose (applied, answer lost) |
+    // drop (never arrives) | denied (write_payment_terms is missing).
+    dueWrites: [],
+    due: "success",
+    templates: [
+      { id: "gid://shopify/PaymentTermsTemplate/7", paymentTermsType: "FIXED" },
+    ],
     scopeDenied: false, // read_payment_mandate is missing
     termsDenied: false, // read_payment_terms is missing
     clock: () => Date.now(),
@@ -188,6 +197,7 @@ export function remoteOrders() {
       dueAt: null,
       termsType: "FIXED",
       schedule: true, // false: Shopify holds no payment schedule
+      scheduleId: 9, // replaced when the payment terms are updated
       mandate: "gid://shopify/PaymentMandate/7",
       transactions: [],
       email: "buyer@example.test",
@@ -247,6 +257,38 @@ export function remoteOrders() {
   const known = new Map();
   const references = new Map();
   async function g(query, variables) {
+    if (query === fixedTemplates)
+      return { paymentTermsTemplates: state.templates };
+    if (query === moveDue) {
+      state.dueWrites.push(variables);
+      if (state.due === "denied") throw denied();
+      if (state.due === "drop") throw Error("Connection reset");
+      if (state.due === "reject")
+        return {
+          paymentTermsUpdate: {
+            paymentTerms: null,
+            userErrors: [
+              {
+                field: null,
+                message: "Refused",
+                code: "PAYMENT_TERMS_UPDATE_UNSUCCESSFUL",
+              },
+            ],
+          },
+        };
+      const { paymentTermsId, paymentTermsAttributes } = variables.input;
+      const target = orders.get(paymentTermsId.split("/").pop());
+      target.dueAt = paymentTermsAttributes.paymentSchedules[0].dueAt;
+      // The update replaces the schedule.
+      target.scheduleId++;
+      if (state.due === "lose") throw Error("Connection reset");
+      return {
+        paymentTermsUpdate: {
+          paymentTerms: { id: paymentTermsId },
+          userErrors: [],
+        },
+      };
+    }
     if (query === paymentStatus) {
       state.statusReads++;
       const payment = references.get(variables.paymentReferenceId);
@@ -268,7 +310,9 @@ export function remoteOrders() {
                       paymentSchedules: {
                         nodes: [
                           {
-                            id: "gid://shopify/PaymentSchedule/9",
+                            id:
+                              "gid://shopify/PaymentSchedule/" +
+                              order.scheduleId,
                             dueAt: order.dueAt,
                             completedAt: null,
                           },
@@ -278,6 +322,31 @@ export function remoteOrders() {
                   : null,
               }
             : {}),
+        },
+      };
+    }
+    if (query === orderTerms) {
+      if (state.termsDenied) throw denied();
+      return {
+        order: order && {
+          id: order.id,
+          cancelledAt: order.cancelledAt,
+          totalOutstandingSet: money(owed(order), order),
+          paymentTerms: order.schedule
+            ? {
+                id: "gid://shopify/PaymentTerms/" + order.id.split("/").pop(),
+                paymentTermsType: order.termsType,
+                paymentSchedules: {
+                  nodes: [
+                    {
+                      id: "gid://shopify/PaymentSchedule/" + order.scheduleId,
+                      dueAt: order.dueAt,
+                      completedAt: null,
+                    },
+                  ],
+                },
+              }
+            : null,
         },
       };
     }
@@ -291,7 +360,7 @@ export function remoteOrders() {
         },
       };
     }
-    if (query === orderBuyer) {
+    if (query === orderBuyer || query === moveBuyer) {
       state.buyerReads++;
       return {
         order: {

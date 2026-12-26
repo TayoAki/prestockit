@@ -10,6 +10,8 @@ import {
   failure,
   newKey,
   validEmail,
+  attribution,
+  quantityOf,
 } from "../../extensions/prestockit-pos/src/client.js";
 
 import { configurePos } from "../../extensions/prestockit-pos/prepare.mjs";
@@ -86,6 +88,26 @@ test("POS never reports success for a rejected session or malformed backend ackn
   );
   assert.equal(pending.ok, true);
   assert.equal(pending.data.confirm, true);
+});
+
+test("POS accepts a matching handoff URL and QR image only from its backend", async () => {
+  const backend = "https://app.example";
+  const url = backend + "/f/channels/h/abCDef0123456789";
+  const qr = url.replace("/h/", "/q/") + ".png";
+  const result = (data, status = 200) =>
+    call(shopify("session"), backend, "link", {}, async () =>
+      Response.json(data, { status }),
+    );
+  assert.equal((await result({ url, qr })).ok, true);
+  assert.equal((await result({ url, qr }, 202)).ok, false);
+  for (const data of [
+    { state: "sent" },
+    { url },
+    { url, qr: "https://other.example/image.png" },
+    { url: url + ".extra", qr },
+    { url: url.replace("app.", "other."), qr: qr.replace("app.", "other.") },
+  ])
+    assert.equal((await result(data)).ok, false);
 });
 
 test("POS client fails closed without a token, a backend or a network", async () => {
@@ -176,7 +198,7 @@ test("POS client helpers", () => {
   }
 });
 
-test("POS extension ships its strings in English, French and Spanish", () => {
+test("POS extension ships every key and placeholder in all 24 locales", () => {
   const flat = (value, prefix = "") =>
     Object.entries(value).flatMap(([key, inner]) =>
       typeof inner === "string"
@@ -184,9 +206,15 @@ test("POS extension ships its strings in English, French and Spanish", () => {
         : flat(inner, prefix + key + "."),
     );
   const english = flat(JSON.parse(read("locales/en.default.json")));
-  for (const file of ["locales/fr.json", "locales/es.json"]) {
-    const other = JSON.parse(read(file));
-    assert.deepEqual(flat(other), english, file);
+  const files = readdirSync(new URL("locales/", root)).filter((f) =>
+    f.endsWith(".json"),
+  );
+  assert.equal(files.length, 24);
+  for (const file of files) {
+    if (file === "en.default.json") continue;
+    const other = JSON.parse(read("locales/" + file));
+    assert.deepEqual(flat(other).sort(), [...english].sort(), file);
+    assert.ok(other.alert.confirm.trim(), file);
     assert.notEqual(
       other.preorder.why,
       JSON.parse(read("locales/en.default.json")).preorder.why,
@@ -343,4 +371,52 @@ test("the wholesale notice block is Liquid only and trilingual", () => {
   );
   assert.equal(schema.target, "section");
   assert.deepEqual(schema.enabled_on, { templates: ["product"] });
+});
+
+test("POS hand-off: the quantity and the attribution the extension sends", () => {
+  for (const [typed, value] of [
+    ["1", 1],
+    [" 12 ", 12],
+    [99, 99],
+    ["0", null],
+    ["100", null],
+    ["1.5", null],
+    ["-1", null],
+    ["", null],
+    [undefined, null],
+  ])
+    assert.equal(quantityOf(typed), value, String(typed));
+  // POS Session API: currentSession.locationId and the pinned staff member.
+  assert.deepEqual(
+    attribution({
+      session: {
+        currentSession: { locationId: 44, userId: 1 },
+        staffMember: { value: { id: 9 } },
+      },
+    }),
+    { location: "44", staff: "9" },
+  );
+  // Nobody pinned in, or an API without these fields: nothing is invented.
+  assert.deepEqual(
+    attribution({
+      session: { currentSession: { locationId: 44 }, staffMember: {} },
+    }),
+    { location: "44" },
+  );
+  assert.deepEqual(attribution({ session: {} }), {});
+  assert.deepEqual(attribution(undefined), {});
+  assert.deepEqual(
+    attribution({ session: { currentSession: { locationId: "x" } } }),
+    {},
+  );
+  const flow = read("src/Flow.jsx");
+  // The link and the email both carry the choice and where it was made.
+  assert.match(flow, /call\(api, backend, "link", \{/);
+  assert.match(flow, /quantity: count, \.\.\.attribution\(api\)/);
+  assert.match(flow, /<s-image src=\{link\.qr\}/);
+  // A link is dropped when the quantity it was made for changes.
+  assert.match(
+    flow,
+    /A link belongs to the quantity it was made for\.\s*setLink\(null\)/,
+  );
 });

@@ -1,0 +1,62 @@
+{
+  "name": "Kelola pre-order",
+  "heading": "Kelola atau batalkan pre-order Anda",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Perkiraan dikirim {{date}}",
+  "shipDateUnknown": "Tanggal pengiriman akan dikonfirmasi",
+  "intro": "Berubah pikiran? Anda dapat membatalkan sendiri pre-order ini hingga pengiriman dimulai.",
+  "cancel": "Batalkan pre-order",
+  "working": "Membatalkan…",
+  "retry": "Coba lagi",
+  "checkStatus": "Periksa status",
+  "portal": "Kelola atau batalkan pre-order Anda",
+  "confirm": {
+    "heading": "Batalkan pre-order ini?",
+    "bodyRefund": "Kami akan membatalkan item pre-order yang tercantum di atas dan mengembalikan {{amount}} ke metode pembayaran awal Anda. Tindakan ini tidak dapat diurungkan.",
+    "bodyNothing": "Kami akan membatalkan item pre-order yang tercantum di atas. Belum ada biaya yang ditagihkan untuk item tersebut, jadi tidak ada yang perlu dikembalikan. Tindakan ini tidak dapat diurungkan.",
+    "body": "Kami akan membatalkan item pre-order yang tercantum di atas dan mengembalikan jumlah yang Anda bayarkan ke metode pembayaran awal Anda. Tindakan ini tidak dapat diurungkan.",
+    "yes": "Ya, batalkan pre-order",
+    "no": "Pertahankan pre-order saya"
+  },
+  "cancelled": {
+    "heading": "Pre-order dibatalkan",
+    "bodyRefund": "Pengembalian dana Anda sebesar {{amount}} sedang dikirim ke metode pembayaran awal Anda. Bank biasanya memerlukan beberapa hari kerja untuk menampilkannya.",
+    "body": "Pengembalian dana Anda sedang dikirim ke metode pembayaran awal Anda. Bank biasanya memerlukan beberapa hari kerja untuk menampilkannya.",
+    "bodyNothing": "Belum ada biaya yang ditagihkan untuk item ini, jadi tidak ada yang perlu dikembalikan."
+  },
+  "alreadyCancelled": {
+    "heading": "Pre-order ini sudah dibatalkan",
+    "body": "Tidak ada lagi yang perlu Anda lakukan. Setiap pengembalian dana dikirim ke metode pembayaran awal Anda."
+  },
+  "pending": {
+    "heading": "Pembatalan sedang diproses",
+    "body": "Kami telah menerima permintaan Anda dan sedang menyelesaikan pembatalan serta pengembalian dana. Anda tidak perlu meminta lagi."
+  },
+  "ineligible": {
+    "heading": "Pre-order ini tidak dapat lagi dibatalkan di sini"
+  },
+  "reason": {
+    "fulfilled": "Sebagian dari pre-order ini sudah dikirim. Hubungi toko jika Anda memerlukan bantuan untuk pengembalian barang.",
+    "refunded": "Dana untuk pre-order ini sudah dikembalikan.",
+    "window_closed": "Batas waktu untuk membatalkan pre-order ini telah lewat. Hubungi toko jika Anda memerlukan bantuan.",
+    "try_again": "Kami tidak dapat menyelesaikan pembatalan. Tidak ada yang diubah. Silakan coba lagi.",
+    "unavailable": "Kami tidak dapat memeriksa pre-order ini saat ini. Tidak ada yang diubah. Silakan coba lagi sebentar lagi.",
+    "other": "Hubungi toko jika Anda memerlukan bantuan terkait pesanan ini."
+  },
+  "failed": {
+    "heading": "Kami tidak dapat membatalkan pre-order Anda",
+    "body": "Tidak ada yang diubah pada pesanan Anda. Silakan coba lagi sebentar lagi."
+  },
+  "unconfirmed": {
+    "heading": "Kami tidak dapat mengonfirmasi pembatalan Anda",
+    "body": "Koneksi terputus sebelum kami menerima jawaban. Pre-order Anda mungkin sudah dibatalkan atau belum. Periksa status sebelum mencoba lagi."
+  },
+  "error": {
+    "heading": "Kami tidak dapat memuat pre-order Anda",
+    "body": "Tidak ada yang diubah pada pesanan Anda. Silakan coba lagi sebentar lagi."
+  },
+  "signin": {
+    "body": "Masuk untuk melihat tanggal pengiriman atau membatalkan pre-order Anda.",
+    "action": "Masuk"
+  }
+}

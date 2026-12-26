@@ -3,6 +3,7 @@
 //   plan.js      terms, the Shopify billing and pricing policies, confirmation
 //   apply.js     put terms on a published plan, change the balance date
 //   collect.js   balance scheduler, failed-payment retry, buyer notice
+//   move.js      a changed balance date on existing orders, and its notice
 //   timeline.js  the per-order payment timeline for merchants
 //   strings.js   buyer emails in English, French and Spanish
 //   panel.html   merchant panel (English, French, Spanish)
@@ -24,6 +25,7 @@ import {
   publishTerms,
   termsInput,
 } from "./plan.js";
+import { moveOrders, noticeDays, progress, retryMoves } from "./move.js";
 import { summary, timeline } from "./timeline.js";
 
 // shop.js asks this before it verifies or reschedules a plan. It answers
@@ -45,6 +47,10 @@ const balanceDateInput = z.strictObject({
   balance: balanceInput,
   // Also move unpaid orders, never earlier than their buyers agreed to.
   orders: z.boolean(),
+});
+const retryInput = z.strictObject({
+  action: z.literal("depositsMoveRetry"),
+  plan: numeric,
 });
 const orderInput = (action) =>
   z.strictObject({ action: z.literal(action), order: numeric });
@@ -166,6 +172,36 @@ export default {
       handler: (ctx) =>
         changeBalance(ctx, ctx.g, balanceDateInput.parse(ctx.body)),
     },
+    // Try again to move the orders whose date change failed. Each one
+    // starts with a fresh read of the order, and only orders whose plan
+    // still has the date they were to move to are taken up.
+    depositsMoveRetry: {
+      canReport: true,
+      handler(ctx) {
+        const { plan } = retryInput.parse(ctx.body);
+        const row = ctx.d.one(
+          "SELECT * FROM deposits_plans WHERE shop=? AND plan=? AND state='active'",
+          ctx.shop,
+          plan,
+        );
+        const item =
+          row &&
+          ctx.d.one(
+            "SELECT eta FROM items WHERE shop=? AND plan=?",
+            ctx.shop,
+            plan,
+          );
+        const day =
+          row?.terms &&
+          balanceDay(
+            termsInput.parse(JSON.parse(row.terms)),
+            item?.eta ?? row.eta,
+          );
+        if (!day) return { ok: false, queued: 0 };
+        const queued = retryMoves(ctx, plan, Date.parse(day + "T12:00:00Z"));
+        return { ok: queued > 0, queued };
+      },
+    },
     // The payment timeline of one order.
     depositsOrder: {
       canEdit: false,
@@ -238,12 +274,20 @@ export default {
       canEdit: ctx.staff.canEdit,
       // False until the storefront can sell a deposit (see apply.js).
       storefront: storefrontReady(ctx.env),
+      // An earlier date for existing orders needs this many days' notice.
+      noticeDays,
       plans,
       eligible,
     };
     if (!ctx.staff.canReport) return view;
+    // How far the latest date change of each plan has got on its orders.
+    const moves = progress(ctx);
     return {
       ...view,
+      plans: plans.map((plan) => ({
+        ...plan,
+        moves: moves[plan.plan] ?? null,
+      })),
       counts: Object.fromEntries(
         ctx.d
           .all(
@@ -317,6 +361,11 @@ export default {
 
   async tick(ctx) {
     if (ctx.existingOrdersOnly !== true) await reconcilePlans(ctx, ctx.g);
+    // Before collecting: a postponed date reaches Shopify before the old
+    // one falls due. Not in the existing-orders pass, which only reads the
+    // state of charges already in flight and starts no collection, so no
+    // old date can fall due there.
+    if (ctx.existingOrdersOnly !== true) await moveOrders(ctx, ctx.g);
     await collectDue(ctx, ctx.g);
   },
 

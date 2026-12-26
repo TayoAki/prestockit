@@ -14,8 +14,11 @@ and why this extension hands a preorder off instead of charging it:
 
 The flow (`src/Flow.jsx`) asks the server what applies to the variant:
 
-- **Live preorder**: email the customer the link to preorder online, or show
-  the link on screen. POS does not charge anything.
+- **Live preorder**: staff choose the quantity, then email the customer a
+  link or show it on screen as a QR code. The link opens a page that puts
+  that variant and quantity, with the preorder purchase option, into the
+  shop's own cart. The online order is attributed to this POS location and
+  the pinned staff member. POS does not charge anything.
 - **Sold out**: register the customer for the ordinary one-time restock alert.
 
 The home tile's search shows ten products per page; "More results" asks for
@@ -27,9 +30,10 @@ and destination) and takes the shop from it. Nothing is stored on the device,
 and no source file touches the POS cart: Shopify POS supports subscription
 selling plans only, so a preorder is never added to a cart here.
 
-There is no QR code for the link. In API version 2026-10 Shopify lists no QR
-code component for the home modal or the product-details action modal (the
-installed types have one for receipt targets only), so the link is text.
+The QR code is an image. In API version 2026-10 Shopify lists no QR code
+component for the home modal or the product-details action modal (the
+installed types have one for receipt targets only), so the app server draws
+the code as a PNG and the extension shows it with `s-image`.
 
 ## Package for a development store
 
@@ -58,3 +62,5 @@ The [device verification guide](../../docs/verification/channels.md)
 covers app access, session tokens, both POS entry points and delivery. A
 double opt-in signup requires the customer to confirm by email before the
 alert becomes active.
+
+Run the device checks in steps 1, 7 and 14 before enabling the hand-off.

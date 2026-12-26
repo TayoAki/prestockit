@@ -19,6 +19,8 @@ the webhook reference, on 2026-12-26. See "Documentation check" at the end.
 2. The app installed with these scopes **in addition to** the default line in
    `shopify.app.example.toml`:
    `write_payment_mandate, read_payment_mandate, read_customer_payment_methods, read_payment_terms`.
+   For section 11 (changing a balance date on existing orders) also
+   `write_payment_terms`, which is not yet in the example configuration.
    `read_payment_terms` is needed because the documentation says
    `Order.paymentTerms` and `PaymentSchedule` require it; the example
    configuration lists it with the deposits scopes. Shopify must approve the payment mandate
@@ -168,7 +170,8 @@ balance date, and confirm on the date that no transaction is created.
 3. Postpone the ship date in the app: an unshipped order's charge date moves
    with it. Check what the order's payment terms in Shopify admin show: the
    app's date moves, Shopify's `dueAt` on existing orders does **not**
-   (known gap, see below).
+   (known gap: only a changed balance date is carried to existing orders,
+   section 11, not a postponed ship date).
 
 ## 8. Terms on the selling plan
 
@@ -217,8 +220,71 @@ balance date, and confirm on the date that no transaction is created.
    steps under "Owner actions and decisions" below before
    `DEPOSITS_STOREFRONT=1`.
 2. Cart page: the cart terms block (`extensions/preorder/blocks/cart-terms.liquid`)
-   shows deposit, balance and date in the theme language. It cannot appear in
-   cart drawers.
+   shows deposit, balance and date in the theme language. Cart drawers and
+   cart notifications are covered by the "Cart drawer terms" app embed: see
+   [cart-drawer.md](cart-drawer.md).
+
+## 11. Changing the balance date on orders already placed
+
+Code: `features/deposits/move.js`. Needs `write_payment_terms`. None of this
+has been run against Shopify: the mutation and its input are from the
+documentation, and whether Shopify accepts it for payment terms that a
+deferred purchase option created at checkout is **not documented**. Do step 1
+first; if Shopify refuses, the feature reports every order as "Shopify
+refused the new date" and nothing else happens.
+
+1. Place two deposit orders (balance on a date three weeks ahead). In the
+   explorer read one order's
+   `paymentTerms { id paymentTermsType paymentSchedules(first:5){nodes{id dueAt completedAt}} }`
+   and `paymentTermsTemplates(paymentTermsType: FIXED) { id paymentTermsType }`.
+   Write down: the payment terms ID, the schedule ID, the exact `dueAt`
+   (time of day and zone), and how many fixed templates there are (the app
+   takes the first).
+2. In the panel change the plan's balance date to a **later** day with "Also
+   move unpaid orders" ticked. Expected within two worker passes (a minute):
+   - the panel line "Date change on existing orders: 2 of 2 moved in
+     Shopify, 2 buyers told";
+   - in Shopify each order's payment terms show the new due date. Read
+     `dueAt` again and write down the stored time: the app sends 12:00 UTC
+     and accepts any stored time less than a day away. If Shopify stores
+     another day, the move ends as "Shopify did not confirm the new date";
+   - the schedule ID: the documentation says the update replaces the
+     schedule. The app records the new ID and charges that one. Confirm
+     `orderCreateMandatePayment` accepts the new schedule ID (step 6);
+   - each buyer got **one** email with the new and the previous date, in
+     the order's language, with the order status link and, with
+     `FEATURE_CANCELLATION=1`, the cancellation link. Open the order status
+     page: does it show the new date?
+   - Shopify itself may also email the buyer about changed payment terms.
+     Write down whether it does: two emails about one change need a decision.
+3. Change the date to an **earlier** day that is 10 days away. Expected: the
+   app's "Balance scheduled" date does not move until Shopify shows the new
+   date and the email was accepted; then it does. Timeline: "Asked Shopify to
+   move the due date", "Shopify shows the new due date", "The buyer was
+   emailed the new balance date", "Charge date moved".
+4. Try an earlier day that is 5 days away with the box ticked. Expected: "An
+   order already placed would be charged earlier with less than 7 days'
+   notice", and nothing changed in Shopify, on the plan or on the orders.
+   Untick the box: the plan changes, existing orders keep their date and no
+   email is sent.
+5. Start a buyer cancellation that waits for the merchant (or stop the
+   worker with a cancellation pending), then change the date. Expected: that
+   order is neither written nor emailed while the cancellation is pending,
+   and it ends as "kept their date" once the order is cancelled.
+6. Let a moved order fall due. Expected: one charge on the new date, none on
+   the old one, against the new schedule ID.
+7. Remove `write_payment_terms` and change the date again. Expected: "failed:
+   the store owner must approve the permission to change payment terms", no
+   email, a later date still postpones the app's charge. Grant the scope and
+   press "Try the failed orders again": the orders move and the buyers are
+   told. Write down what Shopify answers without the scope (the code expects
+   a top-level `ACCESS_DENIED` error).
+8. Remove the buyer's email from one order's customer and change to an
+   earlier date (10 days away). Expected: Shopify shows the new date, the app
+   keeps charging on the old one, the panel shows "the buyer could not be
+   emailed". Decide whether the due date in Shopify should then be put back.
+9. An order paid with a currency other than the shop's: the email quotes the
+   balance in the buyer's currency.
 
 ## Owner actions and decisions
 
@@ -246,9 +312,13 @@ balance date, and confirm on the date that no transaction is created.
 - **Who may press "Collect now"**: today any staff member with product edit
   and order read access. Shopify's own permission for charging a vaulted card
   is `pay_orders_by_vaulted_card`. Decide whether to require the store owner.
-- **Changing a balance date** moves only the app's charge date. Shopify's
-  payment schedule on existing orders and the buyer are not updated. Decide
-  whether to notify buyers or to update the payment terms.
+- **Changing a balance date** (section 11): request `write_payment_terms`,
+  add it and its justification to `shopify.app.example.toml` and
+  `review-notes.md`, and run section 11 before relying on it. Decide what
+  happens when Shopify also emails the buyer about changed payment terms, and
+  whether an earlier date whose buyer could not be told should be put back
+  in Shopify. A postponed **ship date** still moves only the app's charge
+  date for a balance due at shipping; the delay email is the buyer's notice.
 - **Native "due on fulfillment"** (section 8.4): adopt or keep the ship-date
   model.
 - **Data request export**: already covered by `features/_privacy/export.js`
@@ -286,6 +356,15 @@ Confirmed as the code assumed:
   earliest date applies, and "due on fulfillment" takes precedence.
 - Only removing a pre-order product is supported by order edits.
 
+- `paymentTermsUpdate(input: PaymentTermsUpdateInput!)` with
+  `{ paymentTermsId, paymentTermsAttributes: { paymentTermsTemplateId, paymentSchedules: [{ dueAt }] } }`,
+  payload `paymentTerms`, `userErrors { field message code }` (the only code
+  is `PAYMENT_TERMS_UPDATE_UNSUCCESSFUL`). Needs `write_payment_terms`. The
+  documented example moves the due date of fixed terms by passing a fixed
+  template and `dueAt`, and says the update replaces the payment schedule.
+  `paymentTermsTemplates(paymentTermsType: FIXED) { id }` lists the template.
+  `PaymentTerms { id paymentTermsType }` needs `read_payment_terms`.
+
 Corrected in the code:
 
 - `Order.paymentTerms` needs the **`read_payment_terms`** scope. The order
@@ -310,4 +389,7 @@ Not documented, needs the store (sections above): how long an idempotency key
 is remembered; whether a failed mandate payment leaves a transaction; what
 `financial_status` a deposit order has at creation; whether the order status
 page lets the buyer pay a balance; how `pricingPolicies` on an update replaces
-an existing policy; whether the balance time may differ from the ship date.
+an existing policy; whether the balance time may differ from the ship date;
+whether `paymentTermsUpdate` accepts payment terms created by a deferred
+purchase option, which time of day it stores, whether it notifies the buyer
+itself, and whether the replaced schedule can be charged (section 11).

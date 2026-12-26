@@ -3,6 +3,7 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { checkGroup, pause, verifyExclusive } from "../../shop.js";
+import { wholesaleUnits } from "../channels/units.js";
 
 export const namespace = "$app:prestockit";
 export const key = "cap";
@@ -512,6 +513,9 @@ export function requestSweep(d, shop) {
 export function sold(d, shop, rule, confirmed = false) {
   return (
     rule.folded +
+    // Wholesale preorders are draft orders without a selling plan, so the
+    // order count below cannot see them (features/channels).
+    wholesaleUnits(d, shop, rule.id, rule.started) +
     d.one(
       `SELECT coalesce(sum(l.units),0) units FROM quantity_caps_lines l
        JOIN quantity_caps_orders o USING(shop,order_tag)

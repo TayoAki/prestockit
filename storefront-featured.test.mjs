@@ -107,17 +107,21 @@ if (process.env.PS_THEME_RENDER === "1") {
 
 function link(id) {
   const url = "/fr-ca/products/item-" + id;
-  return liquid
-    .slice(liquid.indexOf("<a data-psi-featured"), liquid.indexOf("</a>") + 4)
-    .replaceAll("{{ item.url | escape }}", url)
-    .replace("{{ item.id }}", id)
-    .replace("{{ item.title | escape }}", "Product " + id)
-    .replace("{{ block.settings.proxy | escape }}", settings("proxy").default)
-    .replace("{{ block.shopify_attributes }}", "")
-    .replace(
-      /{{ 'preorder\.(\w+)' \| t \| escape }}/g,
-      (_, key) => words("fr")[key],
-    );
+  return (
+    liquid
+      .slice(liquid.indexOf("<a data-psi-featured"), liquid.indexOf("</a>") + 4)
+      .replaceAll("{{ item.url | escape }}", url)
+      .replace("{{ item.id }}", id)
+      .replace("{{ item.title | escape }}", "Product " + id)
+      .replace("{{ block.settings.proxy | escape }}", settings("proxy").default)
+      // "Apply market rules" is off: the proxy path has no market suffix.
+      .replace(/{% if block\.settings\.market_rules %}.*?{% endif %}/, "")
+      .replace("{{ block.shopify_attributes }}", "")
+      .replace(
+        /{{ 'preorder\.(\w+)' \| t \| escape }}/g,
+        (_, key) => words("fr")[key],
+      )
+  );
 }
 async function mount(t, markup, reply) {
   const w = new JSDOM(

@@ -1,15 +1,20 @@
 // Signup quality (parity rows 54, 57, 59, 60, 97): double opt-in, marketing
 // consent, subscriber first name, one-click rejoin and saving consenting
-// signups as Shopify customers. Rules and storage are in core.js. The alert
+// signups as Shopify customers (customers.js). Rules and storage are in core.js. The alert
 // itself is still created only by subscribe() in alerts.js.
 import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
 import { privateAlertLink, withdrawalStyle } from "../../alert-link.js";
-import { tHtml } from "../i18n/t.js";
 import { waitlistEnabled } from "../../mail.js";
 import { recordSignupMarket } from "../markets/index.js";
+import {
+  recordedCountry,
+  rememberMarket,
+  signupGate,
+  storefrontCountry,
+} from "../markets/gate.js";
 import {
   confirmLifetime,
   confirmLink,
@@ -19,12 +24,29 @@ import {
   expireSignup,
   flag,
   localeOf,
+  mailWords,
   migrateSignup,
+  pageLanguage,
   readConfirmLink,
   readRejoinLink,
   signupSettings,
   words,
+  wordsIn,
 } from "./core.js";
+import {
+  emailConsentChanged,
+  smsConsentChanged,
+  smsRecipient,
+  syncCustomers,
+  syncView,
+} from "./customers.js";
+import {
+  enabled,
+  locales,
+  negotiate,
+  pageAttributes,
+  tHtml,
+} from "../i18n/t.js";
 
 const day = 86400000;
 const text = (max) =>
@@ -81,17 +103,17 @@ const subscribeInput = z.strictObject({
   country: z.string().max(8).optional(),
 });
 
-// Shopify Admin API 2026-10, checked against the published reference:
-// customerByIdentifier takes { emailAddress } (read_customers),
-// Customer.defaultEmailAddress is a CustomerEmailAddress with marketingState
-// and a nullable marketingUpdatedAt, customerCreate accepts email with
-// emailMarketingConsent, and both mutations need write_customers and accept
-// only SUBSCRIBED, UNSUBSCRIBED or PENDING with a marketingOptInLevel and a
-// consentUpdatedAt that is not in the future. Not checked against a live
-// store: see docs/verification/signup.md.
-export const findCustomer = `query SignupCustomer($identifier:CustomerIdentifierInput!){customerByIdentifier(identifier:$identifier){id defaultEmailAddress{marketingState marketingUpdatedAt}}}`;
-export const createCustomer = `mutation SignupCustomerCreate($input:CustomerInput!){customerCreate(input:$input){customer{id} userErrors{field message}}}`;
-export const updateConsent = `mutation SignupConsentUpdate($input:CustomerEmailMarketingConsentUpdateInput!){customerEmailMarketingConsentUpdate(input:$input){customer{id} userErrors{field message}}}`;
+// The Shopify customer sync lives in customers.js. Its documents are
+// exported here for the tests.
+export {
+  addTag,
+  createCustomer,
+  customerTag,
+  findCustomer,
+  scopeQuery,
+  updateConsent,
+  updateSmsConsent,
+} from "./customers.js";
 
 function mailReady(env, shop) {
   return Boolean(
@@ -115,8 +137,9 @@ async function sendConfirmation(ctx, shop, ref) {
   );
   if (!row) return;
   ctx.v.audit(shop, "signup_confirmation");
-  const { email, locale, name, title } = ctx.v.open(shop, row.details);
-  const w = words[localeOf(locale)];
+  const { email, locale, lang, name, title } = ctx.v.open(shop, row.details);
+  // `lang` is on rows held with FEATURE_I18N=1 (one of the 24 languages).
+  const w = wordsIn(locales.includes(lang) ? lang : localeOf(locale));
   const state = await ctx.mail.send(shop, {
     key: "confirm-" + row.ref,
     to: email,
@@ -142,133 +165,14 @@ async function sendConfirmation(ctx, shop, ref) {
   return state;
 }
 
-// Save one consenting signup as a Shopify customer. Intent ('queued') was
-// recorded with the alert. Read first, mark 'sending' before the single
-// write, and settle an unknown outcome only by reading: never write twice.
-// The caller's row may be stale (tick works from a snapshot, and a withdrawal
-// can delete the intent while a request is awaited), so it is read again
-// here and the write is sent only if the 'sending' update matched it.
-async function syncCustomer(ctx, { recipient }) {
-  const { d, v, shop, g } = ctx;
-  const row = d.one(
-    "SELECT recipient,state,payload,attempts FROM signup_customers WHERE shop=? AND recipient=? AND state IN('queued','sending')",
-    shop,
-    recipient,
-  );
-  if (!row) return;
-  const settle = (state, customer = null) =>
-    d.run(
-      "UPDATE signup_customers SET state=?,customer=coalesce(?,customer),payload='',updated=? WHERE shop=? AND recipient=?",
-      state,
-      customer,
-      Date.now(),
-      shop,
-      row.recipient,
-    );
-  const strike = () => {
-    // A read that keeps failing (for example a missing scope) must end.
-    if (row.attempts >= 9)
-      return settle(row.state === "sending" ? "unconfirmed" : "failed");
-    d.run(
-      "UPDATE signup_customers SET attempts=attempts+1,updated=? WHERE shop=? AND recipient=?",
-      Date.now(),
-      shop,
-      row.recipient,
-    );
-  };
-  let payload;
-  try {
-    payload = v.open(shop, row.payload);
-  } catch {
-    return settle("failed");
-  }
-  let found;
-  try {
-    found = (
-      await g(findCustomer, { identifier: { emailAddress: payload.email } })
-    ).customerByIdentifier;
-  } catch {
-    return strike();
-  }
-  const address = found?.defaultEmailAddress;
-  if (row.state === "sending") {
-    // The earlier write has no known outcome. Shopify is the only witness.
-    return found && address?.marketingState === "SUBSCRIBED"
-      ? settle("done", found.id)
-      : settle("unconfirmed", found?.id);
-  }
-  const emailMarketingConsent = {
-    marketingState: "SUBSCRIBED",
-    marketingOptInLevel:
-      payload.optin === "confirmed" ? "CONFIRMED_OPT_IN" : "SINGLE_OPT_IN",
-    // Shopify refuses a time in the future, so a skewed clock is clamped.
-    consentUpdatedAt: new Date(Math.min(payload.at, Date.now())).toISOString(),
-  };
-  let kind, variables, field;
-  if (found) {
-    const state = address?.marketingState;
-    if (state === "SUBSCRIBED") return settle("done", found.id);
-    // Never override a state Shopify owns, or a later choice by the buyer.
-    // Admin API 2026-10: CustomerEmailAddressMarketingState is INVALID,
-    // NOT_SUBSCRIBED, PENDING, SUBSCRIBED or UNSUBSCRIBED, and
-    // marketingUpdatedAt is null when consent was never updated. An
-    // unsubscribe without a readable time is treated as the later choice.
-    // PENDING is Shopify's own confirmation in progress: only a signup that
-    // was confirmed here may complete it.
-    const changed = Date.parse(address?.marketingUpdatedAt);
-    if (
-      !address ||
-      !["NOT_SUBSCRIBED", "PENDING", "UNSUBSCRIBED"].includes(state) ||
-      (state === "UNSUBSCRIBED" &&
-        !(Number.isFinite(changed) && changed < payload.at)) ||
-      (state === "PENDING" && payload.optin !== "confirmed")
-    )
-      return settle("skipped", found.id);
-    kind = "update";
-    field = "customerEmailMarketingConsentUpdate";
-    variables = { input: { customerId: found.id, emailMarketingConsent } };
-  } else {
-    kind = "create";
-    field = "customerCreate";
-    variables = {
-      input: {
-        email: payload.email,
-        ...(payload.name ? { firstName: payload.name } : {}),
-        emailMarketingConsent,
-      },
-    };
-  }
-  // The intent must still be the one that was read: the buyer may have
-  // withdrawn (row gone) or signed up again (new payload) during the read.
-  const marked = d.run(
-    "UPDATE signup_customers SET state='sending',kind=?,customer=?,updated=? WHERE shop=? AND recipient=? AND state='queued' AND payload=?",
-    kind,
-    found?.id ?? null,
-    Date.now(),
-    shop,
-    row.recipient,
-    row.payload,
-  );
-  if (marked.changes !== 1) return;
-  let result;
-  try {
-    result = (
-      await g(kind === "update" ? updateConsent : createCustomer, variables)
-    )[field];
-  } catch {
-    // Unknown outcome. The row stays 'sending' and the next pass reads.
-    return;
-  }
-  if (result?.userErrors?.length || !result?.customer?.id)
-    // A definite refusal: Shopify answered and nothing was written.
-    return settle("failed", found?.id);
-  settle("done", result.customer.id);
-}
-
 const style = createHash("sha256").update(withdrawalStyle).digest("base64");
-function page(req, res, title, body, button, withdrawal) {
-  const lang = req.acceptsLanguages(...Object.keys(words)) || "en";
-  const w = words[lang];
+function page(env, req, res, title, body, button, withdrawal) {
+  // Three languages, or all 24 with FEATURE_I18N=1 (features/i18n).
+  const wide = enabled(env);
+  const lang = wide
+    ? negotiate(req)
+    : req.acceptsLanguages(...Object.keys(words)) || "en";
+  const w = wordsIn(lang);
   const action = withdrawal
     ? `<p><a href="${withdrawal}" rel="noreferrer nofollow" referrerpolicy="no-referrer">${tHtml(lang, "withdrawal.button")}</a></p><small>${w.privateLink}</small>`
     : button
@@ -277,7 +181,7 @@ function page(req, res, title, body, button, withdrawal) {
   res.vary("Accept-Language");
   res.set("Content-Language", lang);
   res.send(
-    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${w[title]} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${w[title]}</h1><p>${withdrawal ? w.active : w[body]}</p>${action}</main></body></html>`,
+    `<!doctype html><html ${wide ? pageAttributes(lang) : `lang="${lang}"`}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${w[title]} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${w[title]}</h1><p>${withdrawal ? w.active : w[body]}</p>${action}</main></body></html>`,
   );
 }
 
@@ -352,14 +256,6 @@ export default {
 
   load(ctx) {
     const { d, shop } = ctx;
-    const counts = Object.fromEntries(
-      d
-        .all(
-          "SELECT state,count(*) n FROM signup_customers WHERE shop=? GROUP BY state",
-          shop,
-        )
-        .map((row) => [row.state, row.n]),
-    );
     return {
       owner: Boolean(ctx.staff.owner),
       settings: settingsView(d, shop),
@@ -377,7 +273,7 @@ export default {
         "SELECT count(*) n FROM signup_profiles WHERE shop=? AND consent IS NOT NULL",
         shop,
       ).n,
-      customers: counts,
+      customers: syncView(d, shop),
     };
   },
   panel: "panel.html",
@@ -396,15 +292,18 @@ export default {
       const { locale } = configInput.parse(req.body ?? {});
       const policy = signupSettings(d, req.query.shop);
       const language = localeOf(locale);
+      // The labels follow the buyer's language. The consent wording is the
+      // one that is recorded, which exists in three languages.
+      const labels = wordsIn(pageLanguage(env, locale));
       res.set("Cache-Control", "private, no-store");
       res.json({
         name: !!policy.ask_name,
         consent: !!policy.consent,
         confirm: policy.confirm,
         text: {
-          name: words[language].name,
+          name: labels.name,
           consent: consentText(policy, language),
-          check: words[language].check,
+          check: labels.check,
         },
       });
     });
@@ -435,6 +334,10 @@ export default {
       // At a plan limit (FEATURE_PLANS) no NEW signup is accepted, exactly
       // as on the built-in route. This route must not be a way around it.
       if (!ctx.withinPlan(shop, "alerts")) return res.sendStatus(409);
+      // Market signup rule (features/markets). The country used here is the
+      // market path's. body.country only decides double opt-in below.
+      if (!signupGate(d, env, shop, storefrontCountry(req)).ok)
+        return res.sendStatus(409);
       const result = alerts.subscribePublic(
         shop,
         body.id,
@@ -526,12 +429,12 @@ export default {
     };
     router.get("/confirm/:token", guard, limits, (req, res) =>
       pendingRow(req.params.token)
-        ? page(req, res, "confirmTitle", "confirmText", "confirmButton")
-        : page(req, res, "expired", "expiredText"),
+        ? page(env, req, res, "confirmTitle", "confirmText", "confirmButton")
+        : page(env, req, res, "expired", "expiredText"),
     );
     router.post("/confirm/:token", guard, limits, async (req, res) => {
       const row = pendingRow(req.params.token);
-      if (!row) return page(req, res, "expired", "expiredText");
+      if (!row) return page(env, req, res, "expired", "expiredText");
       const saved = await ctx.serial(row.shop, () => {
         // Read again inside the lock: two clicks must create one alert.
         const current = d.one(
@@ -542,6 +445,19 @@ export default {
         if (!current) return true;
         v.audit(row.shop, "signup_confirmed", "buyer");
         const details = v.open(row.shop, current.details);
+        // The market signup rule again (features/markets): the merchant
+        // may have closed the market since the request was held. A closed
+        // request is dropped and the link reads as expired.
+        if (
+          !signupGate(d, env, row.shop, details.market?.country || undefined).ok
+        ) {
+          d.run(
+            "DELETE FROM signup_pending WHERE shop=? AND ref=?",
+            row.shop,
+            row.ref,
+          );
+          return "closed";
+        }
         const started = Date.now();
         let result;
         try {
@@ -550,7 +466,9 @@ export default {
             row.id,
             details.email,
             false,
-            details.locale,
+            // The remembered mail language: the buyer's own with
+            // FEATURE_I18N=1 (rememberLocale checks it against the flag).
+            locales.includes(details.lang) ? details.lang : details.locale,
             false,
             undefined,
             details.units,
@@ -581,9 +499,19 @@ export default {
           withdrawal: createdLink(result, row.shop, row.id, details.email),
         };
       });
+      if (saved === "closed")
+        return page(env, req, res, "expired", "expiredText");
       return saved
-        ? page(req, res, "confirmed", "confirmedText", null, saved.withdrawal)
-        : page(req, res, "busy", "busyText");
+        ? page(
+            env,
+            req,
+            res,
+            "confirmed",
+            "confirmedText",
+            null,
+            saved.withdrawal,
+          )
+        : page(env, req, res, "busy", "busyText");
     });
 
     // One-click rejoin from a restock email whose alert was used.
@@ -595,12 +523,12 @@ export default {
     };
     router.get("/rejoin/:token", guard, limits, (req, res) =>
       used(req.params.token)
-        ? page(req, res, "rejoinTitle", "rejoinText", "rejoinButton")
-        : page(req, res, "expired", "expiredText"),
+        ? page(env, req, res, "rejoinTitle", "rejoinText", "rejoinButton")
+        : page(env, req, res, "expired", "expiredText"),
     );
     router.post("/rejoin/:token", guard, limits, async (req, res) => {
       const row = used(req.params.token);
-      if (!row) return page(req, res, "expired", "expiredText");
+      if (!row) return page(env, req, res, "expired", "expiredText");
       const saved = await ctx.serial(row.shop, () => {
         // The renewal replaces the alert's code, which ends this link.
         if (
@@ -611,18 +539,29 @@ export default {
           )
         )
           return true;
+        // The market signup rule (features/markets), with the country kept
+        // with the alert this link renews.
+        const market = signupGate(
+          d,
+          env,
+          row.shop,
+          recordedCountry(d, env, row.shop, row.code),
+        );
+        if (!market.ok) return "closed";
         // A renewal is a new alert. Keep the used code valid for a later
         // retry if the shop has reached its limit since the link was sent.
         if (!ctx.withinPlan(row.shop, "alerts")) return false;
+        const started = Date.now();
         v.audit(row.shop, "signup_rejoin", "buyer");
         const locale = d.one(
           "SELECT locale FROM mail_languages WHERE shop=? AND code=?",
           row.shop,
           row.code,
         )?.locale;
+        let result;
         try {
           // The buyer received the alert at this address: it is verified.
-          const result = alerts.subscribe(
+          result = alerts.subscribe(
             row.shop,
             row.id,
             row.email,
@@ -634,17 +573,40 @@ export default {
             { confirmed: true },
           );
           if (result === false) return false;
-          return {
-            withdrawal: createdLink(result, row.shop, row.id, row.email),
-          };
         } catch {
           return false;
         }
+        // The renewed alert keeps the market of the one it replaces.
+        if (market.market && result.changes)
+          rememberMarket(d, env, row.shop, {
+            id: row.id,
+            email: row.email,
+            market: market.market,
+            since: started,
+          });
+        return { withdrawal: createdLink(result, row.shop, row.id, row.email) };
       });
+      if (saved === "closed")
+        return page(env, req, res, "expired", "expiredText");
       return saved
-        ? page(req, res, "rejoined", "rejoinedText", null, saved.withdrawal)
-        : page(req, res, "busy", "busyText");
+        ? page(
+            env,
+            req,
+            res,
+            "rejoined",
+            "rejoinedText",
+            null,
+            saved.withdrawal,
+          )
+        : page(env, req, res, "busy", "busyText");
     });
+  },
+
+  // Shopify's side of "an unsubscribe in either system wins". The topics must
+  // be subscribed in the app configuration (shopify.app.example.toml).
+  webhooks: {
+    "customers_email_marketing_consent/update": emailConsentChanged,
+    "customers_marketing_consent/update": smsConsentChanged,
   },
 
   erase: {
@@ -655,6 +617,9 @@ export default {
       const email = payload?.customer?.email;
       if (typeof email === "string" && email.trim())
         people.add(recipientDigest(ctx.env.DATA_KEY, shop, email));
+      const phone = payload?.customer?.phone;
+      if (typeof phone === "string" && phone.trim())
+        people.add(smsRecipient(ctx.env, shop, phone));
       const id = payload?.customer?.id;
       if (id != null && /^\d+$/.test(String(id)))
         for (const row of d.all(
@@ -690,15 +655,6 @@ export default {
         console.error("Signup confirmation deferred");
       }
     }
-    // With the option off nothing new is written, but a write already sent
-    // is still settled by reading.
-    const rows = d.all(
-      `SELECT recipient,state,payload,attempts FROM signup_customers WHERE shop=?
-       AND (state='sending' OR (state='queued' AND ?)) ORDER BY updated LIMIT 5`,
-      shop,
-      signupSettings(d, shop).save_customers ? 1 : 0,
-    );
-    if (rows.length) ctx.v.audit(shop, "signup_customer_sync");
-    for (const row of rows) await syncCustomer(ctx, row);
+    await syncCustomers(ctx, Boolean(signupSettings(d, shop).save_customers));
   },
 };

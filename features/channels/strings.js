@@ -2,6 +2,8 @@
 // French and Spanish. The admin panel receives the whole table through
 // `load` and picks a language in the browser. `{names}`, `{count}`, `{title}`,
 // `{date}` and `{url}` are filled by fill().
+import { more } from "./strings-wholesale.js";
+
 export const languages = ["en", "fr", "es"];
 
 export const strings = {
@@ -84,6 +86,18 @@ export const strings = {
       attribute: "Preorder",
       ships: "Ships on or after {date}",
       note: "Wholesale preorder created with PreStockIt. Expected to ship on or after {date}.",
+    },
+    launchHold: {
+      panel:
+        "The scheduled start of {title} on {time} was held and nothing was published. Check its channels below, confirm the warnings, then schedule the start again.",
+      subject: "Scheduled preorder start held: {title}",
+      intro:
+        "The scheduled preorder start of {title} on {time} did not run. Nothing was published and no customer can preorder it yet.",
+      attention:
+        "Right before the start, PreStockIt checked the product's sales channels, wholesale catalogs and bundles again and found a warning you have not confirmed. Something changed in Shopify since you last checked this product.",
+      unavailable:
+        "Right before the start, PreStockIt could not complete the check of the product's sales channels, wholesale catalogs and bundles in Shopify, so it did not publish the preorder.",
+      next: "What to do: open PreStockIt in your Shopify admin, go to “Channels, wholesale and bundles”, press “Check channels” for {title}, read and confirm the warnings, then schedule the start again under “Timed launches”.",
     },
     mail: {
       subject: "Your preorder link for {title}",
@@ -173,6 +187,18 @@ export const strings = {
       ships: "Expédition à partir du {date}",
       note: "Précommande en gros créée avec PreStockIt. Expédition prévue à partir du {date}.",
     },
+    launchHold: {
+      panel:
+        "Le lancement programmé de {title} le {time} a été suspendu et rien n'a été publié. Vérifiez ses canaux ci-dessous, confirmez les avertissements, puis programmez à nouveau le lancement.",
+      subject: "Lancement de précommande programmé suspendu : {title}",
+      intro:
+        "Le lancement programmé de la précommande de {title} le {time} n'a pas eu lieu. Rien n'a été publié et aucun client ne peut encore le précommander.",
+      attention:
+        "Juste avant le lancement, PreStockIt a de nouveau vérifié les canaux de vente, les catalogues de gros et les lots du produit et a trouvé un avertissement que vous n'avez pas confirmé. Quelque chose a changé dans Shopify depuis votre dernière vérification de ce produit.",
+      unavailable:
+        "Juste avant le lancement, PreStockIt n'a pas pu terminer la vérification des canaux de vente, des catalogues de gros et des lots du produit dans Shopify, et n'a donc pas publié la précommande.",
+      next: "Que faire : ouvrez PreStockIt dans votre interface administrateur Shopify, allez dans « Canaux, vente en gros et lots », cliquez sur « Vérifier les canaux » pour {title}, lisez et confirmez les avertissements, puis programmez à nouveau le lancement dans « Timed launches ».",
+    },
     mail: {
       subject: "Votre lien de précommande pour {title}",
       text: "Bonjour,\n\nVous nous avez demandé en magasin de vous envoyer le lien pour précommander {title}.\n\nExpédition prévue à partir du : {date}\n\nFinalisez votre précommande ici :\n{url}\n\nVous payez en ligne au moment de la commande ; la date d'expédition et les conditions d'annulation sont affichées avant le paiement.\n\nSi vous n'avez pas demandé cet e-mail, vous pouvez l'ignorer. Nous ne vous avons ajouté à aucune liste de diffusion.",
@@ -260,12 +286,27 @@ export const strings = {
       ships: "Envío a partir del {date}",
       note: "Preventa mayorista creada con PreStockIt. Envío previsto a partir del {date}.",
     },
+    launchHold: {
+      panel:
+        "El inicio programado de {title} el {time} se ha retenido y no se ha publicado nada. Revisa sus canales abajo, confirma las advertencias y vuelve a programar el inicio.",
+      subject: "Inicio de preventa programado retenido: {title}",
+      intro:
+        "El inicio programado de la preventa de {title} el {time} no se ha ejecutado. No se ha publicado nada y ningún cliente puede reservarlo todavía.",
+      attention:
+        "Justo antes del inicio, PreStockIt volvió a revisar los canales de venta, los catálogos mayoristas y los packs del producto y encontró una advertencia que no has confirmado. Algo ha cambiado en Shopify desde la última vez que revisaste este producto.",
+      unavailable:
+        "Justo antes del inicio, PreStockIt no pudo completar la revisión de los canales de venta, los catálogos mayoristas y los packs del producto en Shopify, por lo que no publicó la preventa.",
+      next: "Qué hacer: abre PreStockIt en tu panel de control de Shopify, ve a «Canales, venta mayorista y packs», pulsa «Revisar canales» para {title}, lee y confirma las advertencias y vuelve a programar el inicio en «Timed launches».",
+    },
     mail: {
       subject: "Tu enlace de preventa para {title}",
       text: "Hola:\n\nNos pediste en la tienda que te enviáramos el enlace para reservar {title}.\n\nEnvío previsto a partir del: {date}\n\nCompleta tu preventa aquí:\n{url}\n\nPagas online al finalizar la compra, y la fecha de envío y las condiciones de cancelación se muestran antes de pagar.\n\nSi no pediste este correo, puedes ignorarlo. No te hemos añadido a ninguna lista de correo.",
     },
   },
 };
+
+// Tracked wholesale preorders and the POS hand-off link.
+for (const code of languages) Object.assign(strings[code], more[code]);
 
 export function fill(template, values = {}) {
   return template.replace(/\{(\w+)\}/g, (_, key) =>

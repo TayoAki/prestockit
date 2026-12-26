@@ -28,5 +28,5 @@
 - Verify the customer-account block on an authenticated Shopify order status page, including ownership checks and placement. Capture the reviewer walkthrough. The signed email portal was exercised independently.
 - Complete the remaining [store checks](docs/verification.md), including partial fulfillment, prior edits, other currencies, delayed gateway settlement, deposits, billing, device coverage, quick-add price changes and additional theme placements. Verify merchant notifications in an authorized delivery environment.
 - Confirm explicit continuing authority and cutoffs for every historical agreement being carried forward. Rehearse [rollover](docs/verification/cancellation-rollover.md) and check access for older open orders before changing any binding terms.
-- Coordinate the parallel cancellation changes before merging. Keep the order-bound authorization checks and the restricted renewal worker together.
+- Keep the order-level cancellation check on. Before any agreement change, confirm all open orders retain coverage through renewal. No exception was enabled in staging.
 - Keep merchant access closed. App Store review and production rollout remain separate decisions.

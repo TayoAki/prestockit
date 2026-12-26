@@ -10,7 +10,9 @@ import {
   migrateRequests,
   queries,
   reconcileShop,
+  status,
 } from "./engine.js";
+import { markRefunds, migrateRefunds, reconcileRefunds } from "./refund.js";
 import { languages, notice } from "./page.js";
 import { routes } from "./routes.js";
 
@@ -53,7 +55,8 @@ async function notify(ctx) {
     v.audit(shop, "cancellation_notice");
     for (const row of rows) {
       let result = "skipped";
-      if (to.success)
+      // The merchant's own cancellation: only a refund that needs a check.
+      if (to.success && (row.source !== "merchant" || row.state === "review"))
         result = await ctx.mail.send(shop, {
           key: "notice-" + row.id,
           to: to.data,
@@ -75,25 +78,13 @@ async function notify(ctx) {
   }
 }
 
-const status = (row) =>
-  row.state === "pending"
-    ? "in_progress"
-    : row.state === "failed"
-      ? "not_completed"
-      : row.state === "review"
-        ? "needs_review"
-        : row.refund_state === "verified"
-          ? "refunded"
-          : row.refund_state === "pending"
-            ? "refund_pending"
-            : "cancelled";
-
 export default {
   name: "cancellation",
   flag: "FEATURE_CANCELLATION",
   migrate(db) {
     migrateLinks(db);
     migrateRequests(db);
+    migrateRefunds(db);
     db.exec(`CREATE TABLE IF NOT EXISTS cancellation_authority(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       order_id TEXT NOT NULL,proof TEXT NOT NULL,created INTEGER NOT NULL,
@@ -107,8 +98,10 @@ export default {
     "orders/cancelled": (ctx, payload) => mark(ctx.d, ctx.shop, payload?.id),
     "orders/edited": (ctx, payload) =>
       mark(ctx.d, ctx.shop, payload?.order_edit?.order_id),
-    "refunds/create": (ctx, payload) =>
-      mark(ctx.d, ctx.shop, payload?.order_id),
+    "refunds/create": (ctx, payload) => {
+      mark(ctx.d, ctx.shop, payload?.order_id);
+      markRefunds(ctx.d, ctx.shop, payload?.order_id);
+    },
   },
   erase: {
     // Both tables are keyed by order and hold nothing keyed by customer.
@@ -126,6 +119,11 @@ export default {
       );
       ctx.d.run(
         "DELETE FROM cancellation_links WHERE shop=? AND order_id=?",
+        ctx.shop,
+        orderId,
+      );
+      ctx.d.run(
+        "DELETE FROM cancellation_refunds WHERE shop=? AND order_id=?",
         ctx.shop,
         orderId,
       );
@@ -150,6 +148,16 @@ export default {
       shop,
       now - retention.any,
     ).changes;
+    const refunds = d.run(
+      `DELETE FROM cancellation_refunds WHERE shop=? AND rowid IN (
+         SELECT rowid FROM cancellation_refunds WHERE shop=? AND (
+           (state IN('done','failed','review') AND updated<=?) OR created<=?)
+         LIMIT 500)`,
+      shop,
+      shop,
+      now - retention.finished,
+      now - retention.any,
+    ).changes;
     const authorities = d.run(
       `DELETE FROM cancellation_authority WHERE shop=? AND rowid IN (
       SELECT rowid FROM cancellation_authority WHERE shop=? AND created<=? LIMIT 500)`,
@@ -157,12 +165,23 @@ export default {
       shop,
       now - retention.any,
     ).changes;
-    return requests === 500 || links === 500 || authorities === 500;
+    return (
+      requests === 500 ||
+      links === 500 ||
+      refunds === 500 ||
+      authorities === 500
+    );
   },
+  // Buyers cancel without the merchant (App Store requirement 5.4.8), so the
+  // routes and this pass also run for a shop that has not accepted the
+  // current merchant agreement.
+  ungated: true,
   async tick(ctx) {
-    const ok = await reconcileShop(ctx, ctx.g);
+    const requests = await reconcileShop(ctx, ctx.g);
+    const refunds = await reconcileRefunds(ctx, ctx.g);
     await notify(ctx);
-    if (!ok) throw Error("Cancellation reconciliation incomplete");
+    if (!requests || !refunds)
+      throw Error("Cancellation reconciliation incomplete");
   },
   panel: "panel.html",
   // The merchant's list. There is no approval step and no action here.

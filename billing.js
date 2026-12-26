@@ -137,7 +137,9 @@ export function planCharge(sub, plan, tierOf, at) {
 // With FEATURE_PLANS=1 also: price (USD per period, as Shopify reports it),
 // cycle { start, end }, trial { ends }, pending (tier scheduled for the next
 // cycle), overage { orders, alerts } (USD per unit), reported (usage that
-// Shopify has billed in this cycle, per meter), billingPeriod (as Shopify
+// Shopify has billed in this cycle, per meter), sms ({ unit, reported }: the
+// flat price per text message segment, when the subscription carries that
+// meter, and what Shopify has billed on it), billingPeriod (as Shopify
 // names it) and charge (see planCharge: the plan part of the next charge
 // after discounts and scheduled changes, or no amount when unproven).
 export async function entitlement(env, shop, g, fetcher = fetch) {
@@ -350,6 +352,35 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
         };
     }
   }
+  // Text message segments (features/sms) have their own meter. It is not an
+  // overage, so it does not depend on the tier offering one, but the same
+  // rule holds: one flat rate per unit, or nothing is billed through it.
+  let sms;
+  {
+    const tiers = meters.sms?.price?.tiers;
+    const only = Array.isArray(tiers) && tiers.length === 1 ? tiers[0] : null;
+    if (
+      only &&
+      only.upTo === null &&
+      decimal(only.amount) &&
+      Number(only.amount) === 0 &&
+      decimal(only.amountPerUnit) &&
+      Number(only.amountPerUnit) > 0
+    ) {
+      sms = { unit: Number(only.amountPerUnit) };
+      const usage = meters.sms.usage;
+      if (
+        usage &&
+        Number.isFinite(Number(usage.quantity)) &&
+        decimal(usage.cost?.amount) &&
+        usage.cost.currencyCode === "USD"
+      )
+        sms.reported = {
+          quantity: Number(usage.quantity),
+          cost: Number(usage.cost.amount),
+        };
+    }
+  }
   const charge = planCharge(
     sub,
     plan,
@@ -369,6 +400,7 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
     ...(pending ? { pending } : {}),
     ...(overage ? { overage } : {}),
     ...(reported ? { reported } : {}),
+    ...(sms ? { sms } : {}),
     ...(typeof sub.billingPeriod === "string"
       ? { billingPeriod: sub.billingPeriod }
       : {}),

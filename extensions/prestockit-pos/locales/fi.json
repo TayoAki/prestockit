@@ -1,0 +1,52 @@
+{
+  "name": "PreStockIt ennakkotilaukset",
+  "menu": "Ennakkotilauslinkki tai saatavuusilmoitus",
+  "back": "Valitse toinen tuote",
+  "loading": "Tarkistetaan tuotetta…",
+  "email": "Asiakkaan sähköposti",
+  "none": "Tällä variantilla ei ole käynnissä olevaa ennakkotilausta eikä se ole loppuunmyyty, joten rekisteröitävää ei ole.",
+  "noneMail": "Sähköpostia ei ole määritetty tälle kaupalle, joten linkkejä ja ilmoituksia ei voi lähettää kassalta.",
+  "tile": {
+    "heading": "Ennakkotilaukset ja ilmoitukset",
+    "subheading": "Lähetä linkki tai rekisteröi ilmoitus"
+  },
+  "search": {
+    "placeholder": "Tuotteen nimi tai SKU",
+    "action": "Hae",
+    "empty": "Tuotetta ei löytynyt.",
+    "more": "Lisää tuloksia"
+  },
+  "preorder": {
+    "ships": "Ennakkotilaus. Lähetetään {{date}} tai sen jälkeen.",
+    "why": "Shopify POS ei voi ottaa vastaan maksua ennakkotilauksesta. Lähetä asiakkaalle linkki, jotta hän voi tehdä ennakkotilauksen verkossa.",
+    "consent": "Asiakas pyysi saada tämän linkin sähköpostitse",
+    "send": "Lähetä ennakkotilauslinkki sähköpostilla",
+    "scan": "Tai avaa tämä linkki asiakkaan puhelimessa:",
+    "done": "Ennakkotilauslinkki lähetetty.",
+    "queued": "Linkki on jonossa ja lähetetään pian.",
+    "quantity": "Määrä",
+    "qr": "Näytä QR-koodi",
+    "qrHelp": "Asiakas skannaa tämän koodin ja viimeistelee ennakkotilauksen omalla puhelimellaan. Määrä on jo täytetty.",
+    "link": "Tai lue tämä linkki ääneen:"
+  },
+  "alert": {
+    "intro": "Loppuunmyyty. Rekisteröi asiakkaalle yksi sähköposti siitä, kun tuote on taas varastossa.",
+    "consent": "Asiakas pyysi yhden sähköpostin siitä, kun tuote on taas varastossa",
+    "send": "Rekisteröi saatavuusilmoitus",
+    "confirm": "Pyydä asiakasta vahvistamaan ilmoitus sähköpostitse.",
+    "done": "Saatavuusilmoitus rekisteröity."
+  },
+  "error": {
+    "config": "Tätä laajennusta ei ole vielä yhdistetty sovelluspalvelimeen. Kysy kaupan omistajalta.",
+    "offline": "Ei yhteyttä sovellukseen. Tarkista verkko ja yritä uudelleen.",
+    "session": "Tililläsi ei ole oikeutta käyttää tätä sovellusta.",
+    "testInbox": "Tämä testikauppa voi lähettää vain omaan testipostilaatikkoonsa.",
+    "mail": "Sähköpostia ei ole määritetty tälle kaupalle.",
+    "unavailable": "Tämä ei ole enää saatavilla tälle variantille.",
+    "limit": "Liian monta pyyntöä. Yritä uudelleen minuutin kuluttua.",
+    "email": "Anna kelvollinen sähköpostiosoite.",
+    "consent": "Vahvista, että asiakas pyysi tätä sähköpostia.",
+    "generic": "Jokin meni vikaan. Mitään ei lähetetty.",
+    "quantity": "Anna määrä väliltä 1–99."
+  }
+}

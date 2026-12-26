@@ -86,7 +86,14 @@ export async function sendUsageEvent(env, event, now = Date.now()) {
           event_handle: event.handle,
           timestamp: new Date(event.at).toISOString(),
           idempotency_key: event.id,
-          attributes: { value: 1 },
+          // The quantity applied to the meter: 1 for an order or an alert,
+          // the number of segments for a batch of text messages.
+          attributes: {
+            value:
+              Number.isSafeInteger(event.value) && event.value > 0
+                ? event.value
+                : 1,
+          },
         }),
       },
     );

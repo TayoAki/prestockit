@@ -1,0 +1,52 @@
+{
+  "name": "PreStockIt: předobjednávky",
+  "menu": "Odkaz na předobjednávku nebo upozornění na naskladnění",
+  "back": "Vybrat jiný produkt",
+  "loading": "Kontrola produktu…",
+  "email": "E-mail zákazníka",
+  "none": "Tato varianta nemá aktivní předobjednávku a není vyprodaná, takže není co registrovat.",
+  "noneMail": "Pro tento obchod není nastaven e-mail, takže odkazy a upozornění nelze z pokladny odesílat.",
+  "tile": {
+    "heading": "Předobjednávky a upozornění",
+    "subheading": "Poslat odkaz nebo zaregistrovat upozornění"
+  },
+  "search": {
+    "placeholder": "Název produktu nebo SKU",
+    "action": "Hledat",
+    "empty": "Žádný produkt nenalezen.",
+    "more": "Další výsledky"
+  },
+  "preorder": {
+    "ships": "Předobjednávka. Odesíláme {{date}} nebo později.",
+    "why": "Shopify POS nemůže přijmout platbu za předobjednávku. Pošlete zákazníkovi odkaz, aby mohl předobjednat online.",
+    "consent": "Zákazník požádal o zaslání tohoto odkazu e-mailem",
+    "send": "Poslat odkaz na předobjednávku e-mailem",
+    "scan": "Nebo otevřete tento odkaz na telefonu zákazníka:",
+    "done": "Odkaz na předobjednávku odeslán.",
+    "queued": "Odkaz je ve frontě a bude brzy odeslán.",
+    "quantity": "Množství",
+    "qr": "Zobrazit QR kód",
+    "qrHelp": "Zákazník naskenuje tento kód a dokončí předobjednávku na vlastním telefonu. Množství je již vyplněno.",
+    "link": "Nebo přečtěte tento odkaz:"
+  },
+  "alert": {
+    "intro": "Vyprodáno. Zaregistrujte zákazníka k odběru jednoho e-mailu, až bude zboží znovu skladem.",
+    "consent": "Zákazník požádal o jeden e-mail, až bude zboží znovu skladem",
+    "send": "Zaregistrovat upozornění na naskladnění",
+    "confirm": "Požádejte zákazníka, aby upozornění potvrdil e-mailem.",
+    "done": "Upozornění na naskladnění zaregistrováno."
+  },
+  "error": {
+    "config": "Toto rozšíření ještě není připojeno k serveru aplikace. Obraťte se na majitele obchodu.",
+    "offline": "Žádné připojení k aplikaci. Zkontrolujte síť a zkuste to znovu.",
+    "session": "Váš účet nemá oprávnění tuto aplikaci používat.",
+    "testInbox": "Tento testovací obchod může odesílat pouze do své testovací schránky.",
+    "mail": "Pro tento obchod není nastaven e-mail.",
+    "unavailable": "Pro tuto variantu to již není k dispozici.",
+    "limit": "Příliš mnoho požadavků. Zkuste to znovu za minutu.",
+    "email": "Zadejte platnou e-mailovou adresu.",
+    "consent": "Potvrďte, že zákazník o tento e-mail požádal.",
+    "generic": "Něco se pokazilo. Nic nebylo odesláno.",
+    "quantity": "Zadejte množství od 1 do 99."
+  }
+}

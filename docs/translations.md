@@ -71,6 +71,62 @@ fields" setting and the Restock text alerts block were added to
 and unreviewed. So were the shortened French and Spanish extension names
 (`extensions/prestockit-*/locales`).
 
+Four more surfaces were brought to the same 24 languages on 2026-12-26.
+Until then they were English, French and Spanish only. **All of it is
+machine translated and unreviewed in the 21 languages** (German to
+Romanian in the table above); English, French and Spanish are the copy
+that was already there, unchanged.
+
+| Surface                                        | New files (one per language, 21 each)               | Strings |
+| ---------------------------------------------- | --------------------------------------------------- | ------- |
+| Cancellation page (`/f/cancellation/m/…`)      | `features/cancellation/locales/<code>.json`         | 34      |
+| Signup confirm and rejoin pages, their mail    | `features/signup/locales/<code>.json`               | 22      |
+| Order status block (customer accounts)         | `extensions/prestockit-account/locales/<code>.json` | 40      |
+| POS extension (read by shop staff at the till) | `extensions/prestockit-pos/locales/<code>.json`     | 34      |
+
+What a reviewer and an owner need to know about them:
+
+- The two server surfaces are offered only with `FEATURE_I18N=1`. With the
+  flag off the cancellation page and the signup pages answer in English,
+  French or Spanish exactly as before, and a German buyer gets English.
+  The two extensions ship their files either way, because Shopify picks
+  the language of an extension, not the app.
+- The cancel link has one name per language. The order status block's
+  `heading` and `portal` are the `mail.manage` string of
+  `features/i18n/strings/<code>.json`, character for character, and the
+  cancellation page reuses `portal.cancel`, `portal.confirm_button`,
+  `portal.keep`, `portal.title` and `portal.done_title` from the same file.
+  A review that changes one must change the other; the test fails if they
+  drift.
+- The cancellation strings are disclosures about money: what is cancelled,
+  how much is refunded, that the refund goes to the original payment
+  method, that it cannot be undone. Review `confirmText`, `doneRefunded`,
+  `donePending`, `doneNothing`, `doneReview`, `partOrder` and the block's
+  `confirm.*` and `cancelled.*` first.
+- `{amount}` is a formatted sum of money ("40,00 €"). Several languages
+  wrap it in a noun ("suma de {amount}", "kwota {amount}", "{amount}
+  tutarını") so that no case ending or plural verb has to agree with it.
+  German, Italian and Portuguese instead use a plural verb after the
+  amount ("{amount} werden … erstattet"), which should be checked.
+- The signup mail greeting is still a fragment: the mail prints `hello`,
+  then the buyer's first name if there is one, then a comma. That order is
+  wrong for Japanese and Korean and should become a sentence template.
+- The merchant notice of the cancellation feature (`mail*` in
+  `features/cancellation/page.js`) stays in English, French and Spanish.
+  It is read by the merchant, not the buyer.
+- The email marketing consent wording of the signup form (`consent`) stays
+  in English, French and Spanish, like the text-message consent wording
+  (`features/sms`). It is the text the server records as consented to, and
+  a merchant can replace it per language in those three only. A German
+  buyer sees German field labels and the English consent sentence.
+- Extension names are 5 to 30 characters in every language (Shopify's
+  limit). Several are close to 30: Norwegian, Brazilian Portuguese,
+  Romanian and Vietnamese. A reviewer who lengthens a `name` breaks the
+  deploy; the test catches it.
+- POS strings are staff-facing. The word for the till ("Kasse", "cassa",
+  "caixa", "レジ", "收银台") and for a product variant should match what
+  Shopify POS itself says in that language.
+
 The per-language review steps, with the highest-risk strings first, are in
 `docs/verification/i18n.md`.
 
@@ -106,12 +162,16 @@ complete, so a reviewer cannot drop a key by accident.
 
 ## Where the text lives
 
-| Text                                                   | Files                                                               | Test                          |
-| ------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------------- |
-| Storefront blocks (offer, signup, cart review, badges) | `extensions/preorder/locales/<code>.json`, source `en.default.json` | `features/i18n/i18n.test.mjs` |
-| Emails, withdrawal page, preorder portal (server-side) | `features/i18n/strings/<code>.json`, source `en.json`               | `features/i18n/i18n.test.mjs` |
+| Text                                                      | Files                                                                                                       | Test                              |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Storefront blocks (offer, signup, cart review, badges)    | `extensions/preorder/locales/<code>.json`, source `en.default.json`                                         | `features/i18n/i18n.test.mjs`     |
+| Emails, withdrawal page, preorder portal (server-side)    | `features/i18n/strings/<code>.json`, source `en.json`                                                       | `features/i18n/i18n.test.mjs`     |
+| Cancellation page                                         | `features/cancellation/locales/<code>.json`; English, French and Spanish in `features/cancellation/page.js` | `features/i18n/surfaces.test.mjs` |
+| Signup pages, confirmation mail, rejoin line, form labels | `features/signup/locales/<code>.json`; English, French and Spanish in `features/signup/core.js`             | `features/i18n/surfaces.test.mjs` |
+| Order status block                                        | `extensions/prestockit-account/locales/<code>.json`, source `en.default.json`                               | `features/i18n/surfaces.test.mjs` |
+| POS extension                                             | `extensions/prestockit-pos/locales/<code>.json`, source `en.default.json`                                   | `features/i18n/surfaces.test.mjs` |
 
-Both sets must stay key-for-key identical to English. Server strings may
+The first two sets must stay key-for-key identical to English. Server strings may
 contain variables such as `{amount}`; every language must use the same ones,
 the same number of times. `{name}` (lower-case letters and `_`) is the only
 placeholder syntax: there is no `%s`, no `{{ }}`, no ICU plural form, and no
@@ -119,6 +179,14 @@ HTML in any string. The storefront files contain no placeholders at all.
 `features/i18n/strings.test.mjs` checks every language for all of this, and
 reads the storefront files (which belong to the storefront team) without
 changing them.
+
+The four newer surfaces follow the same rule, checked by
+`features/i18n/surfaces.test.mjs`: every language has exactly the English
+keys, and every string carries exactly the markers of the English one.
+The server files use `{name}`; the two extensions use Shopify's
+`{{name}}`. No file contains markup. The signup strings also contain no
+`&`, `"` or `'`, because the signup pages print them unescaped (use the
+typographic apostrophe `’`).
 
 ### Sentences with a value
 
@@ -202,10 +270,58 @@ width and no `nowrap`, and wraps long words, which the tests also assert.
 - the 21 new storefront locale files still ship with the theme extension,
   because Shopify picks the storefront language, not the app;
 - the withdrawal page answers in English, Spanish or French only;
+- the cancellation page and the signup confirm and rejoin pages answer in
+  English, Spanish or French only, and the signup confirmation mail, the
+  rejoin line and the form labels use those three;
 - the email design editor accepts those three languages only, and a buyer's
   language is remembered only if it is one of them;
 - the Translate & Adapt action and panel are absent, and stored merchant
-  translations are not used.
+  translations are not used;
+- no buyer language is read from an order, a customer or the shop, the
+  built-in emails are English, and the feature mailers answer in English,
+  French or Spanish only.
+
+## The language of a buyer notification
+
+With `FEATURE_I18N=1` every notification the app sends to a buyer is
+written in one language, chosen in this order
+(`features/i18n/buyer.js`):
+
+1. the language recorded with the signup or the consent (`mail_languages`
+   for a restock alert and its reminders, the waitlist row, the held signup
+   request, the text-message signup);
+2. the order's `customerLocale`;
+3. the customer's `locale`, read only when the first two gave nothing;
+4. the shop's primary language (`shopLocales`, read hourly);
+5. English.
+
+A language the app has no wording for (Greek, for example) is skipped and
+the next source decides. A regional tag falls back by language family
+first: `de-AT` is German, `pt` and `pt-AO` are Brazilian Portuguese,
+`pt-PT` is European Portuguese, `zh-HK` and `zh-Hant` are Traditional
+Chinese, `no` and `nn` are Bokmål (`resolveLocale` in `t.js`).
+
+| Notification                                    | Sources used    | Wording                                                                                                                               |
+| ----------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Restock alert                                   | 1, 4, 5         | The merchant's design in that language, else its Translate & Adapt translation, else the default design. Without a design: `strings/` |
+| Reminder, any-variant, launch, waitlist confirm | 1, 4, 5         | `notify/` (`triggers.*`)                                                                                                              |
+| Signup confirmation and the rejoin line         | 1, then English | `notify/` (`signup.*`)                                                                                                                |
+| Delay notice                                    | 2, 3, 4, 5      | As for the restock alert                                                                                                              |
+| Order confirmation                              | 2, 3, 4, 5      | `notify/` (`order.*`). A merchant HTML template applies only in English, French and Spanish                                           |
+| Balance reminder                                | 2, 3, 4, 5      | `notify/` (`deposit.*`)                                                                                                               |
+| Text messages (restock, order confirmation)     | as above        | English, French and Spanish only: other languages go on to the next source                                                            |
+| Cancellation confirmation                       | Shopify         | Sent by Shopify (`notifyCustomer`) from the shop's own notification templates, in the customer's language                             |
+
+What is stored: a language code, nothing else. `mail_languages` (per
+alert, deleted with the alert), `i18n_shop_language` (per shop), and
+`i18n_notice_language`: the code chosen for one delay notice or balance
+reminder under a keyed hash of that notification's own record key, so that
+a retry sends the identical message. It holds no order, address or name,
+is deleted after 30 days and with the shop.
+
+The tables in `features/i18n/notify/` are machine translated and unreviewed
+in all 21 languages. English, French and Spanish stay in each feature's own
+file.
 
 The database accepts all 24 language codes for `mail_designs` either way.
 An existing database is widened once at startup by `widenDesignLocales` in
@@ -297,15 +413,22 @@ about 8.6 kB. The tests enforce all four limits.
 
 ### Limits
 
-- Delay emails do not yet know the buyer's language (`delays.js` does not
-  pass one to `applyMailDesign`), so they use the fallback design. Their
-  wording is therefore not published to Translate & Adapt and the panel
-  says that delay emails are not translated yet. To enable it: have
-  `delays.js` pass the buyer's language, accept it in `applyMailDesign`,
-  and add `"delay"` to `kinds` in `adapt.js`.
+- Delay emails use the language of the order (`features/i18n/buyer.js`),
+  and their wording is published to Translate & Adapt with the restock
+  wording. A design that exists neither in the buyer's language nor as a
+  translation is sent in the shop's default design language, as for restock
+  mail.
 - The built-in email text used when email designs are off
-  (`MAIL_TEMPLATES` not `1`) is English only. It lives in `alerts.js` and
-  `delays.js`.
+  (`MAIL_TEMPLATES` not `1`) or no design is published is written in the
+  buyer's language with `FEATURE_I18N=1` (`builtIn` in `mail.js`), plain
+  text only. With the flag off it is English only. English buyers always
+  get the original English text from `alerts.js` and `delays.js`.
+- The feature mailers (reminders, waitlist and launch mails, signup
+  confirmation, order confirmation, balance reminders) keep their own
+  English, French and Spanish tables. The other 21 languages are in
+  `features/i18n/notify/` and apply only with `FEATURE_I18N=1`. Text
+  messages, the POS preorder link mail and merchant mail (digests,
+  cancellation notice) are not widened.
 - The design editor's language picker (`mail-admin.html`) offers all 24
   languages when `FEATURE_I18N=1` (it reads `features.i18n.locales`), and
   three with the flag off.
@@ -318,6 +441,23 @@ about 8.6 kB. The tests enforce all four limits.
   Spanish and French (`locales/*.schema.json`). The other languages are expected to use the default file (not stated in the pages read; verification step 4).
 - The withdrawal page takes its language list from the application that
   serves the request (`withdrawalPage` receives `env`).
+- Still English, French and Spanish only, for a buyer in any language:
+  the preorder confirmation mail (`features/order-mail/copy.js`) and the
+  mandatory lines of the HTML templates built on it
+  (`features/html-templates/render.js`), the balance mails
+  (`features/deposits/strings.js`), the mail a till sends
+  (`features/channels/strings.js`), the follow-up alert mails
+  (`features/alert-triggers/text.js`), the inline sentences of the
+  `cart-terms`, `waitlist`, `sms-signup` and `wholesale-notice` blocks,
+  and the two consent wordings (by design, see above). Parity row 106
+  stays Partial for these.
+- An extension has no language-family fallback of its own. Shopify looks
+  for the buyer's locale, then its language without the region, then the
+  shop's locale, then the default file. The app ships `zh-CN` and `zh-TW`
+  but no plain `zh`, and `pt-BR` and `pt-PT` but no plain `pt`, so a buyer
+  whose locale is `zh-HK` or `pt-AO` is expected to get the shop's
+  language or English in the two extensions (the server pages map those
+  to `zh-TW` and `pt-BR`). Verification step A.7.
 
 ## Owner checklist
 
@@ -335,7 +475,9 @@ about 8.6 kB. The tests enforce all four limits.
   owner (a metafield definition with storefront access, or an app-owned
   metaobject with translatable fields). Row 99 stays unproven until this
   check passes.
-- Set `FEATURE_I18N=1` after that check.
+- Work through part E of `docs/verification/i18n.md` (the language reads
+  from an order, a customer and the shop) on the test store.
+- Set `FEATURE_I18N=1` after those checks.
 - Commission native review, top markets first, and update the table above.
 - Work through `docs/verification/i18n.md`: the store checks, the shared
   edits this feature could not make itself, and the per-language review.

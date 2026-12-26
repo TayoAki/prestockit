@@ -69,6 +69,21 @@ if (!customElements.get("prestockit-sms")) {
           config.consent === this.dataset.consent &&
           id === this._psivariant()
         );
+        // The separate marketing box (features/klaviyo) stays hidden unless
+        // the store collects that consent with the wording this page shows.
+        const label = this.querySelector("[data-marketing-label]");
+        if (label && !this.hidden && !this._psiasked) {
+          this._psiasked = 1;
+          fetch(proxy + "/f/klaviyo/sms/config")
+            .then((response) => response.json())
+            .then((answer) => {
+              label.hidden = !(
+                answer.enabled === true &&
+                answer.consent === this.dataset.marketing
+              );
+            })
+            .catch(() => {});
+        }
       }
       _psisay(key) {
         this.querySelector("[role=status]").textContent = key
@@ -125,6 +140,26 @@ if (!customElements.get("prestockit-sms")) {
         }
         button.disabled = false;
         if (status === 202) {
+          // Marketing consent is its own record, sent only when its own
+          // box is showing and ticked.
+          const more = form.querySelector("[data-marketing-box]");
+          if (more?.checked && !more.parentNode.hidden)
+            fetch(
+              (this.dataset.proxy || "/apps/stock-options") +
+                "/f/klaviyo/sms/consent",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id,
+                  phone: number,
+                  consent: this.dataset.marketing,
+                  wording: this.dataset.marketingLang,
+                  locale: this.dataset.locale || undefined,
+                }),
+              },
+            ).catch(() => {});
+          if (more) more.checked = false;
           phone.value = "";
           box.checked = false;
           this._psisay("ok");

@@ -62,7 +62,7 @@
   <p>Waitlist signup: in “any option” mode this appears on a product with several options when at least one is sold out, including when all of them are. In “coming soon” mode enter the product ID that you added under Alert triggers in the app.</p>
 {% endif %}
 {% if ps_show %}
-  <form class="prestockit-waitlist" novalidate data-proxy="{{ block.settings.proxy | escape }}" data-kind="{{ ps_mode | escape }}" data-product="{{ ps_product | escape }}" data-locale="{{ request.locale.iso_code | escape }}" data-country="{{ localization.country.iso_code | escape }}" data-error="{{ ps_error | escape }}" data-invalid="{{ ps_invalid | escape }}" data-done="{{ ps_done | escape }}" data-left="{{ ps_left | escape }}" {{ block.shopify_attributes }}>
+  <form class="prestockit-waitlist" novalidate data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}" data-kind="{{ ps_mode | escape }}" data-product="{{ ps_product | escape }}" data-locale="{{ request.locale.iso_code | escape }}" data-country="{{ localization.country.iso_code | escape }}" data-error="{{ ps_error | escape }}" data-invalid="{{ ps_invalid | escape }}" data-done="{{ ps_done | escape }}" data-left="{{ ps_left | escape }}" {{ block.shopify_attributes }}>
     <p id="psw-title-{{ block.id }}"><strong>{% if ps_mode == 'launch' %}{{ ps_launch | escape }}{% else %}{{ ps_any | escape }}{% endif %}</strong></p>
     <label for="psw-email-{{ block.id }}">{{ ps_email | escape }}</label>
     <input id="psw-email-{{ block.id }}" type="email" name="email" autocomplete="email" maxlength="254" required aria-describedby="psw-note-{{ block.id }} psw-status-{{ block.id }}">
@@ -164,6 +164,13 @@
       "id": "product_id",
       "label": "t:waitlist.product_id.label",
       "info": "t:waitlist.product_id.info"
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
     },
     {
       "type": "text",

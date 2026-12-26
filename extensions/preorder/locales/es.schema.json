@@ -83,5 +83,11 @@
     "translate": {
       "label": "Traducir el texto del comprador al francés y al español"
     }
+  },
+  "markets": {
+    "rules": {
+      "label": "Aplicar reglas de mercado",
+      "info": "Envía el país del comprador a PreStockIt para que la aplicación aplique tus ajustes de Mercados. Actívalo solo después de activar Mercados en la aplicación, y en cada bloque de PreStockIt que uses, para que todos muestren las mismas fechas y reglas de mercado."
+    }
   }
 }

@@ -8,7 +8,7 @@
       data-cards="{{ block.settings.cards | strip | escape }}"
       data-intercept="{{ block.settings.intercept | escape }}"
       data-root="{{ routes.root_url | escape }}"
-      data-proxy="{{ block.settings.proxy | escape }}"
+      data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
       data-after="{{ block.settings.after | escape }}"
       {% if block.settings.offer != 'both' %}data-offer="{{ block.settings.offer | escape }}"{% endif %}
       {{ block.shopify_attributes }}
@@ -89,6 +89,13 @@
       "label": "t:quick.cards.cards.label",
       "info": "t:quick.cards.cards.info",
       "default": "li.grid__item, product-card, .product-card, .card-wrapper, .product-item, .grid-product"
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
     },
     {
       "type": "text",

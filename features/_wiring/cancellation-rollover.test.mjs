@@ -12,7 +12,13 @@ const ordinary = { n: 2, title: "Standard", quantity: 1, price: "60.00" };
 
 function scenario(
   t,
-  { legacy = false, approved = true, qa = false, ...options } = {},
+  {
+    legacy = false,
+    approved = true,
+    qa = false,
+    strict = true,
+    ...options
+  } = {},
 ) {
   const now = Date.now(),
     accepted = now - 300000,
@@ -36,6 +42,8 @@ function scenario(
     APP_HANDLE: "fixture",
     PARTNER_ID: "1",
     APP_ID: "2",
+    // Exercise the deployment default as well as the explicit alternate mode.
+    ...(strict ? {} : { CANCELLATION_REQUIRE_GRANT: "0" }),
     CONTINUING_CANCELLATION_REVISIONS: JSON.stringify(
       approved ? { [revision]: new Date(cutoff).toISOString() } : {},
     ),
@@ -141,3 +149,31 @@ test("the current receipt cannot authorize a purchase before acceptance", async 
   await request(f.app).post(f.link(5)).expect(303);
   assert.equal(f.fake.count("CancellationCancel"), 1);
 });
+
+// Only the explicit alternate mode allows an order without an applicable grant.
+for (const options of [{ legacy: true }, { approved: false }])
+  test(
+    "explicit alternate policy allows buyer cancellation without a grant: " + JSON.stringify(options),
+    async (t) => {
+      const f = scenario(t, { ...options, strict: false, slowJob: true });
+      assert.equal(f.gate.accepted(shop), false);
+      assert.equal(f.gate.cancellationAuthority.canServe(shop), false);
+      // The emailed link: whole order, placed before any cutoff.
+      await request(f.app).get(f.link(1)).expect(200);
+      await request(f.app).post(f.link(1)).expect(303);
+      assert.equal(f.fake.count("CancellationCancel"), 1);
+      assert.equal(f.row(1).state, "pending");
+      // The worker pass still completes and verifies it for this shop.
+      f.fake.finishJobs();
+      await f.work();
+      assert.equal(f.row(1).state, "done");
+      assert.equal(f.row(1).refund_state, "verified");
+      // The order status block: a mixed order, and an order placed after
+      // the cutoff the strict rule would apply.
+      await f.account("status", 2).expect(200);
+      await f.account("cancel", 2).expect(200);
+      assert.equal(f.fake.count("CancellationRefund"), 1);
+      await request(f.app).post(f.link(5)).expect(303);
+      assert.equal(f.fake.count("CancellationCancel"), 2);
+    },
+  );

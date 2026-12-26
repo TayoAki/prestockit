@@ -1,0 +1,52 @@
+{
+  "name": "PreStockIt pre-orders",
+  "menu": "Pre-orderlink of voorraadmelding",
+  "back": "Ander product kiezen",
+  "loading": "Product wordt gecontroleerd…",
+  "email": "E-mailadres van de klant",
+  "none": "Deze variant heeft geen actieve pre-order en is niet uitverkocht, dus er valt niets te registreren.",
+  "noneMail": "E-mail is niet ingesteld voor deze winkel, dus links en meldingen kunnen niet vanaf de kassa worden verstuurd.",
+  "tile": {
+    "heading": "Pre-orders en meldingen",
+    "subheading": "Stuur een link of registreer een melding"
+  },
+  "search": {
+    "placeholder": "Productnaam of SKU",
+    "action": "Zoeken",
+    "empty": "Geen product gevonden.",
+    "more": "Meer resultaten"
+  },
+  "preorder": {
+    "ships": "Pre-order. Wordt verzonden op of na {{date}}.",
+    "why": "Shopify POS kan geen betaling voor een pre-order aannemen. Stuur de klant de link zodat die online kan pre-orderen.",
+    "consent": "De klant heeft gevraagd deze link per e-mail te ontvangen",
+    "send": "Pre-orderlink e-mailen",
+    "scan": "Of open deze link op de telefoon van de klant:",
+    "done": "Pre-orderlink verstuurd.",
+    "queued": "De link staat in de wachtrij en wordt zo verstuurd.",
+    "quantity": "Aantal",
+    "qr": "QR-code tonen",
+    "qrHelp": "De klant scant deze code om de pre-order op de eigen telefoon af te ronden. Het aantal is al ingevuld.",
+    "link": "Of lees deze link voor:"
+  },
+  "alert": {
+    "intro": "Uitverkocht. Registreer de klant voor één e-mail wanneer het artikel weer op voorraad is.",
+    "consent": "De klant heeft gevraagd om één e-mail wanneer dit weer op voorraad is",
+    "send": "Voorraadmelding registreren",
+    "confirm": "Vraag de klant om de voorraadmelding per e-mail te bevestigen.",
+    "done": "Voorraadmelding geregistreerd."
+  },
+  "error": {
+    "config": "Deze extensie is nog niet verbonden met de appserver. Vraag het de winkeleigenaar.",
+    "offline": "Geen verbinding met de app. Controleer het netwerk en probeer het opnieuw.",
+    "session": "Je account heeft geen toestemming om deze app te gebruiken.",
+    "testInbox": "Deze testwinkel kan alleen naar de eigen testinbox versturen.",
+    "mail": "E-mail is niet ingesteld voor deze winkel.",
+    "unavailable": "Dit is niet meer beschikbaar voor deze variant.",
+    "limit": "Te veel verzoeken. Probeer het over een minuut opnieuw.",
+    "email": "Voer een geldig e-mailadres in.",
+    "consent": "Bevestig dat de klant om deze e-mail heeft gevraagd.",
+    "generic": "Er is iets misgegaan. Er is niets verstuurd.",
+    "quantity": "Voer een aantal van 1 tot 99 in."
+  }
+}

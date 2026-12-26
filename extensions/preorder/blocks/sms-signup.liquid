@@ -1,20 +1,3 @@
-{% comment %}
-  Restock alerts by text message (features/sms, FEATURE_SMS). A separate
-  block so that the Preorder block and its script stay unchanged. Script
-  source: extensions/storefront-source/sms.js, built to assets/sms.js.
-
-  The script is optional and has its own size budget. The block's schema
-  does not load it: the short loader below asks the app whether this store
-  has text messages switched on, and requests sms.js only then, and only on
-  a product with a sold-out variant. With the feature or the store's setting
-  off the form stays hidden and the script is never fetched.
-
-  The consent wording must stay identical to consentText in
-  features/sms/messages.js, and data-consent to its consentVersion:
-  features/sms/sms.test.mjs checks both. That wording exists in English,
-  French and Spanish; every other storefront language gets the English
-  text, which is also what the server records for it.
-{% endcomment %}
 {% if product and template.name == 'product' %}
   {% assign sms_lang = request.locale.iso_code | downcase | split: '-' | first %}
   {% unless block.settings.translate %}{% assign sms_lang = 'en' %}{% endunless %}
@@ -54,20 +37,21 @@
       {% assign sms_error = 'We could not save your request. Try again later.' %}
   {% endcase %}
   <prestockit-sms hidden
-    data-proxy="{{ block.settings.proxy | escape }}"
+    data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
     data-section="{{ section.id | escape }}"
     data-selected="{{ product.selected_or_first_available_variant.id }}"
     data-out="{{ sms_out | escape }}"
     data-src="{{ 'sms.js' | asset_url | escape }}"
     data-locale="{{ request.locale.iso_code | escape }}"
     data-consent="sms-restock-v1"
+    data-marketing="klaviyo-sms-marketing-v1"
+    data-marketing-lang="{% if sms_lang == 'fr' or sms_lang == 'es' %}{{ sms_lang }}{% else %}en{% endif %}"
     data-msg-ok="{{ sms_ok | escape }}"
     data-msg-phone="{{ sms_phone | escape }}"
     data-msg-country="{{ sms_country | escape }}"
     data-msg-tick="{{ sms_tick | escape }}"
     data-msg-error="{{ sms_error | escape }}"
     {{ block.shopify_attributes }}>
-    {% comment %}Begin PreStockIt SMS phone field{% endcomment %}
     <form novalidate>
       <label for="prestockit-sms-phone-{{ block.id | escape }}">{{ sms_label | escape }}</label>
       <input id="prestockit-sms-phone-{{ block.id | escape }}" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" required aria-describedby="prestockit-sms-hint-{{ block.id | escape }} prestockit-sms-consent-{{ block.id | escape }}">
@@ -83,10 +67,21 @@
           {% if shop.privacy_policy.url != blank %}<a href="{{ shop.privacy_policy.url | escape }}">{{ shop.privacy_policy.title | escape }}</a>{% endif %}
         </span>
       </label>
+      <label data-marketing-label hidden>
+        <input type="checkbox" data-marketing-box autocomplete="off">
+        <span>
+          {% case sms_lang %}
+            {% when 'fr' %}J’accepte aussi de recevoir des SMS marketing automatiques et récurrents de {{ shop.name | escape }} à ce numéro, y compris des annonces de retour en stock et des offres. Ce consentement n’est pas une condition d’achat. La fréquence des messages varie. Des frais de messagerie et de données peuvent s’appliquer. Répondez STOP pour vous désabonner, HELP pour obtenir de l’aide.
+            {% when 'es' %}También acepto recibir mensajes de texto de marketing automáticos y recurrentes de {{ shop.name | escape }} en este número, incluidos avisos de reposición y ofertas. El consentimiento no es una condición de compra. La frecuencia de los mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja o HELP para obtener ayuda.
+            {% else %}I also agree to receive recurring automated marketing text messages from {{ shop.name | escape }} at this number, including back-in-stock news and offers. Consent is not a condition of purchase. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe, HELP for help.
+          {% endcase %}
+          {% if shop.terms_of_service.url != blank %}<a href="{{ shop.terms_of_service.url | escape }}">{{ shop.terms_of_service.title | escape }}</a>{% endif %}
+          {% if shop.privacy_policy.url != blank %}<a href="{{ shop.privacy_policy.url | escape }}">{{ shop.privacy_policy.title | escape }}</a>{% endif %}
+        </span>
+      </label>
       <button type="submit" class="button">{{ sms_button | escape }}</button>
       <p role="status" aria-live="polite"></p>
     </form>
-    {% comment %}End PreStockIt SMS phone field{% endcomment %}
   </prestockit-sms>
   <script>
     (() => {
@@ -129,6 +124,13 @@
   "enabled_on": { "templates": ["product"] },
   "stylesheet": "sms.css",
   "settings": [
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
+    },
     {
       "type": "text",
       "id": "proxy",

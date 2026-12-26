@@ -1,5 +1,9 @@
 # Verification history
 
+## Combined build
+
+Run the full suite as below using the approved private fixture. Verify the fixture digest before linking it into the ignored rehearsal path. Compare the runtime manifest, app scopes, webhook bindings and extension identities against [the combined release record](docs/verification/combined-staging.md). Never replay a one-time store test from an earlier release.
+
 ## Version 32 · December 26, 2026
 
 The final Node 24.22.3 run with locked dependencies, Liquid rendering and the private external rehearsal fixture passed 2,205 tests with no failures, cancellations or skips. Run `PS_THEME_RENDER=1 node --test`, then `node extensions/storefront-source/build.mjs --check` and `git diff --check`. The quick asset is 9,908 bytes raw and 3,926 compressed. The stock asset is 9,941 raw.

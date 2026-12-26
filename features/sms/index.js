@@ -9,6 +9,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { confirmAvailability } from "../../alerts.js";
 import { waitlistEnabled } from "../../mail.js";
+import { klaviyoRestockText } from "../klaviyo/sms.js";
 import { nextSendable, parsePhone, priceTable, sendable } from "./phone.js";
 import { countSegments } from "./segments.js";
 import {
@@ -20,6 +21,11 @@ import {
   restockText,
 } from "./messages.js";
 import { twilio } from "./twilio.js";
+import * as bills from "./usage.js";
+import { migrateOrderTexts, orderTexts } from "./order-texts.js";
+import { enabled as wideLanguages, legacyLocales } from "../i18n/t.js";
+import { buyerLanguage, noticeLanguage } from "../i18n/buyer.js";
+import { signupGate, storefrontCountry } from "../markets/gate.js";
 
 const day = 86400000;
 const proxyPath = "/apps/stock-options/f/sms";
@@ -32,7 +38,7 @@ const midPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 const orderQuery = `query SmsOrder($id:ID!){order(id:$id){id name cancelledAt customerLocale
   customer{defaultPhoneNumber{phoneNumber marketingState}}
-  lineItems(first:100){nodes{currentQuantity sellingPlan{sellingPlanId} variant{id}}}}}`;
+  lineItems(first:100){nodes{currentQuantity sellingPlan{sellingPlanId name} variant{id}}}}}`;
 const shopQuery = `query SmsShop{shop{name primaryDomain{host}}}`;
 
 const subscribeInput = z.strictObject({
@@ -158,14 +164,34 @@ function migrate(db) {
     );
   db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_count
     ON sms_messages(shop,count_at) WHERE charged=1 AND counted=0`);
+  // Billing through Shopify (usage.js). bill is the text's one verdict: the
+  // idempotency key of the usage batch it is in, or '-' and the reason it
+  // is not billed. NULL until its segment count is final.
+  if (!columns.includes("bill"))
+    db.exec("ALTER TABLE sms_messages ADD bill TEXT");
+  db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_bill
+    ON sms_messages(shop,started) WHERE charged=1 AND bill IS NULL`);
+  // The price per segment the owner accepted for billing through Shopify,
+  // in millionths of a dollar, and when. Nothing sent earlier is billed.
+  const settings = db
+    .prepare("PRAGMA table_info(sms_settings)")
+    .all()
+    .map(({ name }) => name);
+  if (!settings.includes("bill_micros"))
+    db.exec("ALTER TABLE sms_settings ADD bill_micros INTEGER");
+  if (!settings.includes("bill_at"))
+    db.exec("ALTER TABLE sms_settings ADD bill_at INTEGER");
+  migrateOrderTexts(db);
 }
 
-// transport replaces fetch for Twilio, clock replaces Date.now and resolve
-// replaces the CNAME lookup. Tests inject all three.
+// transport replaces fetch for Twilio, clock replaces Date.now, resolve
+// replaces the CNAME lookup and manage the lookup of a buyer's cancel link
+// (order-texts.js). Tests inject them.
 export function createSms({
   transport = (...input) => fetch(...input),
   clock = Date.now,
   resolve = resolveCname,
+  manage,
 } = {}) {
   const digest = (env, parts) =>
     createHmac("sha256", env.DATA_KEY)
@@ -233,6 +259,10 @@ export function createSms({
     }
     if (spent(ctx.d, ctx.shop, at) + cost > settings.cap_micros)
       return { wait: at + 3600000, budget: true };
+    // While texts are billed through Shopify: the same budget within the
+    // billing cycle, and the owner's cap on all usage charges.
+    const held = bills.stop(ctx, settings, cost, at);
+    if (held) return { wait: at + 3600000, [held]: true };
     return { ok: true };
   }
 
@@ -372,6 +402,12 @@ export function createSms({
       : null;
   }
 
+  // Order texts with FEATURE_ORDER_MAIL on as well (order-texts.js).
+  const texts = orderTexts(
+    { clock, gate, record, attempt, shopTag, orderQuery },
+    manage,
+  );
+
   // Restock: a waiting signup whose variant is confirmed sellable again.
   async function restocks(ctx, api, settings) {
     const now = clock();
@@ -432,6 +468,14 @@ export function createSms({
         audited = true;
       }
       const phone = ctx.v.open(ctx.shop, row.phone);
+      // Under Klaviyo delivery a number with SMS marketing consent gets its
+      // restock text from the store's Klaviyo flow, not a second one here.
+      const handed = klaviyoRestockText(ctx, ctx.shop, phone, row.id);
+      if (handed) {
+        if (handed === "sent") drop(row);
+        else defer(row, now + 300000);
+        continue;
+      }
       const body = restockText(row.locale, {
         brand: settings.brand,
         title: row.title,
@@ -542,11 +586,24 @@ export function createSms({
             )?.eta ?? null,
         ),
       );
-      const body = confirmText(order.customerLocale, {
-        brand: settings.brand,
-        name: order.name,
-        eta: etas.size === 1 ? [...etas][0] : null,
-      });
+      // Texts exist in English, French and Spanish. With FEATURE_I18N the
+      // order's language, the customer's and the shop's primary language
+      // are tried in that order before English.
+      const spoken = wideLanguages(ctx.env)
+        ? await noticeLanguage(ctx.d, ctx.env, ctx.shop, {
+            orderLocale: order.customerLocale ?? null,
+            g: ctx.g,
+            orderId: id,
+            allowed: legacyLocales,
+          })
+        : order.customerLocale;
+      const body = texts.on(ctx.env)
+        ? await texts.confirmBody(ctx, settings, order, lines, id)
+        : confirmText(spoken, {
+            brand: settings.brand,
+            name: order.name,
+            eta: etas.size === 1 ? [...etas][0] : null,
+          });
       const cost =
         countSegments(body) * (priceTable(ctx.env)[parsed.country] ?? 0);
       const verdict = gate(
@@ -839,6 +896,15 @@ export function createSms({
               .slice(0, 30)
               .trim() ||
             ctx.shop.replace(".myshopify.com", "");
+          // Saving with text messages on accepts the price per segment the
+          // plan bills through Shopify, as read now. A plan that could not
+          // be read leaves the earlier acceptance as it is.
+          const offer = input.enabled ? await bills.offered(ctx) : undefined;
+          // Consent is only taken from a session that is still valid.
+          if (offer !== undefined && ctx.expires <= Date.now())
+            ctx.fail("session", 401);
+          const before = settingsOf(ctx.d, ctx.shop);
+          const now = clock();
           ctx.d.run(
             `INSERT INTO sms_settings(shop,enabled,restock,confirm,brand,cap_micros,link_mode,link_host,store_host,updated)
              VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(shop) DO UPDATE SET
@@ -854,8 +920,20 @@ export function createSms({
             input.linkMode,
             linkHost,
             storeHost,
-            clock(),
+            now,
           );
+          if (offer !== undefined)
+            ctx.d.run(
+              "UPDATE sms_settings SET bill_micros=?,bill_at=? WHERE shop=?",
+              offer,
+              // An acceptance that already covers this price keeps its date.
+              offer == null
+                ? null
+                : before?.bill_micros >= offer && before.bill_at != null
+                  ? before.bill_at
+                  : now,
+              ctx.shop,
+            );
           return { ok: true };
         },
       },
@@ -892,6 +970,8 @@ export function createSms({
         enabled: Boolean(s?.enabled),
         restock: s ? Boolean(s.restock) : true,
         confirm: Boolean(s?.confirm),
+        // The confirmation carries the cancel link and delays are texted.
+        orderTexts: texts.on(ctx.env),
         brand: s?.brand ?? "",
         capUsd: cap,
         linkMode: s?.link_mode ?? "app",
@@ -913,6 +993,19 @@ export function createSms({
               ? "near"
               : null,
         providerFault: Boolean(s?.provider_fault),
+        // Billing of segments through Shopify: what is billed, waiting and
+        // not billed in this billing cycle, and whether a limit stopped
+        // sending. null unless plans are on.
+        billing: bills.view(
+          ctx,
+          s,
+          // The cheapest text: below that much room, nothing more is sent.
+          Object.values(priceTable(ctx.env)).reduce(
+            (least, micros) => Math.min(least, micros),
+            Infinity,
+          ),
+          now,
+        ),
         waiting:
           ctx.d.one("SELECT count(*) n FROM sms_subs WHERE shop=?", ctx.shop)
             ?.n ?? 0,
@@ -971,6 +1064,16 @@ export function createSms({
         if (!parsed) return res.status(400).json({ error: "invalid_phone" });
         if (!parsed.country || !priceTable(ctx.env)[parsed.country])
           return res.status(422).json({ error: "unsupported_country" });
+        // Market signup rule (features/markets). Both the country of the
+        // number, which the server derives itself, and the storefront
+        // country of the market path, when there is one, must take signups.
+        if (
+          !signupGate(ctx.d, ctx.env, shop, [
+            parsed.country,
+            storefrontCountry(req),
+          ]).ok
+        )
+          return res.status(422).json({ error: "unsupported_country" });
         const { id } = input.data;
         if (
           !ctx.d.one(
@@ -1012,7 +1115,14 @@ export function createSms({
             id,
             tag,
             ctx.v.seal(shop, parsed.e164),
-            language(input.data.locale),
+            wideLanguages(ctx.env)
+              ? buyerLanguage(
+                  ctx.d,
+                  shop,
+                  { recorded: input.data.locale },
+                  legacyLocales,
+                )
+              : language(input.data.locale),
             parsed.country,
             parsed.area,
             consentVersion,
@@ -1026,6 +1136,12 @@ export function createSms({
         perShop(proxyLimits.link),
         redirect(ctx, (req) => req.query.shop),
       );
+      texts.mount(
+        router,
+        ctx,
+        perShop(proxyLimits.link),
+        (req) => req.query.shop,
+      );
     },
 
     routes(router, ctx) {
@@ -1037,6 +1153,7 @@ export function createSms({
         shared(1200),
         redirect(ctx, () => null),
       );
+      texts.mount(router, ctx, shared(1200), () => null);
 
       const form = express.urlencoded({ extended: false, limit: "16kb" });
       const signed = (req, res, next) => {
@@ -1233,7 +1350,10 @@ export function createSms({
           id,
           clock(),
         );
+        texts.paid(ctx, id);
       },
+      // Only with FEATURE_ORDER_MAIL: an order not paid at checkout.
+      "orders/create": (ctx, payload) => texts.created(ctx, payload),
     },
 
     async tick(ctx) {
@@ -1244,9 +1364,12 @@ export function createSms({
       await recover(ctx, api, settings);
       await reconcile(ctx, api);
       announce(ctx);
+      // Also for a store that switched SMS off: what was sent is billed.
+      bills.bill(ctx, settingsOf(ctx.d, ctx.shop), clock());
       if (!settings.enabled) return;
       await confirmations(ctx, api, settings);
       if (settings.restock) await restocks(ctx, api, settings);
+      await texts.delayNotices(ctx, api, settings);
     },
 
     erase: {
@@ -1261,6 +1384,7 @@ export function createSms({
           "sms_links",
           "sms_ledger",
           "sms_settings",
+          ...texts.tables.map(([table]) => table),
         ])
           ctx.d.run("DELETE FROM " + table + " WHERE shop=?", ctx.shop);
       },
@@ -1286,6 +1410,7 @@ export function createSms({
           ctx.shop,
           orderId,
         );
+        texts.eraseOrder(ctx, orderId);
       },
     },
 
@@ -1304,6 +1429,11 @@ export function createSms({
           new Date(now - 400 * day).toISOString().slice(0, 10),
         ],
         ["sms_ledger", "period", period(now - 760 * day)],
+        ...texts.tables.map(([table, column, age]) => [
+          table,
+          column,
+          now - age,
+        ]),
       ])
         if (
           ctx.d.run(

@@ -23,3 +23,10 @@ runtime_url = "/f/flow/action"
   name = "Email"
   description = "The address to alert once when the variant is back."
   required = true
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "country"
+  name = "Country code"
+  description = "Optional. The subscriber's two-letter country code (for example CA). Needed only when the store limits restock signups by market in PreStockIt."
+  required = false

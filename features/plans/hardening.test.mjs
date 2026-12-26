@@ -465,6 +465,7 @@ test("a plan gate only stands in front of switching something on", () => {
     ["klaviyo", { action: "klaviyoSave", listId: null }],
     ["klaviyo", { action: "klaviyoSave", events: false, scope: "consented" }],
     ["klaviyo", { action: "klaviyoSave" }],
+    ["klaviyo", { action: "klaviyoSave", smsMarketing: false }],
     ["mailchimp", { action: "mailchimpSave", listId: null }],
     ["omnisend", { action: "omnisendSave", listId: null }],
     ["sms", { action: "smsSave", enabled: false, linkMode: "custom" }],
@@ -503,6 +504,7 @@ test("a plan gate only stands in front of switching something on", () => {
   // The same actions switching the option ON need its tier.
   for (const [name, body, tier] of [
     ["klaviyo", { action: "klaviyoSave", delivery: "klaviyo" }, "pro"],
+    ["klaviyo", { action: "klaviyoSave", smsMarketing: true }, "pro"],
     ["klaviyo", { action: "klaviyoSave", events: true }, "lite"],
     ["klaviyo", { action: "klaviyoSave", scope: "all" }, "lite"],
     ["klaviyo", { action: "klaviyoSave", listId: "L1" }, "lite"],
@@ -658,7 +660,9 @@ test("the feature writes to its own tables only, and the limit gate is consulted
     ))
       assert.match(
         table,
-        /^(plans_(usage|state|events|charges)|\$\{table\})$/,
+        // plans_charges_next is the copy the migration renames to
+        // plans_charges when it widens that table.
+        /^(plans_(usage|state|events|charges|charges_next)|\$\{table\})$/,
         file + ": " + verb + " " + table,
       );
   }

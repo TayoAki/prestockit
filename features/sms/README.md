@@ -19,6 +19,30 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
   reads the order and texts only when a line carries one of this app's selling
   plans and the customer's Shopify SMS consent for that number is `SUBSCRIBED`.
   A restock signup does not count as consent for order texts.
+- **Order texts with the confirmation email on.** With `FEATURE_ORDER_MAIL=1`
+  as well (`order-texts.js`, wording in `order-messages.js`), and the same
+  "confirm" switch of the merchant:
+  - the confirmation carries the ship date of the order's selling plans (one
+    date, or "first - last") and a short link `/f/sms/c/<16 characters>` to
+    the buyer's "Manage or cancel your preorder" page. The link is per order,
+    is resolved by the cancellation feature at each visit and is left out when
+    that feature is off;
+  - `orders/create` queues an order that is not paid at checkout, after the
+    two minute settling wait the confirmation email uses. `orders/paid`
+    makes it due at once. Still one text per order;
+  - a delay notice is texted once, after the built-in delay email for that
+    notice was accepted (`delays.state='accepted'`), with the new date and
+    the same link. Only notices raised after the settings were last saved,
+    and never one that a newer date replaced, whose date has passed, or that
+    waited more than a day.
+
+  Every rule of the confirmation applies unchanged: Shopify SMS consent for
+  the order's customer, the opt-out list, priced countries, quiet hours, the
+  monthly budget, an intent row before the request, the ledger. A delay text
+  is a `sms_messages` row of kind `confirm` with `ref = 'delay:<notice key>'`,
+  so the one-confirmation index also makes it one per notice. With
+  `FEATURE_ORDER_MAIL` off none of this exists and the texts are as before.
+
 - **Opt-out.** `POST /f/sms/inbound` (Twilio signature checked) handles STOP,
   START and HELP in English, French and Spanish. The sender is shared by every
   store, so an opt-out is global: `sms_optouts` keeps a keyed digest only.
@@ -41,6 +65,22 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
   minutes for up to a day (`sms_messages.counted`). Prices are data: `prices.json`, overridable with
   `SMS_PRICES`. The owner sets a monthly budget; nothing is sent beyond it and
   the plan is never changed.
+- **Billing through Shopify.** Only with `FEATURE_PLANS=1` and a flat
+  `sms_segment` usage meter on the merchant's subscription (`usage.js`).
+  The app is on Shopify App Pricing: usage is billed by App Events, and the
+  Billing API's usage records and capped amounts do not exist there, so this
+  reuses the plans feature's charge ledger and transport
+  (`recordBatch` in `../plans/meter.js`, delivered by the plans worker).
+  Saving the settings accepts the meter's price (`sms_settings.bill_micros`,
+  `bill_at`). Once a text's segment count is final it gets one verdict in
+  `sms_messages.bill`: the idempotency key of the batch it is in, or `-` and
+  why it is not billed (`consent`, `period`, `unproven`, `price`, `cap`,
+  `no_meter`, `trial`, `cycle`, `stale`, `unverified`). A verdict never
+  changes. A batch is one usage event whose quantity is its segments, at most
+  one batch per ten minutes and 200 texts. While texts are billed, sending
+  also stops when the budget is reached within the billing cycle or when the
+  owner's usage cap (plan card) would be exceeded, and the panel says which.
+  Without the meter, or with plans off, nothing of this runs.
 - **Links.** One short link per variant (never per buyer), on the app domain,
   the store's own domain (through the app proxy) or a custom domain whose
   CNAME points at the app. `sms_clicks` is a counter per link and day.
@@ -63,10 +103,14 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
   digests. Logs carry fixed text only.
 - Outside production only `SMS_QA_PHONE` can sign up or be texted.
 - `erase.customer` removes signups and texts for `payload.customer.phone`,
-  `erase.order` removes the confirmation and the queued order, and every table
+  `erase.order` removes the confirmation, the queued order, the order's cancel
+  link, its delay notice rows and their texts, and every table
   except `sms_optouts` cascades from `stores`. `expire` deletes signups after
-  90 days, texts and order markers after 30 days, click counts after 400 days
-  and ledger rows after 25 months.
+  90 days, texts, order markers and delay notice rows after 30 days, click
+  counts and cancel links after 400 days and ledger rows after 25 months.
+- A cancel link is per buyer, so its visits are not counted and its code is
+  95 bits. The row holds the order ID only. It answers 404 while
+  `FEATURE_ORDER_MAIL` or the cancellation feature is off.
 
 ## Storefront block
 

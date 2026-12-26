@@ -1,5 +1,9 @@
 # PreStockIt
 
+## Combined release candidate
+
+The release branch combines the staging safety fixes with the parallel feature changes. [Release verification](docs/verification/combined-staging.md) records the tests for this candidate. The older release records describe their own builds. Keep merchant access closed.
+
 ## Development-store status
 
 Shopify staging version 32 is restricted to ThemeLizard. The [55-feature verification record](docs/verification/blue-activation.md) separates tested paths from features that only have a switch or extension available. Keep merchant access, paid billing, deposits and checkout validation rules off. Treat market filters and inventory caps as advisory for preorders.

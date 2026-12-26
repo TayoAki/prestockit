@@ -427,3 +427,48 @@ test("a timed group never releases an alert to a buyer who withdrew or was erase
     0,
   );
 });
+
+test("localized waitlist confirmations distinguish a restock and a launch and require a button", async () => {
+  const { wideLocales, triggersCopy } = await import("../i18n/notify.js");
+  const { confirmation } = await import("./text.js");
+  for (const locale of wideLocales) {
+    const t = triggersCopy(locale).confirm;
+    const link = "https://test.invalid/confirm";
+    const any = confirmation(locale, { kind: "any", link });
+    const launch = confirmation(locale, { kind: "launch", link });
+    assert.notEqual(any.text, launch.text, locale);
+    for (const email of [any, launch]) {
+      assert.ok(email.text.includes(t.steps), locale);
+      assert.ok(email.html.includes(t.steps), locale);
+      assert.doesNotMatch(email.text, /undefined|null|\{title\}/);
+    }
+  }
+  const w = world({ FEATURE_I18N: "1" });
+  w.d.run("delete from alert_triggers_products");
+  w.d.run(
+    "insert into alert_triggers_shop(shop,any_option,updated) values(?,1,0)",
+    shop,
+  );
+  for (const [id, title, stock] of [
+    ["1", "Lamp - Sky", 1],
+    ["2", "Lamp - Moss", 0],
+  ])
+    w.d.run(
+      "insert into items(shop,id,title,stock,url,product_gid) values(?,?,?,?,'https://demo.example/products/lamp','gid://shopify/Product/700')",
+      shop,
+      id,
+      title,
+      stock,
+    );
+  const response = w.signup({ kind: "any", locale: "de-DE" });
+  await w.tick();
+  const prompt = triggersCopy("de").confirm;
+  assert.equal(response.body.check, prompt.steps);
+  assert.equal(w.sent.length, 1);
+  assert.match(w.sent[0].text, /ausverkaufte Variante/);
+  assert.doesNotMatch(w.sent[0].text, /Sky|Moss|undefined/);
+  await request(w.app).get(w.link()).expect(200);
+  assert.equal(w.row().pending, 1);
+  await request(w.app).post(w.link()).expect(200);
+  assert.equal(w.row().pending, 0);
+});

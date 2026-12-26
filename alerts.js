@@ -166,7 +166,12 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
           code,
           requestedUnits,
         );
-      if (result.changes && env.MAIL_TEMPLATES === "1")
+      // The language is recorded for the email designs, and with
+      // FEATURE_I18N for the built-in messages too.
+      if (
+        result.changes &&
+        (env.MAIL_TEMPLATES === "1" || env.FEATURE_I18N === "1")
+      )
         rememberLocale(d, shop, code, locale);
       // Name, consent record and the Shopify customer intent belong to this
       // generation of the alert only. See features/signup.
@@ -209,7 +214,9 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
   // (features/signup) nothing becomes an alert: the request is held like a
   // storefront one from an unknown country, and the buyer is mailed the
   // link by that feature's worker.
-  function subscribeOnBehalf(shop, id, address) {
+  // market: { key, country } from the market gate (features/markets), kept
+  // with a held request. Set by the server only.
+  function subscribeOnBehalf(shop, id, address, market) {
     const policy = signupPolicy(d, env, shop);
     if (!policy || !confirmationNeeded(policy))
       return subscribe(shop, id, address);
@@ -220,6 +227,7 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
       undefined,
       undefined,
       signupExtras(policy),
+      market,
     );
     return held === false ? false : { changes: 0, confirm: true };
   }

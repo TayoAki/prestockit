@@ -36,7 +36,17 @@ function run({ events }) {
     { url: "https://example.test/", runScripts: "outside-only" },
   );
   const seen = [];
-  for (const name of ["ready", "state", "signup", "message", "offer"])
+  for (const name of [
+    "ready",
+    "state",
+    "signup",
+    "message",
+    "offer",
+    "badge",
+    "trigger",
+    "quick",
+    "review",
+  ])
     w.document.addEventListener("prestockit:" + name, (event) =>
       seen.push([name, JSON.parse(JSON.stringify(event.detail))]),
     );
@@ -102,7 +112,10 @@ test("documented attributes, events, commands and hooks are the ones in the code
   assert.deepEqual(attributes, [
     "active",
     "mode",
+    "open",
+    "partial",
     "props",
+    "review",
     "ship-date",
     "variant",
     "waitlist",
@@ -116,6 +129,8 @@ test("documented attributes, events, commands and hooks are the ones in the code
   // Events the script can send.
   const sent = [
     ...new Set([...script.matchAll(/emit\(el, "([a-z]+)"/g)].map((m) => m[1])),
+    // One event per kind of element, named in the script's table of kinds.
+    ...[...script.matchAll(/^    \["[^"]+", "([a-z]+)", /gm)].map((m) => m[1]),
     "ready",
     "command",
   ].sort();
@@ -130,6 +145,38 @@ test("documented attributes, events, commands and hooks are the ones in the code
     .match(/^\s*([a-zA-Z]+):/gm)
     .map((line) => line.trim().slice(0, -1));
   assert.deepEqual(detail.split(", "), fields);
+  // The detail of the other blocks' events, field by field.
+  for (const name of ["badge", "trigger", "quick", "review"]) {
+    const documented = new RegExp(
+      "\\| `prestockit:" + name + "`[^\\n]*`\\{ ([^}]+) \\}`",
+    ).exec(guide)[1];
+    const built = new RegExp(
+      "function " +
+        name +
+        "\\(el\\) \\{[\\s\\S]*?\\n    return \\{([\\s\\S]*?)\\n    \\};",
+    )
+      .exec(script)[1]
+      .match(/^ {6}([a-zA-Z]+)[:,]/gm)
+      .map((line) => line.trim().slice(0, -1));
+    assert.deepEqual(documented.split(", "), built, name);
+  }
+  // Every status and mode the other blocks can report is explained.
+  const values = [
+    ...script.matchAll(/(?:const mode = |status: )([^;\n]+)/g),
+  ].flatMap((m) => [...m[1].matchAll(/"([a-z]+)"/g)].map((v) => v[1]));
+  assert.deepEqual([...new Set(values)].sort(), [
+    "alert",
+    "attention",
+    "checking",
+    "closed",
+    "done",
+    "idle",
+    "pending",
+    "preorder",
+    "ready",
+  ]);
+  for (const value of values)
+    assert.ok(section("Other blocks").includes("`" + value + "`"), value);
   // Commands.
   const actions = [...script.matchAll(/action === "([a-z]+)"/g)].map(
     (m) => m[1],

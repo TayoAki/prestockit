@@ -1,6 +1,6 @@
 # Servicing preorders across agreement updates
 
-An installed store must accept the current documents before new activity. Buyers may still cancel eligible preorders placed under a continuing delegation. The reviewer must verify both the email and customer-account paths on the development store. [Shopify self-review guidance, 5.4.8](https://shopify.dev/docs/apps/launch/app-store-review/app-store-ai-self-review-requirements)
+An installed store must accept the current documents before new activity. By default the app checks the order against the current grant or a verified continuing grant. This keeps previously authorized purchases eligible for buyer cancellation while the merchant renews. Confirm coverage of every open order before changing terms. The alternate mode requires an explicit setting of `CANCELLATION_REQUIRE_GRANT=0` and is disabled in this release. [Shopify self-review guidance, 5.4.8](https://shopify.dev/docs/apps/launch/app-store-review/app-store-ai-self-review-requirements)
 
 ## Release checklist
 

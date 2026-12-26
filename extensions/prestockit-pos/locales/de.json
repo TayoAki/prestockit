@@ -1,0 +1,52 @@
+{
+  "name": "PreStockIt Vorbestellungen",
+  "menu": "Vorbestell-Link oder Lagerbenachrichtigung",
+  "back": "Anderes Produkt wählen",
+  "loading": "Produkt wird geprüft…",
+  "email": "E-Mail des Kunden",
+  "none": "Für diese Variante läuft keine Vorbestellung und sie ist nicht ausverkauft. Es gibt also nichts zu registrieren.",
+  "noneMail": "Für diesen Shop ist kein E-Mail-Versand eingerichtet. Links und Benachrichtigungen können daher nicht von der Kasse gesendet werden.",
+  "tile": {
+    "heading": "Vorbestellungen und Alarme",
+    "subheading": "Link senden oder Benachrichtigung registrieren"
+  },
+  "search": {
+    "placeholder": "Produktname oder SKU",
+    "action": "Suchen",
+    "empty": "Kein Produkt gefunden.",
+    "more": "Weitere Ergebnisse"
+  },
+  "preorder": {
+    "ships": "Vorbestellung. Versand am oder nach dem {{date}}.",
+    "why": "Shopify POS kann keine Zahlung für eine Vorbestellung annehmen. Sende dem Kunden den Link, damit er online vorbestellen kann.",
+    "consent": "Der Kunde hat darum gebeten, diesen Link per E-Mail zu erhalten",
+    "send": "Vorbestell-Link per E-Mail senden",
+    "scan": "Oder öffne diesen Link auf dem Telefon des Kunden:",
+    "done": "Vorbestell-Link gesendet.",
+    "queued": "Der Link ist in der Warteschlange und wird in Kürze gesendet.",
+    "quantity": "Menge",
+    "qr": "QR-Code anzeigen",
+    "qrHelp": "Der Kunde scannt diesen Code, um die Vorbestellung auf dem eigenen Telefon abzuschließen. Die Menge ist bereits eingetragen.",
+    "link": "Oder lies diesen Link vor:"
+  },
+  "alert": {
+    "intro": "Ausverkauft. Registriere den Kunden für eine E-Mail, sobald der Artikel wieder auf Lager ist.",
+    "consent": "Der Kunde hat darum gebeten, einmal per E-Mail benachrichtigt zu werden, sobald der Artikel wieder auf Lager ist",
+    "send": "Lagerbenachrichtigung registrieren",
+    "confirm": "Bitten Sie den Kunden, die Benachrichtigung per E-Mail zu bestätigen.",
+    "done": "Lagerbenachrichtigung registriert."
+  },
+  "error": {
+    "config": "Diese Erweiterung ist noch nicht mit dem App-Server verbunden. Wende dich an den Shop-Inhaber.",
+    "offline": "Keine Verbindung zur App. Prüfe das Netzwerk und versuche es erneut.",
+    "session": "Dein Konto hat keine Berechtigung, diese App zu verwenden.",
+    "testInbox": "Dieser Test-Shop kann nur an sein Test-Postfach senden.",
+    "mail": "Für diesen Shop ist kein E-Mail-Versand eingerichtet.",
+    "unavailable": "Das ist für diese Variante nicht mehr verfügbar.",
+    "limit": "Zu viele Anfragen. Versuche es in einer Minute erneut.",
+    "email": "Gib eine gültige E-Mail-Adresse ein.",
+    "consent": "Bestätige, dass der Kunde um diese E-Mail gebeten hat.",
+    "generic": "Etwas ist schiefgelaufen. Es wurde nichts gesendet.",
+    "quantity": "Gib eine Menge von 1 bis 99 ein."
+  }
+}

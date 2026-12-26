@@ -12,6 +12,7 @@
 
 ## Order and billing decisions
 
+- Preserve the tested order-level cancellation grant by default. A reviewed continuing grant can cover earlier orders during a renewal. The separate bypass mode requires an explicit decision and remains disabled on staging.
 - Default to no continuing authority unless a verified prior delegation and reviewed exclusive cutoff cover the order. Keep test evidence isolated. Never authorize older merchant-mediated wording or allow the buyer to supply a purchase date.
 - Hold ambiguous refund changes for reconciliation. Reserve pending funds and require successful settlement evidence before confirming a refund. Never collect a rescheduled balance early.
 - Use uninterrupted per-meter consent to decide whether late usage can be billed. Missing timing evidence cannot authorize a charge.

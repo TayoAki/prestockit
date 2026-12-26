@@ -15,7 +15,7 @@
   <prestockit-quick data-scan="self"
       data-product="{{ item.id }}" data-url="{{ item.url | escape }}"
       data-root="{{ routes.root_url | escape }}"
-      data-proxy="{{ block.settings.proxy | escape }}"
+      data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
       data-after="{{ block.settings.after | escape }}"
       {% if block.settings.offer != 'both' %}data-offer="{{ block.settings.offer | escape }}"{% endif %}
       {{ block.shopify_attributes }}
@@ -93,6 +93,13 @@
           "label": "t:quick.cards.after.checkout"
         }
       ]
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
     },
     {
       "type": "text",

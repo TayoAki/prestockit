@@ -659,3 +659,20 @@ test("a plan that could not be confirmed for a day is never shown as paused or b
     );
   }
 });
+
+test("the next charge says how much of the extra usage is text message segments", (t) => {
+  const p = panel(t);
+  const date = start + 30 * day;
+  p.draw(view());
+  assert.equal(p.el("plansSms"), null);
+  p.draw(
+    view({
+      next: { amount: 10.475, date, plan: 10, overage: 0.475, sms: 0.075 },
+    }),
+  );
+  assert.match(p.el("plansNext").textContent, /extra usage \$0\.475\)/);
+  assert.equal(
+    p.el("plansSms").textContent,
+    "Extra usage includes $0.075 for text message segments.",
+  );
+});

@@ -766,6 +766,12 @@ test("CSV consent must not accept impossible dates or contradictory header alias
       "email,variant_id,restock_opt_in,restock_opt_in_at,restock_source,status";
     const line =
       "buyer@example.test,101,yes,2026-03-01T09:05:00Z,restock_form,waiting";
+    const withCountry = (name, value) =>
+      w.psWaitlistImportRows(header + "," + name + "\n" + line + "," + value);
+    assert.equal(withCountry("country_code", "ca")[0].country, "CA");
+    assert.equal(withCountry("country,country code", "CA,US"), null);
+    assert.equal(withCountry("country", "CA        US"), null);
+    assert.equal(withCountry("quantity", "Infinity")[0].quantity, 0);
     assert.equal(
       w.psWaitlistImportRows(
         header + ",restock_status\n" + line + ",withdrawn",

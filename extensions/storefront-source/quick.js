@@ -31,7 +31,9 @@ if (!customElements.get("prestockit-quick")) {
         this._psiqueue = new Set();
         this._psirun = 0;
         if (
-          !/^\/(apps|a|tools|community)\/[a-z0-9_-]+$/i.test(data.proxy) ||
+          !/^\/(apps|a|tools|community)\/[\w-]+(\/f\/markets\/c\/[A-Z]{2})?$/i.test(
+            data.proxy,
+          ) ||
           !/^\/(?!\/)/.test(data.root || "")
         )
           return;
@@ -118,6 +120,7 @@ if (!customElements.get("prestockit-quick")) {
       // merchant's card selector that links to exactly one product.
       _psiscan(fresh) {
         const cards = this._psicards;
+        const data = this.dataset;
         if (fresh) this._psistates.clear();
         for (const [card, row] of cards) {
           if (card.isConnected && row.button.isConnected && !fresh) continue;
@@ -133,10 +136,10 @@ if (!customElements.get("prestockit-quick")) {
           button.onclick = () => this._psiopen(card, button);
           cards.set(card, { handle, url, button, own });
         };
-        if (this.dataset.scan === "cards") {
+        if (data.scan === "cards") {
           let found;
           try {
-            found = this._psiarea.querySelectorAll(this.dataset.cards);
+            found = this._psiarea.querySelectorAll(data.cards);
           } catch {
             return;
           }
@@ -168,9 +171,9 @@ if (!customElements.get("prestockit-quick")) {
           }
         } else if (!cards.size) {
           const button = this.querySelector("button[data-psi-quick]");
-          const link = make("a", { href: this.dataset.url || "" });
+          const link = make("a", { href: data.url || "" });
           const handle = handleOf(link);
-          if (button && handle && digits.test(this.dataset.product))
+          if (button && handle && digits.test(data.product))
             add(this, handle, link.origin + link.pathname, button, false);
         }
         if (!this._psiview && window.IntersectionObserver)
@@ -181,7 +184,7 @@ if (!customElements.get("prestockit-quick")) {
         for (const [card, row] of cards) {
           // Cards have visible theme content. The standalone block can be
           // zero-height until we show its button, so fetch its one hint now.
-          if (row.own && this._psiview) this._psiview.observe(card);
+          if (this._psiview && row.own) this._psiview.observe(card);
           else this._psiwant(row);
         }
       }
@@ -226,15 +229,15 @@ if (!customElements.get("prestockit-quick")) {
         // Older cached pages may still lack the shared dialog template.
         if (!this.querySelector("template")?.content.querySelector("dialog"))
           return;
+        const only = this.dataset.offer;
         for (const row of this._psicards.values()) {
           const state = this._psistates.get(row.handle);
           const known =
             state &&
             (row.own || state.product === this.dataset.product) &&
-            (this.dataset.offer !== "alert" || state.alert) &&
-            (this.dataset.offer !== "preorder" || state.preorder);
+            (only !== "alert" || state.alert) &&
+            (only !== "preorder" || state.preorder);
           if (known) {
-            const only = this.dataset.offer;
             const text = this._psiword(
               state.preorder && state.alert && !only
                 ? "both"
@@ -336,6 +339,11 @@ if (!customElements.get("prestockit-quick")) {
             })
           ).json();
           if (run !== block._psirun) return;
+          // Market wording (features/markets), when the block uses the
+          // market path. Shown as text only.
+          const notes = live.market?.notes;
+          block._psinote =
+            notes?.[document.documentElement.lang.slice(0, 2)] ?? notes?.en;
           const only = block.dataset.offer;
           for (const v of live.variants) {
             const title = options.variants.find((o) => o.id === v.id)?.title;
@@ -434,7 +442,8 @@ if (!customElements.get("prestockit-quick")) {
             this._psiword("terms") +
             " " +
             v.eta +
-            ".";
+            "." +
+            (this._psinote ? " " + this._psinote : "");
           ui.status.textContent = "";
           ui.sale.hidden = false;
         } catch {
@@ -549,11 +558,12 @@ if (!customElements.get("prestockit-quick")) {
         if (this._psibusy || !v || v.plan || ui.alert.hidden) return;
         if (!ui.email.reportValidity()) return;
         const email = ui.email.value.trim();
-        const key = this.dataset.proxy + ":" + v.id + ":" + email.toLowerCase();
+        const proxy = this.dataset.proxy;
+        const key = proxy + ":" + v.id + ":" + email.toLowerCase();
         this._psibusy = ui.send.disabled = ui.email.disabled = true;
         try {
           const data = await (
-            await this._psifetch(this.dataset.proxy + "/subscribe", {
+            await this._psifetch(proxy + "/subscribe", {
               id: v.id,
               email,
               locale: document.documentElement.lang || "en",

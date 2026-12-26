@@ -996,3 +996,32 @@ test("paidSoFar reports the amounts to refund in the buyer's currency", async ()
     owed: "88.00",
   });
 });
+
+test("with FEATURE_I18N a buyer notice is written in the order's language, in any of the app's languages", async () => {
+  const { remote, ctx, at, hook } = setup();
+  ctx.env.FEATURE_I18N = "1";
+  remote.place(1, { locale: "de-DE" });
+  hook("orders/create", created(1));
+  await collectDue(ctx, remote.g);
+  remote.state.outcome = "decline";
+  ctx.mail.status = "uncertain";
+  await collectDue(at(11 * day), remote.g);
+  await collectDue(at(11 * day + 2 * 60000), remote.g);
+  assert.equal(ctx.mail.sent.length, 1);
+  const first = ctx.mail.sent[0].message;
+  assert.equal(
+    first.subject,
+    "Wir konnten den Restbetrag deiner Vorbestellung nicht einziehen",
+  );
+  assert.match(
+    first.text,
+    /^Hallo,\n\nes geht um deine Vorbestellung, Bestellung #1001\./,
+  );
+  assert.match(first.text, /Restbetrag: 80,00/);
+  assert.match(first.text, /https:\/\/example\.test\/orders\/status/);
+  // The retry carries the identical message under the same key.
+  ctx.mail.status = "accepted";
+  await collectDue(at(11 * day + 15 * 60000), remote.g);
+  assert.equal(ctx.mail.sent.length, 2);
+  assert.deepEqual(ctx.mail.sent[0].message, ctx.mail.sent[1].message);
+});
