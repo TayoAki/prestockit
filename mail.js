@@ -914,7 +914,8 @@ function retry(d, shop, body, canReport) {
 }
 
 function preview(d, shop, kind, env) {
-  const from = env.MAIL_FROM;
+  // The preview names the sender this shop's mail really carries.
+  const { from } = resolveSender(d, env, shop);
   let subject =
     kind === "restock"
       ? "Back in stock at " + shop
