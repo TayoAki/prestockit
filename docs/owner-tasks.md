@@ -25,10 +25,11 @@ These change what gets deployed for review, so settle them before the steps belo
 
 - [ ] **Delay-email wording when cancellation is off.** With `FEATURE_CANCELLATION` off,
       the delay email still tells buyers to "select Cancel items if available, or contact
-      the store". Shopify does not accept that route (5.4.8). Either keep
-      `FEATURE_CANCELLATION` and `FEATURE_ORDER_MAIL` on in every deployment that sends
-      mail (recommended), or decide replacement wording. `review-notes.md` keeps 5.4.8,
-      5.4.9 and 5.4.17 marked Open until this is settled.
+      the store", and offers no refund. Shopify does not accept that route (5.4.8).
+      Production now refuses to start unless `FEATURE_CANCELLATION=1` and
+      `FEATURE_ORDER_MAIL=1` (`flags.md` section 0), so the fallback can only be sent
+      outside production, or for a single message whose link could not be built. Decide
+      whether to keep that fallback wording or replace it.
 - [ ] **Cancellation window (D1) and refund method (D2).** The code follows the
       recommendations: a buyer can cancel until any preorder unit on the line is
       fulfilled, and the refund goes to the original payment method. Confirm, or say what
@@ -132,7 +133,8 @@ Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
 - [ ] `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`, together, and only after the
       dev-store proof in `verification.md` sections 1 to 3. The storefront, help and
       merchant terms now promise the cancel link whatever the flags say, so these two
-      must be on wherever the new theme extension and agreement text are deployed.
+      must be on wherever the new theme extension and agreement text are deployed. In
+      production the server refuses to start without both (`flags.md` section 0).
 - [ ] `APPROVED_AGREEMENT_SHA256` set to the new revision in the same deployment as the
       code. The agreement text changed, so production will not start with the old value.
       Compute it with
@@ -154,9 +156,9 @@ Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
 - [ ] Record the screencasts in `review-notes.md` section 5 on desktop Chrome, Safari,
       Firefox and Edge, iPhone Safari and Android Chrome. Record after buyer cancellation
       works on the review store. The order status block must be placed first.
-- [ ] Update `review-notes.md` itself before sending it. Its opening still says the
-      cancellation link does not exist at this commit, which was true of the compliance
-      branch alone and is no longer true after the merge.
+- [ ] Read `review-notes.md` once more before sending it. Its opening, rows 5.4.8,
+      5.4.9 and 5.4.17 and section 6 now describe the merged code; the store details in
+      section 3 are still yours to fill in.
 - [ ] Complete the App Store listing, support address and demo store.
 
 ### 1.10 Legal and privacy documents

@@ -172,43 +172,87 @@ const stateOf = (notes, number) => {
 // Old wording that sends a buyer to the merchant or to Shopify's request.
 const oldRoute = /Cancel items|contact the store with your order number/;
 
-test("review notes do not claim the manage link where the delay email or dashboard still say otherwise", () => {
+test("review notes state when the delay email falls back to the old wording, and claim nothing that is not in the repository", () => {
   const notes = read("./docs/review-notes.md");
-  const stale = ["./mail.js", "./delays.js", "./admin.html"].filter((name) =>
-    oldRoute.test(read(name)),
-  );
-  // Once the owners of those files have replaced the wording, the rows may
-  // go back to "Code, flag" (section 6.2 says how).
-  if (!stale.length) return;
+  const flat = notes.replace(/\s+/g, " ");
+  // The fallback sentence still exists for a message without the buyer's
+  // link (cancellation off). While it does, the three rows must say so.
+  const fallback = [
+    "./features/i18n/strings/en.json",
+    "./features/html-templates/render.js",
+  ].filter((name) => oldRoute.test(read(name)));
   for (const number of ["5.4.8", "5.4.9", "5.4.17"]) {
     const { how, state } = stateOf(notes, number);
-    assert.match(
-      state,
-      /Open: the delay email still falls back to the old wording while the cancellation feature is off \(section 6\.2\)/,
-      number,
-    );
-    assert.doesNotMatch(state, /^Code, flag$/, number);
-    assert.match(how, /Not true yet/, number);
+    assert.match(state, /Code, flag/, number);
+    assert.match(state, /`FEATURE_CANCELLATION=1`/, number);
+    assert.match(state, /required in production/, number);
+    assert.doesNotMatch(how + state, /Not true yet|not on this branch/, number);
+    if (fallback.length)
+      assert.match(
+        how,
+        /With `FEATURE_CANCELLATION` off the (shipping-delay |delay )?email falls back to the old wording/,
+        number,
+      );
   }
+  // Nothing describes a pre-merge state any more.
   assert.doesNotMatch(
-    notes,
-    /The app never sends buyers to Shopify's cancellation request/,
+    flat,
+    /At this commit the buyer cancellation link does not exist|not part of this branch|Do not deploy this branch on its own|being built by the billing team|Set up buyer cancellation requests/,
   );
-  const blockers = notes.slice(
-    notes.indexOf("### 6.2 Submission blockers"),
-    notes.indexOf("### 6.3"),
-  );
-  for (const phrase of [
-    "`mail.js` and `delays.js`",
-    "Order-mail team",
-    '`admin.html`, `<details id="buyerHelp">`',
-    "`buyer-help.test.mjs` and `cancellation-review.test.mjs`",
-    "Integrator",
+  // The features the notes rely on are in the repository.
+  for (const name of [
+    "./features/cancellation/index.js",
+    "./features/order-mail/index.js",
+    "./features/plans/index.js",
+    "./extensions/prestockit-account/src/client.js",
   ])
-    assert.ok(blockers.includes(phrase), phrase);
+    assert.ok(read(name).length > 0, name);
+  assert.match(stateOf(notes, "1.2.2").state, /`FEATURE_PLANS`/);
   assert.match(
-    notes,
-    /Until the delay-email blocker in section 6\.2 is closed/,
+    notes
+      .slice(0, notes.indexOf("## 1. Requirement table"))
+      .replace(/\s+/g, " "),
+    /exists only with `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`.*refuses to start without them/,
+  );
+  // The dashboard section named in 6.2 is the self-service one.
+  assert.match(read("./admin.html"), /How buyers cancel a preorder/);
+  assert.doesNotMatch(read("./admin.html"), oldRoute);
+});
+
+test("review notes name the order status block as it is, and list what it needs before a reviewer can see it", () => {
+  const notes = read("./docs/review-notes.md");
+  const flat = notes.replace(/\s+/g, " ");
+  const block = JSON.parse(
+    read("./extensions/prestockit-account/locales/en.default.json"),
+  );
+  // The labels a reviewer is told to look for are the block's own.
+  assert.equal(block.heading, "Manage or cancel your preorder");
+  for (const label of [
+    block.heading,
+    block.cancel,
+    block.portal,
+    block.confirm.yes,
+  ])
+    assert.ok(flat.includes("**" + label + "**"), label);
+  // The block ships unconfigured: the notes must not let that be missed.
+  const shipped = /REPLACE_ME_APP_HOST/.test(
+    read("./extensions/prestockit-account/src/config.js"),
+  );
+  const open = flat.slice(flat.indexOf("### 6.3 Open items before submission"));
+  for (const phrase of [
+    "`extensions/prestockit-account/src/config.js`",
+    "Allow network access in checkout and account UI extensions",
+    'add the "PreStockIt manage preorder" block to the Order status page',
+  ])
+    assert.ok(open.includes(phrase), phrase);
+  if (shipped) assert.ok(open.includes("`https://REPLACE_ME_APP_HOST`"));
+  const store = flat.slice(
+    flat.indexOf("## 3. What a reviewer needs"),
+    flat.indexOf("## 4. Testing instructions"),
+  );
+  assert.match(
+    store,
+    /"PreStockIt manage preorder" block placed on the Order status page/,
   );
 });
 
@@ -218,7 +262,8 @@ test("review notes record the release gates for the self-cancellation copy and t
   assert.ok(start > notes.indexOf("## 6. Release gates"));
   const gates = notes.slice(start, notes.indexOf("### 6.2"));
   for (const phrase of [
-    "Do not deploy this branch on its own",
+    "Do not release the theme extension or the agreement text with those two flags off",
+    "it does not start without both",
     "One version bump of `agreement.js` per release",
     "proven end to end on a development store",
     "Only after G3",
@@ -229,9 +274,8 @@ test("review notes record the release gates for the self-cancellation copy and t
     "ready to re-accept immediately",
   ])
     assert.ok(gates.replace(/\s+/g, " ").includes(phrase), phrase);
-  // The gate text must match what the code does: the copy that cannot be
-  // flag-gated names the link, and nothing in this repository sends it yet
-  // unless a feature module provides it.
+  // The gate text must match what the code does: the copy that is not
+  // flag-gated names the link, which only the two feature modules provide.
   assert.match(
     read("./extensions/preorder/locales/en.default.json"),
     /Manage or cancel your preorder/,
@@ -244,10 +288,9 @@ test("review notes record the release gates for the self-cancellation copy and t
     read("./docs/data-processing.md").replace(/\s+/g, " "),
     /the server does not start without it/,
   );
-  // The top of the notes must not let a reader miss that the link is not
-  // on this branch.
+  // The gate is enforced where the server can enforce it.
   assert.match(
-    notes.slice(0, notes.indexOf("## 1. Requirement table")),
-    /At this commit the buyer cancellation link does not exist/,
+    read("./server.js"),
+    /env\.NODE_ENV === "production" &&\s+!\(env\.FEATURE_CANCELLATION === "1" && env\.FEATURE_ORDER_MAIL === "1"\)/,
   );
 });

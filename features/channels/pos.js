@@ -197,7 +197,11 @@ export function posRoutes(router, ctx) {
       const shop = req.posShop;
       const input = alertInput.parse(req.body);
       if (!mailReady(env)) return res.status(503).json({ error: "mail" });
-      if (!waitlist(shop, item(shop, input.variant)))
+      if (
+        !waitlist(shop, item(shop, input.variant)) ||
+        // New signups pause at the plan limit, as on the storefront.
+        !ctx.withinPlan(shop, "alerts")
+      )
         return res.status(409).json({ error: "unavailable" });
       if (testInbox(env, input.email))
         return res.status(403).json({ error: "test_inbox" });

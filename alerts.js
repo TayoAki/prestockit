@@ -42,6 +42,22 @@ const requestNumber = (value) => {
     typeof value === "string" ? value.replace(/[\s().-]/g, "") : "";
   return /^\+[1-9]\d{6,14}$/.test(number) ? number : null;
 };
+// Text message records exist only through features/sms. The request keeps
+// the number when that feature is on, or when rows it wrote for this shop
+// are still stored (written while it was on, exportable after it is off).
+function hasTextRecords(d, env, shop) {
+  if (env.FEATURE_SMS === "1") return true;
+  const stored = (table, where, ...values) =>
+    d.one("select 1 from sqlite_master where type='table' and name=?", table) &&
+    d.one("select 1 from " + table + where + " limit 1", ...values);
+  return Boolean(
+    ["sms_subs", "sms_messages", "sms_orders"].some((table) =>
+      stored(table, " where shop=?", shop),
+    ) ||
+    // Opt-outs are kept by number for every shop, not per shop.
+    stored("sms_optouts", ""),
+  );
+}
 export function recipientDigest(key, shop, email) {
   return createHmac("sha256", key)
     .update(shop + "|" + email.trim().toLowerCase())
@@ -749,8 +765,10 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
             id: p.customer?.id,
             email: p.customer?.email,
             // Text message records are keyed by the number (features/sms).
-            // Kept only when it is a full international number.
-            ...(requestNumber(p.customer?.phone)
+            // Kept only when it is a full international number and such
+            // records can exist for this shop. Otherwise the number would
+            // be personal data stored for no purpose.
+            ...(requestNumber(p.customer?.phone) && hasTextRecords(d, env, shop)
               ? { phone: requestNumber(p.customer.phone) }
               : {}),
           },

@@ -227,3 +227,61 @@ test("with the feature off the block stays hidden", async (t) => {
   await block.load();
   assert.equal(block.state().view, "hidden");
 });
+
+test("a cancel that could not be carried out leaves the button and a retry notice, never 'contact the store'", async (t) => {
+  // A balance charge is in flight (features/deposits): the engine answers
+  // { state: "ineligible", reason: "try_again" } and changes nothing.
+  const f = wired(
+    t,
+    ["cancellation", "deposits"],
+    [
+      order(
+        7010,
+        [{ n: 1, title: "Lamp", price: "100.00", quantity: 1, plan: 501 }],
+        { paid: "20.00" },
+      ),
+    ],
+  );
+  const now = Date.now();
+  f.d.run(
+    `INSERT INTO deposits_plans(shop,plan,id,groupid,state,terms,eta,created,updated)
+     VALUES(?,'501','10','gid://shopify/SellingPlanGroup/54','active',?,?,?,?)`,
+    shop,
+    JSON.stringify({
+      deposit: { type: "percentage", value: 20 },
+      balance: { mode: "date", date: "2026-12-20" },
+      discount: null,
+    }),
+    "2027-03-01",
+    now,
+    now,
+  );
+  f.d.run(
+    `INSERT INTO deposits_orders(shop,order_id,plan,mode,state,currency,total,paid,refunded,owed,agreed,due,next,schedule,attempts,attempt_started,created,updated)
+     VALUES(?,'7010','501','date','charging','EUR','100.00','20.00','0.00','80.00',?,?,?,?,1,?,?,?)`,
+    shop,
+    now - 86400000,
+    now - 86400000,
+    now + 86400000,
+    "gid://shopify/PaymentSchedule/1",
+    now,
+    now,
+    now,
+  );
+  const { client } = extension(f.app);
+  const block = createManager({ client, orderId: gid(7010) });
+  await block.load();
+  assert.equal(block.state().view, "ready");
+  block.ask();
+  await block.confirm();
+  // Still cancellable: the button is back, with the portal's sentence.
+  assert.equal(block.state().view, "ready");
+  assert.equal(block.state().reason, "try_again");
+  assert.equal(block.state().status.lines.length, 1);
+  assert.equal(f.fake.store.get("7010").cancelledAt, null);
+  // The charge settles. The same block cancels on the next attempt.
+  f.d.run("UPDATE deposits_orders SET state='scheduled' WHERE order_id='7010'");
+  block.ask();
+  await block.confirm();
+  assert.equal(block.state().view, "cancelled");
+});

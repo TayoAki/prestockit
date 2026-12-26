@@ -308,6 +308,10 @@ test("hasPlanLine and reasonKey", () => {
   assert.equal(hasPlanLine(undefined), false);
   assert.equal(reasonKey("fulfilled"), "reason.fulfilled");
   assert.equal(reasonKey("something_new"), "reason.other");
+  // A transient failure and a Shopify refusal share the retry sentence.
+  assert.equal(reasonKey("try_again"), "reason.try_again");
+  assert.equal(reasonKey("refused"), "reason.try_again");
+  assert.equal(reasonKey("unavailable"), "reason.unavailable");
   assert.equal(reasonKey(null), "reason.other");
 });
 
@@ -384,6 +388,46 @@ test("each cancel outcome has its own end state", async () => {
     assert.equal(m.state().view, view);
     assert.equal(m.state().reason, reason);
   }
+});
+
+test("a cancel that changed nothing and may be retried returns to the button with a notice", async () => {
+  for (const reason of ["try_again", "refused"]) {
+    const net = fakeFetch(
+      [200, STATUS],
+      [200, { state: "ineligible", reason }],
+      [200, { state: "cancelled" }],
+    );
+    const { m } = manager(net);
+    await m.load();
+    m.ask();
+    await m.confirm();
+    // Not the "can no longer be cancelled here / contact the store" end
+    // state: the order is still cancellable.
+    assert.equal(m.state().view, "ready");
+    assert.equal(m.state().reason, "try_again");
+    assert.equal(m.state().status.lines.length, 1);
+    // The buyer can ask again, and the second attempt goes through.
+    m.ask();
+    assert.equal(m.state().view, "confirm");
+    await m.confirm();
+    assert.equal(m.state().view, "cancelled");
+  }
+  // The sentences: a retry, not the store. "unavailable" is neutral too.
+  for (const name of ["en.default", "fr", "es"]) {
+    const { reason } = JSON.parse(
+      readFileSync(new URL("../locales/" + name + ".json", here), "utf8"),
+    );
+    for (const key of ["try_again", "unavailable"]) {
+      assert.ok(reason[key].length > 20, name + " " + key);
+      assert.doesNotMatch(
+        reason[key],
+        /Contact the store|Contactez la boutique|Contacta con la tienda/,
+      );
+    }
+  }
+  const block = readFileSync(new URL("OrderStatusBlock.jsx", here), "utf8");
+  assert.match(block, /state\.reason === "try_again"/);
+  assert.match(block, /t\("reason\.try_again"\)/);
 });
 
 test("a lost cancel answer is never retried, only re-read", async () => {
@@ -626,6 +670,24 @@ test("locales: en, fr and es have the same keys and placeholders", () => {
     assert.ok(call[1] in en, "missing locale key " + call[1]);
   for (const reason of [...REASONS, "other"])
     assert.ok(reasonKey(reason) in en, reason);
+});
+
+test("the block is headed with the name the product page and the emails promise", () => {
+  // The Preorder theme block tells buyers their order status page has a
+  // "Manage or cancel your preorder" link. The block must carry that name.
+  for (const name of ["en.default", "fr", "es"]) {
+    const { heading } = JSON.parse(
+      readFileSync(new URL("../locales/" + name + ".json", here), "utf8"),
+    );
+    const theme = JSON.parse(
+      readFileSync(
+        new URL("../../preorder/locales/" + name + ".json", here),
+        "utf8",
+      ),
+    ).preorder.step;
+    assert.ok(heading.length > 10);
+    assert.ok(theme.includes(heading), name + ": " + heading);
+  }
 });
 
 test("the block never logs, stores or reads buyer data itself", () => {

@@ -224,6 +224,8 @@ test("PS-01-04/05 test-only two-store install, decision, approval, staff access 
     DASHBOARD_TOOLS: "1",
     ACCEPTANCE_MODE: "live",
     APPROVED_AGREEMENT_SHA256: revision,
+    FEATURE_CANCELLATION: "1",
+    FEATURE_ORDER_MAIL: "1",
   };
   const sites = new Map([
     [shop, "gid://shopify/Shop/1"],

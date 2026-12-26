@@ -123,7 +123,10 @@ export async function loadFeatures(directory) {
 
 // Migrations run for every discovered feature, flag on or off, so that
 // toggling a flag never meets a missing table.
-export function featureMigrations(loaded) {
+// The second argument tells a migration whether its feature is switched on
+// in this process, for the rare schema object that acts on a built-in table
+// (a trigger): it must do nothing for buyers while the flag is off.
+export function featureMigrations(loaded, env = {}) {
   if (!loaded.length) return [];
   return [
     migrateKit,
@@ -132,7 +135,9 @@ export function featureMigrations(loaded) {
       .map(
         ({ feature }) =>
           (db) =>
-            feature.migrate(db),
+            feature.migrate(db, {
+              enabled: !feature.flag || env[feature.flag] === "1",
+            }),
       ),
   ];
 }
@@ -155,6 +160,7 @@ export function featureRuntime(loaded, host) {
     deliver,
     planGate,
     channel,
+    withinPlan,
   } = host;
   const enabled = loaded.filter(
     ({ feature }) => !feature.flag || env[feature.flag] === "1",
@@ -221,6 +227,10 @@ export function featureRuntime(loaded, host) {
       d,
       v,
       env,
+      // The plan limit pause (features/plans): false while new alert signups
+      // ("alerts") or new preorder offers ("orders") are paused for a shop.
+      // Always true without the plans feature or with its flag off.
+      withinPlan: (shop, kind) => !withinPlan || withinPlan(shop, kind),
       mail: {
         // options.kind ("placed", "cancelled", ...) marks a buyer message
         // that a shop on Klaviyo delivery hands to Klaviyo instead.

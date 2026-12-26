@@ -856,6 +856,9 @@ export function join(ctx, shop, body, now = Date.now()) {
   const { d, v, env } = ctx;
   const { kind, product, locale, ...input } = joinInput.parse(body);
   const email = z.email().max(254).parse(input.email.trim());
+  // New signups pause at the plan limit, as on the built-in route.
+  if (ctx.withinPlan && !ctx.withinPlan(shop, "alerts"))
+    return { status: 409, body: { error: "unavailable" } };
   let seen = [];
   if (kind === "launch") {
     if (

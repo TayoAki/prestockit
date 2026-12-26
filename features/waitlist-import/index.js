@@ -366,7 +366,16 @@ function status(ctx) {
 export default {
   name: "waitlist-import",
   flag: "FEATURE_WAITLIST_IMPORT",
-  migrate(db) {
+  migrate(db, { enabled = false } = {}) {
+    // One row: is the feature switched on in this process. The trigger on
+    // the built-in alerts table reads it, so that with the flag off a
+    // deleted alert leaves nothing new behind.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS waitlist_import_active(
+        slot INTEGER PRIMARY KEY CHECK(slot=1),active INTEGER NOT NULL);
+      INSERT INTO waitlist_import_active(slot,active) VALUES(1,${enabled ? 1 : 0})
+      ON CONFLICT(slot) DO UPDATE SET active=excluded.active;
+    `);
     db.exec(`
       CREATE TABLE IF NOT EXISTS waitlist_import_batches(
         shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
@@ -405,7 +414,10 @@ export default {
       -- created it: a buyer who signed up on the storefront and withdrew
       -- must not be enrolled again by an older opt-in in a CSV. Only a
       -- request whose opt-in could still be imported (90 days) is remembered,
-      -- as the same keyed hash, with an empty batch. On uninstall the store
+      -- as the same keyed hash, with an empty batch, and only while the
+      -- feature is switched on: with the flag off a deleted alert is simply
+      -- deleted, as without this feature. A row that an import already
+      -- wrote is still marked gone either way. On uninstall the store
       -- row is checked so that nothing is written for a shop being purged.
       DROP TRIGGER IF EXISTS waitlist_import_gone;
       CREATE TRIGGER waitlist_import_gone BEFORE DELETE ON alerts BEGIN
@@ -414,7 +426,8 @@ export default {
         INSERT OR IGNORE INTO waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at,gone_at)
         SELECT old.shop,old.id,old.recipient,old.created,'',unixepoch()*1000,unixepoch()*1000
         FROM stores WHERE shop=old.shop AND old.recipient IS NOT NULL
-        AND old.created>unixepoch()*1000-${lifetime};
+        AND old.created>unixepoch()*1000-${lifetime}
+        AND EXISTS(SELECT 1 FROM waitlist_import_active WHERE active=1);
       END;
     `);
   },

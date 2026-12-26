@@ -494,9 +494,11 @@ test("PS-10-13 revised date and cancellation guidance stay mandatory in every su
   );
   assert.ok(late.html.includes('href="https://example.test/m?a=1&amp;b=2"'));
   assert.match(late.html, /<p>La nouvelle date d’expédition dépasse/);
-  // No link available: the earlier guidance stays, and so does the offer.
+  // No link available: the earlier guidance stays, and no refund is offered
+  // because nothing in the app would carry it out.
   const bare = sent({ late: true });
-  assert.match(bare.text, /remboursé intégralement/);
+  assert.equal(bare.text, sent({}).text);
+  assert.doesNotMatch(bare.text, /remboursé intégralement|30 jours/);
   assert.match(bare.text, /contactez la boutique/);
   assert.doesNotMatch(bare.html, /href/);
   assert.doesNotMatch(sent({}).text, /30 jours/);
@@ -509,10 +511,11 @@ test("PS-10-13 revised date and cancellation guidance stay mandatory in every su
     assert.ok(copy.offer && copy.label && copy.offer !== copy.label);
     assert.ok(copy.text.endsWith(": https://example.test/manage"));
     assert.doesNotMatch(copy.inert, /https:/);
-    assert.notEqual(
+    assert.equal(
       cancellationCopy(locale, {}).text,
       cancellationCopy(locale, { late: true }).text,
     );
+    assert.equal(cancellationCopy(locale, { late: true }).offer, "");
   }
   const p = await mailAdmin(
     d,

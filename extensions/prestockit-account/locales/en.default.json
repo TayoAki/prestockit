@@ -1,6 +1,6 @@
 {
   "name": "PreStockIt manage preorder",
-  "heading": "Manage preorder",
+  "heading": "Manage or cancel your preorder",
   "line": "{{title}} × {{quantity}}",
   "shipDate": "Expected to ship {{date}}",
   "shipDateUnknown": "Ship date to be confirmed",
@@ -37,6 +37,8 @@
     "fulfilled": "Part of this preorder has already shipped. Contact the store if you need help with a return.",
     "refunded": "This preorder has already been refunded.",
     "window_closed": "The time to cancel this preorder has passed. Contact the store if you need help.",
+    "try_again": "We could not complete the cancellation. Nothing was changed. Please try again.",
+    "unavailable": "We cannot check this preorder right now. Nothing was changed. Please try again in a moment.",
     "other": "Contact the store if you need help with this order."
   },
   "unconfirmed": {

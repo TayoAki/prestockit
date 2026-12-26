@@ -1,6 +1,6 @@
 {
   "name": "PreStockIt gérer la précommande",
-  "heading": "Gérer la précommande",
+  "heading": "Gérer ou annuler votre précommande",
   "line": "{{title}} × {{quantity}}",
   "shipDate": "Expédition prévue le {{date}}",
   "shipDateUnknown": "Date d’expédition à confirmer",
@@ -37,6 +37,8 @@
     "fulfilled": "Une partie de cette précommande a déjà été expédiée. Contactez la boutique si vous avez besoin d’aide pour un retour.",
     "refunded": "Cette précommande a déjà été remboursée.",
     "window_closed": "Le délai d’annulation de cette précommande est dépassé. Contactez la boutique si vous avez besoin d’aide.",
+    "try_again": "Nous n’avons pas pu finaliser l’annulation. Rien n’a été modifié. Veuillez réessayer.",
+    "unavailable": "Nous ne pouvons pas vérifier cette précommande pour le moment. Rien n’a été modifié. Veuillez réessayer dans un instant.",
     "other": "Contactez la boutique si vous avez besoin d’aide pour cette commande."
   },
   "unconfirmed": {

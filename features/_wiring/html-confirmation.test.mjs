@@ -46,6 +46,14 @@ test("the confirmation uses the merchant's published HTML template, with the can
   assert.match(message.html, /Lamp · Brass/);
   const link = /https:\/\/test\.invalid\/f\/cancellation\/m\/[A-Za-z0-9_.-]+/;
   assert.match(message.html, link);
+  // The mandatory block says the buyer cancels alone. It must not tell
+  // them to open this very email and use "Cancel items", or to contact
+  // the store.
+  assert.match(message.html, /You can cancel a preorder for a full refund/);
+  assert.doesNotMatch(
+    message.html,
+    /Cancel items|contact the store|order confirmation/,
+  );
   // The plain text part is still the built-in one, link included.
   assert.match(message.text, link);
   assert.equal(link.exec(message.html)[0], link.exec(message.text)[0]);

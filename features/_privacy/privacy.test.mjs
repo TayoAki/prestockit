@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import request from "supertest";
 import { recipientDigest } from "../../alerts.js";
-import { database } from "../../db.js";
+import { database, vault } from "../../db.js";
 import { signLink } from "../../feature-kit.js";
 import { privacyExport } from "../../privacy-export.mjs";
 import { featureMigrations, loadFeatures } from "../../registry.js";
@@ -480,4 +480,52 @@ test("an older database without feature tables exports as before", (t) => {
     }),
     { records: {}, incomplete: [] },
   );
+});
+
+test("a data request keeps the customer's phone number only when text message records can exist", async (t) => {
+  const stored = async (f, id) => {
+    await f
+      .hook("customers/data_request", {
+        shop_domain: shop,
+        customer: { id: 7, email: buyer, phone: "+1 (415) 555-0100" },
+        data_request: { id },
+        orders_requested: [],
+      })
+      .expect(200);
+    const row = f.d.one(
+      "select payload from requests where shop=? and id=?",
+      shop,
+      String(id),
+    );
+    return vault(Buffer.from(f.env.DATA_KEY, "base64")).open(shop, row.payload)
+      .customer;
+  };
+  // Text messages off and nothing stored: the request is what it was
+  // before the feature existed.
+  const off = wired(t, featureNames, [], { env: { FEATURE_SMS: "0" } });
+  assert.deepEqual(await stored(off, 41), { id: 7, email: buyer });
+  // Rows written while the feature was on stay exportable after it is off.
+  off.d.run(
+    `INSERT INTO sms_subs(shop,id,tag,phone,locale,country,consent,created)
+     VALUES(?,?,?,?,?,?,?,?)`,
+    shop,
+    "101",
+    "tag",
+    "sealed",
+    "en",
+    "US",
+    "{}",
+    Date.now(),
+  );
+  assert.deepEqual(await stored(off, 42), {
+    id: 7,
+    email: buyer,
+    phone: "+14155550100",
+  });
+  // Switched on: the number is kept, because records may be written later.
+  const on = wired(t, featureNames, []);
+  assert.equal((await stored(on, 43)).phone, "+14155550100");
+  // A build without the feature at all (no sms tables) keeps none.
+  const none = wired(t, ["cancellation"], []);
+  assert.deepEqual(await stored(none, 44), { id: 7, email: buyer });
 });

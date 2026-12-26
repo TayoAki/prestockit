@@ -913,6 +913,8 @@ async function perform(ctx, shop, run, handle, input) {
 
   if (handle === "add-restock-subscriber") {
     if (!item.url || !(item.stock <= 0)) return set("refused", "not_sold_out");
+    // New signups pause at the plan limit, as on the storefront.
+    if (!ctx.withinPlan(shop, "alerts")) return set("refused", "not_accepted");
     ctx.v.audit(shop, "flow_signup", "flow");
     // The built-in signup rules apply unchanged. A repeat is harmless.
     const result = waitlist(ctx).subscribe(shop, item.id, input.email);

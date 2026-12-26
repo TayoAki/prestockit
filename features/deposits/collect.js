@@ -26,6 +26,7 @@
 import { balanceDay, minor, money, termsInput } from "./plan.js";
 import { notice } from "./strings.js";
 import { cancelling } from "../cancellation/engine.js";
+import { manageLink } from "../order-mail/manage.js";
 
 export const maxAttempts = 4;
 // Wait after the first, second and third failed attempt.
@@ -589,7 +590,14 @@ export async function sendNotice(ctx, g, order) {
     done("notice_skipped", { notice: current.notice });
     return "skipped";
   }
+  // The buyer's own cancellation link. Null with that feature off.
+  const manage = await manageLink(
+    { d: ctx.d, v: ctx.v, env: ctx.env },
+    ctx.shop,
+    order,
+  );
   const message = notice(current.notice, {
+    manage,
     locale: buyer.customerLocale,
     name: buyer.name,
     amount: owed.amount,

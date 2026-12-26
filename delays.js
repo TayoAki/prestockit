@@ -259,8 +259,11 @@ export function delays(d, v, env, send = fetch, link = manageLink, hooks = {}) {
     const manage = (await link({ d, v, env }, shop, order.id)) ?? undefined;
     if (!active()) return "expired";
     // More than 30 days past the earliest original date of an affected line:
-    // the notice must offer cancellation with a refund.
+    // the notice must offer cancellation with a refund. The offer is made
+    // only together with the buyer's own link: without the cancellation
+    // feature nothing in the app carries out that refund.
     const late =
+      manage !== undefined &&
       Date.parse(when) - Date.parse([...origins].sort()[0]) > 30 * 86400000;
     const envelope = {
       ...resolveSender(d, env, shop, row.created),

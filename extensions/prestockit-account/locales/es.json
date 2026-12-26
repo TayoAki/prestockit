@@ -1,6 +1,6 @@
 {
   "name": "PreStockIt gestionar el pedido anticipado",
-  "heading": "Gestionar el pedido anticipado",
+  "heading": "Gestionar o cancelar tu reserva",
   "line": "{{title}} × {{quantity}}",
   "shipDate": "Envío previsto el {{date}}",
   "shipDateUnknown": "Fecha de envío por confirmar",
@@ -37,6 +37,8 @@
     "fulfilled": "Parte de este pedido anticipado ya se ha enviado. Contacta con la tienda si necesitas ayuda con una devolución.",
     "refunded": "Este pedido anticipado ya se ha reembolsado.",
     "window_closed": "El plazo para cancelar este pedido anticipado ha terminado. Contacta con la tienda si necesitas ayuda.",
+    "try_again": "No pudimos completar la cancelación. No se ha cambiado nada. Inténtalo de nuevo.",
+    "unavailable": "No podemos comprobar este pedido anticipado en este momento. No se ha cambiado nada. Inténtalo de nuevo en un momento.",
     "other": "Contacta con la tienda si necesitas ayuda con este pedido."
   },
   "unconfirmed": {

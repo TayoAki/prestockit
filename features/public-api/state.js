@@ -71,7 +71,10 @@ const select = `select i.id,i.product_gid,i.plan,i.planonly,i.url,i.stock,
   left join pending_plans p using(shop,id)
   left join alert_preferences a using(shop,id)`;
 
-function build(d, env, shop, rows, ids, now) {
+// within(shop, kind) is the plan limit pause (ctx.withinPlan): at a limit no
+// new preorder is offered and no new signup is accepted, as on /proxy/status.
+const always = () => true;
+function build(d, env, shop, rows, ids, now, within = always) {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const products = [
     ...new Set(
@@ -81,24 +84,24 @@ function build(d, env, shop, rows, ids, now) {
     ),
   ];
   const live = new Map();
-  for (let at = 0; at < products.length; at += 50)
+  for (let at = 0; within(shop, "orders") && at < products.length; at += 50)
     for (const line of publicPlans(d, shop, products.slice(at, at + 50), now))
       live.set(line.id, line);
-  const mail = mailReady(env, shop);
+  const mail = mailReady(env, shop) && within(shop, "alerts");
   return ids.map((id) => describe(byId.get(id), id, live.get(id), mail));
 }
 
-export function variantStates(d, env, shop, ids, now) {
+export function variantStates(d, env, shop, ids, now, within) {
   const rows = d.all(
     `${select} where i.shop=? and i.id in (${marks(ids)})`,
     now - pendingLifetime,
     shop,
     ...ids,
   );
-  return build(d, env, shop, rows, ids, now);
+  return build(d, env, shop, rows, ids, now, within);
 }
 
-export function productState(d, env, shop, productId, now) {
+export function productState(d, env, shop, productId, now, within) {
   const rows = d.all(
     `${select} where i.shop=? and i.product_gid=? order by i.id limit 250`,
     now - pendingLifetime,
@@ -113,6 +116,7 @@ export function productState(d, env, shop, productId, now) {
     rows,
     rows.map((row) => row.id),
     now,
+    within,
   );
   const dates = variants
     .filter((v) => v.offer)
@@ -131,7 +135,7 @@ export function productState(d, env, shop, productId, now) {
 
 // Variants that carry a plan, in id order, reduced to the offers that are
 // live right now. A page can therefore hold fewer rows than its limit.
-export function offerPage(d, env, shop, after, limit, now) {
+export function offerPage(d, env, shop, after, limit, now, within) {
   const rows = d.all(
     `${select} where i.shop=? and i.plan is not null and i.id>?
      order by i.id limit ?`,
@@ -148,6 +152,7 @@ export function offerPage(d, env, shop, after, limit, now) {
     page,
     page.map((row) => row.id),
     now,
+    within,
   ).filter((variant) => variant.offer);
   return { offers, next: rows.length > limit ? page.at(-1).id : null };
 }

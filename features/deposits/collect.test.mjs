@@ -542,6 +542,23 @@ test("buyer notices exist in every language and carry no surprises", () => {
       assert.match(text, /#1001/);
       assert.match(text, /https:\/\/example\.test\/o/);
       if (kind === "failed") assert.match(text, /2099/);
+      // Cancelling is never routed through a reply or the store.
+      assert.doesNotMatch(
+        text,
+        /want to cancel|pour annuler|quieres cancelar|cancel/i,
+      );
+      const linked = notice(kind, {
+        ...base,
+        locale,
+        manage: "https://example.test/m/1",
+      }).text;
+      assert.match(
+        linked,
+        /(use this link|utilisez ce lien|usa este enlace)\s?:\nhttps:\/\/example\.test\/m\/1\n/,
+      );
+      assert.throws(() =>
+        notice(kind, { ...base, locale, manage: "http://example.test/m" }),
+      );
       seen.add(locale.slice(0, 2) + subject);
     }
   // German falls back to English: three languages, three kinds.

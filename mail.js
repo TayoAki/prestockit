@@ -1189,13 +1189,14 @@ const labels = Object.fromEntries(
 );
 // The cancellation block of a delay notice. With a manage link from the
 // cancellation feature the buyer gets that link. Without one (feature absent
-// or off) the earlier instruction remains. A delay of more than 30 days past
-// the original date always states the cancel-and-refund offer first.
+// or off) the earlier instruction remains, unchanged. With a link, a delay of
+// more than 30 days past the original date states the cancel-and-refund
+// offer first. Without one the offer is never made: nobody would honour it.
 export function cancellationCopy(locale, { manage, late } = {}) {
   const l = labels[locale] ?? labels.en;
   if (manage !== undefined && !/^https:\/\/[^\s<>"']{1,2000}$/.test(manage))
     throw Error("Unsupported transactional URL");
-  const offer = late ? l.late : "";
+  const offer = late && manage ? l.late : "";
   const label = manage ? (late ? l.lateManage : l.manage) : l.help;
   return {
     offer,

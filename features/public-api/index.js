@@ -192,12 +192,26 @@ export default {
       const { ids } = variantsQuery.parse(req.query);
       res.json({
         serverNow: req.now,
-        variants: variantStates(d, env, req.apiKey.shop, ids, req.now),
+        variants: variantStates(
+          d,
+          env,
+          req.apiKey.shop,
+          ids,
+          req.now,
+          ctx.withinPlan,
+        ),
       });
     });
     router.get("/v1/products/:id", reads, fresh, (req, res) => {
       const id = z.string().regex(numeric).parse(req.params.id);
-      const product = productState(d, env, req.apiKey.shop, id, req.now);
+      const product = productState(
+        d,
+        env,
+        req.apiKey.shop,
+        id,
+        req.now,
+        ctx.withinPlan,
+      );
       if (!product) return res.status(404).json({ error: "not_found" });
       res.json({ serverNow: req.now, product });
     });
@@ -205,7 +219,15 @@ export default {
       const { after = "", limit } = page.parse(req.query);
       res.json({
         serverNow: req.now,
-        ...offerPage(d, env, req.apiKey.shop, after, limit, req.now),
+        ...offerPage(
+          d,
+          env,
+          req.apiKey.shop,
+          after,
+          limit,
+          req.now,
+          ctx.withinPlan,
+        ),
       });
     });
     router.get("/v1/waitlist", reads, (req, res) => {
@@ -228,7 +250,9 @@ export default {
           shop,
           input.variantId,
         ) ||
-        !waitlistEnabled(d, shop, input.variantId)
+        !waitlistEnabled(d, shop, input.variantId) ||
+        // New signups pause at the plan limit, as on the storefront.
+        !ctx.withinPlan(shop, "alerts")
       )
         return res.status(409).json({ error: "alert_unavailable" });
       // Outside production only the QA inbox can be enrolled, as on the proxy.

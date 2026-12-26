@@ -1,7 +1,7 @@
 # PreStockIt manage preorder (customer account)
 
 A Customer Account UI extension for the **Order status** page. When the order
-holds a PreStockIt preorder line it shows a "Manage preorder" section with each
+holds a PreStockIt preorder line it shows a "Manage or cancel your preorder" section with each
 preorder item and its ship date, a **Cancel preorder** action with a confirm
 step, and a link to the buyer's preorder page. It covers App Store requirements
 5.4.8 (buyer self-cancellation entry point) and 5.4.9 (portal link on the order

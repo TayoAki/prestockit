@@ -320,8 +320,40 @@ test("a storefront signup that was withdrawn is not enrolled again by an older o
   );
 });
 
-test("a removed request is remembered only while its opt-in could still be imported, and erased with the buyer", async (t) => {
+test("with the flag off a deleted alert leaves no record of the buyer behind", async (t) => {
   const f = seeded(t, { flags: { FEATURE_WAITLIST_IMPORT: "0" } });
+  const now = Date.now();
+  const code = f.alert("101", "sent@example.test", {
+    created: now - 5 * day,
+    sent: now - day,
+  });
+  const other = f.alert("102", "ann@example.test", { created: now - 5 * day });
+  // The buyer's own removal link, and a plain deletion (owner, expiry).
+  withdraw(f.d, code);
+  f.d.run("delete from alerts where code=?", other);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+  assert.equal(f.d.one("select count(*) n from waitlist_import_seen").n, 0);
+  // A row an import wrote while the flag was on is still marked gone, so a
+  // later import does not enrol that buyer again.
+  const kept = f.alert("101", "bob@example.test", { created: now - 2 * day });
+  f.d.run(
+    "insert into waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at) values(?,?,?,?,?,?)",
+    shop,
+    "101",
+    f.digest("bob@example.test"),
+    now - 2 * day,
+    "b1",
+    now - day,
+  );
+  withdraw(f.d, kept);
+  const rows = f.d.all("select recipient,gone_at from waitlist_import_seen");
+  assert.equal(rows.length, 1);
+  // The trigger stamps whole seconds.
+  assert.ok(rows[0].gone_at > now - 1000);
+});
+
+test("a removed request is remembered only while its opt-in could still be imported, and erased with the buyer", async (t) => {
+  const f = seeded(t);
   const now = Date.now();
   // Expired request: an opt-in this old is refused anyway, so no memory.
   const old = f.alert("101", "old@example.test", { created: now - 91 * day });

@@ -246,3 +246,94 @@ test("with the deposits feature off a cancellation still works and nothing liste
   await f.work();
   assert.equal(f.count("DepositsCollect"), 0);
 });
+
+test("cancelling another line does not bring a declined balance's retry forward", async (t) => {
+  // Line 1: a deposit line that already shipped, its balance declined once
+  // and waiting for the retry the buyer was told about. Line 2: a plain
+  // preorder line the buyer now cancels.
+  const mixed = order(
+    8500,
+    [
+      {
+        n: 1,
+        title: "Lamp",
+        price: "100.00",
+        quantity: 1,
+        plan: 501,
+        fulfilled: 1,
+      },
+      { n: 2, title: "Mug", price: "30.00", quantity: 1, plan: 502 },
+    ],
+    { paid: "50.00" },
+  );
+  const f = wired(t, features, [mixed]);
+  f.d.run("insert into plans(shop,plan) values(?,'502')", shop);
+  const retryAt = Date.now() + 3 * day;
+  track(f, 8500, {
+    state: "failed",
+    reason: "card_declined",
+    total: "130.00",
+    paid: "50.00",
+    attempts: 1,
+    next: retryAt,
+  });
+  await f.work();
+  assert.equal(f.count("DepositsCollect"), 0);
+  await request(f.app).post(portal(f, 8500)).expect(303);
+  const request_ = f.d.one("SELECT mode,state FROM cancellation_requests");
+  assert.deepEqual({ ...request_ }, { mode: "partial", state: "done" });
+  // The order is read again, but the charge time is the one announced.
+  assert.equal(tracked(f, 8500).dirty, 1);
+  assert.equal(tracked(f, 8500).next, retryAt);
+  await f.work();
+  await f.work();
+  assert.equal(f.count("DepositsCollect"), 0);
+  const row = tracked(f, 8500);
+  assert.equal(row.state, "failed");
+  assert.equal(row.attempts, 1);
+  assert.equal(row.next, retryAt);
+});
+
+test("the balance emails carry the buyer's own cancellation link, and never name the store as the way to cancel", async (t) => {
+  const buyerAnswer = {
+    DepositsBuyer: async () => ({
+      order: {
+        name: "#8600",
+        email: "merchant@example.test",
+        customerLocale: "en",
+        statusPageUrl: "https://demo.myshopify.com/orders/status",
+        totalOutstandingSet: {
+          presentmentMoney: { amount: "80.00", currencyCode: "EUR" },
+        },
+      },
+    }),
+  };
+  const send = async (names) => {
+    const f = wired(t, names, [depositOrder(8600)], { shopify: buyerAnswer });
+    track(f, 8600, {
+      state: "failed",
+      reason: "card_declined",
+      attempts: 1,
+      next: Date.now() + 3 * day,
+      notice: "failed",
+      notice_n: 1,
+      notice_next: 0,
+    });
+    await f.work();
+    assert.equal(f.mail.length, 1);
+    return { f, text: f.mail[0].text };
+  };
+  const on = await send(features);
+  const link = portal(on.f, 8600);
+  assert.match(
+    on.text,
+    /To cancel your preorder and get your deposit back, use this link:\nhttps:\/\/test\.invalid\/f\/cancellation\/m\//,
+  );
+  assert.ok(on.text.includes("https://test.invalid" + link));
+  assert.doesNotMatch(on.text, /want to cancel/);
+  // Cancellation off: no link exists, so the email says nothing about
+  // cancelling rather than sending the buyer to the store for it.
+  const off = await send(["deposits"]);
+  assert.doesNotMatch(off.text, /cancel/i);
+  assert.doesNotMatch(off.text, /f\/cancellation/);
+});

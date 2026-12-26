@@ -30,7 +30,7 @@ stop startup, so a typo cannot silently disable a hook.
 export default {
   name, // string, must equal the directory name: /^[a-z][a-z0-9-]{0,39}$/
   flag, // env var name, /^[A-Z][A-Z0-9_]{2,63}$/
-  migrate(db) {},
+  migrate(db, { enabled }) {},
   actions: { actionName: { owner, canEdit, canReport, handler(ctx) {} } },
   proxy(router, ctx) {},
   routes(router, ctx) {},
@@ -57,11 +57,16 @@ purpose:
 
 Every new feature ships with a flag, off by default.
 
-### `migrate(db)`
+### `migrate(db, { enabled })`
 
 Called at startup with the raw `DatabaseSync` handle, after every built-in
 migration, the same way as the `migrateX` functions in `db.js`. It runs on
 every start, so use `CREATE TABLE IF NOT EXISTS` and guarded `ALTER TABLE`.
+`enabled` says whether the feature's flag is on in this process. A trigger on
+a built-in table runs whatever the flag says, so anything it would record
+about a buyer must be conditional on a row that `migrate` sets from `enabled`
+on every start (see `features/waitlist-import`). With the flag off, the
+built-in behaviour must be exactly what it is without the feature.
 Prefix your tables with the feature name. Give every table
 `shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE`: uninstall and
 `shop/redact` delete the `stores` row, so the cascade purges it for you.
@@ -337,15 +342,16 @@ so `serial(shop, fn)` simply runs `fn`.
 
 ## Shared helpers. Do not re-implement these
 
-| Need                           | Where                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| Send a transactional email     | `ctx.mail.send(shop, { key, to, subject, text, html? })`, implemented by `sendMail` in `feature-kit.js` |
-| Seal or open stored data       | `ctx.v` (`vault` in `db.js`). Seal every buyer email, name and address at rest                          |
-| Record access to personal data | `ctx.v.audit(shop, purpose, actor)`                                                                     |
-| Signed link tokens             | `ctx.token`, or `signLink` / `verifyLink` in `feature-kit.js` (same style as `alert-link.js`)           |
-| Shopify Admin GraphQL          | `ctx.g`, `ctx.offline()`, built on `graphql()` in `shop.js`                                             |
-| Typed refusals                 | `ctx.fail`, or `FeatureError` in `feature-kit.js`                                                       |
-| Billing                        | `ctx.entitlement()`, or `entitlement()` in `billing.js`                                                 |
+| Need                           | Where                                                                                                                                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Send a transactional email     | `ctx.mail.send(shop, { key, to, subject, text, html? })`, implemented by `sendMail` in `feature-kit.js`                                                                                                                      |
+| Pause at the plan limit        | `ctx.withinPlan(shop, "alerts")` before storing a NEW alert signup, `ctx.withinPlan(shop, "orders")` before reporting a NEW preorder offer. Refuse the way the route refuses "not available". True without the plans feature |
+| Seal or open stored data       | `ctx.v` (`vault` in `db.js`). Seal every buyer email, name and address at rest                                                                                                                                               |
+| Record access to personal data | `ctx.v.audit(shop, purpose, actor)`                                                                                                                                                                                          |
+| Signed link tokens             | `ctx.token`, or `signLink` / `verifyLink` in `feature-kit.js` (same style as `alert-link.js`)                                                                                                                                |
+| Shopify Admin GraphQL          | `ctx.g`, `ctx.offline()`, built on `graphql()` in `shop.js`                                                                                                                                                                  |
+| Typed refusals                 | `ctx.fail`, or `FeatureError` in `feature-kit.js`                                                                                                                                                                            |
+| Billing                        | `ctx.entitlement()`, or `entitlement()` in `billing.js`                                                                                                                                                                      |
 
 A feature in this repository may also import these directly, for example
 `import { FeatureError } from "../../feature-kit.js"`.

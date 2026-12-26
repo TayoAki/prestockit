@@ -230,11 +230,23 @@ export function hasPlanLine(lines) {
 // Reason codes the block has its own sentence for. Anything else gets the
 // general "can no longer be cancelled here" text. Keys live in locales/*.json
 // under "reason".
-export const REASONS = ["fulfilled", "refunded", "window_closed"];
+export const REASONS = [
+  "fulfilled",
+  "refunded",
+  "window_closed",
+  "try_again",
+  "unavailable",
+];
+// Answers to a cancel that changed nothing and may succeed on a new attempt
+// (a throttle, a balance charge in flight, a refusal by Shopify). The order
+// is still cancellable, so the buyer keeps the button and is never sent to
+// the store. The portal page shows the same sentence for the same answers.
+export const RETRYABLE = ["try_again", "refused"];
 const GONE = ["cancelled", "already_cancelled", "order_cancelled"];
 
 /** @param {string|null|undefined} reason */
 export function reasonKey(reason) {
+  if (reason && RETRYABLE.includes(reason)) return "reason.try_again";
   return "reason." + (reason && REASONS.includes(reason) ? reason : "other");
 }
 
@@ -297,6 +309,10 @@ export function createManager({
         return set({ view: "pending", status, busy: false });
       if (!status.lines.length)
         return set({ view: "hidden", status: null, busy: false });
+      // A cancel that failed earlier and may be tried again leaves the
+      // order cancellable: the button stays, with the notice.
+      if (!status.eligible && RETRYABLE.includes(status.reason ?? ""))
+        return set({ view: "ready", status, reason: "try_again", busy: false });
       if (!status.eligible)
         return set({
           view: "ineligible",
@@ -356,6 +372,14 @@ export function createManager({
         const result = await client.cancel(orderId);
         if (result.ok) {
           const { state: outcome, reason } = result.data;
+          // Nothing was changed and the preorder is still cancellable:
+          // back to the button, with a notice, not to "contact the store".
+          if (
+            outcome === "ineligible" &&
+            RETRYABLE.includes(reason ?? "") &&
+            state.status
+          )
+            return set({ view: "ready", reason: "try_again", busy: false });
           return set({ view: outcome, reason, busy: false });
         }
         if (result.error === "unauthorized")

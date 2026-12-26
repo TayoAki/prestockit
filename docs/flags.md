@@ -16,6 +16,32 @@ Rules that hold for all of them:
 "Recommended" means the value for the production service once the item in the
 "Before turning on" column is done. Nothing in this file changes a default.
 
+## 0. Required in production by this release
+
+This release changes the merchant documents (`agreement.js`), the dashboard
+guide, the help page, the Preorder theme block and all theme locales: they now
+say that the buyer cancels a preorder alone, with a "Manage or cancel your
+preorder" link in the confirmation email and on the order status page. None of
+that text is behind a flag. So that production never promises a link that does
+not exist:
+
+- With `NODE_ENV=production` the server **does not start** unless both
+  `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1` are set. The error is
+  "Buyer self-cancellation is required: set FEATURE_CANCELLATION=1 and
+  FEATURE_ORDER_MAIL=1". Staging and development start without them.
+- The document revision changed, so `APPROVED_AGREEMENT_SHA256` must be set to
+  the new revision in the same deployment (section 3). With the old value the
+  server does not start either.
+- After the deployment every installed shop must accept the new documents.
+  Until a shop's owner does, its storefront block and alert signup are off and
+  its emails are skipped.
+- Do this release only after the dev-store proof of cancellation
+  (`verification.md` sections 1 to 3) and the owner tasks for the two features
+  (`owner-tasks.md` section 1). Deploy the server before the theme extension.
+
+These two are the only flags a production start requires. Every other flag
+stays off until set.
+
 ## 1. Feature flags for finished features
 
 These were limited to the pilot. With one exception, each now works for any
@@ -136,6 +162,8 @@ NODE_ENV=production
 ACCEPTANCE_MODE=live
 APPROVED_AGREEMENT_SHA256=<current revision>
 BETA_PLAN=free
+FEATURE_CANCELLATION=1         # required, section 0
+FEATURE_ORDER_MAIL=1           # required, section 0
 CAMPAIGN_TOOLS=1
 ENABLE_ORDER_EXPORTS=1
 ENABLE_DEMAND_PLANNER=1
@@ -204,8 +232,8 @@ app always has, and are listed per feature in `shopify.app.example.toml`.
 Switches that only work together:
 
 - `FEATURE_CANCELLATION` and `FEATURE_ORDER_MAIL`. The storefront, help and merchant terms
-  promise a cancel link in the confirmation email and on the order status page. Turn both
-  on before production opens, and subscribe their four webhook topics.
+  promise a cancel link in the confirmation email and on the order status page. Production
+  does not start without both (section 0). Subscribe their four webhook topics.
 - `KLAVIYO_DELIVERY=1` lets a merchant choose Klaviyo as the sending channel. The mailers
   are wired to it, so it can be set once a Klaviyo flow per metric has been tested.
 - The marketing integrations sync nobody without `FEATURE_SIGNUP=1` and the merchant's

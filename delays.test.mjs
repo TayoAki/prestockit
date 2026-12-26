@@ -237,16 +237,25 @@ test("a delay of more than 30 days past the original date offers cancel-and-refu
       ),
     );
   }
-  // Without a link the offer is still stated, with the earlier instructions.
-  const x = setup(async () => null);
-  x.f.fulfillAt = "2099-03-01T12:00:00Z";
-  x.d.run("delete from delays");
-  x.enqueue();
-  await x.tick();
-  const { text } = JSON.parse(x.sent[0].body);
-  assert.match(text, /full refund to your original payment method/);
-  assert.match(text, /contact the store with your order number/);
-  assert.doesNotMatch(text, /https:/);
+  // Without a link no refund is promised: the notice is exactly the one
+  // sent for a short delay without the cancellation feature.
+  const texts = [];
+  for (const date of ["2099-01-10T12:00:00Z", "2099-03-01T12:00:00Z"]) {
+    const x = setup(async () => null);
+    x.f.fulfillAt = date;
+    x.d.run("delete from delays");
+    x.enqueue();
+    await x.tick();
+    const { text } = JSON.parse(x.sent[0].body);
+    assert.match(text, /contact the store with your order number/);
+    assert.doesNotMatch(text, /https:|30 days|refund/);
+    texts.push(text.split("\n").at(-1));
+  }
+  assert.equal(texts[0], texts[1]);
+  assert.equal(
+    texts[1],
+    "For cancellation options before shipping, open your order confirmation and select Cancel items if available, or contact the store with your order number.",
+  );
 });
 test("without the cancellation feature the notice keeps the earlier guidance", async () => {
   // The default resolver: the cancellation module is absent or switched off.

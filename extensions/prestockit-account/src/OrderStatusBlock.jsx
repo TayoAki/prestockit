@@ -114,6 +114,11 @@ function ManagePreorder({ api }) {
 
         {view === "ready" && (
           <>
+            {state.reason === "try_again" && (
+              <s-banner tone="warning">
+                <s-paragraph>{t("reason.try_again")}</s-paragraph>
+              </s-banner>
+            )}
             <s-paragraph>{t("intro")}</s-paragraph>
             <s-button tone="critical" onClick={() => m?.ask()}>
               {t("cancel")}
@@ -177,8 +182,18 @@ function ManagePreorder({ api }) {
         )}
 
         {view === "ineligible" && (
-          <s-banner tone="info" heading={t("ineligible.heading")}>
-            <s-paragraph>{t(reasonKey(state.reason))}</s-paragraph>
+          <s-banner
+            tone="info"
+            heading={
+              state.reason === "unavailable"
+                ? undefined
+                : t("ineligible.heading")
+            }
+          >
+            <s-stack gap="base">
+              <s-paragraph>{t(reasonKey(state.reason))}</s-paragraph>
+              {state.reason === "unavailable" && again}
+            </s-stack>
           </s-banner>
         )}
 

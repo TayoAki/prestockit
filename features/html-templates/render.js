@@ -9,10 +9,16 @@ import {
   sanitize,
   variables,
 } from "./sanitize.js";
+import { t } from "../i18n/t.js";
+import { translations } from "../order-mail/copy.js";
 
 export const locales = ["en", "fr", "es"];
 
 // Mandatory copy is generated here, never typed by the merchant.
+// `manage` is the fallback for a message without the buyer's own link
+// (cancellation feature absent or off). With a link the block says that the
+// buyer cancels alone (manageCopy below) and never names the store's
+// contact details or Shopify's "Cancel items" request.
 export const copy = {
   en: {
     original: "originally",
@@ -33,6 +39,21 @@ export const copy = {
     manageLink: "Gestionar o cancelar tu pedido anticipado",
   },
 };
+
+// The mandatory {{manage}} block. With a link: the self-service sentence of
+// the confirmation email, or for a delay of more than 30 days the
+// cancel-and-refund offer of the delay notice, then the link.
+export function manageCopy(locale, { manage, late } = {}) {
+  const l = copy[locale];
+  if (!manage) return { text: l.manage, link: null, label: l.manageLink };
+  return late
+    ? {
+        text: t(locale, "mail.late"),
+        link: manage,
+        label: t(locale, "mail.lateManage"),
+      }
+    : { text: translations[locale].cancel, link: manage, label: l.manageLink };
+}
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const httpsUrl = (value) => {
@@ -88,11 +109,10 @@ function rawValues(shop, kind, locale, context) {
     order_name: line(context.order),
     ship_date: context.when ? longDate(locale, context.when) + " (UTC)" : "",
     items,
-    manage: {
-      text: l.manage,
-      link: context.manage ? httpsUrl(context.manage) : null,
-      label: l.manageLink,
-    },
+    manage: manageCopy(locale, {
+      manage: context.manage ? httpsUrl(context.manage) : null,
+      late: context.late === true,
+    }),
   };
 }
 

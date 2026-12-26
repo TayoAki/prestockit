@@ -973,7 +973,9 @@ export function createSms({
             shop,
             id,
           ) ||
-          !waitlistEnabled(ctx.d, shop, id)
+          !waitlistEnabled(ctx.d, shop, id) ||
+          // New signups pause at the plan limit, as for email alerts.
+          !ctx.withinPlan(shop, "alerts")
         )
           return res.status(409).json({ error: "not_waiting" });
         if (!allowedNumber(ctx.env, parsed.e164))

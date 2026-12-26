@@ -299,11 +299,40 @@ test("values are escaped when a template is filled, and the preview is inert", (
     delayed.html,
     /2 × Tee &lt;b&gt; \(date initiale 1 janvier 2099\)/,
   );
-  assert.match(delayed.html, /Pour demander une annulation/);
+  // With the buyer's own link the block never sends them to the store or
+  // to Shopify's "Cancel items" request.
+  const merchantStep =
+    /Cancel items|contact the store|order confirmation|Annuler des articles|contactez la boutique|Pour demander une annulation|Cancelar artículos|contacta con la tienda/;
+  assert.match(delayed.html, /Vous pouvez annuler une précommande/);
+  assert.doesNotMatch(delayed.html, merchantStep);
   assert.match(
     delayed.html,
     /<a href="https:\/\/test\.invalid\/manage\/1">Gérer ou annuler votre précommande<\/a>/,
   );
+  for (const locale of ["en", "fr", "es"]) {
+    const html = (extra) =>
+      render(
+        sanitize(delay, "delay", shop).html,
+        "Delay for {{order_name}}",
+        shop,
+        "delay",
+        locale,
+        { ...delayContext, ...extra },
+      ).html;
+    const linked = html({ manage: "https://test.invalid/manage/1" });
+    assert.doesNotMatch(linked, merchantStep, locale);
+    assert.match(linked, /href="https:\/\/test\.invalid\/manage\/1"/);
+    // More than 30 days late: the cancel-and-refund offer, with the link.
+    const late = html({ manage: "https://test.invalid/manage/1", late: true });
+    assert.doesNotMatch(late, merchantStep, locale);
+    assert.match(late, /30/);
+    assert.notEqual(late, linked);
+    // No link (cancellation off): the earlier guidance, and no offer.
+    const bare = html({ late: true });
+    assert.match(bare, merchantStep, locale);
+    assert.doesNotMatch(bare, /href=|30 /);
+    assert.equal(bare, html({}));
+  }
 });
 
 test("a merchant uploads in parts, saves a draft, previews and publishes", async () => {

@@ -232,6 +232,17 @@ export function build(env, createClient = client, options = {}) {
       !/^\d+$/.test(env.APP_ID))
   )
     throw Error("Incomplete production configuration");
+  // This release's merchant documents, dashboard guide, help page and theme
+  // text all promise the buyer's own "Manage or cancel your preorder" link.
+  // That link exists only with both features on, so production never runs
+  // with the promise and without the link (docs/flags.md, section 0).
+  if (
+    env.NODE_ENV === "production" &&
+    !(env.FEATURE_CANCELLATION === "1" && env.FEATURE_ORDER_MAIL === "1")
+  )
+    throw Error(
+      "Buyer self-cancellation is required: set FEATURE_CANCELLATION=1 and FEATURE_ORDER_MAIL=1",
+    );
   const staging = env.NODE_ENV === "staging";
   const permitted = (shop) => !staging || shop === "themelizard.myshopify.com";
   if (
@@ -245,7 +256,7 @@ export function build(env, createClient = client, options = {}) {
     !env.RESEND_API_KEY &&
     env.SHOPIFY_API_KEY === "qa-client-placeholder";
   const app = express(),
-    d = database(env.DB_PATH || "app.db", featureMigrations(loaded)),
+    d = database(env.DB_PATH || "app.db", featureMigrations(loaded, env)),
     v = vault(Buffer.from(env.DATA_KEY, "base64"));
   // The plan limit gate (features/plans). Only the plans feature's own
   // tables can answer, so a build without it never pauses anything.
@@ -319,6 +330,7 @@ export function build(env, createClient = client, options = {}) {
     permitted,
     deliver: options.deliver,
     channel,
+    withinPlan,
     // Tier gates apply only with the plans feature present and switched on.
     planGate:
       planned && env.FEATURE_PLANS === "1"

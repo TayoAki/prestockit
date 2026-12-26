@@ -414,6 +414,8 @@ export default {
       )
         return res.sendStatus(403);
       if (!waitlistEnabled(d, shop, body.id)) return res.sendStatus(409);
+      // New signups pause at the plan limit, as on the built-in route.
+      if (!ctx.withinPlan(shop, "alerts")) return res.sendStatus(409);
       const result = alerts.subscribePublic(
         shop,
         body.id,

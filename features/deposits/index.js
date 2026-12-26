@@ -301,11 +301,12 @@ export default {
 
   events: {
     // A buyer cancellation took effect (features/cancellation). Read the
-    // order on the next pass, ahead of any scheduled charge: a cancelled
+    // order on the next pass (dirty=1), as for orders/edited: a cancelled
     // order, or one whose deposit lines are gone, is closed and never
-    // charged. Until then charge() refuses through cancelling().
-    "preorder.cancelled": (ctx, event) =>
-      mark(ctx, { id: event?.orderId }, ",next=0"),
+    // charged. Until then charge() refuses through cancelling(). The
+    // charge time is left alone: when the deposit line stays on the order,
+    // a declined balance still waits for the retry date the buyer was told.
+    "preorder.cancelled": (ctx, event) => mark(ctx, { id: event?.orderId }, ""),
   },
 
   async tick(ctx) {

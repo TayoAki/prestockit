@@ -122,6 +122,8 @@ export const coverage = Object.freeze({
   waitlist_import_provenance: "waitlistImport",
   waitlist_import_seen: "waitlistImport",
   waitlist_import_batches: "none",
+  // One row: whether the feature is switched on in this process.
+  waitlist_import_active: "none",
   waitlist_import_rows: "none",
 });
 

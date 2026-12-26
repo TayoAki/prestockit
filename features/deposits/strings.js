@@ -20,7 +20,8 @@ const copy = {
       "We tried several times to charge the remaining balance and could not. We will not try again automatically. To keep your preorder, please pay the balance from your order page:",
     method:
       "The remaining balance is due and we have no saved payment method we are allowed to charge for this order. Please pay the balance from your order page:",
-    help: "If you have questions or want to cancel, reply to this email or contact the store.",
+    cancel: "To cancel your preorder and get your deposit back, use this link:",
+    help: "If you have questions, reply to this email or contact the store.",
   },
   fr: {
     subject: {
@@ -42,7 +43,9 @@ const copy = {
       "Nous avons tenté plusieurs fois de prélever le solde restant, sans succès. Nous ne réessaierons plus automatiquement. Pour conserver votre précommande, réglez le solde depuis la page de votre commande :",
     method:
       "Le solde restant est dû et nous n’avons aucun moyen de paiement enregistré que nous sommes autorisés à débiter pour cette commande. Réglez le solde depuis la page de votre commande :",
-    help: "Pour toute question ou pour annuler, répondez à cet e-mail ou contactez la boutique.",
+    cancel:
+      "Pour annuler votre précommande et récupérer votre acompte, utilisez ce lien :",
+    help: "Pour toute question, répondez à cet e-mail ou contactez la boutique.",
   },
   es: {
     subject: {
@@ -65,7 +68,9 @@ const copy = {
       "Intentamos varias veces cobrar el saldo pendiente y no fue posible. No volveremos a intentarlo automáticamente. Para conservar tu pedido anticipado, paga el saldo desde la página de tu pedido:",
     method:
       "El saldo pendiente ya vence y no tenemos ningún método de pago guardado que podamos cobrar para este pedido. Paga el saldo desde la página de tu pedido:",
-    help: "Si tienes preguntas o quieres cancelar, responde a este correo o contacta con la tienda.",
+    cancel:
+      "Para cancelar tu pedido anticipado y recuperar tu depósito, usa este enlace:",
+    help: "Si tienes preguntas, responde a este correo o contacta con la tienda.",
   },
 };
 export const languages = Object.keys(copy);
@@ -77,8 +82,16 @@ export function language(locale) {
 }
 
 // kind: "failed" (will retry on retryAt), "final" (no more automatic
-// attempts) or "method" (no chargeable payment method).
-export function notice(kind, { locale, name, amount, currency, retryAt, url }) {
+// attempts) or "method" (no chargeable payment method). `manage` is the
+// buyer's own cancellation link (features/cancellation), when that feature
+// is on. Cancelling is never routed through a reply or the store: without a
+// link the message says nothing about cancelling.
+export function notice(
+  kind,
+  { locale, name, amount, currency, retryAt, url, manage },
+) {
+  if (manage != null && !/^https:\/\/[^\s<>"']{1,2000}$/.test(manage))
+    throw Error("Unsupported transactional URL");
   const lang = language(locale);
   const text = copy[lang];
   const sum = new Intl.NumberFormat(lang, {
@@ -100,6 +113,7 @@ export function notice(kind, { locale, name, amount, currency, retryAt, url }) {
     kind === "failed" ? text.failed + " " + text.retry(day) : text[kind],
     url,
     "",
+    ...(manage ? [text.cancel, manage, ""] : []),
     text.help,
   ];
   return { subject: text.subject[kind], text: lines.join("\n") };

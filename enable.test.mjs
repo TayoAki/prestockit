@@ -46,6 +46,10 @@ function fixture(t, mode, flags = {}) {
           APP_HANDLE: "prestockit",
           ACCEPTANCE_MODE: "live",
           APPROVED_AGREEMENT_SHA256: acceptanceReview().revision,
+          // Production refuses to start without the buyer's own
+          // cancellation link (server.js build()).
+          FEATURE_CANCELLATION: "1",
+          FEATURE_ORDER_MAIL: "1",
         }
       : { NODE_ENV: "test", APP_URL: "https://test.invalid" }),
     ...flags,
@@ -635,3 +639,36 @@ for (const mode of modes)
       );
     },
   );
+
+// The merchant documents, the dashboard guide, the help page and the theme
+// text of this release promise the buyer's own cancellation link. Production
+// must not run with the promise and without the link.
+test("production does not start without buyer self-cancellation, and docs/flags.md says so", (t) => {
+  for (const flags of [
+    { FEATURE_CANCELLATION: undefined, FEATURE_ORDER_MAIL: undefined },
+    { FEATURE_CANCELLATION: "1", FEATURE_ORDER_MAIL: undefined },
+    { FEATURE_CANCELLATION: undefined, FEATURE_ORDER_MAIL: "1" },
+    { FEATURE_CANCELLATION: "true", FEATURE_ORDER_MAIL: "1" },
+  ])
+    assert.throws(
+      () => fixture(t, "live", flags),
+      /Buyer self-cancellation is required: set FEATURE_CANCELLATION=1 and FEATURE_ORDER_MAIL=1/,
+    );
+  assert.ok(fixture(t, "live").d);
+  // Outside production the flags stay optional.
+  assert.ok(
+    fixture(t, "open", {
+      FEATURE_CANCELLATION: undefined,
+      FEATURE_ORDER_MAIL: undefined,
+    }).d,
+  );
+  const flagsDoc = readFileSync("docs/flags.md", "utf8").replace(/\s+/g, " ");
+  for (const phrase of [
+    "## 0. Required in production by this release",
+    "`FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`",
+    "does not start",
+    "`APPROVED_AGREEMENT_SHA256`",
+    "every installed shop must accept the new documents",
+  ])
+    assert.ok(flagsDoc.includes(phrase), phrase);
+});
