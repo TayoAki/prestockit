@@ -5,7 +5,8 @@ holds a PreStockIt preorder line it shows a "Manage or cancel your preorder" sec
 preorder item and its ship date, a **Cancel preorder** action with a confirm
 step, and a link to the buyer's preorder page. It covers App Store requirements
 5.4.8 (buyer self-cancellation entry point) and 5.4.9 (portal link on the order
-status page). English, French and Spanish.
+status page). 24 languages, the same list as the theme extension (21 machine
+translated, see `docs/translations.md`).
 
 Target: `customer-account.order-status.block.render`.
 
@@ -15,7 +16,7 @@ Target: `customer-account.order-status.block.render`.
 | `src/client.js`            | Requests, response checks and the screen's state machine. |
 | `src/OrderStatusBlock.jsx` | The Preact view. No logic of its own.                     |
 | `src/client.test.mjs`      | `node --test`, fake fetch, no network.                    |
-| `locales/*.json`           | `en.default`, `fr`, `es`. Tests keep them in step.        |
+| `locales/*.json`           | `en.default` and 23 more. Tests keep them in step.        |
 
 The extension builds nothing on the server. It calls the cancellation feature
 that another module provides:
@@ -93,7 +94,7 @@ extension depends on them:
   `window_closed`, which the server does not send today), treats `cancelled`
   on `status` as "already cancelled", offers another try after `try_again`
   and `refused`, and shows a general message for any other code. Add codes in
-  `REASONS` (`src/client.js`) and in all three locale files.
+  `REASONS` (`src/client.js`) and in every locale file.
 
 ## Behaviour
 

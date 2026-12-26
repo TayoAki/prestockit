@@ -1,0 +1,62 @@
+{
+  "name": "Vorbestellung verwalten",
+  "heading": "Vorbestellung verwalten oder stornieren",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Voraussichtlicher Versand am {{date}}",
+  "shipDateUnknown": "Versanddatum wird noch bestätigt",
+  "intro": "Hast du es dir anders überlegt? Du kannst diese Vorbestellung selbst stornieren, bis der Versand beginnt.",
+  "cancel": "Vorbestellung stornieren",
+  "working": "Wird storniert…",
+  "retry": "Erneut versuchen",
+  "checkStatus": "Status prüfen",
+  "portal": "Vorbestellung verwalten oder stornieren",
+  "confirm": {
+    "heading": "Diese Vorbestellung stornieren?",
+    "bodyRefund": "Wir stornieren die oben aufgeführten vorbestellten Artikel und erstatten {{amount}} auf deine ursprüngliche Zahlungsmethode. Das kann nicht rückgängig gemacht werden.",
+    "bodyNothing": "Wir stornieren die oben aufgeführten vorbestellten Artikel. Dafür wurde noch nichts abgebucht, daher gibt es nichts zu erstatten. Das kann nicht rückgängig gemacht werden.",
+    "body": "Wir stornieren die oben aufgeführten vorbestellten Artikel und erstatten den dafür gezahlten Betrag auf deine ursprüngliche Zahlungsmethode. Das kann nicht rückgängig gemacht werden.",
+    "yes": "Ja, Vorbestellung stornieren",
+    "no": "Vorbestellung behalten"
+  },
+  "cancelled": {
+    "heading": "Vorbestellung storniert",
+    "bodyRefund": "Deine Erstattung von {{amount}} ist auf dem Weg zu deiner ursprünglichen Zahlungsmethode. Banken brauchen meist einige Werktage, bis sie angezeigt wird.",
+    "body": "Deine Erstattung ist auf dem Weg zu deiner ursprünglichen Zahlungsmethode. Banken brauchen meist einige Werktage, bis sie angezeigt wird.",
+    "bodyNothing": "Für diese Artikel wurde nichts abgebucht, daher gibt es nichts zu erstatten."
+  },
+  "alreadyCancelled": {
+    "heading": "Diese Vorbestellung ist bereits storniert",
+    "body": "Du musst nichts weiter tun. Eine Erstattung geht auf deine ursprüngliche Zahlungsmethode."
+  },
+  "pending": {
+    "heading": "Stornierung läuft",
+    "body": "Wir haben deine Anfrage erhalten und schließen die Stornierung und Erstattung ab. Du musst sie nicht noch einmal senden."
+  },
+  "ineligible": {
+    "heading": "Diese Vorbestellung kann hier nicht mehr storniert werden"
+  },
+  "reason": {
+    "fulfilled": "Ein Teil dieser Vorbestellung wurde bereits versendet. Kontaktiere den Shop, wenn du Hilfe bei einer Rücksendung brauchst.",
+    "refunded": "Diese Vorbestellung wurde bereits erstattet.",
+    "window_closed": "Die Frist für die Stornierung dieser Vorbestellung ist abgelaufen. Kontaktiere den Shop, wenn du Hilfe brauchst.",
+    "try_again": "Wir konnten die Stornierung nicht abschließen. Es wurde nichts geändert. Bitte versuche es erneut.",
+    "unavailable": "Wir können diese Vorbestellung gerade nicht prüfen. Es wurde nichts geändert. Bitte versuche es gleich noch einmal.",
+    "other": "Kontaktiere den Shop, wenn du Hilfe bei dieser Bestellung brauchst."
+  },
+  "failed": {
+    "heading": "Wir konnten deine Vorbestellung nicht stornieren",
+    "body": "An deiner Bestellung wurde nichts geändert. Bitte versuche es gleich noch einmal."
+  },
+  "unconfirmed": {
+    "heading": "Wir konnten deine Stornierung nicht bestätigen",
+    "body": "Die Verbindung wurde unterbrochen, bevor wir eine Antwort erhalten haben. Deine Vorbestellung ist möglicherweise storniert oder auch nicht. Prüfe den Status, bevor du es erneut versuchst."
+  },
+  "error": {
+    "heading": "Wir konnten deine Vorbestellung nicht laden",
+    "body": "An deiner Bestellung wurde nichts geändert. Bitte versuche es gleich noch einmal."
+  },
+  "signin": {
+    "body": "Melde dich an, um das Versanddatum zu sehen oder deine Vorbestellung zu stornieren.",
+    "action": "Anmelden"
+  }
+}

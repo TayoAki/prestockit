@@ -1,0 +1,62 @@
+{
+  "name": "Ön siparişi yönet",
+  "heading": "Ön siparişinizi yönetin veya iptal edin",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Tahmini gönderim: {{date}}",
+  "shipDateUnknown": "Gönderim tarihi daha sonra bildirilecek",
+  "intro": "Fikrinizi mi değiştirdiniz? Gönderim başlayana kadar bu ön siparişi kendiniz iptal edebilirsiniz.",
+  "cancel": "Ön siparişi iptal et",
+  "working": "İptal ediliyor…",
+  "retry": "Yeniden dene",
+  "checkStatus": "Durumu kontrol et",
+  "portal": "Ön siparişinizi yönetin veya iptal edin",
+  "confirm": {
+    "heading": "Bu ön sipariş iptal edilsin mi?",
+    "bodyRefund": "Yukarıda listelenen ön sipariş ürünlerini iptal edeceğiz ve {{amount}} tutarını ilk ödeme yönteminize iade edeceğiz. Bu işlem geri alınamaz.",
+    "bodyNothing": "Yukarıda listelenen ön sipariş ürünlerini iptal edeceğiz. Bu ürünler için henüz tahsilat yapılmadığından iade edilecek bir tutar yok. Bu işlem geri alınamaz.",
+    "body": "Yukarıda listelenen ön sipariş ürünlerini iptal edeceğiz ve bu ürünler için ödediğiniz tutarı ilk ödeme yönteminize iade edeceğiz. Bu işlem geri alınamaz.",
+    "yes": "Evet, ön siparişi iptal et",
+    "no": "Ön siparişimi koru"
+  },
+  "cancelled": {
+    "heading": "Ön sipariş iptal edildi",
+    "bodyRefund": "{{amount}} tutarındaki iadeniz ilk ödeme yönteminize gönderiliyor. Bankaların bunu göstermesi genellikle birkaç iş günü sürer.",
+    "body": "İadeniz ilk ödeme yönteminize gönderiliyor. Bankaların bunu göstermesi genellikle birkaç iş günü sürer.",
+    "bodyNothing": "Bu ürünler için herhangi bir tahsilat yapılmadığından iade edilecek bir tutar yok."
+  },
+  "alreadyCancelled": {
+    "heading": "Bu ön sipariş zaten iptal edildi",
+    "body": "Yapmanız gereken başka bir şey yok. Olası iadeler ilk ödeme yönteminize yapılır."
+  },
+  "pending": {
+    "heading": "İptal işlemi sürüyor",
+    "body": "Talebinizi aldık, iptal ve iade işlemini tamamlıyoruz. Yeniden talepte bulunmanıza gerek yok."
+  },
+  "ineligible": {
+    "heading": "Bu ön sipariş artık buradan iptal edilemez"
+  },
+  "reason": {
+    "fulfilled": "Bu ön siparişin bir kısmı gönderildi. İade için yardıma ihtiyacınız varsa mağazaya ulaşın.",
+    "refunded": "Bu ön siparişin iadesi zaten yapıldı.",
+    "window_closed": "Bu ön siparişi iptal etme süresi doldu. Yardıma ihtiyacınız varsa mağazaya ulaşın.",
+    "try_again": "İptal işlemini tamamlayamadık. Hiçbir şey değiştirilmedi. Lütfen yeniden deneyin.",
+    "unavailable": "Bu ön siparişi şu anda kontrol edemiyoruz. Hiçbir şey değiştirilmedi. Lütfen biraz sonra yeniden deneyin.",
+    "other": "Bu siparişle ilgili yardıma ihtiyacınız varsa mağazaya ulaşın."
+  },
+  "failed": {
+    "heading": "Ön siparişinizi iptal edemedik",
+    "body": "Siparişinizde hiçbir şey değiştirilmedi. Lütfen biraz sonra yeniden deneyin."
+  },
+  "unconfirmed": {
+    "heading": "İptalinizi onaylayamadık",
+    "body": "Yanıt alamadan bağlantı kesildi. Ön siparişiniz iptal edilmiş de olabilir, edilmemiş de. Yeniden denemeden önce durumu kontrol edin."
+  },
+  "error": {
+    "heading": "Ön siparişinizi yükleyemedik",
+    "body": "Siparişinizde hiçbir şey değiştirilmedi. Lütfen biraz sonra yeniden deneyin."
+  },
+  "signin": {
+    "body": "Gönderim tarihini görmek veya ön siparişinizi iptal etmek için giriş yapın.",
+    "action": "Giriş yap"
+  }
+}

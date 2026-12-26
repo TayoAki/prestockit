@@ -16,7 +16,8 @@ import {
   reconcile,
   request,
 } from "./engine.js";
-import { languages, policy, render } from "./page.js";
+import { pageLanguages, policy, render } from "./page.js";
+import { negotiate } from "../i18n/t.js";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const limit = (max, key) =>
@@ -104,10 +105,18 @@ export function routes(router, ctx) {
     res.set("Referrer-Policy", "no-referrer");
     res.set("X-Content-Type-Options", "nosniff");
     res.vary("Accept-Language");
+    // Three languages, or all 24 with FEATURE_I18N=1 (features/i18n).
+    const languages = pageLanguages(ctx.env);
+    const wide = languages.length > 3;
     const chosen = languages.includes(req.query.lang) ? req.query.lang : null;
     req.portal = {
-      lang: chosen ?? (req.acceptsLanguages(...languages) || "en"),
+      lang:
+        chosen ??
+        (wide
+          ? negotiate(req, languages)
+          : req.acceptsLanguages(...languages) || "en"),
       explicit: chosen !== null,
+      languages,
     };
     res.set("Content-Language", req.portal.lang);
     next();
