@@ -292,7 +292,9 @@ function enrol(ctx, batch, row, now) {
       checked.quantity,
     );
   // The built-in signup records a language only with mail templates on.
-  if (env.MAIL_TEMPLATES === "1") rememberLocale(d, shop, code, checked.locale);
+  // With FEATURE_I18N the built-in messages use it as well.
+  if (env.MAIL_TEMPLATES === "1" || env.FEATURE_I18N === "1")
+    rememberLocale(d, shop, code, checked.locale);
   return "imported";
 }
 

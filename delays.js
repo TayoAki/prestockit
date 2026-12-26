@@ -13,6 +13,8 @@ import {
   cancellationCopy,
 } from "./mail.js";
 import { manageLink } from "./features/order-mail/manage.js";
+import { enabled as wideLanguages } from "./features/i18n/t.js";
+import { noticeLanguage } from "./features/i18n/buyer.js";
 import { z } from "zod";
 const query = `query DelaySchedule($id:ID!, $after:String){
  fulfillmentOrder(id:$id){
@@ -24,6 +26,9 @@ const query = `query DelaySchedule($id:ID!, $after:String){
  }
 }`;
 const recipient = `query DelayRecipient($id:ID!){order(id:$id){email cancelledAt}}`;
+// With FEATURE_I18N the notice is written in the buyer's language, which
+// starts from the language the order was placed in.
+const localizedRecipient = `query DelayRecipient($id:ID!){order(id:$id){email cancelledAt customerLocale}}`;
 
 // link resolves the buyer's "Manage or cancel your preorder" URL from the
 // cancellation feature, or null when that feature is absent or switched off.
@@ -237,7 +242,10 @@ export function delays(d, v, env, send = fetch, link = manageLink, hooks = {}) {
       row.key,
     );
     v.audit(shop, "shipment_recipient");
-    const { order: buyer } = await g(recipient, { id: order.id });
+    const wide = wideLanguages(env);
+    const { order: buyer } = await g(wide ? localizedRecipient : recipient, {
+      id: order.id,
+    });
     if (!active()) return "expired";
     if (!buyer) reason(shop, row.key, "history_unavailable");
     if (!buyer || buyer.cancelledAt) return "inactive";
@@ -258,6 +266,18 @@ export function delays(d, v, env, send = fetch, link = manageLink, hooks = {}) {
       return "blocked";
     const manage = (await link({ d, v, env }, shop, order.id)) ?? undefined;
     if (!active()) return "expired";
+    // Decided once per notice and kept as a language code only, so a retry
+    // composes the identical message (features/i18n/buyer.js).
+    const locale = wide
+      ? await noticeLanguage(d, env, shop, {
+          scope: "delay",
+          ref: row.key,
+          orderLocale: buyer.customerLocale ?? null,
+          g,
+          orderId: order.id,
+        })
+      : undefined;
+    if (!active()) return "expired";
     // More than 30 days past the earliest original date of an affected line:
     // the notice must offer cancellation with a refund. The offer is made
     // only together with the buyer's own link: without the cancellation
@@ -275,7 +295,14 @@ export function delays(d, v, env, send = fetch, link = manageLink, hooks = {}) {
         shop,
         env,
         "delay",
-        { when, lines: localized, order: order.name, manage, late },
+        {
+          when,
+          lines: localized,
+          order: order.name,
+          manage,
+          late,
+          ...(locale ? { locale } : {}),
+        },
         {
           ...envelope,
           subject: "Updated preorder shipping date for " + order.name,

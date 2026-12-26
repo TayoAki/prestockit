@@ -18,6 +18,7 @@ import {
   expireSignup,
   flag,
   localeOf,
+  mailWords,
   migrateSignup,
   pageLanguage,
   readConfirmLink,

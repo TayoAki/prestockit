@@ -785,3 +785,34 @@ test("the email names the link exactly as the storefront promises it, in every l
     );
   }
 });
+
+test("with FEATURE_I18N the confirmation is written in the order's language, in any of the app's languages", async (t) => {
+  for (const [locale, subject, date, charged] of [
+    [
+      "de-DE",
+      /^Deine Vorbestellung ist bestätigt · #1001$/,
+      /5\. März 2099/,
+      /Abgebucht/,
+    ],
+    ["ja", /^ご予約注文を承りました · #1001$/, /2099年3月5日/, /お支払い済み/],
+    // The reviewed three keep their own wording.
+    [
+      "fr-CA",
+      /^Votre précommande est confirmée · #1001$/,
+      /5 mars 2099/,
+      /Montant débité/,
+    ],
+    // No wording for Greek, no customer language readable, no shop
+    // language known: English.
+    ["el", /^Your preorder is confirmed · #1001$/, /March 5, 2099/, /Charged/],
+  ]) {
+    const x = fixture(t, { extra: { FEATURE_I18N: "1" } });
+    x.state.order = sampleOrder({ customerLocale: locale });
+    await x.paid().expect(200);
+    await x.work();
+    const m = x.mail();
+    assert.match(m.subject, subject);
+    assert.match(m.text, date);
+    assert.match(m.text, charged);
+  }
+});

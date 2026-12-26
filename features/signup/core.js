@@ -61,6 +61,12 @@ export function wordsIn(code) {
       ? translated[code]
       : words.en;
 }
+// The language kept with a request: any of the 24 with FEATURE_I18N active
+// for this database, otherwise one of the three.
+export const heldLocale = (d, value) =>
+  (activeFor(d) && resolveLocale(value)) || localeOf(value);
+// The wording of this feature's mails for a buyer's language.
+export const mailWords = (env, locale) => wordsIn(pageLanguage(env, locale));
 
 // Every string a buyer sees from this feature, in the three original
 // languages. The marketing consent wording exists in these three only: it is

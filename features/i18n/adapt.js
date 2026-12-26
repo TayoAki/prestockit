@@ -53,11 +53,10 @@ import { copyTag, fallbackDesign, translatedCopyValid } from "../../mail.js";
 import { locales, resolveLocale } from "./t.js";
 
 export const namespace = "prestockit";
-// Restock only. A delay message does not know the buyer's language yet
-// (delays.js passes none to applyMailDesign), so publishing its wording
-// would invite translations that no message ever uses. Add "delay" here once
-// applyMailDesign can resolve a language for it.
-export const kinds = ["restock"];
+// Both message kinds with a design. A restock alert uses the language
+// recorded with the signup, a delay notice the language delays.js resolves
+// from the order (buyer.js), so a translation of either one reaches buyers.
+export const kinds = ["restock", "delay"];
 const fields = {
   subject: "single_line_text_field",
   body: "multi_line_text_field",

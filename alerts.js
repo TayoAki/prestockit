@@ -166,7 +166,12 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
           code,
           requestedUnits,
         );
-      if (result.changes && env.MAIL_TEMPLATES === "1")
+      // The language is recorded for the email designs, and with
+      // FEATURE_I18N for the built-in messages too.
+      if (
+        result.changes &&
+        (env.MAIL_TEMPLATES === "1" || env.FEATURE_I18N === "1")
+      )
         rememberLocale(d, shop, code, locale);
       // Name, consent record and the Shopify customer intent belong to this
       // generation of the alert only. See features/signup.

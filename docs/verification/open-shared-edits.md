@@ -34,7 +34,7 @@ wiring edits. They need the owner's decision first (`../owner-tasks.md` section 
 | ID | File | Change | Why not applied |
 | --- | --- | --- | --- |
 | S5-4 | `mail.js`, `compose()` | Build the `[stock]`, `[delay]` and `[items]` lines from the full-sentence templates in `features/i18n/t.js` (`mail.stock_line`, `mail.delay_line`, `mail.item_line`) and add `dir` and `<bdi>` to the HTML. Exact code in `i18n.md`, part B, items 1 and 2 | It changes the English delay line with every flag off ("Your preorder has been delayed. Order #1001") and switches mail to 72 machine-composed strings no native speaker has read. Until then Polish, Czech, Romanian and Japanese restock mail joins a fragment to the product title, which can read wrongly |
-| S5-7 | `delays.js` | Pass the buyer's language to `applyMailDesign`, then add `"delay"` to `kinds` in `features/i18n/adapt.js` | `delays.js` reads no buyer language from Shopify today. It needs a new order field, a rule for a design that is missing in that language, and a privacy decision. Parity row 73 |
+| S5-7 | `delays.js` | Done: with `FEATURE_I18N` `delays.js` resolves the buyer's language (`features/i18n/buyer.js`) and passes it to `applyMailDesign`, and `"delay"` is in `kinds` in `features/i18n/adapt.js` | Closed. Store checks in `i18n.md`, part E |
 | S5-8 | `alerts.js`, `subscribe` | Optional 50 ms floor so a suppressed address and a new one answer in the same time. The public API already has it | Optional, and it slows a built-in route with every flag off |
 
 ## 3. Storefront and extensions
