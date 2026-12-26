@@ -12,5 +12,46 @@
       "label": "Enviar eventos personalizados",
       "info": "Emite eventos prestockit: en los bloques. Nunca contienen una dirección de correo ni un código de baja."
     }
+  },
+  "quick": {
+    "cards": {
+      "name": "Reserva rápida",
+      "enabled": {
+        "label": "Mostrar botones de reserva y de aviso en las tarjetas de producto",
+        "info": "Añade un botón bajo cada tarjeta de producto con preventa o con una opción agotada con avisos. Los compradores eligen una variante y ven las condiciones en una ventana. Añade primero el bloque Preorder a tu plantilla de producto."
+      },
+      "offer": {
+        "label": "Mostrar botones para",
+        "both": "Preventas y avisos de reposición",
+        "preorder": "Solo preventas",
+        "alert": "Solo avisos de reposición"
+      },
+      "cards": {
+        "label": "Selector de tarjeta de producto",
+        "info": "Funciona con la mayoría de los temas tal cual. Cámbialo solo si no aparece ningún botón: escribe el selector CSS de una tarjeta de producto."
+      },
+      "intercept": {
+        "label": "Abrir esta ventana desde la compra rápida y la vista rápida del tema",
+        "info": "Solo se aplica a productos con una preventa activa, que la compra rápida del tema no puede añadir al carrito."
+      },
+      "after": {
+        "label": "Después de añadir una preventa",
+        "cart": "Ir al carrito",
+        "checkout": "Ir al pago"
+      },
+      "proxy": {
+        "label": "Ruta del proxy de la aplicación"
+      }
+    },
+    "featured": {
+      "name": "Reserva rápida: producto",
+      "product": {
+        "label": "Producto"
+      },
+      "enabled": {
+        "label": "Mostrar un botón de reserva o de aviso para este producto",
+        "info": "Los compradores eligen una variante y ven las condiciones en una ventana sin salir de la página. Añade primero el bloque Preorder a tu plantilla de producto."
+      }
+    }
   }
 }

@@ -62,5 +62,27 @@
     "refresh": "Erneut prüfen",
     "view": "Warenkorb ansehen",
     "close": "Schließen"
+  },
+  "markets": {
+    "preorder_closed": "Vorbestellungen werden für diesen Artikel in deiner Region nicht angeboten.",
+    "signup_closed": "Benachrichtigungen bei Wiederverfügbarkeit werden für diesen Artikel in deiner Region nicht angeboten."
+  },
+  "quick": {
+    "preorder": "Vorbestellen",
+    "notify": "Benachrichtigen",
+    "both": "Vorbestellen oder benachrichtigen lassen",
+    "title": "Option wählen",
+    "variant": "Variante",
+    "quantity": "Menge",
+    "details": "Alle Details ansehen",
+    "close": "Schließen",
+    "loading": "Verfügbarkeit wird geprüft…",
+    "unavailable": "Diese Variante kann hier gerade nicht bestellt werden. Details findest du auf der Produktseite.",
+    "none": "Derzeit gibt es nichts vorzubestellen und keine Benachrichtigung zum Anmelden.",
+    "withdraw": "Zum späteren Zurückziehen öffne die Produktseite und gib diesen Code ein.",
+    "editor_off": "Schnelle Vorbestellung und Benachrichtigung sind ausgeschaltet. Schalte sie in den Blockeinstellungen ein und prüfe vor dem Speichern ein Vorbestellprodukt und ein ausverkauftes Produkt.",
+    "editor_cards": "Schnelle Vorbestellung und Benachrichtigung sind eingeschaltet. Unter jeder Produktkarte mit einer Vorbestellung oder einer ausverkauften Variante mit Benachrichtigung erscheint eine Schaltfläche. Füge zuerst den Block Preorder zu deiner Produktvorlage hinzu.",
+    "editor_product": "Wähle ein veröffentlichtes Produkt für diesen Block.",
+    "editor_parent": "Wähle dasselbe Produkt wie im Abschnitt für das vorgestellte Produkt."
   }
 }

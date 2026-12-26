@@ -1,0 +1,124 @@
+{% comment %}
+  Quick preorder and restock signup from product cards. Off by default. The
+  script adds one app-owned button per recognized card and an app-owned
+  dialog. It never edits a theme control. See storefront-source/quick.js.
+{% endcomment %}
+{% if block.settings.enabled %}
+  <prestockit-quick hidden data-scan="cards"
+      data-cards="{{ block.settings.cards | strip | escape }}"
+      data-intercept="{{ block.settings.intercept | escape }}"
+      data-root="{{ routes.root_url | escape }}"
+      data-proxy="{{ block.settings.proxy | escape }}"
+      data-after="{{ block.settings.after | escape }}"
+      {% if block.settings.offer != 'both' %}data-offer="{{ block.settings.offer | escape }}"{% endif %}
+      data-t-preorder="{{ 'quick.preorder' | t | escape }}"
+      data-t-notify="{{ 'quick.notify' | t | escape }}"
+      data-t-both="{{ 'quick.both' | t | escape }}"
+      data-t-title="{{ 'quick.title' | t | escape }}"
+      data-t-variant="{{ 'quick.variant' | t | escape }}"
+      data-t-quantity="{{ 'quick.quantity' | t | escape }}"
+      data-t-details="{{ 'quick.details' | t | escape }}"
+      data-t-close="{{ 'quick.close' | t | escape }}"
+      data-t-loading="{{ 'quick.loading' | t | escape }}"
+      data-t-unavailable="{{ 'quick.unavailable' | t | escape }}"
+      data-t-none="{{ 'quick.none' | t | escape }}"
+      data-t-withdraw="{{ 'quick.withdraw' | t | escape }}"
+      data-t-terms="{{ 'preorder.terms' | t | escape }}"
+      data-t-each="{{ 'preorder.each' | t | escape }}"
+      data-t-acknowledge="{{ 'preorder.acknowledge' | t | escape }}"
+      data-t-buy="{{ 'preorder.buy' | t | escape }}"
+      data-t-email="{{ 'preorder.email' | t | escape }}"
+      data-t-disclosure="{{ 'preorder.disclosure' | t | escape }}"
+      data-t-received="{{ 'preorder.received' | t | escape }}"
+      data-t-save="{{ 'preorder.save' | t | escape }}"
+      data-t-changed="{{ 'preorder.changed' | t | escape }}"
+      data-t-cart="{{ 'preorder.cart' | t | escape }}"
+      data-t-unsaved="{{ 'preorder.unsaved' | t | escape }}"
+      data-t-unconfirmed="{{ 'preorder.unconfirmed' | t | escape }}"
+      data-t-amount="{{ 'preorder.quantity' | t | escape }}"
+      {{ block.shopify_attributes }}
+  ></prestockit-quick>
+  {% if request.design_mode %}<p>{{ 'quick.editor_cards' | t | escape }}</p>{% endif %}
+{% elsif request.design_mode %}
+  <p>{{ 'quick.editor_off' | t | escape }}</p>
+{% endif %}
+{% schema %}
+{
+  "name": "t:quick.cards.name",
+  "target": "section",
+  "enabled_on": {
+    "templates": [
+      "collection",
+      "search",
+      "index"
+    ]
+  },
+  "javascript": "quick.js",
+  "stylesheet": "quick.css",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "enabled",
+      "label": "t:quick.cards.enabled.label",
+      "info": "t:quick.cards.enabled.info",
+      "default": false
+    },
+    {
+      "type": "select",
+      "id": "offer",
+      "label": "t:quick.cards.offer.label",
+      "default": "both",
+      "options": [
+        {
+          "value": "both",
+          "label": "t:quick.cards.offer.both"
+        },
+        {
+          "value": "preorder",
+          "label": "t:quick.cards.offer.preorder"
+        },
+        {
+          "value": "alert",
+          "label": "t:quick.cards.offer.alert"
+        }
+      ]
+    },
+    {
+      "type": "checkbox",
+      "id": "intercept",
+      "label": "t:quick.cards.intercept.label",
+      "info": "t:quick.cards.intercept.info",
+      "default": false
+    },
+    {
+      "type": "select",
+      "id": "after",
+      "label": "t:quick.cards.after.label",
+      "default": "cart",
+      "options": [
+        {
+          "value": "cart",
+          "label": "t:quick.cards.after.cart"
+        },
+        {
+          "value": "checkout",
+          "label": "t:quick.cards.after.checkout"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "id": "cards",
+      "label": "t:quick.cards.cards.label",
+      "info": "t:quick.cards.cards.info",
+      "default": "li.grid__item, product-card, .product-card, .card-wrapper, .product-item, .grid-product"
+    },
+    {
+      "type": "text",
+      "id": "proxy",
+      "label": "t:quick.cards.proxy.label",
+      "default": "/apps/stock-options"
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,4 @@
+{
+  "name": "PreStockIt market rule",
+  "description": "Stops a preorder at checkout when the buyer's country or delivery country is in a market the merchant closed for that offer."
+}

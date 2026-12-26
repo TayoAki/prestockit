@@ -1,0 +1,29 @@
+query CartValidationsGenerateRunInput {
+  localization {
+    country {
+      isoCode
+    }
+    language {
+      isoCode
+    }
+  }
+  shop {
+    metafield(namespace: "$app:markets", key: "guard") {
+      jsonValue
+    }
+  }
+  cart {
+    lines {
+      sellingPlanAllocation {
+        sellingPlan {
+          id
+        }
+      }
+    }
+    deliveryGroups {
+      deliveryAddress {
+        countryCode
+      }
+    }
+  }
+}

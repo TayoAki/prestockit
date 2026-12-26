@@ -62,5 +62,27 @@
     "refresh": "Volver a comprobar",
     "view": "Ver carrito",
     "close": "Cerrar"
+  },
+  "markets": {
+    "preorder_closed": "Las preventas no se ofrecen en tu región para este artículo.",
+    "signup_closed": "Los avisos de reposición no se ofrecen en tu región para este artículo."
+  },
+  "quick": {
+    "preorder": "Reservar",
+    "notify": "Avisarme",
+    "both": "Reservar o recibir un aviso",
+    "title": "Elige una opción",
+    "variant": "Opción",
+    "quantity": "Cantidad",
+    "details": "Ver todos los detalles",
+    "close": "Cerrar",
+    "loading": "Comprobando la disponibilidad…",
+    "unavailable": "Esta opción no se puede pedir aquí ahora mismo. Abre la página del producto para más información.",
+    "none": "No hay nada que reservar ni avisos disponibles ahora mismo.",
+    "withdraw": "Para retirar tu solicitud más adelante, abre la página del producto e introduce este código.",
+    "editor_off": "La reserva y el aviso rápidos están desactivados. Actívalos en los ajustes del bloque y comprueba un producto en preventa y otro agotado antes de guardar.",
+    "editor_cards": "La reserva y el aviso rápidos están activados. Aparece un botón bajo cada tarjeta de producto con preventa o con una opción agotada con avisos. Añade primero el bloque Preorder a tu plantilla de producto.",
+    "editor_product": "Elige un producto publicado para este bloque.",
+    "editor_parent": "Elige el mismo producto que la sección de producto destacado."
   }
 }

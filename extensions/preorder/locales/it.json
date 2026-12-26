@@ -62,5 +62,27 @@
     "refresh": "Ricontrolla",
     "view": "Vedi il carrello",
     "close": "Chiudi"
+  },
+  "markets": {
+    "preorder_closed": "I preordini non sono disponibili nella tua area per questo articolo.",
+    "signup_closed": "Gli avvisi di disponibilità non sono offerti nella tua area per questo articolo."
+  },
+  "quick": {
+    "preorder": "Preordina",
+    "notify": "Avvisami",
+    "both": "Preordina o ricevi un avviso",
+    "title": "Scegli un’opzione",
+    "variant": "Variante",
+    "quantity": "Quantità",
+    "details": "Vedi tutti i dettagli",
+    "close": "Chiudi",
+    "loading": "Verifica della disponibilità…",
+    "unavailable": "Al momento questa variante non può essere ordinata qui. Apri la pagina del prodotto per i dettagli.",
+    "none": "Al momento non c’è nulla da preordinare né avvisi a cui iscriversi.",
+    "withdraw": "Per ritirare la richiesta in seguito, apri la pagina del prodotto e inserisci questo codice.",
+    "editor_off": "Preordine e avviso rapidi sono disattivati. Attivali nelle impostazioni del blocco, poi controlla un prodotto in preordine e un prodotto esaurito prima di salvare.",
+    "editor_cards": "Preordine e avviso rapidi sono attivi. Sotto ogni scheda prodotto con un preordine o una variante esaurita con avvisi compare un pulsante. Aggiungi prima il blocco Preorder al modello di prodotto.",
+    "editor_product": "Scegli un prodotto pubblicato per questo blocco.",
+    "editor_parent": "Scegli lo stesso prodotto della sezione del prodotto in evidenza."
   }
 }

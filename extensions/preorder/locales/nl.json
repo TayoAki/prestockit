@@ -62,5 +62,27 @@
     "refresh": "Opnieuw controleren",
     "view": "Winkelwagen bekijken",
     "close": "Sluiten"
+  },
+  "markets": {
+    "preorder_closed": "Pre-orders worden voor dit artikel niet aangeboden in jouw regio.",
+    "signup_closed": "Voorraadmeldingen worden voor dit artikel niet aangeboden in jouw regio."
+  },
+  "quick": {
+    "preorder": "Pre-orderen",
+    "notify": "Houd me op de hoogte",
+    "both": "Pre-orderen of een melding krijgen",
+    "title": "Kies een optie",
+    "variant": "Variant",
+    "quantity": "Aantal",
+    "details": "Alle details bekijken",
+    "close": "Sluiten",
+    "loading": "Beschikbaarheid controleren…",
+    "unavailable": "Deze variant kan hier nu niet worden besteld. Open de productpagina voor meer informatie.",
+    "none": "Er is nu niets om te pre-orderen of je voor aan te melden.",
+    "withdraw": "Open de productpagina en voer deze code in om je melding later in te trekken.",
+    "editor_off": "Snel pre-orderen en voorraadmelding staan uit. Zet ze aan in de blokinstellingen en controleer voor het opslaan een pre-orderproduct en een uitverkocht product.",
+    "editor_cards": "Snel pre-orderen en voorraadmelding staan aan. Onder elke productkaart met een pre-order of een uitverkochte variant met melding verschijnt een knop. Voeg eerst het blok Preorder toe aan je producttemplate.",
+    "editor_product": "Kies een gepubliceerd product voor dit blok.",
+    "editor_parent": "Kies hetzelfde product als in de sectie met het uitgelichte product."
   }
 }

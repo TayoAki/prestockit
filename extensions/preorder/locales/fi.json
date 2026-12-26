@@ -62,5 +62,27 @@
     "refresh": "Tarkista uudelleen",
     "view": "Näytä ostoskori",
     "close": "Sulje"
+  },
+  "markets": {
+    "preorder_closed": "Tätä tuotetta ei voi ennakkotilata alueellasi.",
+    "signup_closed": "Saatavuusilmoituksia ei tarjota tälle tuotteelle alueellasi."
+  },
+  "quick": {
+    "preorder": "Ennakkotilaa",
+    "notify": "Ilmoita minulle",
+    "both": "Ennakkotilaa tai pyydä ilmoitus",
+    "title": "Valitse vaihtoehto",
+    "variant": "Vaihtoehto",
+    "quantity": "Määrä",
+    "details": "Näytä kaikki tiedot",
+    "close": "Sulje",
+    "loading": "Tarkistetaan saatavuutta…",
+    "unavailable": "Tätä vaihtoehtoa ei voi tilata täältä juuri nyt. Katso lisätiedot tuotesivulta.",
+    "none": "Juuri nyt ei ole mitään ennakkotilattavaa eikä ilmoituksia tilattavaksi.",
+    "withdraw": "Jos haluat perua ilmoituksen myöhemmin, avaa tuotesivu ja anna tämä koodi.",
+    "editor_off": "Pikaennakkotilaus ja saatavuusilmoitus ovat pois käytöstä. Ota ne käyttöön lohkon asetuksissa ja tarkista ennakkotilattava tuote ja loppuunmyyty tuote ennen tallennusta.",
+    "editor_cards": "Pikaennakkotilaus ja saatavuusilmoitus ovat käytössä. Painike näkyy jokaisen sellaisen tuotekortin alla, jossa on ennakkotilaus tai loppuunmyyty vaihtoehto ilmoituksineen. Lisää ensin Preorder-lohko tuotemalliisi.",
+    "editor_product": "Valitse tälle lohkolle julkaistu tuote.",
+    "editor_parent": "Valitse sama tuote kuin esittelytuotteen osiossa."
   }
 }

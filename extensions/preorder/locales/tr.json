@@ -62,5 +62,27 @@
     "refresh": "Yeniden kontrol et",
     "view": "Sepeti gör",
     "close": "Kapat"
+  },
+  "markets": {
+    "preorder_closed": "Bu ürün için bölgenizde ön sipariş sunulmuyor.",
+    "signup_closed": "Bu ürün için bölgenizde stok bildirimi sunulmuyor."
+  },
+  "quick": {
+    "preorder": "Ön sipariş ver",
+    "notify": "Bana haber ver",
+    "both": "Ön sipariş ver veya bildirim al",
+    "title": "Bir seçenek belirleyin",
+    "variant": "Seçenek",
+    "quantity": "Adet",
+    "details": "Tüm ayrıntıları gör",
+    "close": "Kapat",
+    "loading": "Uygunluk kontrol ediliyor…",
+    "unavailable": "Bu seçenek şu anda buradan sipariş edilemiyor. Ayrıntılar için ürün sayfasını açın.",
+    "none": "Şu anda ön sipariş verilecek veya bildirim için kaydolunacak bir şey yok.",
+    "withdraw": "Daha sonra geri çekmek için ürün sayfasını açın ve bu kodu girin.",
+    "editor_off": "Hızlı ön sipariş ve stok bildirimi kapalı. Blok ayarlarından açın, ardından kaydetmeden önce bir ön sipariş ürününü ve tükenmiş bir ürünü kontrol edin.",
+    "editor_cards": "Hızlı ön sipariş ve stok bildirimi açık. Ön siparişi veya bildirimli tükenmiş bir seçeneği olan her ürün kartının altında bir düğme görünür. Önce ürün şablonunuza Preorder bloğunu ekleyin.",
+    "editor_product": "Bu blok için yayınlanmış bir ürün seçin.",
+    "editor_parent": "Öne çıkan ürün bölümündeki ürünün aynısını seçin."
   }
 }

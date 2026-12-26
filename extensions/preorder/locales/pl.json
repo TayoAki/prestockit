@@ -62,5 +62,27 @@
     "refresh": "Sprawdź ponownie",
     "view": "Zobacz koszyk",
     "close": "Zamknij"
+  },
+  "markets": {
+    "preorder_closed": "Przedsprzedaż tego produktu nie jest dostępna w Twoim regionie.",
+    "signup_closed": "Powiadomienia o dostępności tego produktu nie są oferowane w Twoim regionie."
+  },
+  "quick": {
+    "preorder": "Zamów w przedsprzedaży",
+    "notify": "Powiadom mnie",
+    "both": "Zamów w przedsprzedaży lub otrzymaj powiadomienie",
+    "title": "Wybierz opcję",
+    "variant": "Wariant",
+    "quantity": "Ilość",
+    "details": "Zobacz wszystkie szczegóły",
+    "close": "Zamknij",
+    "loading": "Sprawdzanie dostępności…",
+    "unavailable": "Tego wariantu nie można teraz tutaj zamówić. Szczegóły znajdziesz na stronie produktu.",
+    "none": "Obecnie nie ma nic do zamówienia w przedsprzedaży ani powiadomień do zapisania się.",
+    "withdraw": "Aby później wycofać zgłoszenie, otwórz stronę produktu i wpisz ten kod.",
+    "editor_off": "Szybka przedsprzedaż i powiadomienia o dostępności są wyłączone. Włącz je w ustawieniach bloku, a przed zapisaniem sprawdź produkt w przedsprzedaży i produkt wyprzedany.",
+    "editor_cards": "Szybka przedsprzedaż i powiadomienia o dostępności są włączone. Pod każdą kartą produktu z przedsprzedażą lub wyprzedanym wariantem z powiadomieniami pojawia się przycisk. Najpierw dodaj blok Preorder do szablonu produktu.",
+    "editor_product": "Wybierz opublikowany produkt dla tego bloku.",
+    "editor_parent": "Wybierz ten sam produkt co w sekcji polecanego produktu."
   }
 }

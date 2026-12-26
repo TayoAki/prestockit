@@ -62,5 +62,27 @@
     "refresh": "Check again",
     "view": "View cart",
     "close": "Close"
+  },
+  "markets": {
+    "preorder_closed": "Preorders aren't offered in your region for this item.",
+    "signup_closed": "Restock alerts aren't offered in your region for this item."
+  },
+  "quick": {
+    "preorder": "Preorder",
+    "notify": "Notify me",
+    "both": "Preorder or get notified",
+    "title": "Choose an option",
+    "variant": "Option",
+    "quantity": "Quantity",
+    "details": "View full details",
+    "close": "Close",
+    "loading": "Checking availability…",
+    "unavailable": "This option can’t be ordered here right now. Open the product page for details.",
+    "none": "Nothing to preorder or sign up for right now.",
+    "withdraw": "To withdraw later, open the product page and enter this code.",
+    "editor_off": "Quick preorder and restock is off. Turn it on in the block settings, then check a preorder product and a sold-out product before saving.",
+    "editor_cards": "Quick preorder and restock is on. A button appears under each product card that has a preorder or a sold-out option with alerts. Add the Preorder block to your product template first.",
+    "editor_product": "Choose a published product for this block.",
+    "editor_parent": "Choose the same product as the featured product section."
   }
 }

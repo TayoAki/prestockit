@@ -62,5 +62,27 @@
     "refresh": "Verificar novamente",
     "view": "Ver carrinho",
     "close": "Fechar"
+  },
+  "markets": {
+    "preorder_closed": "As pré-encomendas deste artigo não estão disponíveis na sua região.",
+    "signup_closed": "Os avisos de reposição deste artigo não estão disponíveis na sua região."
+  },
+  "quick": {
+    "preorder": "Pré-encomendar",
+    "notify": "Avisar-me",
+    "both": "Pré-encomendar ou receber um aviso",
+    "title": "Escolha uma opção",
+    "variant": "Variante",
+    "quantity": "Quantidade",
+    "details": "Ver todos os detalhes",
+    "close": "Fechar",
+    "loading": "A verificar a disponibilidade…",
+    "unavailable": "De momento, esta variante não pode ser encomendada aqui. Abra a página do produto para ver os detalhes.",
+    "none": "De momento, não há nada para pré-encomendar nem avisos disponíveis.",
+    "withdraw": "Para retirar o pedido de aviso mais tarde, abra a página do produto e introduza este código.",
+    "editor_off": "A pré-encomenda e o aviso rápidos estão desativados. Ative-os nas definições do bloco e verifique um produto em pré-encomenda e um produto esgotado antes de guardar.",
+    "editor_cards": "A pré-encomenda e o aviso rápidos estão ativados. Aparece um botão por baixo de cada cartão de produto com pré-encomenda ou com uma variante esgotada com avisos. Adicione primeiro o bloco Preorder ao seu modelo de produto.",
+    "editor_product": "Escolha um produto publicado para este bloco.",
+    "editor_parent": "Escolha o mesmo produto da secção de produto em destaque."
   }
 }

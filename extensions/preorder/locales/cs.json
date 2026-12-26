@@ -62,5 +62,27 @@
     "refresh": "Zkontrolovat znovu",
     "view": "Zobrazit košík",
     "close": "Zavřít"
+  },
+  "markets": {
+    "preorder_closed": "Předobjednávky této položky nejsou ve vašem regionu nabízeny.",
+    "signup_closed": "Upozornění na naskladnění této položky nejsou ve vašem regionu nabízena."
+  },
+  "quick": {
+    "preorder": "Předobjednat",
+    "notify": "Upozornit mě",
+    "both": "Předobjednat nebo dostat upozornění",
+    "title": "Vyberte možnost",
+    "variant": "Varianta",
+    "quantity": "Množství",
+    "details": "Zobrazit všechny podrobnosti",
+    "close": "Zavřít",
+    "loading": "Ověřujeme dostupnost…",
+    "unavailable": "Tuto variantu zde teď nelze objednat. Podrobnosti najdete na stránce produktu.",
+    "none": "Momentálně není co předobjednat ani k čemu se přihlásit.",
+    "withdraw": "Pro pozdější odvolání otevřete stránku produktu a zadejte tento kód.",
+    "editor_off": "Rychlá předobjednávka a upozornění na naskladnění jsou vypnuté. Zapněte je v nastavení bloku a před uložením zkontrolujte produkt v předobjednávce a vyprodaný produkt.",
+    "editor_cards": "Rychlá předobjednávka a upozornění na naskladnění jsou zapnuté. Pod každou kartou produktu s předobjednávkou nebo vyprodanou variantou s upozorněním se zobrazí tlačítko. Nejprve přidejte blok Preorder do šablony produktu.",
+    "editor_product": "Vyberte pro tento blok publikovaný produkt.",
+    "editor_parent": "Vyberte stejný produkt jako v sekci doporučeného produktu."
   }
 }

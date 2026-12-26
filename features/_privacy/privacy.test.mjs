@@ -321,6 +321,12 @@ test("the export holds every feature's records for this buyer and nobody else's,
     Date.now() - 5000,
     Date.now(),
   );
+  d.run(
+    "INSERT INTO markets_signups(shop,code,market,country,created) VALUES(?,?,'europe','FR',?)",
+    shop,
+    alert.code,
+    Date.now(),
+  );
   for (const id of [5001, 6001])
     await f
       .hook("orders/create", {
@@ -375,6 +381,7 @@ test("the export holds every feature's records for this buyer and nobody else's,
     flow: ["shopify_flow_event", "shopify_flow_order_check"],
     fulfillment: ["fulfillment_action"],
     marketing: ["marketing_event_waiting", "marketing_list_subscription"],
+    markets: ["restock_alert_market"],
     orderConfirmations: ["order_confirmation_email"],
     planUsage: ["metered_preorder_order", "order_waiting_to_be_counted"],
     quantityCaps: ["capped_order"],
@@ -408,6 +415,15 @@ test("the export holds every feature's records for this buyer and nobody else's,
   assert.deepEqual(report.features.quantityCaps[0].units, []);
   assert.equal(report.features.deposits[0].timeline[0].event, "deposit");
   assert.equal(report.features.marketing.length, 4);
+  assert.deepEqual(
+    (({ requestedAtMs, ...rest }) => rest)(report.features.markets[0]),
+    {
+      kind: "restock_alert_market",
+      variantId: "101",
+      market: "europe",
+      country: "FR",
+    },
+  );
   // Nobody else's records, and nothing that grants access or identifies a
   // row internally.
   assert.doesNotMatch(raw, /6001|other@example|4155550199/);
