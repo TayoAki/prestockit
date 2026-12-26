@@ -1,0 +1,97 @@
+# TEMPLATE ONLY. This is not the live app configuration.
+#
+# It documents what the server and extensions in this repository need from
+# Shopify. The owner must reconcile every value with the app in the Partner
+# Dashboard before use: copy it to shopify.app.toml (or run
+# `shopify app config link`), replace each REPLACE_ME placeholder, and compare
+# scopes, webhook topics and URLs with the deployed configuration.
+# `shopify app deploy` with a wrong file changes the live app for every
+# installed store, so do not deploy from this template unreviewed.
+#
+# Nothing here is a secret. The client secret, DATA_KEY and mail keys are
+# supplied to the server as environment variables, never through this file.
+
+client_id = "REPLACE_ME_CLIENT_ID"
+name = "PreStockIt Preorders & Alerts"
+handle = "REPLACE_ME_APP_HANDLE" # must equal the server's APP_HANDLE
+application_url = "https://REPLACE_ME_APP_HOST" # must equal the server's APP_URL, no trailing slash
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = false
+include_config_on_deploy = true
+
+[access_scopes]
+# Used by the code today:
+#   read_products, write_products            catalog sync, inventory policy and selling-plan membership
+#   read_inventory                           stock levels and the inventory_levels/update subscription
+#   read_purchase_options,
+#   write_purchase_options                   preorder selling plan groups
+#   read_orders                              preorder reporting, delay notices (rolling 60 days)
+#   write_orders                             optional paid-preorder order tags (ORDER_TAGS=1)
+#   read_merchant_managed_fulfillment_orders fulfillment_orders/rescheduled and commitment reports
+#
+# Added for buyer cancellation (App Store requirement 5.4.8, docs/finish-plan.md section 3):
+#   write_orders        orderCancel and refunds for orders that hold only preorder items
+#   write_order_edits   remove and refund only the preorder lines of a mixed order
+#   read_all_orders     preorders are often older than the 60-day read_orders window
+#
+# write_orders, write_order_edits and read_all_orders each need a written
+# justification in the Partner Dashboard, and read_all_orders plus buyer email
+# need protected customer data access. A person must request those.
+scopes = "read_products,write_products,read_inventory,read_purchase_options,write_purchase_options,read_orders,write_orders,write_order_edits,read_all_orders,read_merchant_managed_fulfillment_orders"
+# The server exchanges session tokens for expiring offline and online tokens
+# (shop.js sessionManager and staffSession). No OAuth redirect is used.
+use_legacy_install_flow = false
+
+[auth]
+redirect_urls = ["https://REPLACE_ME_APP_HOST/"]
+
+[app_proxy]
+# Storefront requests to https://<shop>/apps/stock-options/... reach
+# https://<app host>/proxy/... with Shopify's signature. Feature modules are
+# served below /apps/stock-options/f/<feature>/.
+url = "https://REPLACE_ME_APP_HOST/proxy"
+prefix = "apps"
+subpath = "stock-options"
+
+[webhooks]
+api_version = "2026-10" # matches `version` in shop.js
+
+# Mandatory privacy webhooks. Handled in server.js POST /hooks.
+[[webhooks.subscriptions]]
+compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+uri = "/hooks"
+
+# Topics POST /hooks accepts today.
+#   orders/paid is processed only when ORDER_TAGS=1 and is rejected otherwise.
+#   Remove it from this list if order tags stay off and no feature uses it.
+[[webhooks.subscriptions]]
+topics = [
+  "app/uninstalled",
+  "products/create",
+  "products/update",
+  "products/delete",
+  "fulfillment_orders/rescheduled",
+  "orders/paid",
+]
+uri = "/hooks"
+
+# inventory_levels/update is NOT declared here. The server registers and
+# moves that subscription itself through the Admin API so that it points at
+# /hooks/inventory (inventory.js ensureInventory).
+#
+# A feature module that handles another topic (features/README.md, webhooks)
+# needs that topic added to the list above by the owner. The server answers
+# 400 to any topic that neither it nor an enabled feature handles.
+
+[pos]
+embedded = false
+
+# Extensions are discovered from extensions/*/shopify.extension.toml:
+#   extensions/preorder             theme app extension, "Preorder and stock alerts"
+#   extensions/prestockit-plans     admin action, admin.product-details.action.render
+#   extensions/prestockit-purchase  admin action, admin.product-purchase-option.action.render
+#                                   and admin.product-variant-purchase-option.action.render
+# extensions/shared-admin and extensions/storefront-source are shared sources
+# and build inputs, not extensions.

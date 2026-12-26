@@ -80,6 +80,7 @@ import {
   pause,
 } from "./shop.js";
 import { vault, database, expireRecords } from "./db.js";
+import { featureMigrations, featureRuntime, loadFeatures } from "./registry.js";
 import {
   notifications,
   alertStats,
@@ -149,8 +150,70 @@ function webhookPayload(raw, topic) {
   }
 }
 
-export function build(env, createClient = client) {
+// Every action the single admin endpoint handles itself. A feature action
+// may not reuse one of these names.
+const builtInActions = [
+  "load",
+  "catalogExport",
+  "productStructure",
+  "inventoryByLocation",
+  "agreementStart",
+  "agreementPDF",
+  "alertRecords",
+  "stopAlert",
+  "deliveryStatus",
+  "deliveryStart",
+  "workspace",
+  "launch",
+  "stockRules",
+  "inbound",
+  "targetDrafts",
+  "discardReview",
+  "batchDrafts",
+  "scheduleEnd",
+  "draftHistory",
+  "restoreDraft",
+  "duplicateDraft",
+  "deleteDraft",
+  "saveDraft",
+  "saveFamilyDraft",
+  "verifyPlacement",
+  "orders",
+  "orderTags",
+  "reviewSignups",
+  "mail",
+  "mailRetry",
+  "mailTemplate",
+  "mailPreview",
+  "mailTest",
+  "enroll",
+  "sync",
+  "publish",
+  "changeDate",
+  "protect",
+  "restore",
+  "pause",
+];
+const builtInTopics = [
+  "app/uninstalled",
+  "shop/redact",
+  "customers/redact",
+  "customers/data_request",
+  "products/create",
+  "products/update",
+  "products/delete",
+  "fulfillment_orders/rescheduled",
+  "inventory_levels/update",
+];
+// Discovered once per process. See features/README.md.
+const discovered = await loadFeatures(new URL("./features/", import.meta.url));
+
+// options.features replaces the discovered set. It exists for tests, which
+// pass the result of loadFeatures() on a fixture directory. No environment
+// variable can change where features are loaded from.
+export function build(env, createClient = client, options = {}) {
   env = { ...env, APP_URL: env.SHOPIFY_APP_URL || env.APP_URL };
+  const loaded = options.features ?? discovered;
   if (env.NODE_ENV === "production" && !env.BETA_PLAN)
     throw Error("Configure the no-charge beta plan");
   if (
@@ -178,7 +241,7 @@ export function build(env, createClient = client) {
     !env.RESEND_API_KEY &&
     env.SHOPIFY_API_KEY === "qa-client-placeholder";
   const app = express(),
-    d = database(env.DB_PATH || "app.db"),
+    d = database(env.DB_PATH || "app.db", featureMigrations(loaded)),
     v = vault(Buffer.from(env.DATA_KEY, "base64"));
   const updates = delays(d, v, env);
   const gate = signingGate(env, d, v);
@@ -211,6 +274,19 @@ export function build(env, createClient = client) {
       if (locks.get(shop) === job) locks.delete(shop);
     }
   }
+  const features = featureRuntime(loaded, {
+    env,
+    d,
+    v,
+    builtInActions,
+    graphql,
+    access,
+    entitlement,
+    serial,
+    accepted: (shop) => !signing || Boolean(signing.accepted(shop)),
+    permitted,
+    deliver: options.deliver,
+  });
   const template = readFileSync(
     new URL("./admin.html", import.meta.url),
     "utf8",
@@ -231,6 +307,7 @@ export function build(env, createClient = client) {
       "migration-admin.html",
     ]
       .map((name) => readFileSync(new URL(name, import.meta.url), "utf8"))
+      .concat(features.panels)
       .join("\n"),
   );
   // Cache only the public, immutable shell. Shop and user data belong in
@@ -311,33 +388,44 @@ export function build(env, createClient = client) {
       if (!result.valid || !domain.test(shop) || !permitted(shop))
         return res.sendStatus(401);
       const topic = req.get("X-Shopify-Topic");
+      // Feature handlers run after the built-in handling of the same event.
+      // A failed handler answers 500 so that Shopify delivers it again.
+      const extra = req.path === "/hooks" ? features.topics(topic) : [];
+      let erased = true;
+      const finish = async (payload) => {
+        const handled =
+          !extra.length ||
+          (await features.webhook(
+            extra,
+            shop,
+            payload ?? webhookPayload(req.body, topic),
+            {
+              topic,
+              eventId: req.get("X-Shopify-Event-Id"),
+              webhookId: req.get("X-Shopify-Webhook-Id"),
+              triggeredAt: req.get("X-Shopify-Triggered-At"),
+            },
+          ));
+        return res.sendStatus(handled && erased ? 200 : 500);
+      };
       if (
         topic === "orders/paid" &&
         env.ORDER_TAGS === "1" &&
         req.path === "/hooks"
       ) {
-        const { admin_graphql_api_id } = webhookPayload(req.body, topic);
+        const payload = webhookPayload(req.body, topic);
         paidOrderTags.accept(
           shop,
-          admin_graphql_api_id,
+          payload.admin_graphql_api_id,
           req.get("X-Shopify-Triggered-At"),
         );
-        return res.sendStatus(200);
+        return finish(payload);
       }
-      if (
-        ![
-          "app/uninstalled",
-          "shop/redact",
-          "customers/redact",
-          "customers/data_request",
-          "products/create",
-          "products/update",
-          "products/delete",
-          "fulfillment_orders/rescheduled",
-          "inventory_levels/update",
-        ].includes(topic)
-      )
-        return res.sendStatus(400);
+      if (!builtInTopics.includes(topic)) {
+        if (!extra.length) return res.sendStatus(400);
+        console.info("Verified webhook", topic);
+        return finish();
+      }
       console.info("Verified webhook", topic);
       if (
         req.path === "/hooks/inventory" &&
@@ -345,12 +433,13 @@ export function build(env, createClient = client) {
       )
         return res.sendStatus(400);
       if (topic === "fulfillment_orders/rescheduled") {
+        const payload = webhookPayload(req.body, topic);
         updates.enqueue(
           shop,
-          webhookPayload(req.body, topic),
+          payload,
           req.get("X-Shopify-Event-Id") || req.get("X-Shopify-Webhook-Id"),
         );
-        return res.sendStatus(200);
+        return finish(payload);
       }
       const run = () =>
         alerts.hook(
@@ -361,7 +450,7 @@ export function build(env, createClient = client) {
           req.path,
         );
       if (["app/uninstalled", "shop/redact"].includes(topic))
-        await serial(shop, () => {
+        await serial(shop, async () => {
           if (topic === "app/uninstalled") {
             const active = d.one(
               "select installed from installations where shop=?",
@@ -382,9 +471,16 @@ export function build(env, createClient = client) {
             )
           )
             d.run("DELETE FROM agreements WHERE shop=?", shop);
+          erased = await features.eraseShop(shop);
         });
-      else run();
-      res.sendStatus(200);
+      else {
+        run();
+        if (topic === "customers/redact" && features.hasErasers)
+          erased = await serial(shop, () =>
+            features.eraseCustomer(shop, webhookPayload(req.body, topic)),
+          );
+      }
+      await finish();
     },
   );
   registerMailHooks(app, d, env);
@@ -421,54 +517,20 @@ export function build(env, createClient = client) {
       return res.sendStatus(401);
     if (!context && req.body?.action === "changeDate")
       return res.sendStatus(400);
-    const { action, id, date } = z
-      .object({
-        action: z.enum([
-          "load",
-          "catalogExport",
-          "productStructure",
-          "inventoryByLocation",
-          "agreementStart",
-          "agreementPDF",
-          "alertRecords",
-          "stopAlert",
-          "deliveryStatus",
-          "deliveryStart",
-          "workspace",
-          "launch",
-          "stockRules",
-          "inbound",
-          "targetDrafts",
-          "discardReview",
-          "batchDrafts",
-          "scheduleEnd",
-          "draftHistory",
-          "restoreDraft",
-          "duplicateDraft",
-          "deleteDraft",
-          "saveDraft",
-          "saveFamilyDraft",
-          "verifyPlacement",
-          "orders",
-          "orderTags",
-          "reviewSignups",
-          "mail",
-          "mailRetry",
-          "mailTemplate",
-          "mailPreview",
-          "mailTest",
-          "enroll",
-          "sync",
-          "publish",
-          "changeDate",
-          "protect",
-          "restore",
-          "pause",
-        ]),
-        id: z.string().regex(/^\d+$/).optional(),
-        date: z.iso.date().optional(),
-      })
-      .parse(req.body);
+    // A feature action is validated by its own handler. It never reaches
+    // the built-in branches below and never runs on the scoped endpoint.
+    const featureAction = scoped
+      ? undefined
+      : features.action(req.body?.action);
+    const { action, id, date } = featureAction
+      ? { action: req.body.action }
+      : z
+          .object({
+            action: z.enum(builtInActions),
+            id: z.string().regex(/^\d+$/).optional(),
+            date: z.iso.date().optional(),
+          })
+          .parse(req.body);
     await serial(shop, async () => {
       if (claims.exp * 1000 <= Date.now()) return res.sendStatus(401);
       const staff = await staffSession(api, shop, token, claims.sub);
@@ -540,6 +602,16 @@ export function build(env, createClient = client) {
           return res.status(503).json({ error: "agreement_unavailable" });
         }
       }
+      if (featureAction)
+        return features.runAction(featureAction, {
+          req,
+          res,
+          shop,
+          staff,
+          claims,
+          token,
+          contract,
+        });
       if (
         [
           "reviewSignups",
@@ -975,6 +1047,17 @@ export function build(env, createClient = client) {
         ordersEnabled && (await report(d, shop, g).catch(() => null));
       res.json({
         shop,
+        features: features.enabled.length
+          ? await features.load({
+              req,
+              res,
+              shop,
+              staff,
+              claims,
+              token,
+              contract,
+            })
+          : undefined,
         canEdit: staff.canEdit,
         acceptance: signing?.receipt?.(shop),
         canManagePlan: Boolean(staff.owner),
@@ -1102,6 +1185,8 @@ export function build(env, createClient = client) {
       return req.path === "/status" ? res.json({}) : res.sendStatus(403);
     next();
   });
+  // Feature routes: /proxy/f/<name>/ behind the checks above, /f/<name>/ public.
+  features.mount(app);
   app.post(
     "/proxy/withdraw",
     rateLimit({
@@ -1435,6 +1520,7 @@ export function build(env, createClient = client) {
               );
             }
             await paidOrderTags.tick(shop, g);
+            if (!(await features.tick(shop, g))) failed = true;
           });
         } catch (e) {
           failed = true;

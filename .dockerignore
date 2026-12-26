@@ -45,3 +45,10 @@
 !document-admin.html
 !migration-admin.html
 !configure-build.cjs
+
+!registry.js
+!feature-kit.js
+# Feature runtime files ship by directory. Tests and fixtures stay out.
+!features
+features/**/*.test.*
+features/**/fixtures
