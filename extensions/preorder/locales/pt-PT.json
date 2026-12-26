@@ -62,5 +62,9 @@
     "refresh": "Verificar novamente",
     "view": "Ver carrinho",
     "close": "Fechar"
+  },
+  "markets": {
+    "preorder_closed": "As pré-encomendas deste artigo não estão disponíveis na sua região.",
+    "signup_closed": "Os avisos de reposição deste artigo não estão disponíveis na sua região."
   }
 }

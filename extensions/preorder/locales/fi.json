@@ -62,5 +62,9 @@
     "refresh": "Tarkista uudelleen",
     "view": "Näytä ostoskori",
     "close": "Sulje"
+  },
+  "markets": {
+    "preorder_closed": "Tätä tuotetta ei voi ennakkotilata alueellasi.",
+    "signup_closed": "Saatavuusilmoituksia ei tarjota tälle tuotteelle alueellasi."
   }
 }

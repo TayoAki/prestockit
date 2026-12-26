@@ -62,5 +62,9 @@
     "refresh": "Ricontrolla",
     "view": "Vedi il carrello",
     "close": "Chiudi"
+  },
+  "markets": {
+    "preorder_closed": "I preordini non sono disponibili nella tua area per questo articolo.",
+    "signup_closed": "Gli avvisi di disponibilità non sono offerti nella tua area per questo articolo."
   }
 }

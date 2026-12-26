@@ -62,5 +62,9 @@
     "refresh": "Kiểm tra lại",
     "view": "Xem giỏ hàng",
     "close": "Đóng"
+  },
+  "markets": {
+    "preorder_closed": "Sản phẩm này không hỗ trợ đặt trước tại khu vực của bạn.",
+    "signup_closed": "Sản phẩm này không hỗ trợ thông báo có hàng tại khu vực của bạn."
   }
 }

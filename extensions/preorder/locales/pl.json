@@ -62,5 +62,9 @@
     "refresh": "Sprawdź ponownie",
     "view": "Zobacz koszyk",
     "close": "Zamknij"
+  },
+  "markets": {
+    "preorder_closed": "Przedsprzedaż tego produktu nie jest dostępna w Twoim regionie.",
+    "signup_closed": "Powiadomienia o dostępności tego produktu nie są oferowane w Twoim regionie."
   }
 }

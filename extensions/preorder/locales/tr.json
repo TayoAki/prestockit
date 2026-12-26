@@ -62,5 +62,9 @@
     "refresh": "Yeniden kontrol et",
     "view": "Sepeti gör",
     "close": "Kapat"
+  },
+  "markets": {
+    "preorder_closed": "Bu ürün için bölgenizde ön sipariş sunulmuyor.",
+    "signup_closed": "Bu ürün için bölgenizde stok bildirimi sunulmuyor."
   }
 }

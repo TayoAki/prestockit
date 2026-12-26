@@ -62,5 +62,9 @@
     "refresh": "Sjekk på nytt",
     "view": "Se handlekurv",
     "close": "Lukk"
+  },
+  "markets": {
+    "preorder_closed": "Denne varen kan ikke forhåndsbestilles i ditt område.",
+    "signup_closed": "Lagervarsler tilbys ikke for denne varen i ditt område."
   }
 }

@@ -62,5 +62,9 @@
     "refresh": "Erneut prüfen",
     "view": "Warenkorb ansehen",
     "close": "Schließen"
+  },
+  "markets": {
+    "preorder_closed": "Vorbestellungen werden für diesen Artikel in Ihrer Region nicht angeboten.",
+    "signup_closed": "Benachrichtigungen bei Wiederverfügbarkeit werden für diesen Artikel in Ihrer Region nicht angeboten."
   }
 }

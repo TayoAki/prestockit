@@ -62,5 +62,9 @@
     "refresh": "Zkontrolovat znovu",
     "view": "Zobrazit košík",
     "close": "Zavřít"
+  },
+  "markets": {
+    "preorder_closed": "Předobjednávky této položky nejsou ve vašem regionu nabízeny.",
+    "signup_closed": "Upozornění na naskladnění této položky nejsou ve vašem regionu nabízena."
   }
 }

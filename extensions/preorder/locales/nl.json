@@ -62,5 +62,9 @@
     "refresh": "Opnieuw controleren",
     "view": "Winkelwagen bekijken",
     "close": "Sluiten"
+  },
+  "markets": {
+    "preorder_closed": "Pre-orders worden voor dit artikel niet aangeboden in jouw regio.",
+    "signup_closed": "Voorraadmeldingen worden voor dit artikel niet aangeboden in jouw regio."
   }
 }

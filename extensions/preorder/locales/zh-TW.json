@@ -62,5 +62,9 @@
     "refresh": "重新檢查",
     "view": "查看購物車",
     "close": "關閉"
+  },
+  "markets": {
+    "preorder_closed": "您所在的地區暫不提供此商品的預購。",
+    "signup_closed": "您所在的地區暫不提供此商品的到貨通知。"
   }
 }

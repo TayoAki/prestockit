@@ -62,5 +62,9 @@
     "refresh": "Kontrollera igen",
     "view": "Visa varukorg",
     "close": "Stäng"
+  },
+  "markets": {
+    "preorder_closed": "Den här varan kan inte förbeställas i din region.",
+    "signup_closed": "Lageraviseringar erbjuds inte för den här varan i din region."
   }
 }

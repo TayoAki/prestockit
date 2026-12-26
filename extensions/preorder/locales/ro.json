@@ -62,5 +62,9 @@
     "refresh": "Verifică din nou",
     "view": "Vezi coșul",
     "close": "Închide"
+  },
+  "markets": {
+    "preorder_closed": "Precomenzile pentru acest articol nu sunt disponibile în regiunea ta.",
+    "signup_closed": "Alertele de stoc pentru acest articol nu sunt disponibile în regiunea ta."
   }
 }

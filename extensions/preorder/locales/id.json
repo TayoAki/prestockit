@@ -62,5 +62,9 @@
     "refresh": "Periksa lagi",
     "view": "Lihat keranjang",
     "close": "Tutup"
+  },
+  "markets": {
+    "preorder_closed": "Pre-order untuk produk ini tidak tersedia di wilayah Anda.",
+    "signup_closed": "Pemberitahuan stok untuk produk ini tidak tersedia di wilayah Anda."
   }
 }

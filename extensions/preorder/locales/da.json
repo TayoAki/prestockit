@@ -62,5 +62,9 @@
     "refresh": "Tjek igen",
     "view": "Se kurv",
     "close": "Luk"
+  },
+  "markets": {
+    "preorder_closed": "Denne vare kan ikke forudbestilles i dit område.",
+    "signup_closed": "Lagerbeskeder tilbydes ikke for denne vare i dit område."
   }
 }
