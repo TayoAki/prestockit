@@ -59,3 +59,73 @@ if (process.env.PS_THEME_RENDER === "1") {
     assert.equal(shown(render([false, false], "launch")), false);
   });
 }
+
+// The block's inline script, run against the markup the block prints.
+async function joined(t, answer, country = "DE") {
+  const { JSDOM } = await import("jsdom");
+  const script = /<script>([\s\S]*?)<\/script>/.exec(liquid)[1];
+  const w = new JSDOM(
+    `<form class="prestockit-waitlist" novalidate data-proxy="/apps/stock-options" data-kind="any"
+       data-product="900" data-locale="fr" ${country === null ? "" : `data-country="${country}"`}
+       data-error="ERROR" data-invalid="INVALID" data-done="DONE" data-left="LEFT">
+       <input type="email" name="email" required><button type="submit">Go</button>
+       <p role="status"></p><button type="button" data-leave hidden>Leave</button></form>`,
+    {
+      runScripts: "outside-only",
+      url: "https://shop.example.com/products/mug",
+    },
+  ).window;
+  t.after(() => w.close());
+  const calls = [];
+  w.fetch = async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    return { ok: true, json: async () => answer };
+  };
+  w.eval(script);
+  w.document.querySelector("input").value = "buyer@example.com";
+  w.document
+    .querySelector("form")
+    .dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await new Promise((done) => setTimeout(done, 10));
+  return {
+    calls,
+    status: w.document.querySelector("[role=status]"),
+    leave: w.document.querySelector("[data-leave]"),
+  };
+}
+
+test("the waitlist form tells the buyer to check their inbox when the request awaits confirmation", async (t) => {
+  assert.match(
+    liquid,
+    /data-country="{{ localization\.country\.iso_code \| escape }}"/,
+  );
+  const held = await joined(t, {
+    accepted: true,
+    confirm: true,
+    check: "Vérifiez votre boîte <b>mail</b>.",
+  });
+  assert.equal(held.calls.length, 1);
+  assert.equal(held.calls[0].url, "/apps/stock-options/f/alert-triggers/join");
+  assert.equal(held.calls[0].body.country, "DE");
+  assert.equal(held.calls[0].body.locale, "fr");
+  // The server's wording, as text: nothing from the answer becomes markup.
+  assert.equal(held.status.textContent, "Vérifiez votre boîte <b>mail</b>.");
+  assert.equal(held.status.children.length, 0);
+  // Nothing exists to withdraw until the buyer confirms.
+  assert.equal(held.leave.hidden, true);
+
+  // Without a confirmation step the block keeps its own promise and offers
+  // the withdrawal. An unknown country is left out, not sent empty.
+  const direct = await joined(t, { accepted: true, receipt: "r1" }, null);
+  assert.equal(direct.status.textContent, "DONE");
+  assert.equal(direct.leave.hidden, false);
+  assert.equal("country" in direct.calls[0].body, false);
+  // A malformed answer never replaces the block's own text.
+  for (const answer of [
+    { accepted: true, confirm: true },
+    { accepted: true, confirm: true, check: "" },
+    { accepted: true, confirm: "yes", check: "x" },
+    { accepted: true, check: "x" },
+  ])
+    assert.equal((await joined(t, answer)).status.textContent, "DONE");
+});

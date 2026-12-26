@@ -53,5 +53,35 @@
         "info": "Los compradores eligen una variante y ven las condiciones en una ventana sin salir de la página. Añade primero el bloque Preorder a tu plantilla de producto."
       }
     }
+  },
+  "waitlist": {
+    "name": "Lista de espera",
+    "mode": {
+      "label": "Tipo de lista de espera",
+      "any": "Vuelve cualquier opción de este producto",
+      "launch": "Próximamente: primera publicación"
+    },
+    "product_id": {
+      "label": "ID del producto próximo",
+      "info": "Solo para el tipo «próximamente». Usa el ID numérico de un producto añadido en «Activadores de avisos» de la aplicación. El bloque puede colocarse en cualquier página."
+    },
+    "proxy": {
+      "label": "Ruta del proxy de la aplicación"
+    }
+  },
+  "signup": {
+    "options": {
+      "label": "Mostrar los campos de registro de la aplicación",
+      "info": "Muestra el campo de nombre y la casilla de consentimiento de marketing cuando están activados en la aplicación. Su texto se gestiona en la aplicación, en inglés, francés y español. El correo de confirmación no depende de este ajuste."
+    }
+  },
+  "sms": {
+    "name": "Avisos por SMS",
+    "proxy": {
+      "label": "Ruta del proxy de la aplicación"
+    },
+    "translate": {
+      "label": "Traducir el texto del comprador al francés y al español"
+    }
   }
 }

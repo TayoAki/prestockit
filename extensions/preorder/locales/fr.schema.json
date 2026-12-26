@@ -53,5 +53,35 @@
         "info": "Les clients choisissent une variante et lisent les conditions dans une fenêtre, sans quitter la page. Ajoutez d’abord le bloc Preorder à votre modèle de produit."
       }
     }
+  },
+  "waitlist": {
+    "name": "Liste d’attente",
+    "mode": {
+      "label": "Type de liste d’attente",
+      "any": "Retour de n’importe quelle option de ce produit",
+      "launch": "Bientôt disponible : première publication"
+    },
+    "product_id": {
+      "label": "ID du produit à venir",
+      "info": "Uniquement pour le type « bientôt disponible ». Saisissez l’ID numérique d’un produit ajouté dans « Déclencheurs d’alertes » de l’application. Le bloc peut se placer sur n’importe quelle page."
+    },
+    "proxy": {
+      "label": "Chemin du proxy d’application"
+    }
+  },
+  "signup": {
+    "options": {
+      "label": "Afficher les champs d’inscription de l’application",
+      "info": "Affiche le champ prénom et la case de consentement marketing lorsqu’ils sont activés dans l’application. Leur texte se gère dans l’application, en anglais, français et espagnol. L’e-mail de confirmation ne dépend pas de ce réglage."
+    }
+  },
+  "sms": {
+    "name": "Alertes de retour par SMS",
+    "proxy": {
+      "label": "Chemin du proxy d’application"
+    },
+    "translate": {
+      "label": "Traduire le texte acheteur en français et en espagnol"
+    }
   }
 }

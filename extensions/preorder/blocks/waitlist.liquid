@@ -62,7 +62,7 @@
   <p>Waitlist signup: in “any option” mode this appears on a product with several options when at least one is sold out, including when all of them are. In “coming soon” mode enter the product ID that you added under Alert triggers in the app.</p>
 {% endif %}
 {% if ps_show %}
-  <form class="prestockit-waitlist" novalidate data-proxy="{{ block.settings.proxy | escape }}" data-kind="{{ ps_mode | escape }}" data-product="{{ ps_product | escape }}" data-locale="{{ request.locale.iso_code | escape }}" data-error="{{ ps_error | escape }}" data-invalid="{{ ps_invalid | escape }}" data-done="{{ ps_done | escape }}" data-left="{{ ps_left | escape }}" {{ block.shopify_attributes }}>
+  <form class="prestockit-waitlist" novalidate data-proxy="{{ block.settings.proxy | escape }}" data-kind="{{ ps_mode | escape }}" data-product="{{ ps_product | escape }}" data-locale="{{ request.locale.iso_code | escape }}" data-country="{{ localization.country.iso_code | escape }}" data-error="{{ ps_error | escape }}" data-invalid="{{ ps_invalid | escape }}" data-done="{{ ps_done | escape }}" data-left="{{ ps_left | escape }}" {{ block.shopify_attributes }}>
     <p id="psw-title-{{ block.id }}"><strong>{% if ps_mode == 'launch' %}{{ ps_launch | escape }}{% else %}{{ ps_any | escape }}{% endif %}</strong></p>
     <label for="psw-email-{{ block.id }}">{{ ps_email | escape }}</label>
     <input id="psw-email-{{ block.id }}" type="email" name="email" autocomplete="email" maxlength="254" required aria-describedby="psw-note-{{ block.id }} psw-status-{{ block.id }}">
@@ -103,11 +103,22 @@
               product: form.dataset.product,
               email: input.value.trim(),
               locale: form.dataset.locale,
+              // Decides whether the shop's double opt-in rule applies. Left
+              // out when unknown: the server then asks for confirmation.
+              country: form.dataset.country || undefined,
             });
             if (!response.ok) throw Error();
-            receipt = (await response.json()).receipt;
+            const answer = await response.json();
+            receipt = answer.receipt;
             input.value = "";
-            status.textContent = form.dataset.done;
+            // When the shop asks for email confirmation the request is only
+            // held: say "check your inbox", in the server's wording, instead
+            // of promising an email. textContent only: nothing from the
+            // response becomes markup.
+            status.textContent =
+              answer.confirm === true && typeof answer.check === "string" && answer.check
+                ? answer.check
+                : form.dataset.done;
             leave.hidden = !receipt;
           } catch {
             status.textContent = form.dataset.error;
@@ -135,29 +146,29 @@
 {% endif %}
 {% schema %}
 {
-  "name": "Waitlist signup",
+  "name": "t:waitlist.name",
   "target": "section",
   "settings": [
     {
       "type": "select",
       "id": "mode",
-      "label": "Waitlist type",
+      "label": "t:waitlist.mode.label",
       "options": [
-        { "value": "any", "label": "Any option of this product returns" },
-        { "value": "launch", "label": "Coming soon: first publication" }
+        { "value": "any", "label": "t:waitlist.mode.any" },
+        { "value": "launch", "label": "t:waitlist.mode.launch" }
       ],
       "default": "any"
     },
     {
       "type": "text",
       "id": "product_id",
-      "label": "Coming-soon product ID",
-      "info": "Only for the coming-soon type. Use the numeric ID of a product added under Alert triggers in the app. The block can sit on any page."
+      "label": "t:waitlist.product_id.label",
+      "info": "t:waitlist.product_id.info"
     },
     {
       "type": "text",
       "id": "proxy",
-      "label": "App proxy path",
+      "label": "t:waitlist.proxy.label",
       "default": "/apps/stock-options"
     }
   ]
