@@ -76,6 +76,11 @@ const input = z.strictObject({
     .regex(/^[^\x00-\x1f\x7f]+$/),
   text: z.string().min(1).max(100000),
   html: z.string().min(1).max(400000).optional(),
+  // One address a reply should go to, in place of the sender's own. For mail
+  // to the merchant or the operator (a support ticket answers its author).
+  // Never for a buyer message: the registry refuses it there. It is part of
+  // the recorded payload, so a retry with another address is "changed".
+  replyTo: z.email().max(254).optional(),
 });
 
 // Send one transactional email through Resend with the same guarantees as
@@ -101,7 +106,7 @@ export async function sendMail(
   send = fetch,
   now = Date.now(),
 ) {
-  const { key, to, subject, text, html } = input.parse(message);
+  const { key, to, subject, text, html, replyTo } = input.parse(message);
   if (!env.RESEND_API_KEY || !env.MAIL_FROM || env.localInbox)
     return "unavailable";
   if (
@@ -118,6 +123,7 @@ export async function sendMail(
   const body = JSON.stringify({
     // A retry resolves the sender as it stood at the first attempt.
     ...resolveSender(d, env, shop, prior?.started ?? now),
+    ...(replyTo ? { reply_to: replyTo } : {}),
     to: [to],
     subject,
     text,

@@ -234,15 +234,20 @@ export function featureRuntime(loaded, host) {
       mail: {
         // options.kind ("placed", "cancelled", ...) marks a buyer message
         // that a shop on Klaviyo delivery hands to Klaviyo instead.
-        send: (shop, message, options) =>
-          sendMail(
+        // message.replyTo (one address) is for mail to the merchant or the
+        // operator only. A buyer message keeps the shop's own reply address.
+        send: (shop, message, options) => {
+          if (options?.kind && message?.replyTo !== undefined)
+            throw new FeatureError("reply_to_not_allowed", 400);
+          return sendMail(
             d,
             env,
             shop,
             name,
             message,
             (options?.kind && channel?.(shop, options.kind)) || deliver,
-          ),
+          );
+        },
       },
       token: {
         sign: (parts) => signLink(env, name, parts),

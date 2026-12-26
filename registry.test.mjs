@@ -831,6 +831,31 @@ test("the shared mail helper records intent, never repeats a confirmed send and 
     ),
     "accepted",
   );
+  // An optional reply address: one valid address, part of the recorded
+  // payload, and absent from the request unless it was given.
+  assert.equal("reply_to" in JSON.parse(calls.at(-1).body), false);
+  await assert.rejects(mail({ key: "ticket:1", replyTo: "not an address" }));
+  await assert.rejects(
+    mail({ key: "ticket:1", replyTo: "a@example.test, b@example.test" }),
+  );
+  reply = () => {
+    throw Error("timeout");
+  };
+  const ticket = { key: "ticket:1", replyTo: "owner@example.test" };
+  assert.equal(await mail(ticket), "uncertain");
+  assert.equal(JSON.parse(calls.at(-1).body).reply_to, "owner@example.test");
+  assert.equal(
+    await mail({ ...ticket, replyTo: "other@example.test" }),
+    "changed",
+  );
+  assert.equal(await mail({ key: "ticket:1" }), "changed");
+  reply = () => Response.json({ id: "receipt-3" });
+  assert.equal(await mail(ticket), "accepted");
+  assert.ok(
+    !/owner@example/.test(
+      JSON.stringify(d.all("select * from feature_mail where key='ticket:1'")),
+    ),
+  );
   d.run("delete from stores where shop=?", shop);
   assert.equal(d.one("select count(*) n from feature_mail").n, 0);
 });

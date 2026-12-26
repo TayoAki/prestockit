@@ -719,6 +719,10 @@ export async function staffSession(api, shop, sessionToken, subject) {
       scopes.has("write_products") && scopes.has("write_purchase_options"),
     canReport: read("orders"),
     canTagOrders: scopes.has("write_orders"),
+    // For features/fulfillment: whether this staff member may hold, release
+    // or move fulfillment orders. Shopify enforces the permission on the
+    // write itself; this only lets a panel hide controls that cannot work.
+    canFulfill: scopes.has("write_merchant_managed_fulfillment_orders"),
   };
 }
 

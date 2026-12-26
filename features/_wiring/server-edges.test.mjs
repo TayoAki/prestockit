@@ -165,3 +165,135 @@ test("an oversize or malformed body on a feature route is the caller's error, wi
   assert.equal((await json(on, "/admin", big)).status, 502);
   assert.equal((await json(off, "/admin", big)).status, 502);
 });
+
+test("a feature may set a reply address on merchant mail, never on a buyer message", async () => {
+  const shop = "edges.myshopify.com";
+  const dest = "https://" + shop;
+  const sent = [];
+  const demo = {
+    name: "demo",
+    feature: {
+      name: "demo",
+      actions: {
+        demoSend: {
+          handler: async (ctx) => ({
+            state: await ctx.mail.send(
+              ctx.shop,
+              {
+                key: ctx.body.key,
+                to: "qa@example.test",
+                subject: "Ticket",
+                text: "Body",
+                replyTo: ctx.body.replyTo,
+              },
+              ctx.body.kind ? { kind: ctx.body.kind } : undefined,
+            ),
+          }),
+        },
+      },
+    },
+  };
+  const { app: built, d } = build(
+    {
+      DB_PATH: ":memory:",
+      DATA_KEY: randomBytes(32).toString("base64"),
+      APP_URL: "https://test.invalid",
+      SHOPIFY_API_KEY: "fixture",
+      SHOPIFY_API_SECRET: "fixture",
+      RESEND_API_KEY: "fixture",
+      MAIL_FROM: "PreStockIt <mail@example.test>",
+      QA_INBOX: "qa@example.test",
+    },
+    () => ({
+      session: {
+        decodeSessionToken: async () => ({
+          dest,
+          iss: dest + "/admin",
+          sub: "1",
+          exp: Math.floor(Date.now() / 1000) + 120,
+          aud: "fixture",
+        }),
+      },
+      auth: {
+        tokenExchange: async () => ({
+          session: {
+            shop,
+            isOnline: true,
+            accessToken: "online",
+            onlineAccessInfo: {
+              associated_user: { id: 1 },
+              associated_user_scope:
+                "write_products,read_inventory,write_purchase_options",
+            },
+          },
+        }),
+      },
+    }),
+    {
+      features: [demo],
+      deliver: async (_, options) => {
+        sent.push(JSON.parse(options.body));
+        return Response.json({ id: "receipt-" + sent.length });
+      },
+    },
+  );
+  d.run("insert into stores(shop,dirty) values(?,0)", shop);
+  const send = (body) =>
+    request(built)
+      .post("/admin")
+      .set("Authorization", "Bearer QA")
+      .send({ action: "demoSend", ...body });
+  await send({ key: "a", replyTo: "owner@example.test" }).expect(200, {
+    state: "accepted",
+  });
+  assert.equal(sent[0].reply_to, "owner@example.test");
+  await send({ key: "b" }).expect(200, { state: "accepted" });
+  assert.equal("reply_to" in sent[1], false);
+  // A buyer message (options.kind) cannot carry one.
+  const refused = await send({
+    key: "c",
+    kind: "placed",
+    replyTo: "owner@example.test",
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(sent.length, 2);
+  assert.equal(d.one("select count(*) n from feature_mail where key='c'").n, 0);
+});
+
+test("the staff session says whether the user may manage fulfillment orders", async () => {
+  const { staffSession } = await import("../../shop.js");
+  const shop = "edges.myshopify.com";
+  const session = (scope) =>
+    staffSession(
+      {
+        auth: {
+          tokenExchange: async () => ({
+            session: {
+              shop,
+              isOnline: true,
+              accessToken: "online",
+              onlineAccessInfo: {
+                associated_user: { id: 1 },
+                associated_user_scope: scope,
+              },
+            },
+          }),
+        },
+      },
+      shop,
+      "token",
+      "1",
+    );
+  const base = "read_products,read_inventory,read_purchase_options";
+  assert.equal((await session(base)).canFulfill, false);
+  assert.equal(
+    (await session(base + ",read_merchant_managed_fulfillment_orders"))
+      .canFulfill,
+    false,
+  );
+  assert.equal(
+    (await session(base + ",write_merchant_managed_fulfillment_orders"))
+      .canFulfill,
+    true,
+  );
+});
