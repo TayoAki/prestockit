@@ -56,7 +56,8 @@ scopes = "read_products,write_products,read_inventory,read_purchase_options,writ
 #
 #   scope                                      feature (flag)                 what it is used for
 #   read_customers                             signup (FEATURE_SIGNUP)        find an existing customer before saving a consenting signup
-#   write_customers                            signup (FEATURE_SIGNUP)        customerCreate and the email marketing consent update
+#   write_customers                            signup (FEATURE_SIGNUP)        customerCreate, the email and SMS marketing consent updates and
+#                                                                             tagsAdd on the customer. Without it the sync does nothing
 #   read_customers                             sms (FEATURE_SMS)              the order's customer phone number and SMS consent, for confirmations
 #   read_customers                             cancellation (FEATURE_CANCELLATION)  the account endpoints behind the order status block: the
 #                                                                             signed-in customer and Order.customer. Already requested above
@@ -176,6 +177,11 @@ uri = "/hooks"
 #   # due again). Needs the read_themes scope, which the app does not request
 #   # today. Without this topic the checks still run on their schedule.
 #   "themes/publish",
+#   # signup (an email unsubscribe made in Shopify removes the marketing
+#   # consent recorded by the app). Needs read_customers.
+#   "customers_email_marketing_consent/update",
+#   # signup (the same for SMS marketing consent). Needs read_customers.
+#   "customers_marketing_consent/update",
 # ]
 # uri = "/hooks"
 

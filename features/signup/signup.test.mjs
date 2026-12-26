@@ -11,10 +11,15 @@ import { vault } from "../../db.js";
 import { notifications, recipientDigest } from "../../alerts.js";
 import { withdraw } from "../../mail.js";
 import feature, {
+  addTag,
   createCustomer,
+  customerTag,
   findCustomer,
+  scopeQuery,
   updateConsent,
+  updateSmsConsent,
 } from "./index.js";
+import { endSmsCustomer, queueSmsCustomer } from "./customers.js";
 import { rejoinLink, withRejoin } from "./core.js";
 import { signupExport } from "./export.js";
 
@@ -481,9 +486,19 @@ test("a used alert can be rejoined once from its restock email", async (t) => {
   assert.equal(f.count("alerts"), 0);
 });
 
-function shopify(script) {
+// A scripted Shopify. The app holds write_customers unless scopes says
+// otherwise; the scope question is not counted among the calls.
+function shopify(script, scopes = ["read_customers", "write_customers"]) {
   const calls = [];
   const g = async (query, variables) => {
+    if (query === scopeQuery) {
+      if (scopes instanceof Error) throw scopes;
+      return {
+        currentAppInstallation: {
+          accessScopes: scopes.map((handle) => ({ handle })),
+        },
+      };
+    }
     calls.push({ query, variables });
     const answer = script(query, variables, calls);
     if (answer instanceof Error) throw answer;
@@ -510,23 +525,129 @@ async function consenting(t, extra = {}) {
   return f;
 }
 const customerRow = (f) => f.d.one("select * from signup_customers");
+const loaded = (f) => feature.load({ ...f.ctx(), staff: { owner: true } });
 
-test("a consenting signup is saved as a Shopify customer exactly once", async (t) => {
+// An in-memory Shopify that keeps customers, so that every write can be
+// confirmed by the read that follows it. `before(query, variables)` may
+// return an Error to throw instead of answering; `lose` names a mutation
+// that is applied and then answered with a timeout.
+function store(customers = [], options = {}) {
+  const state = { customers, next: 7, before: null, lose: null, ...options };
+  const view = (c) =>
+    c && {
+      id: c.id,
+      tags: [...(c.tags ?? [])],
+      defaultEmailAddress: c.email
+        ? {
+            marketingState: c.emailState ?? "NOT_SUBSCRIBED",
+            marketingUpdatedAt: c.emailAt ?? null,
+          }
+        : null,
+      defaultPhoneNumber: c.phone
+        ? {
+            marketingState: c.smsState ?? "NOT_SUBSCRIBED",
+            marketingUpdatedAt: c.smsAt ?? null,
+          }
+        : null,
+    };
+  const api = shopify((query, variables) => {
+    const early = state.before?.(query, variables);
+    if (early instanceof Error) return early;
+    const answer = (() => {
+      if (query === findCustomer) {
+        const { emailAddress, phoneNumber, id } = variables.identifier;
+        return {
+          customerByIdentifier:
+            view(
+              state.customers.find((c) =>
+                id
+                  ? c.id === id
+                  : emailAddress
+                    ? c.email === emailAddress
+                    : c.phone === phoneNumber,
+              ),
+            ) ?? null,
+        };
+      }
+      if (query === createCustomer) {
+        const { input } = variables;
+        const taken = state.customers.find(
+          (c) =>
+            (input.email && c.email === input.email) ||
+            (input.phone && c.phone === input.phone),
+        );
+        if (taken || state.refuse)
+          return {
+            customerCreate: {
+              customer: null,
+              userErrors: [
+                { field: ["email"], message: "Email has already been taken" },
+              ],
+            },
+          };
+        const c = {
+          id: "gid://shopify/Customer/" + state.next++,
+          email: input.email,
+          phone: input.phone,
+          firstName: input.firstName,
+          tags: input.tags ?? [],
+          emailState: input.emailMarketingConsent?.marketingState,
+          emailAt: input.emailMarketingConsent?.consentUpdatedAt,
+          emailLevel: input.emailMarketingConsent?.marketingOptInLevel,
+          smsState: input.smsMarketingConsent?.marketingState,
+          smsAt: input.smsMarketingConsent?.consentUpdatedAt,
+        };
+        state.customers.push(c);
+        return { customerCreate: { customer: { id: c.id }, userErrors: [] } };
+      }
+      if (query === addTag) {
+        const c = state.customers.find((c) => c.id === variables.id);
+        c.tags = [...new Set([...(c.tags ?? []), ...variables.tags])];
+        return { tagsAdd: { node: { id: c.id }, userErrors: [] } };
+      }
+      const c = state.customers.find(
+        (c) => c.id === variables.input.customerId,
+      );
+      if (query === updateConsent) {
+        const consent = variables.input.emailMarketingConsent;
+        c.emailState = consent.marketingState;
+        c.emailAt = consent.consentUpdatedAt;
+        return {
+          customerEmailMarketingConsentUpdate: {
+            customer: { id: c.id },
+            userErrors: [],
+          },
+        };
+      }
+      if (query === updateSmsConsent) {
+        const consent = variables.input.smsMarketingConsent;
+        c.smsState = consent.marketingState;
+        c.smsAt = consent.consentUpdatedAt;
+        return {
+          customerSmsMarketingConsentUpdate: {
+            customer: { id: c.id },
+            userErrors: [],
+          },
+        };
+      }
+      throw Error("unexpected document");
+    })();
+    if (state.lose === query) {
+      state.lose = null;
+      return Object.assign(new Error("timeout"), { name: "TimeoutError" });
+    }
+    return answer;
+  });
+  return Object.assign(api, { state });
+}
+
+test("a consenting signup is saved as a Shopify customer exactly once, tagged, and confirmed by reading", async (t) => {
   const f = await consenting(t);
   // Intent is on record before anything is sent, sealed.
   let row = customerRow(f);
   assert.equal(row.state, "queued");
   assert.ok(!row.payload.includes(buyer));
-  const api = shopify((query) =>
-    query === findCustomer
-      ? { customerByIdentifier: null }
-      : {
-          customerCreate: {
-            customer: { id: "gid://shopify/Customer/7" },
-            userErrors: [],
-          },
-        },
-  );
+  const api = store();
   await feature.tick(f.ctx(api.g));
   assert.deepEqual(api.calls[0].variables, {
     identifier: { emailAddress: buyer },
@@ -536,6 +657,9 @@ test("a consenting signup is saved as a Shopify customer exactly once", async (t
   const { input } = api.writes()[0].variables;
   assert.equal(input.email, buyer);
   assert.equal(input.firstName, "Ana");
+  assert.deepEqual(input.tags, [customerTag]);
+  assert.equal(input.phone, undefined);
+  assert.equal(input.smsMarketingConsent, undefined);
   assert.equal(input.emailMarketingConsent.marketingState, "SUBSCRIBED");
   assert.equal(
     input.emailMarketingConsent.marketingOptInLevel,
@@ -544,82 +668,83 @@ test("a consenting signup is saved as a Shopify customer exactly once", async (t
   assert.ok(
     Date.parse(input.emailMarketingConsent.consentUpdatedAt) <= Date.now(),
   );
+  // The write was read back before the row was called done.
+  assert.equal(api.calls.at(-1).query, findCustomer);
+  assert.equal(api.calls.length, 3);
   row = customerRow(f);
   assert.equal(row.state, "done");
   assert.equal(row.customer, "gid://shopify/Customer/7");
   assert.equal(row.payload, "");
+  assert.deepEqual(JSON.parse(row.marks), {
+    email: api.state.customers[0].emailAt,
+  });
+  assert.equal(loaded(f).customers.synced, 1);
   // Later passes and a duplicate signup send nothing more.
   await feature.tick(f.ctx(api.g));
   await f.signup({ name: "Ana", consent: true }).expect(202);
   await feature.tick(f.ctx(api.g));
-  assert.equal(api.calls.length, 2);
+  assert.equal(api.calls.length, 3);
 });
 
-test("an existing customer gets a consent update, never a downgrade or an override", async (t) => {
-  const existing = (address) => ({
-    customerByIdentifier: {
-      id: "gid://shopify/Customer/9",
-      defaultEmailAddress: address,
-    },
-  });
+test("an existing customer gets a consent update and the tag, never a downgrade or an override", async (t) => {
   const cases = [
-    [{ marketingState: "NOT_SUBSCRIBED", marketingUpdatedAt: null }, "done", 1],
-    [{ marketingState: "SUBSCRIBED", marketingUpdatedAt: null }, "done", 0],
-    [{ marketingState: "REDACTED", marketingUpdatedAt: null }, "skipped", 0],
-    [{ marketingState: "INVALID", marketingUpdatedAt: null }, "skipped", 0],
+    // [state in Shopify, when, row state, mutations sent]
+    ["NOT_SUBSCRIBED", null, "done", [updateConsent, addTag]],
+    ["SUBSCRIBED", null, "done", [addTag]],
+    ["REDACTED", null, "skipped", []],
+    ["INVALID", null, "skipped", []],
     // An unsubscribe whose time Shopify does not report is never overridden.
-    [
-      { marketingState: "UNSUBSCRIBED", marketingUpdatedAt: null },
-      "skipped",
-      0,
-    ],
+    ["UNSUBSCRIBED", null, "skipped", []],
     // Shopify's own confirmation is in progress: a single opt-in here must
     // not complete it.
-    [{ marketingState: "PENDING", marketingUpdatedAt: null }, "skipped", 0],
+    ["PENDING", null, "skipped", []],
+    ["SOMETHING_NEW", null, "skipped", []],
+    ["UNSUBSCRIBED", new Date(Date.now() + 60000).toISOString(), "skipped", []],
     [
-      { marketingState: "SOMETHING_NEW", marketingUpdatedAt: null },
-      "skipped",
-      0,
-    ],
-    [
-      {
-        marketingState: "UNSUBSCRIBED",
-        marketingUpdatedAt: new Date(Date.now() + 60000).toISOString(),
-      },
-      "skipped",
-      0,
-    ],
-    [
-      {
-        marketingState: "UNSUBSCRIBED",
-        marketingUpdatedAt: new Date(Date.now() - day).toISOString(),
-      },
+      "UNSUBSCRIBED",
+      new Date(Date.now() - day).toISOString(),
       "done",
-      1,
+      [updateConsent, addTag],
     ],
   ];
-  for (const [address, state, writes] of cases) {
+  for (const [emailState, emailAt, state, writes] of cases) {
     const f = await consenting(t);
-    const api = shopify((query) =>
-      query === findCustomer
-        ? existing(address)
-        : {
-            customerEmailMarketingConsentUpdate: {
-              customer: { id: "gid://shopify/Customer/9" },
-              userErrors: [],
-            },
-          },
-    );
+    const api = store([
+      { id: "gid://shopify/Customer/9", email: buyer, emailState, emailAt },
+    ]);
     await feature.tick(f.ctx(api.g));
-    assert.equal(customerRow(f).state, state, address.marketingState);
-    assert.equal(api.writes().length, writes, address.marketingState);
-    if (writes) {
-      assert.equal(api.writes()[0].query, updateConsent);
+    const row = customerRow(f);
+    assert.equal(row.state, state, emailState);
+    assert.equal(row.payload, "");
+    assert.deepEqual(
+      api.writes().map((c) => c.query),
+      writes,
+      emailState,
+    );
+    if (writes.includes(updateConsent)) {
       assert.equal(
         api.writes()[0].variables.input.customerId,
         "gid://shopify/Customer/9",
       );
+      assert.equal(api.state.customers[0].emailState, "SUBSCRIBED");
     }
+    // A subscription the app did not make is not the app's to end later.
+    if (state === "done")
+      assert.equal(
+        "email" in JSON.parse(row.marks),
+        writes.includes(updateConsent),
+      );
+    // The tag is only added once consent stands.
+    assert.equal(
+      api.state.customers[0].tags?.includes(customerTag) ?? false,
+      state === "done",
+    );
+    // Shopify's later unsubscribe wins here too: the consent record goes.
+    assert.equal(
+      loaded(f).consents,
+      emailState === "UNSUBSCRIBED" && emailAt && state === "skipped" ? 0 : 1,
+      emailState,
+    );
   }
   // After double opt-in the level is CONFIRMED_OPT_IN.
   const f = fixture(t);
@@ -630,31 +755,34 @@ test("an existing customer gets a consent update, never a downgrade or an overri
   await settle();
   assert.equal(f.count("signup_customers"), 0);
   await request(f.app).post(linkIn(f.mails[0], "confirm")).expect(200);
-  const api = shopify((query) =>
-    query === findCustomer
-      ? { customerByIdentifier: null }
-      : {
-          customerCreate: {
-            customer: { id: "gid://shopify/Customer/1" },
-            userErrors: [],
-          },
-        },
-  );
+  const api = store();
   await feature.tick(f.ctx(api.g));
-  assert.equal(
-    api.writes()[0].variables.input.emailMarketingConsent.marketingOptInLevel,
-    "CONFIRMED_OPT_IN",
-  );
+  assert.equal(api.state.customers[0].emailLevel, "CONFIRMED_OPT_IN");
+  // Only a confirmed signup completes Shopify's pending confirmation.
+  const g = fixture(t);
+  await g
+    .save({ confirm: "all", consent: true, saveCustomers: true })
+    .expect(200);
+  await g.signup({ consent: true }).expect(202);
+  await settle();
+  await request(g.app).post(linkIn(g.mails[0], "confirm")).expect(200);
+  const pending = store([
+    { id: "gid://shopify/Customer/9", email: buyer, emailState: "PENDING" },
+  ]);
+  await feature.tick(g.ctx(pending.g));
+  assert.equal(customerRow(g).state, "done");
+  assert.equal(pending.state.customers[0].emailState, "SUBSCRIBED");
 });
 
 test("an unconfirmed customer write is settled by reading and never repeated", async (t) => {
   const f = await consenting(t);
-  let created = false;
-  const lost = shopify((query) =>
-    query === findCustomer
-      ? { customerByIdentifier: null }
-      : Object.assign(new Error("timeout"), { name: "TimeoutError" }),
-  );
+  // The create is refused by the network before it lands.
+  const lost = store([], {
+    before: (query) =>
+      query === createCustomer
+        ? Object.assign(new Error("timeout"), { name: "TimeoutError" })
+        : null,
+  });
   await feature.tick(f.ctx(lost.g));
   assert.equal(customerRow(f).state, "sending");
   assert.equal(customerRow(f).kind, "create");
@@ -663,53 +791,520 @@ test("an unconfirmed customer write is settled by reading and never repeated", a
   await feature.tick(f.ctx(down.g));
   assert.equal(customerRow(f).state, "sending");
   assert.equal(down.writes().length, 0);
-  // The read shows no subscribed customer: the outcome stays unconfirmed.
-  const empty = shopify((query) => {
-    if (query !== findCustomer) created = true;
-    return { customerByIdentifier: null };
-  });
+  // Three reads show no customer: the outcome stays unconfirmed, and the
+  // create is not sent a second time.
+  const empty = store();
   await feature.tick(f.ctx(empty.g));
+  await feature.tick(f.ctx(empty.g));
+  assert.equal(customerRow(f).state, "sending");
   await feature.tick(f.ctx(empty.g));
   assert.equal(customerRow(f).state, "unconfirmed");
   assert.equal(customerRow(f).payload, "");
-  assert.equal(created, false);
+  await feature.tick(f.ctx(empty.g));
+  assert.equal(empty.writes().length, 0);
   assert.equal(lost.writes().length, 1);
 
-  // The write did land: the read confirms it without a second write.
+  // The write did land although its answer was lost: the next read confirms
+  // it without a second write.
   const g = await consenting(t);
-  await feature.tick(g.ctx(lost.g));
-  const landed = shopify(() => ({
-    customerByIdentifier: {
-      id: "gid://shopify/Customer/5",
-      defaultEmailAddress: { marketingState: "SUBSCRIBED" },
-    },
-  }));
+  const landed = store([], { lose: createCustomer });
+  await feature.tick(g.ctx(landed.g));
+  assert.equal(customerRow(g).state, "sending");
   await feature.tick(g.ctx(landed.g));
   assert.equal(customerRow(g).state, "done");
-  assert.equal(customerRow(g).customer, "gid://shopify/Customer/5");
-  assert.equal(landed.writes().length, 0);
+  assert.equal(customerRow(g).customer, "gid://shopify/Customer/7");
+  assert.equal(landed.writes().length, 1);
+  assert.equal(landed.state.customers.length, 1);
 
-  // A definite refusal is final, and a missing scope cannot loop forever.
+  // The same for each later step: a lost consent update and a lost tag.
+  for (const lose of [updateConsent, addTag]) {
+    const h = await consenting(t);
+    const api = store([{ id: "gid://shopify/Customer/9", email: buyer }], {
+      lose,
+    });
+    await feature.tick(h.ctx(api.g));
+    assert.equal(customerRow(h).state, "sending");
+    await feature.tick(h.ctx(api.g));
+    assert.equal(customerRow(h).state, "done");
+    assert.deepEqual(
+      api.writes().map((c) => c.query),
+      [updateConsent, addTag],
+    );
+  }
+
+  // A definite refusal is final, and an unreadable Shopify cannot loop
+  // forever.
   const h = await consenting(t);
-  const refused = shopify((query) =>
-    query === findCustomer
-      ? { customerByIdentifier: null }
-      : {
-          customerCreate: {
-            customer: null,
-            userErrors: [{ field: ["email"], message: "x" }],
-          },
-        },
-  );
+  const refused = store([], { refuse: true });
   await feature.tick(h.ctx(refused.g));
   assert.equal(customerRow(h).state, "failed");
+  assert.equal(refused.writes().length, 1);
   const k = await consenting(t);
   for (let pass = 0; pass < 12; pass++) await feature.tick(k.ctx(down.g));
   assert.equal(customerRow(k).state, "failed");
   assert.equal(down.writes().length, 0);
+  const view = loaded(k).customers;
+  assert.deepEqual(
+    [view.synced, view.pending, view.failed, view.access],
+    [0, 0, 1, true],
+  );
   // Option off: nothing is queued at signup and nothing new is written.
   const off = await consenting(t, { saveCustomers: false });
   assert.equal(off.count("signup_customers"), 0);
+  // Switched off after a signup: the queued intent waits, unsent.
+  const later = await consenting(t);
+  await later.save({ consent: true, saveCustomers: false }).expect(200);
+  const idle = store();
+  await feature.tick(later.ctx(idle.g));
+  assert.equal(idle.calls.length, 0);
+  assert.equal(customerRow(later).state, "queued");
+});
+
+test("without write_customers the sync says so and does nothing", async (t) => {
+  const f = await consenting(t);
+  const api = store([], {});
+  const none = shopify(
+    (...args) => api.g(...args),
+    ["read_customers", "read_orders"],
+  );
+  for (let pass = 0; pass < 12; pass++) await feature.tick(f.ctx(none.g));
+  // Not one customer read, no write, and the intent is neither struck nor
+  // failed: it waits for the permission.
+  assert.equal(none.calls.length, 0);
+  assert.equal(customerRow(f).state, "queued");
+  assert.equal(customerRow(f).attempts, 0);
+  let view = loaded(f).customers;
+  assert.equal(view.access, false);
+  assert.equal(view.pending, 1);
+  // The scope answer is cached, then asked again; once granted, work starts.
+  f.d.run("update signup_access set checked=checked-11*60000");
+  await feature.tick(f.ctx(api.g));
+  assert.equal(customerRow(f).state, "done");
+  view = loaded(f).customers;
+  assert.deepEqual([view.access, view.synced, view.pending], [true, 1, 0]);
+
+  // Scopes that cannot be read are "not known": nothing happens either.
+  const g = await consenting(t);
+  const unknown = shopify((...args) => api.g(...args), new Error("down"));
+  await feature.tick(g.ctx(unknown.g));
+  assert.equal(unknown.calls.length, 0);
+  assert.equal(customerRow(g).state, "queued");
+  assert.equal(loaded(g).customers.access, null);
+});
+
+test("a duplicate is matched, not created twice: taken address, and email before phone", async (t) => {
+  // Somebody creates the customer between the read and the create. Shopify
+  // refuses the duplicate; the app reads again and updates that customer.
+  const f = await consenting(t);
+  let raced = false;
+  const api = store([], {
+    before: (query) => {
+      if (query === createCustomer && !raced) {
+        raced = true;
+        api.state.customers.push({
+          id: "gid://shopify/Customer/3",
+          email: buyer,
+        });
+      }
+      return null;
+    },
+  });
+  await feature.tick(f.ctx(api.g));
+  assert.equal(customerRow(f).state, "done");
+  assert.equal(customerRow(f).customer, "gid://shopify/Customer/3");
+  assert.deepEqual(
+    api.writes().map((c) => c.query),
+    [createCustomer, updateConsent, addTag],
+  );
+  assert.equal(api.state.customers.length, 1);
+  assert.equal(api.state.customers[0].emailState, "SUBSCRIBED");
+
+  // An SMS marketing consent (queued by a feature that collects one): the
+  // customer is created with the number, its consent and the tag.
+  const phone = "+15550100001";
+  const at = Date.now() - 5000;
+  assert.equal(
+    queueSmsCustomer(f.d, f.v, f.env, shop, { phone, at, optin: "single" }),
+    true,
+  );
+  // An invalid number, or the option off, queues nothing.
+  assert.equal(
+    queueSmsCustomer(f.d, f.v, f.env, shop, { phone: "555", at, optin: "x" }),
+    false,
+  );
+  assert.equal(
+    queueSmsCustomer(f.d, f.v, { ...f.env, FEATURE_SIGNUP: "0" }, shop, {
+      phone,
+      at,
+      optin: "single",
+    }),
+    false,
+  );
+  const sms = () =>
+    f.d.one("select * from signup_customers where recipient like 'sms:%'");
+  assert.ok(!sms().payload.includes("5550100001"));
+  await feature.tick(f.ctx(api.g));
+  assert.equal(sms().state, "done");
+  const created = api.state.customers.find((c) => c.phone === phone);
+  assert.equal(created.smsState, "SUBSCRIBED");
+  assert.equal(created.smsAt, new Date(at).toISOString());
+  assert.equal(created.email, undefined);
+  assert.deepEqual(created.tags, [customerTag]);
+  assert.deepEqual(Object.keys(JSON.parse(sms().marks)), ["sms"]);
+
+  // A number that already belongs to a customer is matched by phone after
+  // the email lookup found nobody. Only the SMS consent is written: that
+  // customer's email address is not this buyer's.
+  const g = fixture(t);
+  await g.save({ consent: true, saveCustomers: true }).expect(200);
+  g.d.run(
+    "insert into signup_customers(shop,recipient,state,payload,created,updated) values(?,?,'queued',?,1,1)",
+    shop,
+    "both",
+    g.v.seal(shop, {
+      email: buyer,
+      at,
+      optin: "single",
+      sms: { phone, at, optin: "confirmed" },
+    }),
+  );
+  const held = store([
+    {
+      id: "gid://shopify/Customer/4",
+      email: "someone-else@example.test",
+      phone,
+      emailState: "UNSUBSCRIBED",
+    },
+  ]);
+  await feature.tick(g.ctx(held.g));
+  assert.deepEqual(
+    held.calls.slice(0, 2).map((c) => c.variables.identifier),
+    [{ emailAddress: buyer }, { phoneNumber: phone }],
+  );
+  assert.deepEqual(
+    held.writes().map((c) => c.query),
+    [updateSmsConsent, addTag],
+  );
+  assert.equal(
+    held.writes()[0].variables.input.smsMarketingConsent.marketingOptInLevel,
+    "CONFIRMED_OPT_IN",
+  );
+  assert.equal(held.state.customers[0].emailState, "UNSUBSCRIBED");
+  assert.equal(held.state.customers[0].smsState, "SUBSCRIBED");
+  assert.equal(customerRow(g).state, "done");
+
+  // A number the buyer unsubscribed in Shopify after consenting stays so.
+  const h = fixture(t);
+  await h.save({ consent: true, saveCustomers: true }).expect(200);
+  queueSmsCustomer(h.d, h.v, h.env, shop, { phone, at, optin: "single" });
+  const stopped = store([
+    {
+      id: "gid://shopify/Customer/4",
+      phone,
+      smsState: "UNSUBSCRIBED",
+      smsAt: new Date().toISOString(),
+    },
+  ]);
+  await feature.tick(h.ctx(stopped.g));
+  assert.equal(customerRow(h).state, "skipped");
+  assert.equal(stopped.writes().length, 0);
+});
+
+test("an unsubscribe in either system wins and is mirrored to the other", async (t) => {
+  const hook = (f, topic, payload, mark = "signed") =>
+    request(f.app)
+      .post("/hooks")
+      .set("X-Shopify-Shop-Domain", shop)
+      .set("X-Shopify-Topic", topic)
+      .set("X-Shopify-Event-Id", "event-" + Math.random())
+      .set("X-Shopify-Triggered-At", new Date().toISOString())
+      .set("x-fixture", mark)
+      .send(payload);
+  const emailTopic = "customers_email_marketing_consent/update";
+  const synced = async () => {
+    const f = await consenting(t);
+    const api = store();
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "done");
+    return { f, api };
+  };
+
+  // 1. The buyer withdraws here: the subscription made in Shopify ends.
+  {
+    const { f, api } = await synced();
+    const before = api.writes().length;
+    withdraw(f.d, f.d.one("select code from alerts").code);
+    assert.equal(f.count("signup_profiles"), 0);
+    let row = customerRow(f);
+    assert.equal(row.state, "ending");
+    assert.ok(row.ended <= Date.now());
+    await feature.tick(f.ctx(api.g));
+    row = customerRow(f);
+    assert.equal(row.state, "ended");
+    const write = api.writes().at(-1);
+    assert.equal(api.writes().length, before + 1);
+    assert.equal(write.query, updateConsent);
+    assert.deepEqual(write.variables.input, {
+      customerId: "gid://shopify/Customer/7",
+      emailMarketingConsent: {
+        marketingState: "UNSUBSCRIBED",
+        consentUpdatedAt: new Date(row.ended).toISOString(),
+      },
+    });
+    assert.equal(api.state.customers[0].emailState, "UNSUBSCRIBED");
+    // Nothing more on later passes.
+    await feature.tick(f.ctx(api.g));
+    assert.equal(api.writes().length, before + 1);
+  }
+
+  // 2. An unsubscribe whose answer is lost is settled by reading.
+  {
+    const { f, api } = await synced();
+    withdraw(f.d, f.d.one("select code from alerts").code);
+    api.state.lose = updateConsent;
+    const before = api.writes().length;
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "sending");
+    assert.equal(customerRow(f).kind, "unsubscribe");
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "ended");
+    assert.equal(api.writes().length, before + 1);
+  }
+
+  // 3. The buyer subscribed again in Shopify after withdrawing here: that
+  // newer opt-in is not undone by the older withdrawal.
+  {
+    const { f, api } = await synced();
+    withdraw(f.d, f.d.one("select code from alerts").code);
+    api.state.customers[0].emailAt = new Date(Date.now() + 60000).toISOString();
+    const before = api.writes().length;
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "ended");
+    assert.equal(api.writes().length, before);
+    assert.equal(api.state.customers[0].emailState, "SUBSCRIBED");
+  }
+
+  // 4. A subscription the app did not make is never ended by the app.
+  {
+    const f = await consenting(t);
+    const api = store([
+      {
+        id: "gid://shopify/Customer/9",
+        email: buyer,
+        emailState: "SUBSCRIBED",
+      },
+    ]);
+    await feature.tick(f.ctx(api.g));
+    withdraw(f.d, f.d.one("select code from alerts").code);
+    assert.equal(customerRow(f).state, "done");
+    await feature.tick(f.ctx(api.g));
+    assert.equal(api.state.customers[0].emailState, "SUBSCRIBED");
+  }
+
+  // 5. One of two consenting alerts withdrawn: consent is still on record,
+  // so Shopify is left alone. A deleted product is not a withdrawal either.
+  {
+    const { f, api } = await synced();
+    await f.signup({ id: "102", consent: true }).expect(202);
+    const codes = f.d.all("select code,id from alerts order by id");
+    // The second consent is queued; withdrawing the first alert leaves it.
+    assert.equal(customerRow(f).state, "queued");
+    withdraw(f.d, codes[0].code);
+    assert.equal(customerRow(f).state, "queued");
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "done");
+    assert.deepEqual(Object.keys(JSON.parse(customerRow(f).marks)), ["email"]);
+    f.d.run("pragma foreign_keys=on");
+    f.d.run("delete from items where shop=? and id='102'", shop);
+    assert.equal(f.count("alerts"), 0);
+    assert.equal(customerRow(f).state, "done");
+    await feature.tick(f.ctx(api.g));
+    assert.equal(api.state.customers[0].emailState, "SUBSCRIBED");
+  }
+
+  // 6. The buyer withdraws while the create is in flight: once the read
+  // shows it landed, it is undone.
+  {
+    const f = await consenting(t);
+    const api = store([], { lose: createCustomer });
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "sending");
+    withdraw(f.d, f.d.one("select code from alerts").code);
+    assert.equal(customerRow(f).state, "sending");
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "ended");
+    assert.equal(api.state.customers[0].emailState, "UNSUBSCRIBED");
+    assert.deepEqual(
+      api.writes().map((c) => c.query),
+      [createCustomer, updateConsent],
+    );
+  }
+
+  // 7. The buyer unsubscribes in Shopify: the webhook removes the consent
+  // record here, keeps the alert, and nothing is written back.
+  {
+    const { f, api } = await synced();
+    const before = api.writes().length;
+    const event = (state, at, extra = {}) => ({
+      customer_id: 7,
+      email_address: "QA@example.test",
+      email_marketing_consent: {
+        state,
+        opt_in_level: "single_opt_in",
+        consent_updated_at: at,
+      },
+      ...extra,
+    });
+    const soon = new Date(Date.now() + 1000).toISOString();
+    await hook(f, emailTopic, event("unsubscribed", soon), "forged").expect(
+      401,
+    );
+    // An opt-in or another state records nothing.
+    await hook(f, emailTopic, event("subscribed", soon)).expect(200);
+    await hook(f, emailTopic, event("not_subscribed", null)).expect(200);
+    await hook(f, emailTopic, { unexpected: true }).expect(200);
+    // An unsubscribe older than the consent given here does not remove it.
+    await hook(
+      f,
+      emailTopic,
+      event("unsubscribed", new Date(Date.now() - day).toISOString()),
+    ).expect(200);
+    assert.equal(loaded(f).consents, 1);
+    assert.equal(customerRow(f).state, "done");
+    await hook(f, emailTopic, event("unsubscribed", soon)).expect(200);
+    // Delivered twice: the same result.
+    await hook(f, emailTopic, event("unsubscribed", soon)).expect(200);
+    assert.equal(loaded(f).consents, 0);
+    assert.equal(f.count("alerts"), 1);
+    assert.equal(customerRow(f).state, "ended");
+    await feature.tick(f.ctx(api.g));
+    assert.equal(api.writes().length, before);
+    const view = loaded(f);
+    assert.equal(view.consents, 0);
+    assert.equal(view.customers.unsubscribed, 1);
+  }
+
+  // 8. The same by customer ID alone, and a queued intent older than the
+  // unsubscribe is dropped unsent.
+  {
+    const { f } = await synced();
+    await hook(f, emailTopic, {
+      customer_id: 7,
+      email_marketing_consent: {
+        state: "unsubscribed",
+        consent_updated_at: new Date(Date.now() + 1000).toISOString(),
+      },
+    }).expect(200);
+    assert.equal(loaded(f).consents, 0);
+    assert.equal(customerRow(f).state, "ended");
+    const g = await consenting(t);
+    await hook(g, emailTopic, {
+      customer_id: 99,
+      email_address: buyer,
+      email_marketing_consent: {
+        state: "unsubscribed",
+        consent_updated_at: new Date(Date.now() + 1000).toISOString(),
+      },
+    }).expect(200);
+    assert.equal(customerRow(g).state, "ended");
+    assert.equal(customerRow(g).payload, "");
+    const idle = store();
+    await feature.tick(g.ctx(idle.g));
+    assert.equal(idle.calls.length, 0);
+  }
+
+  // 9. SMS: an unsubscribe in Shopify ends the row; a withdrawal reported
+  // by the collecting feature is mirrored to Shopify.
+  {
+    const f = fixture(t);
+    await f.save({ consent: true, saveCustomers: true }).expect(200);
+    const phone = "+15550100002";
+    const consent = { phone, at: Date.now() - 5000, optin: "single" };
+    queueSmsCustomer(f.d, f.v, f.env, shop, consent);
+    const api = store();
+    await feature.tick(f.ctx(api.g));
+    assert.equal(customerRow(f).state, "done");
+    await hook(f, "customers_marketing_consent/update", {
+      id: 7,
+      phone,
+      sms_marketing_consent: { state: "subscribed" },
+    }).expect(200);
+    assert.equal(customerRow(f).state, "done");
+    await hook(f, "customers_marketing_consent/update", {
+      id: 7,
+      phone,
+      sms_marketing_consent: { state: "unsubscribed" },
+    }).expect(200);
+    assert.equal(customerRow(f).state, "ended");
+
+    const g = fixture(t);
+    await g.save({ consent: true, saveCustomers: true }).expect(200);
+    queueSmsCustomer(g.d, g.v, g.env, shop, consent);
+    const other = store();
+    await feature.tick(g.ctx(other.g));
+    assert.equal(endSmsCustomer(g.d, g.env, shop, phone), true);
+    await feature.tick(g.ctx(other.g));
+    assert.equal(customerRow(g).state, "ended");
+    assert.equal(other.state.customers[0].smsState, "UNSUBSCRIBED");
+    assert.equal(other.writes().at(-1).query, updateSmsConsent);
+    // Erasure by phone number finds a row that has no Shopify ID yet.
+    queueSmsCustomer(g.d, g.v, g.env, shop, { ...consent, at: Date.now() });
+    assert.equal(customerRow(g).state, "queued");
+    await feature.erase.customer(g.ctx(), { customer: { phone } });
+    assert.equal(g.count("signup_customers"), 0);
+  }
+
+  // With the flag off the topics are not handled at all.
+  const off = fixture(t, { flag: null });
+  await hook(off, emailTopic, {}).expect(400);
+});
+
+test("an older signup_customers table is rebuilt once and keeps its rows", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  db.exec(`
+    CREATE TABLE stores(shop TEXT PRIMARY KEY);
+    CREATE TABLE items(shop TEXT,id TEXT);
+    CREATE TABLE alerts(shop TEXT,id TEXT,recipient TEXT,code TEXT,created INTEGER,sent INTEGER,attempt INTEGER,failed_at INTEGER);
+    INSERT INTO stores VALUES('${shop}');
+    CREATE TABLE signup_customers(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      recipient TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN('queued','sending','done','skipped','failed','unconfirmed')),
+      kind TEXT,payload TEXT NOT NULL DEFAULT '',customer TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,recipient));
+    CREATE INDEX signup_customers_work ON signup_customers(shop,state,updated);
+    INSERT INTO signup_customers VALUES('${shop}','r1','sending','create','sealed',NULL,2,5,6);
+  `);
+  feature.migrate(db);
+  feature.migrate(db);
+  assert.deepEqual(
+    { ...db.prepare("SELECT * FROM signup_customers").get() },
+    {
+      shop,
+      recipient: "r1",
+      state: "sending",
+      kind: "create",
+      payload: "sealed",
+      customer: null,
+      attempts: 2,
+      created: 5,
+      updated: 6,
+      checks: 0,
+      marks: null,
+      ended: null,
+    },
+  );
+  db.exec("UPDATE signup_customers SET state='ending'");
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM sqlite_master WHERE name IN('signup_customers_old','signup_customers_work','signup_alert_removed')",
+      )
+      .get().n,
+    2,
+  );
 });
 
 test("customer erasure, withdrawal and retention remove what the feature holds", async (t) => {
@@ -1016,17 +1611,11 @@ test("a withdrawal during the customer read sends no Shopify write", async (t) =
   const f = await consenting(t);
   const code = f.d.one("select code from alerts").code;
   // The buyer withdraws while the worker awaits customerByIdentifier.
-  const api = shopify((query) => {
-    if (query === findCustomer) {
-      withdraw(f.d, code);
-      return { customerByIdentifier: null };
-    }
-    return {
-      customerCreate: {
-        customer: { id: "gid://shopify/Customer/7" },
-        userErrors: [],
-      },
-    };
+  const api = store([], {
+    before: (query) => {
+      if (query === findCustomer) withdraw(f.d, code);
+      return null;
+    },
   });
   await feature.tick(f.ctx(api.g));
   assert.equal(api.calls.length, 1);
@@ -1037,7 +1626,7 @@ test("a withdrawal during the customer read sends no Shopify write", async (t) =
   const g = await consenting(t);
   const stale = customerRow(g);
   withdraw(g.d, g.d.one("select code from alerts").code);
-  const idle = shopify(() => ({ customerByIdentifier: null }));
+  const idle = store();
   await feature.tick(g.ctx(idle.g));
   assert.equal(idle.calls.length, 0);
   assert.equal(stale.state, "queued");
@@ -1046,9 +1635,9 @@ test("a withdrawal during the customer read sends no Shopify write", async (t) =
   // written. The new one is, on the next pass, exactly once.
   const h = await consenting(t);
   let again = true;
-  const renewed = shopify((query) => {
-    if (query === findCustomer) {
-      if (again) {
+  const renewed = store([], {
+    before: (query) => {
+      if (query === findCustomer && again) {
         again = false;
         withdraw(h.d, h.d.one("select code from alerts").code);
         notifications(h.d, h.v, h.env).subscribePublic(
@@ -1062,14 +1651,8 @@ test("a withdrawal during the customer read sends no Shopify write", async (t) =
           { name: "Bea", consent: true },
         );
       }
-      return { customerByIdentifier: null };
-    }
-    return {
-      customerCreate: {
-        customer: { id: "gid://shopify/Customer/8" },
-        userErrors: [],
-      },
-    };
+      return null;
+    },
   });
   await feature.tick(h.ctx(renewed.g));
   assert.equal(renewed.writes().length, 0);
@@ -1255,4 +1838,78 @@ test("the signup route stops at the plan limit like the built-in route", async (
   assert.equal(f.count("alerts"), 1);
   // A request that already exists is not touched.
   assert.equal(f.d.one("select id from alerts").id, "102");
+});
+
+test("the panel shows synced, pending and failed customers, and says when the permission is missing", () => {
+  const html = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  const render = (customers, language = "en-US", saveCustomers = true) => {
+    const w = new JSDOM("<main></main>" + html, { runScripts: "dangerously" })
+      .window;
+    Object.defineProperty(w.navigator, "language", { value: language });
+    const parent = w.document.querySelector("main");
+    w.psFeatures.signup(
+      parent,
+      {
+        owner: true,
+        settings: {
+          confirm: "eu",
+          consent: true,
+          askName: false,
+          rejoin: false,
+          saveCustomers,
+          consentText: { en: "", fr: "", es: "" },
+          defaultConsentText: { en: "a", fr: "b", es: "c" },
+        },
+        retentionDays: { unconfirmed: 3, consent: 365, customerSync: 30 },
+        awaitingConfirmation: 0,
+        consents: 0,
+        customers,
+      },
+      { canEdit: true },
+      async () => ({}),
+      async () => {},
+    );
+    return parent;
+  };
+  const counts = {
+    synced: 4,
+    pending: 2,
+    failed: 1,
+    skipped: 0,
+    unsubscribed: 3,
+  };
+  const ok = render({ ...counts, access: true });
+  assert.match(
+    ok.textContent,
+    /Saved to Shopify: 4 · Waiting to be saved: 2 · Failed or not confirmed by Shopify: 1 · Unsubscribed: 3/,
+  );
+  assert.equal(ok.querySelector("#signup-customer-access"), null);
+  assert.match(ok.textContent, /tag PreStockIt/);
+  const missing = render({ ...counts, access: false });
+  assert.match(
+    missing.querySelector("#signup-customer-access").textContent,
+    /write_customers/,
+  );
+  assert.match(
+    render({ ...counts, access: null }).querySelector("#signup-customer-access")
+      .textContent,
+    /not checked/,
+  );
+  // Option off and nothing waiting: no note about a permission nobody uses.
+  assert.equal(
+    render({ ...counts, pending: 0, access: false }, "en", false).querySelector(
+      "#signup-customer-access",
+    ),
+    null,
+  );
+  for (const [language, text] of [
+    ["fr-FR", /write_customers.*accordée/],
+    ["es-ES", /write_customers.*conceda/],
+  ])
+    assert.match(
+      render({ ...counts, access: false }, language).querySelector(
+        "#signup-customer-access",
+      ).textContent,
+      text,
+    );
 });
