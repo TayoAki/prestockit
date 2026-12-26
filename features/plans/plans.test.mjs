@@ -1346,10 +1346,11 @@ test("a charge is sent only after the plan was verified again: a billing outage 
   const dearer = fixture(t);
   await dearer.work();
   await dearer.admin(choose("overage")).expect(200);
-  dearer.world.subscription.items = dearer.world.subscription.items.map((item) =>
-    item.handle === "preorder_order_overage"
-      ? meterItem("preorder_order_overage", "0.50")
-      : item,
+  dearer.world.subscription.items = dearer.world.subscription.items.map(
+    (item) =>
+      item.handle === "preorder_order_overage"
+        ? meterItem("preorder_order_overage", "0.50")
+        : item,
   );
   sell(dearer, 100, 6);
   await dearer.work();
@@ -1368,10 +1369,11 @@ test("a charge is sent only after the plan was verified again: a billing outage 
   const cheaper = fixture(t);
   await cheaper.work();
   await cheaper.admin(choose("overage")).expect(200);
-  cheaper.world.subscription.items = cheaper.world.subscription.items.map((item) =>
-    item.handle === "preorder_order_overage"
-      ? meterItem("preorder_order_overage", "0.15")
-      : item,
+  cheaper.world.subscription.items = cheaper.world.subscription.items.map(
+    (item) =>
+      item.handle === "preorder_order_overage"
+        ? meterItem("preorder_order_overage", "0.15")
+        : item,
   );
   sell(cheaper, 100, 6);
   await cheaper.work();

@@ -31,10 +31,9 @@ owed, subscribers already stored and alerts already queued never consult it
 (`hardening.test.mjs` checks that only `server.js` and the registry's tier
 gate know it, and that this feature writes to its own four tables only).
 
-`server.js` consults it (the integrator's edit, recorded in
-`server-gate.patch`: **already applied, do not apply again**;
-`git apply --check -R features/plans/server-gate.patch` passes while it is
-in place):
+`server.js` consults it through its `withinPlan` helper (applied; the patch
+that recorded the edit is gone, and `storefront.test.mjs` now fails, instead
+of being skipped, if a call is removed):
 
 - `/proxy/status` and `/proxy/cart`: at the order limit the preorder is not
   offered (the variant reads as `blocked`); at the alert limit `mail` is
