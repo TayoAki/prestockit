@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { recipientDigest } from "../../alerts.js";
-import { marketingConsent } from "./consent.js";
+import { consentReady, marketingConsent } from "./consent.js";
 
 const day = 86400000;
 // A signup is offered to the list for 30 days. The marker of a finished sync
@@ -589,6 +589,7 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
       ...(extra.actions ?? {}),
     },
     ...(extra.webhooks ? { webhooks: extra.webhooks } : {}),
+    ...(extra.events ? { events: extra.events } : {}),
     load(ctx) {
       const row = ctx.d.one(
         `SELECT label,list_id,list_name,settings,status,error,error_at FROM ${P}_account WHERE shop=?`,
@@ -612,11 +613,7 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
         list: row.list_id ? { id: row.list_id, name: row.list_name } : null,
         settings: { ...defaults, ...settings },
         queue: queueCounts(ctx.d, P, ctx.shop),
-        consentReady: Boolean(
-          ctx.d.one(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='marketing_consent'",
-          ),
-        ),
+        consentReady: consentReady(ctx.d, ctx.env),
         ...(extra.view?.(ctx) ?? {}),
       };
     },

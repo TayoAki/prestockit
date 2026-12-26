@@ -61,32 +61,43 @@ test("the consent adapter answers false unless a consent record exists", () => {
     "create table stores(shop text primary key); insert into stores values('s')",
   );
   const d = { one: (q, ...a) => db.prepare(q).get(...a) };
-  // No table yet: the signup team has not shipped consent.
+  // No table: the signup feature is not installed.
   assert.equal(marketingConsent(d, "s", "r"), false);
   db.exec(consentTable);
   assert.equal(marketingConsent(d, "s", "r"), false);
-  const put = (state, at, channel = "email", source = "restock_form") =>
-    db
-      .prepare(
-        "insert or replace into marketing_consent values('s','r',?,?,?,?)",
-      )
-      .run(channel, state, at, source);
+  // The record the signup feature keeps: one row per request, with the
+  // sealed consent and when it was given. A withdrawal deletes the row.
+  const put = (state, at, consent = "sealed") => {
+    db.prepare("delete from signup_profiles where recipient='r'").run();
+    if (state === "subscribed")
+      db.prepare(
+        "insert into signup_profiles(shop,code,id,recipient,consent,created,consent_at) values('s','c','1','r',?,?,?)",
+      ).run(consent, 1, at);
+  };
   put("subscribed", 1700000000000);
   assert.deepEqual(marketingConsent(d, "s", "r"), {
     at: 1700000000000,
     source: "restock_form",
   });
   assert.equal(marketingConsent(d, "other", "r"), false);
+  // No marketing consent for text messages is collected anywhere.
   assert.equal(marketingConsent(d, "s", "r", "sms"), false);
   put("withdrawn", 1700000000001);
   assert.equal(marketingConsent(d, "s", "r"), false);
   put("subscribed", "yesterday");
   assert.equal(marketingConsent(d, "s", "r"), false);
-  put("subscribed", 5, "email", "Buyer <x@example.test>");
-  assert.deepEqual(marketingConsent(d, "s", "r"), { at: 5, source: "signup" });
+  // A profile that only holds a first name is not consent.
+  put("subscribed", 5, null);
+  assert.equal(marketingConsent(d, "s", "r"), false);
+  // A record from before consent_at existed counts from its creation.
+  put("subscribed", null);
+  assert.deepEqual(marketingConsent(d, "s", "r"), {
+    at: 1,
+    source: "restock_form",
+  });
   // A schema we do not understand is not consent.
   const broken = new DatabaseSync(":memory:");
-  broken.exec("create table marketing_consent(x)");
+  broken.exec("create table signup_profiles(x)");
   assert.equal(
     marketingConsent(
       { one: (q, ...a) => broken.prepare(q).get(...a) },

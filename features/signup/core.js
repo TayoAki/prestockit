@@ -141,6 +141,20 @@ export function migrateSignup(db) {
   const natural = `((OLD.sent IS NOT NULL AND OLD.sent<=${now}-${alertClosed})
     OR (OLD.sent IS NULL AND OLD.created<=${now}-${alertPending})
     OR (OLD.sent IS NULL AND OLD.attempt>=7 AND OLD.failed_at<=${now}-${alertClosed}))`;
+  // When the buyer gave marketing consent, readable without the vault. The
+  // marketing integrations read it (features/_marketing/consent.js).
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='signup_profiles'",
+      )
+      .get() &&
+    !db
+      .prepare("PRAGMA table_info(signup_profiles)")
+      .all()
+      .some(({ name }) => name === "consent_at")
+  )
+    db.exec("ALTER TABLE signup_profiles ADD COLUMN consent_at INTEGER");
   db.exec(`
     CREATE TABLE IF NOT EXISTS signup_settings(
       shop TEXT PRIMARY KEY REFERENCES stores(shop) ON DELETE CASCADE,
@@ -158,6 +172,7 @@ export function migrateSignup(db) {
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       code TEXT NOT NULL,id TEXT NOT NULL,recipient TEXT NOT NULL,
       name TEXT,consent TEXT,created INTEGER NOT NULL,ended INTEGER,
+      consent_at INTEGER,
       PRIMARY KEY(shop,code));
     CREATE INDEX IF NOT EXISTS signup_profiles_person ON signup_profiles(shop,recipient);
     CREATE INDEX IF NOT EXISTS signup_profiles_age ON signup_profiles(shop,created);
@@ -320,7 +335,7 @@ export function recordSignup(d, v, policy, shop, signup, now = Date.now()) {
   // A renewal replaces the alert's code. Earlier consent from the same
   // address stays on record: signing up again is not a withdrawal.
   const prior = d.one(
-    "SELECT name,consent FROM signup_profiles WHERE shop=? AND id=? AND recipient=? ORDER BY created DESC LIMIT 1",
+    "SELECT name,consent,coalesce(consent_at,created) consent_at FROM signup_profiles WHERE shop=? AND id=? AND recipient=? ORDER BY created DESC LIMIT 1",
     shop,
     id,
     recipient,
@@ -338,7 +353,7 @@ export function recordSignup(d, v, policy, shop, signup, now = Date.now()) {
     : (prior?.consent ?? null);
   if (name || consent)
     d.run(
-      "INSERT INTO signup_profiles(shop,code,id,recipient,name,consent,created) VALUES(?,?,?,?,?,?,?)",
+      "INSERT INTO signup_profiles(shop,code,id,recipient,name,consent,created,consent_at) VALUES(?,?,?,?,?,?,?,?)",
       shop,
       code,
       id,
@@ -346,6 +361,11 @@ export function recordSignup(d, v, policy, shop, signup, now = Date.now()) {
       name,
       consent,
       now,
+      extras?.consent
+        ? extras.consent.at
+        : consent
+          ? (prior?.consent_at ?? now)
+          : null,
     );
   // Intent for the Shopify customer write. The worker reads before writing.
   if (extras?.consent && policy.save_customers)

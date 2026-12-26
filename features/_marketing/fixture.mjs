@@ -13,10 +13,14 @@ import { setTransport } from "./http.js";
 export const shop = "demo.myshopify.com";
 const all = await loadFeatures(new URL("..", import.meta.url));
 
-export const consentTable = `CREATE TABLE marketing_consent(
+// The signup feature's consent record (features/signup/core.js), as far as
+// the consent adapter reads it. The marketing tests load only their own
+// feature, so the fixture creates the table the signup feature would.
+export const consentTable = `CREATE TABLE IF NOT EXISTS signup_profiles(
   shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
-  recipient TEXT NOT NULL,channel TEXT NOT NULL,state TEXT NOT NULL,
-  at INTEGER NOT NULL,source TEXT,PRIMARY KEY(shop,recipient,channel))`;
+  code TEXT NOT NULL,id TEXT NOT NULL,recipient TEXT NOT NULL,
+  name TEXT,consent TEXT,created INTEGER NOT NULL,ended INTEGER,
+  consent_at INTEGER,PRIMARY KEY(shop,code))`;
 
 // What the dashboard "load" action reads from Shopify.
 function builtIn(query) {
@@ -190,16 +194,25 @@ export function fixture(t, name, { flags = {}, respond, shopify } = {}) {
       if (consent) this.consent(email, consent === true ? created : consent);
       return { id, code };
     },
+    // A consent record as the signup feature writes it. "withdrawn" is what
+    // a withdrawal leaves behind there: no record.
     consent(email, at = Date.now() - 1000, state = "subscribed") {
-      if (!d.one("select 1 from sqlite_master where name='marketing_consent'"))
-        d.run(consentTable);
+      d.run(consentTable);
       d.run(
-        "insert or replace into marketing_consent values(?,?,'email',?,?,'restock_form')",
+        "delete from signup_profiles where shop=? and recipient=?",
         shop,
         recipient(email),
-        state,
-        at,
       );
+      if (state === "subscribed")
+        d.run(
+          "insert into signup_profiles(shop,code,id,recipient,consent,created,consent_at) values(?,?,'0',?,?,?,?)",
+          shop,
+          "consent-" + randomBytes(8).toString("hex"),
+          recipient(email),
+          v.seal(shop, { at, source: "storefront_signup_form" }),
+          at,
+          at,
+        );
     },
   };
 }
