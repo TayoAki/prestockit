@@ -1608,7 +1608,7 @@ export function build(env, createClient = client, options = {}) {
     next();
   };
   app.get("/forget/:code", removePage, (req, res) =>
-    withdrawalPage(req, res, false),
+    withdrawalPage(req, res, false, env),
   );
   app.post(
     "/forget/:code",
@@ -1627,7 +1627,7 @@ export function build(env, createClient = client, options = {}) {
     (req, res) => {
       const code = authorizedRemoval(d, env, req.params.code);
       if (code) withdraw(d, code);
-      withdrawalPage(req, res, true);
+      withdrawalPage(req, res, true, env);
     },
   );
   app.use((e, req, res, next) => {

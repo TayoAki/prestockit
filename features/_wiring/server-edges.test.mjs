@@ -297,3 +297,38 @@ test("the staff session says whether the user may manage fulfillment orders", as
     true,
   );
 });
+
+test("the withdrawal page offers each built application's own languages, whatever was built last", async () => {
+  const code = randomBytes(24).toString("base64url");
+  const page = (built, language) =>
+    request(built)
+      .get("/forget/" + code)
+      .set("Accept-Language", language);
+  const plain = () => app({}, ["i18n"]);
+  const wide = () => app({ FEATURE_I18N: "1" }, ["i18n"]);
+  // Built in both orders: the answer never depends on the other build.
+  for (const [first, second] of [
+    [plain, wide],
+    [wide, plain],
+  ]) {
+    const a = first();
+    const b = second();
+    for (const built of [a, b]) {
+      const on = built === (first === wide ? a : b);
+      const german = await page(built, "de").expect(200);
+      assert.equal(german.get("content-language"), on ? "de" : "en");
+      // The wide list states the direction. The built-in three keep their
+      // exact markup.
+      assert.match(
+        german.text,
+        on ? /<html lang="de" dir="ltr">/ : /<html lang="en"><head>/,
+      );
+      const french = await page(built, "fr").expect(200);
+      assert.equal(french.get("content-language"), "fr");
+      assert.match(
+        french.text,
+        on ? /<html lang="fr" dir="ltr">/ : /<html lang="fr"><head>/,
+      );
+    }
+  }
+});

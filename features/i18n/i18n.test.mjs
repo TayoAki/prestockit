@@ -408,7 +408,7 @@ test("with the flag on the withdrawal page answers in the visitor's language", a
   const german = await page(app, "de-DE,de;q=0.9,en;q=0.8").expect(200);
   assert.equal(german.get("Content-Language"), "de");
   assert.match(german.get("Vary"), /Accept-Language/);
-  assert.match(german.text, /<html lang="de">/);
+  assert.match(german.text, /<html lang="de" dir="ltr">/);
   assert.match(german.text, /<h1>Benachrichtigung entfernen<\/h1>/);
   assert.match(german.get("Content-Security-Policy"), /default-src 'none'/);
   const taiwan = await page(app, "zh-TW,zh;q=0.9").expect(200);

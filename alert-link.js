@@ -1,5 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { legacyLocales, negotiate, pageLocales, t } from "./features/i18n/t.js";
+import {
+  legacyLocales,
+  negotiate,
+  pageAttributes,
+  pageLocales,
+  t,
+} from "./features/i18n/t.js";
 
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const pattern = new RegExp(
@@ -68,8 +74,12 @@ button:hover{background:#0b392b}
 button:focus-visible{outline:3px solid #174da7;outline-offset:4px}
 small{font-size:.925rem;color:#425859}`;
 
-export function withdrawalPage(req, res, done) {
-  const offered = pageLocales();
+// `env` is the built application's environment. With it the offered
+// languages follow that application's own FEATURE_I18N, however many
+// applications one process has built. Without it they follow the most
+// recently built one, as before.
+export function withdrawalPage(req, res, done, env) {
+  const offered = pageLocales(env);
   const lang =
     offered === legacyLocales
       ? req.acceptsLanguages("en", "fr", "es") || "en"
@@ -81,6 +91,9 @@ export function withdrawalPage(req, res, done) {
   res.vary("Accept-Language");
   res.set("Content-Language", lang);
   res.send(
-    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${title}</h1><p>${done ? receipt : description}</p>${done ? "" : `<form method="post"><button type="submit">${button}</button></form><small>${keep}</small>`}</main></body></html>`,
+    // The wide language list states the text direction too, so a
+    // right-to-left language added later renders correctly. The three
+    // built-in languages keep their exact markup.
+    `<!doctype html><html ${offered === legacyLocales ? `lang="${lang}"` : pageAttributes(lang)}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${title}</h1><p>${done ? receipt : description}</p>${done ? "" : `<form method="post"><button type="submit">${button}</button></form><small>${keep}</small>`}</main></body></html>`,
   );
 }

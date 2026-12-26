@@ -228,17 +228,14 @@ export function negotiate(req, allowed = locales) {
 }
 
 // Activation. The feature flag is FEATURE_I18N. Code that has `env` checks
-// it directly with enabled(env). Two built-in call sites do not receive
-// `env` and their signatures belong to shared files:
+// it directly with enabled(env). Two built-in call sites belong to shared files:
 //   - rememberLocale(d, ...) in mail.js: the feature registers each built
 //     application's database wrapper here when its flag is on, so this one
 //     is exact per application.
-//   - withdrawalPage(req, res, done) in alert-link.js: it only has the
-//     request and calls pageLocales() without an argument, which follows
-//     the most recently built application in this process. Production
-//     builds exactly one. pageLocales(env) is exact for any number of
-//     applications: a caller that has `env` should pass it (the change to
-//     alert-link.js and server.js is listed in docs/verification/i18n.md).
+//   - withdrawalPage(req, res, done, env) in alert-link.js: server.js
+//     passes its `env`, so pageLocales(env) is exact for any number of
+//     applications. Called without `env` it follows the most recently
+//     built application in this process.
 export const enabled = (env) => env?.FEATURE_I18N === "1";
 const active = new WeakSet();
 let latest = false;
