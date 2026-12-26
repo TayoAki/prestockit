@@ -265,7 +265,11 @@ test("a fresh receipt from the merchant or a launch is read, not replaced", asyn
 });
 
 test("a theme publish makes every answer due again, once per event", async (t) => {
-  const f = await direct(t, { env: { STOREFRONT_CHECK_BATCH: "5" } });
+  let total = 1;
+  const f = await direct(t, {
+    env: { STOREFRONT_CHECK_BATCH: "5" },
+    answer: () => ({ total, visible: total }),
+  });
   await f.item.tick(f.ctx());
   assert.equal(f.calls.length, 2);
   const publish = f.item.webhooks["themes/publish"];
@@ -279,16 +283,111 @@ test("a theme publish makes every answer due again, once per event", async (t) =
   const view = f.item.load(f.ctx());
   assert.equal(view.waiting, 2);
   assert.ok(view.published);
-  // A deep link from before the publish points at the old theme.
-  f.d.run("update placement_checks set checked=checked-700000");
+  // The new theme has no block. The receipts written seconds ago describe
+  // the old theme, so the inspector is asked again straight away.
+  total = 0;
+  await later();
   await f.item.tick(f.ctx());
   assert.equal(f.calls.length, 4);
   assert.equal(due(), 0);
+  assert.deepEqual(f.results(), { 10: "missing", 11: "missing" });
+  const after = f.item.load(f.ctx());
+  assert.deepEqual([after.passing, after.waiting], [0, 0]);
+  assert.equal(after.problems.length, 2);
   // Shopify delivers the same event again: no second round.
   publish(f.ctx(), { id: 12, role: "main" }, { eventId: "e1" });
   assert.equal(due(), 0);
   publish(f.ctx(), { id: 12, role: "main" }, { eventId: "e2" });
   assert.equal(due(), 2);
+});
+
+test("a merchant's own receipt from before a theme publish is not reused", async (t) => {
+  let total = 1;
+  const f = await direct(t, {
+    rows: [variant(10)],
+    answer: () => ({ total, visible: total }),
+  });
+  const run = () =>
+    f.item.actions.storefrontCheckRun.handler(
+      f.ctx({ body: { action: "storefrontCheckRun", id: "10" } }),
+    );
+  assert.equal((await run()).outcome, "verified");
+  assert.equal(f.calls.length, 1);
+  f.item.webhooks["themes/publish"](f.ctx(), { role: "main" }, {});
+  total = 0;
+  await f.item.tick(f.ctx());
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.results(), { 10: "missing" });
+  // The same holds for the action: a passing receipt is only kept when it
+  // was written on the theme that is live now.
+  f.item.webhooks["themes/publish"](f.ctx(), { role: "main" }, {});
+  total = 1;
+  assert.equal((await run()).outcome, "verified");
+  assert.equal(f.calls.length, 3);
+});
+
+test("an answer that was in flight during a theme publish stays due", async (t) => {
+  const f = await direct(t, { rows: [variant(10)] });
+  let item;
+  // The webhook does not hold the shop's lock, so it can land mid-inspection.
+  const verify = async () => {
+    item.webhooks["themes/publish"](f.ctx(), { role: "main" }, {});
+    return { outcome: "verified", theme: "12", template: "product.summer" };
+  };
+  item = storefrontCheck({ verify });
+  await item.tick(f.ctx());
+  const row = f.d.one("select outcome,due from storefront_check_results");
+  assert.deepEqual({ ...row }, { outcome: "verified", due: 0 });
+  const view = item.load(f.ctx());
+  assert.ok(view.published, "the publish time survives the pass");
+  assert.equal(view.waiting, 1);
+});
+
+test("check again asks the inspector again after a failed check", async (t) => {
+  let total = 0;
+  const f = await direct(t, {
+    rows: [variant(10)],
+    answer: () => ({ total, visible: total }),
+  });
+  await f.item.tick(f.ctx());
+  assert.deepEqual(f.results(), { 10: "missing" });
+  assert.equal(f.calls.length, 1);
+  const run = () =>
+    f.item.actions.storefrontCheckRun.handler(
+      f.ctx({ body: { action: "storefrontCheckRun", id: "10" } }),
+    );
+  // Still broken: a real answer, and the theme editor link stays.
+  const still = await run();
+  assert.equal(f.calls.length, 2);
+  assert.equal(still.outcome, "missing");
+  assert.match(still.editor, /addAppBlockId/);
+  // The merchant adds the block and presses the button at once.
+  total = 1;
+  const fixed = await run();
+  assert.equal(f.calls.length, 3);
+  assert.equal(fixed.ok, true);
+  assert.equal(fixed.outcome, "verified");
+  assert.deepEqual(f.results(), { 10: "verified" });
+  assert.equal(f.item.load(f.ctx()).problems.length, 0);
+  // A passing receipt is proof someone may depend on: it is read, not redone.
+  assert.equal((await run()).outcome, "verified");
+  assert.equal(f.calls.length, 3);
+});
+
+test("a reused failing receipt keeps the theme editor link", async (t) => {
+  const f = await direct(t, {
+    rows: [variant(10)],
+    answer: () => ({ total: 0, visible: 0 }),
+  });
+  await f.item.tick(f.ctx());
+  const link = f.item.load(f.ctx()).problems[0].editor;
+  assert.match(link, /addAppBlockId/);
+  f.item.actions.storefrontCheckRun.handler(
+    f.ctx({ body: { action: "storefrontCheckRun" } }),
+  );
+  await f.item.tick(f.ctx());
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.item.load(f.ctx()).problems[0].editor, link);
 });
 
 test("the editor link is withheld once its check is stale", async (t) => {
@@ -489,6 +588,8 @@ async function fixture(t, { flag = "1", answer } = {}) {
       .send(payload);
   return { ...probe, app, d, work, admin, hook };
 }
+// An answer started in the same millisecond as a publish is treated as stale.
+const later = () => new Promise((resolve) => setTimeout(resolve, 5));
 function silence(t) {
   for (const level of ["error", "info", "warn"])
     t.mock.method(console, level, () => {});
@@ -571,7 +672,7 @@ test("themes/publish must be signed and queues a new round", async (t) => {
   assert.equal(due(), 0);
   await f.hook("themes/publish", { id: 12, role: "main" }).expect(200);
   assert.equal(due(), 2);
-  f.d.run("update placement_checks set checked=checked-700000");
+  await later();
   for (let pass = 0; pass < 3; pass++) await f.work();
   assert.equal(f.calls.length, 4);
   // A redelivery of the same event is ignored.

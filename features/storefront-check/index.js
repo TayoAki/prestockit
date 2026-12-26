@@ -12,6 +12,9 @@ import { verifyPlacement } from "../../campaigns.js";
 const day = 3600000 * 24;
 const freshFor = 600000; // The lifetime of a placement receipt in campaigns.js.
 const retention = 30 * day;
+// An inspection takes up to 20 seconds, so an answer written this soon after
+// a theme publish may have been started on the theme before it.
+const settle = 30000;
 const outcomes = [
   "verified",
   "missing",
@@ -90,7 +93,10 @@ function saveState(d, row) {
   );
 }
 
-function record(d, shop, target, result, now, interval) {
+// begun: when the inspection started. A theme published since then makes the
+// answer stale on arrival, so it is stored but stays due.
+function record(d, shop, target, result, now, interval, begun) {
+  const published = state(d, shop).published ?? 0;
   d.run(
     `INSERT INTO storefront_check_results(shop,id,kind,outcome,theme,template,editor,checked,due)
      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(shop,id) DO UPDATE SET
@@ -105,14 +111,15 @@ function record(d, shop, target, result, now, interval) {
     result.template ?? target.template,
     result.editor ?? null,
     now,
-    now + interval,
+    published >= begun ? 0 : now + interval,
   );
 }
 
 // One inspection. Resolves to an outcome word, or to "unavailable" when the
 // inspector could not answer: that is our problem, never the merchant's, and
 // it must not be shown as a broken storefront.
-async function inspect(ctx, target, verify, transport) {
+// asked: a merchant pressed "Check again" for this variant.
+async function inspect(ctx, target, verify, transport, asked = false) {
   const { d, shop, env } = ctx;
   const item = d.one(
     "SELECT * FROM items WHERE shop=? AND id=?",
@@ -121,7 +128,10 @@ async function inspect(ctx, target, verify, transport) {
   );
   if (!item) return { outcome: "ineligible" };
   // A receipt younger than its lifetime may be the proof a merchant or a
-  // timed launch is about to use. Read it, never replace it.
+  // timed launch is about to use. Read it, never replace it. Two exceptions:
+  // a receipt from before the last theme publish describes another theme,
+  // and a merchant who asks again after a failed check has just changed the
+  // theme, so only a passing receipt is worth keeping from them.
   const recent = d.one(
     `SELECT outcome,theme,template,checked FROM placement_receipts
      WHERE shop=? AND id=? AND surface='live' AND checked>?`,
@@ -129,7 +139,25 @@ async function inspect(ctx, target, verify, transport) {
     target.id,
     Date.now() - freshFor,
   );
-  if (recent && outcomes.includes(recent.outcome)) return recent;
+  if (
+    recent &&
+    outcomes.includes(recent.outcome) &&
+    recent.checked > (state(d, shop).published ?? 0) + settle &&
+    (!asked || recent.outcome === "verified")
+  ) {
+    // A receipt carries no editor link. Keep the one this feature stored
+    // for the same answer instead of dropping it.
+    const kept = d.one(
+      `SELECT editor FROM storefront_check_results
+       WHERE shop=? AND id=? AND outcome=? AND theme IS ? AND template IS ?`,
+      shop,
+      target.id,
+      recent.outcome,
+      recent.theme,
+      recent.template,
+    );
+    return { ...recent, editor: kept?.editor ?? null };
+  }
   // An inspection retires the previous evidence before it asks. Without an
   // inspector there is nothing to ask, so leave that evidence alone.
   if (
@@ -250,7 +278,13 @@ export function storefrontCheck({ transport, verify = verifyPlacement } = {}) {
           )
             return;
           d.run("UPDATE storefront_check_results SET due=0 WHERE shop=?", shop);
-          saveState(d, { ...state(d, shop), paused_until: 0, published: now });
+          // The wall clock, like placement_checks.checked: inspect compares
+          // the two to tell which receipts predate this publish.
+          saveState(d, {
+            ...state(d, shop),
+            paused_until: 0,
+            published: Date.now(),
+          });
         });
       },
     },
@@ -258,8 +292,7 @@ export function storefrontCheck({ transport, verify = verifyPlacement } = {}) {
     async tick(ctx) {
       const { d, shop, env } = ctx;
       const started = Date.now();
-      const s = state(d, shop);
-      if (s.paused_until > started) return;
+      if (state(d, shop).paused_until > started) return;
       const { interval, batch } = settings(env);
       const mail = mailReady(env, shop);
       // Forget variants that are no longer an offer or an enrolled alert.
@@ -283,8 +316,12 @@ export function storefrontCheck({ transport, verify = verifyPlacement } = {}) {
       );
       if (!due.length) return;
       for (const target of due) {
+        const begun = Date.now();
         const result = await inspect(ctx, target, verify, transport);
         const now = Date.now();
+        // Read the state again: a publish webhook does not wait for the lock
+        // and may have written while the inspector was working.
+        const s = state(d, shop);
         if (result === "unavailable") {
           // Back off instead of asking again every 30 seconds, and keep the
           // previous answers: an outage says nothing about the storefront.
@@ -297,14 +334,14 @@ export function storefrontCheck({ transport, verify = verifyPlacement } = {}) {
           });
           return;
         }
-        record(d, shop, target, result, now, interval);
-        Object.assign(s, {
+        record(d, shop, target, result, now, interval, begun);
+        saveState(d, {
+          ...s,
           trouble: null,
           trouble_since: null,
           paused_until: 0,
           last_run: now,
         });
-        saveState(d, s);
         // Each inspection can take up to 20 seconds with the lock held.
         if (now - started > 15000) return;
       }
@@ -367,11 +404,12 @@ export function storefrontCheck({ transport, verify = verifyPlacement } = {}) {
             id,
           );
           if (!target) return { ok: false, reason: "not_tracked" };
-          const result = await inspect(ctx, target, verify, transport);
+          const begun = Date.now();
+          const result = await inspect(ctx, target, verify, transport, true);
           if (result === "unavailable")
             return { ok: false, reason: "unavailable" };
           const now = Date.now();
-          record(d, shop, target, result, now, settings(env).interval);
+          record(d, shop, target, result, now, settings(env).interval, begun);
           saveState(d, {
             ...state(d, shop),
             trouble: null,
