@@ -461,6 +461,7 @@ async function api(
     if (name === "Inspect") {
       const line = current().productVariants.nodes[0];
       line.product.sellingPlanGroupsCount = { count: 0 };
+      line.product.sellingPlanGroups = { nodes: [] };
       return Response.json({ data: { productVariant: line } });
     }
     if (name === "Protect") {

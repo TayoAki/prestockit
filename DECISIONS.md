@@ -5,6 +5,7 @@
 - Keep Flow workflows, paid meters and automatic balance collection off until their own prerequisites pass. Keep dedicated API keys revocable and short-lived in QA.
 - [Shopify excludes preorders from Cart and Checkout Validation](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces). The dashboards must warn even when a Function is installed. Do not admit finite-stock launches on that basis.
 - Validate translations with reversible source-field probes before enabling a second locale. Avoid catalog-wide writes during installation.
+- Shopify's product group count can be zero even when variant groups appear on the product. Require an empty product connection, consistent ownership and the existing variant-level checks before changing product-wide checkout. Reconcile an uncertain result by reading the recorded group before considering another write.
 
 ## Order and billing decisions
 

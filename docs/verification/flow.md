@@ -1,6 +1,6 @@
 # Verification: Shopify Flow (`FEATURE_FLOW`)
 
-[Staging version 32](blue-activation.md) includes all eleven definitions. Verify workflow execution separately in Shopify Flow.
+[Staging version 32](blue-activation.md) includes all eleven definitions. The Restock signup created trigger and lifecycle callbacks passed a temporary Shopify Flow test. The delivery and app actions still need verification.
 
 Checked against shopify.dev on 2026-12-26 (Flow triggers: create and
 reference; actions: create, reference and endpoints; "Track lifecycle

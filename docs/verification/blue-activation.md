@@ -6,9 +6,9 @@ The original inventory listed 43 features as Off and 12 as Enabled. This record 
 
 | Result | Rows | What the evidence establishes |
 |---|---:|---|
-| Verified | 9 | The named buyer or operator path passed against the restricted staging app. Each row states the boundary. |
-| Partial | 29 | A component was deployed, a provider responded or a store-backed check passed. The listed end-to-end check remains open. |
-| Local | 5 | Tests or schema checks passed without a live transaction for this path. |
+| Verified | 13 | The named buyer or operator path passed against the restricted staging app. Each row states the boundary. |
+| Partial | 26 | A component was deployed, a provider responded or a store-backed check passed. The listed end-to-end check remains open. |
+| Local | 4 | Tests or schema checks passed without a live transaction for this path. |
 | Gated | 7 | A platform limitation, missing approval or provider configuration blocks the feature. |
 | Deferred | 5 | The owner postponed these external provider tests. |
 
@@ -17,17 +17,43 @@ These are evidence levels. A successful test of an optional setting does not lea
 ## What changed
 
 - Version 29 added eleven Flow definitions and two validation Functions. Version 31 added the four-target POS extension, POS embedding and location and market reads. Version 32 changed only the quick-action theme asset. All 18 extension identities and the staging permissions were preserved on the last release.
-- The effective installation grants include locale, translation, market and location reads plus merchant-managed fulfillment writes. No translation-write permission was needed. Language publication, checkout rules, Flow workflows, register installation, deposits, paid billing and marketing connectors stayed off.
+- The effective installation grants include locale, translation, market and location reads plus merchant-managed fulfillment writes. No translation-write permission was needed. Language publication, checkout rules, register installation, deposits, paid billing and marketing connectors stayed off. A temporary log-only Flow workflow was activated and removed.
 - The Railway package uses 194 selected build inputs. Its 190 deployed runtime files matched the tested source after applying the approved build substitutions. The server initialized with 32 features, 30 panels and 92 feature modules, with optional flags both on and off. Shipping a new Shopify version and updating the server are separate operations.
-- The isolated tests used fresh in-memory databases. Only approved catalog, stock and market reads informed those checks. They did not publish campaigns, write real subscriber imports or schedule automatic sends. The SDK, widget, buyer confirmation, editor previews, provider sends and temporary metadata checks below are identified separately.
+- The isolated tests used fresh in-memory databases. Only approved catalog, stock and market reads informed those checks. A separate disposable test wrote a real Shopify selling plan through the pricing engine. It used no merchant campaign publication, persisted subscriber imports or recurring schedules. The SDK, widget, buyer confirmation, editor previews, provider sends and temporary metadata checks below are identified separately.
 
 ## Five checks to prioritize
 
 1. **Checkout safety.** Shopify marks preorders unsupported for [Cart and Checkout Validation](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces). The two dashboards display this limit in English, French and Spanish. Both Functions passed 25 ordinary runner cases combined. Separate stress cases exceeded the [11 million instruction limit at 200 lines](https://shopify.dev/docs/api/functions/latest#dynamic-limits), at roughly 19.77 million for distinct caps and 53.16 million for the irregular market rule. Keep both rules inactive. Releasing a Function cannot justify a hard availability claim.
-2. **Order and pricing tests.** Use new payment-authorized test fixtures for discounts, balances and fulfillment actions. Do not edit existing orders. Keep paid subscription changes separate from purchase-option tests.
+2. **Order and pricing tests.** Use new payment-authorized test fixtures for discounted checkout, balances and fulfillment actions. Do not edit existing orders. Keep paid subscription changes separate from purchase-option tests.
 3. **Buyer surfaces.** Verify quick cart lines on a second theme, the embedded download on a supported desktop browser, restricted staff and a native POS register. The signed-in order status block remains a separate release check.
-4. **Workflow and delivery.** Use a dedicated Flow workflow and disposable alerts to verify one trigger, a fallback and no duplicate email. Verify an actual scheduled boundary, opt-out and inventory suppression before recurring sends.
+4. **Workflow and delivery.** Use a dedicated delivery workflow to verify fallback and no duplicate email. Verify an actual scheduled boundary, opt-out and inventory suppression before recurring sends.
 5. **External setup.** Keep paid tiers, event billing, merchant-owned sender domains, SMS and external marketing off until each provider can be checked with the necessary account, authorization and test recipients.
+
+## ThemeLizard follow-up on version 32
+
+### Collection signup and Shopify Flow
+
+The development store had no Flow installation. The temporary workflow **PreStockIt QA Cedar** linked **Restock signup created** to Shopify's [Log output](https://help.shopify.com/en/manual/shopify-flow/reference/actions/log-output). Its message included only the variant ID, variant title and waiting count. The activation callback enabled the topic and the scanner had a cursor before the signup.
+
+Dawn showed Cedar and Pine on the All products grid. One Cedar submission produced one delivered confirmation. Before confirmation, the request was pending with no active alert or Flow event. After explicit confirmation, Shopify showed one completed run with the expected Cedar variant and a waiting count of one. PreStockIt recorded one accepted submission, one attempt and a cleared payload. The log step ran inside Shopify. This does not exercise the separate PreStockIt delivery action.
+
+Withdrawal removed the alert. The deactivation callback disabled the trigger. The workflow was deleted, Shopify confirmed uninstall and the draft editor showed both Save and Undo disabled. Shopify indicated it retains recent run history for 14 days. No workflow remains active.
+
+### Targeting and discounted cart
+
+One new tracked, zero-stock product, one variant and one manual collection were used. The product was published only to Online Store. The small and bulk targeting paths each ran vendor, type, tag, collection and catalog selection. The bulk path also ran a CSV case. The 11 cases saved exactly one eligible draft apiece in isolated memory databases. All five changed selections rejected the earlier review. The tests used 56 live Shopify reads, limited to that product and collection. This does not measure an entire large store.
+
+The dedicated product required a selling plan before continued selling was enabled. The production pricing engine used an isolated journal and the real Shopify Admin API for this synthetic test. The merchant launch screen and operator enrollment were outside the test. No launch approval was created. Background deposits and paid billing stayed off.
+
+Shopify confirmed one variant-specific, full-payment preorder scheduled for February 15, 2027 at noon UTC. The original $50 allocation carried 15% off, with $42.50 due today and no later balance. The unpublished Dawn product block contained exactly one matching full-charge element and no partial-payment element. Shopify rejected a no-plan request with 422 and left the disposable cart empty. The [Shopify Ajax Cart API](https://shopify.dev/docs/api/ajax/reference/cart) accepted the approved plan, returned one matching unit and reported $42.50 for both the line and the cart. The rendered Dawn cart showed the product, date and price. No checkout was submitted.
+
+The test removed its exact cart line and confirmed an empty cart, retired its owned plan group, reverted inventory policy to DENY, restored normal product sales and removed the collection and product. Fresh Shopify reads confirmed all three resources absent. The first catalog check still showed the fixture. The next completed sync cleared its active URL. No pending plan, active test offer or usage charge remained.
+
+### Disagreement between Shopify group reads
+
+Shopify returned a product count of zero while the product and variant connections showed the newly created group. A read-only recovery confirmed the exact recorded merchant code, variant, group and price without repeating the mutation. QA Duo reproduced this discrepancy after the deployment. Each selected variant had one group, the product connection showed two and the product count reported zero. The alert-only product showed zero on all three reads.
+
+Protection and restoration now check the product connection in addition to the count and variant data before changing product-wide checkout behavior. A new or unreadable sibling group stops the operation. This was checked against the 2026-10 schema, synthetic conflicting responses and live, read-only QA product queries. No existing product was changed.
 
 ## Evidence by original row
 
@@ -35,17 +61,17 @@ These are evidence levels. A successful test of an optional setting does not lea
 |---|---|---|---|
 | 1 | Plan-specific order limits | Partial | The live Free subscription matched the 25-order allowance. Usage enforcement is off. Test a period rollover and stop new orders at the threshold without touching existing orders. |
 | 2 | Extra order fees | Gated | Consent, caps and replay checks passed locally. Shopify usage events need configured meters and a test subscription. No charges were sent. |
-| 13 | Preorder discounts | Local | The 2026-10 mutations validated. A $50 base yielded $42.50 after 15% off and $40 after $10 off. Verify a dedicated offer through price display, cart and test checkout. The deposits module is off. |
+| 13 | Preorder discounts | Verified | The production pricing engine created a pay-in-full plan with 15% off $50. Dawn displayed $42.50 USD, the no-plan request failed and the exact plan survived a $42.50 cart. No payment, admin launch, fixed-amount sale or live deposit was tested. |
 | 16 | Balance collection | Gated | Collection and retry tests passed locally. Deferred payments need payment permissions and an eligible test gateway. Prove settlement and recovery before enabling. |
 | 18 | Quantity caps | Gated | Counting and reconciliation are available. The dashboard warns that validation cannot guarantee a hard limit on preorders. Keep finite runs out of the pilot. |
-| 21 | Separate or hold shipments | Partial | The staging app has merchant-managed fulfillment write access. No existing fulfillment was changed. Hold, split and release a dedicated test fulfillment and verify Shopify state. |
+| 21 | Separate or hold shipments | Partial | The real fulfillment reader inspected closed test orders #1009 and #1010. Neither exposed an eligible operation. Hold, split and release still need a new open test fulfillment. |
 | 22 | Bulk fulfillment actions | Partial | The controls are available. Test a dedicated batch, interruption and resume. Jobs still rely on the staff browser. |
 | 23 | Target by market | Partial | Imported two active markets into memory with 236 regions and one region respectively. Widget filtering is separate from checkout. Shopify does not support this validation target on preorders. |
-| 30 | Vendor, type and tag targeting | Partial | The live vendor scan matched 13 products and produced two eligible drafts in memory. Check a known type, tag and a large store before bulk use. |
-| 31 | Product CSV import | Partial | Replaying the Cedar targeting CSV produced one draft in memory. Verify file selection, review and persistence in a disposable shop before a large import. |
-| 32 | Collection targeting | Partial | A live collection returned one match but no eligible draft. Repeat on a collection with an eligible product and change membership before applying. |
-| 33 | Catalog-wide targeting | Partial | A live 13-product catalog scan produced two eligible drafts in memory. No offers were published. Measure a large catalog and recovery from interruption. |
-| 36 | Scheduled preorder reports | Partial | Resend delivered both weekly and monthly QA summaries using empty test data. Verify a scheduled boundary with approved nonempty data. Recurrence is off. |
+| 30 | Vendor, type and tag targeting | Verified | The small and bulk targeting engines each selected the sole matching variant by vendor, product type and tag using live Shopify responses. The isolated drafts and stale-review checks passed. Large-catalog performance remains separate. |
+| 31 | Product CSV import | Partial | Replaying a variant CSV and processing the new product through the catalog import handler each saved one in-memory draft. Still verify the merchant file picker and persistent application before a large import. |
+| 32 | Collection targeting | Verified | Both targeting engines rechecked live membership of the dedicated one-product collection. Each saved the correct isolated draft. The bulk engine refused confirmation after exclusion invalidated the prior selection. |
+| 33 | Catalog-wide targeting | Partial | The full 13-product scan saved two eligible drafts in memory. A live ID filter returned the expected ten products after the third. A cursor after the fifth returned the expected eight. All counts were present. Test large-store performance and interruption recovery. |
+| 36 | Scheduled preorder reports | Partial | Both QA report formats reached the inbox. Generated prior-week and prior-month previews on staging and verified that all nine current-week test orders were excluded. Check automatic delivery across a real schedule boundary. Recurrence is off. |
 | 37 | Order report CSV | Partial | A dated filter produced 445 CSV bytes with test orders #1009 and #1010. A wider range without plan identity stopped. Verify a file saved from embedded admin and repeat as restricted staff. |
 | 40 | Preorder message editor | Partial | Staging mail templates are enabled. Test saving, previewing and reverting a preorder template with a dedicated order. The delivered HTML check did not override buyer order mail. |
 | 41 | Merchant email sender | Gated | The approved default sender worked. A merchant-owned domain, domain verification and reply-to checks need authorized provider setup. |
@@ -62,9 +88,9 @@ These are evidence levels. A successful test of an optional setting does not lea
 | 67 | Restock email editor | Partial | The editor is enabled and the standard restock email arrived. Prove a saved custom template through a full signup and restock, then restore it. |
 | 70 | Follow-up reminders | Local | Consent, purchase suppression and cleanup tests passed. No follow-up emails were scheduled. Verify timing, suppression and withdrawal in a controlled send. |
 | 71 | Custom sender for alerts | Gated | The shared sender delivered restock mail. Verify sending and reply-to with an authorized merchant domain before enabling custom identity. |
-| 74 | Location-specific alerts | Partial | Shopify returned two locations and Cedar was linked to one. The isolated filter distinguished linked and excluded locations and held zero stock. Verify positive stock and delivery at each location. |
+| 74 | Location-specific alerts | Partial | Shopify returned two locations. Cedar was linked to one. Both location filters and the combined view correctly held the zero-stock request. Verify positive-stock filtering and delivery with isolated inventory. |
 | 75 | Market-specific alert delivery | Partial | Live market data drove isolated checks for blocked Canada, allowed US and a restored Canadian link. Confirm actual delivery to eligible regions only. |
-| 76 | Shopify Flow delivery | Partial | Released the Flow handoff definitions with no workflows active. Prove one triggered handoff and fallback after a failed delivery with no duplicate email. |
+| 76 | Shopify Flow delivery | Partial | The separate signup trigger passed. Alert delivery stayed on email. Verify the delivery handoff and failure fallback with no duplicate email before routing notifications through Flow. |
 | 78 | HTML email editor | Partial | The sanitized French HTML template rendered and reached the approved inbox. Verify saved editor changes and rendering across email clients. |
 | 79 | Custom domains in SMS links | Deferred | SMS domain testing is postponed with Twilio. Verify domain ownership, redirects and opt-out links before enabling. |
 | 80 | First publication alerts | Local | Publication transition and duplicate-suppression tests passed. Verify first publication of a dedicated unpublished product and exactly one delivery. |
@@ -72,14 +98,14 @@ These are evidence levels. A successful test of an optional setting does not lea
 | 82 | Any variant returns | Local | Any-variant registration, delivery and counting are covered by tests. Exercise the separate signup block through a sibling variant restock and withdrawal on a real theme. |
 | 84 | POS waitlist | Partial | The staging POS extension bundles four targets. A real POS device still needs to add the tile, test identity and confirm a signup. No register changed. |
 | 85 | Headless signups | Verified | The headless SDK created one live Cedar request and the buyer confirmed it. Eight isolated Hydrogen checks passed. A deployed Hydrogen storefront remains a separate compatibility check. |
-| 87 | Collection and homepage signup | Partial | Dawn collection and homepage cards displayed both alert variants. The standalone homepage product block completed signup and withdrawal. Verify submission from a collection and on other supported themes. |
+| 87 | Collection and homepage signup | Verified | Dawn submitted confirmed Cedar signups from a collection card and a standalone homepage product. Both supported withdrawal. Neither preview was saved. Other themes still need their own compatibility checks. |
 | 88 | Quick signup | Verified | On version 32 the standalone Dawn button appeared, submitted Cedar, delivered the opt-in link and allowed confirmation and withdrawal. All preview edits were undone. |
-| 90 | Scheduled waitlist reports | Partial | The same two QA summaries included waitlist reporting. Prove a scheduled nonempty report. No recurring delivery was left enabled. |
+| 90 | Scheduled waitlist reports | Partial | Both QA summaries included waitlist reporting. Both live previews rendered without scheduling mail. Prove scheduled delivery with a nonempty period. |
 | 92 | Subscriber management | Verified | The owner changed the confirmed SDK signup to two units and French, verified persistence and withdrew it. This test does not establish email-address editing or a live variant move. |
-| 93 | Recovered sales attribution | Local | Tests cover paid-line allocation, duplicate events, discounts and refund adjustments. Test orders are deliberately excluded from revenue. No live recovered sale is claimed. |
+| 93 | Recovered sales attribution | Local | Paid-line allocation, duplicate events, discount and refund tests passed. Regression coverage asserts the exact protected record even when digits of an order number recur inside a timestamp. No live recovered sale is claimed. |
 | 94 | Subscriber CSV import | Partial | Ran the deployed import handlers in memory using Cedar. One request awaited confirmation. Three invalid rows were rejected. Identical retries were stable and changed content on the same line was refused. No email was sent. Verify the full file picker and approval path. |
 | 95 | Waitlist CSV export | Partial | Cedar generated 600 waitlist CSV bytes. The export excluded addresses and credentials. Complete embedded download and staff checks as for row 37. |
-| 96 | Shopify Flow integration | Partial | Released seven triggers, three actions and lifecycle support. Workflow execution, retries and deactivation still need a disposable workflow. |
+| 96 | Shopify Flow integration | Partial | The Restock signup created trigger and its activation and deactivation callbacks worked in Shopify Flow. One confirmed signup resulted in one successful Log output action. Six other triggers, three PreStockIt actions, replay and delivery fallback still need live coverage. |
 | 98 | Marketing list sync | Deferred | Klaviyo, Mailchimp and Omnisend tests are postponed. Validate confirmed opt-ins, suppression and withdrawal separately for each provider. |
 | 99 | Translate & Adapt | Partial | Two temporary sources were marked translatable, read back and removed. Only English was available. Verify a second language and translation readback. No language was published. |
 | 100 | Klaviyo lifecycle events | Deferred | Klaviyo lifecycle tests were postponed. Check preorder and restock event payloads and replay against a test account. |

@@ -2,9 +2,11 @@
 
 ## Version 32 · December 26, 2026
 
-The final Node 24.22.3 run with locked dependencies, Liquid rendering and the private external rehearsal fixture passed 2,191 tests with no failures, cancellations or skips. Run `PS_THEME_RENDER=1 node --test`, then `node extensions/storefront-source/build.mjs --check` and `git diff --check`. The quick asset is 9,908 bytes raw and 3,926 compressed. The stock asset is 9,941 raw.
+The final Node 24.22.3 run with locked dependencies, Liquid rendering and the private external rehearsal fixture passed 2,192 tests with no failures, cancellations or skips. Run `PS_THEME_RENDER=1 node --test`, then `node extensions/storefront-source/build.mjs --check` and `git diff --check`. The quick asset is 9,908 bytes raw and 3,926 compressed. The stock asset is 9,941 raw.
 
 Shopify CLI validated and built the staging release. Separately, 25 ordinary compiled Function cases passed and two extreme cases exceeded the execution budget. The suite total excludes these separate stress probes. Read the [activation record](docs/verification/blue-activation.md) for the live tests, isolated checks, limitations and cleanup. Both services answered health checks and production reported closed merchant access. Unauthenticated staging requests to admin, webhooks and both account cancellation endpoints returned 401. An invalid buyer link returned 404.
+
+The live follow-up exercised the collection signup, one Shopify Flow trigger, 11 targeting checks and the 15% pay-in-full discount through an unpaid Dawn cart. The first full run exposed a privacy test that mistook digits in a timestamp for a readable order number. The updated test deliberately recreates the overlap and checks the complete stored row and keyed identifiers. All 15 attribution tests passed. The deployment replaced only `shop.js`. A health request during the staging restart returned 502. After Railway reported success, both health endpoints and the access checks passed. All 190 runtime files matched.
 
 ## Version 28 · Ten review findings
 

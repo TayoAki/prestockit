@@ -5,6 +5,9 @@
 - [x] Verify effective grants, POS packaging, Shopify release, runtime hashes and closed access.
 - [x] Complete Cedar opt-in, quantity, consent, restock, rejoin, SDK and featured signup checks. Revoke both keys, withdraw test signups and restore Dawn.
 - [x] Complete approved digest, French HTML, read-only targeting and temporary metadata checks.
+- [x] Exercise one log-only Shopify Flow workflow from collection signup through withdrawal and uninstall.
+- [x] Test temporary product targeting, discount-only pricing, the no-plan rejection and the unpaid Dawn cart. Restore all fixtures.
+- [x] Require a live product group connection before changing product-wide checkout and verify both read shapes.
 - [ ] Close the individual gaps in the [55-row verification record](docs/verification/blue-activation.md). Preserve the distinction between a local test, a provider response and a full store workflow.
 - [ ] Keep checkout validation inactive. A finite inventory promise needs a supported Shopify mechanism and a successful contention test.
 

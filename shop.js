@@ -537,33 +537,62 @@ export async function pause(d, shop, g, item) {
 }
 
 export const protectProduct = `mutation Protect($product:ProductUpdateInput!){productUpdate(product:$product){product{id requiresSellingPlan} userErrors{message}}}`;
-export const inspectProduct = `query Inspect($id:ID!){productVariant(id:$id){inventoryPolicy sellableOnlineQuantity product{id requiresSellingPlan variantsCount{count} sellingPlanGroupsCount{count}} sellingPlanGroups(first:2){nodes{id}}}}`;
+export const inspectProduct = `query Inspect($id:ID!){
+  productVariant(id:$id){
+    inventoryPolicy sellableOnlineQuantity
+    product {
+      id requiresSellingPlan variantsCount{count}
+      sellingPlanGroupsCount{count}
+      sellingPlanGroups(first:2){nodes{id}}
+    }
+    sellingPlanGroups(first:2){nodes{id}}
+  }
+}`;
+
+// A sibling's new plan can already appear in product.sellingPlanGroups
+// while the count is still zero and this variant's connection is empty.
+// A product-wide checkout change needs all three fresh reads to agree.
+function checkoutProductMatches(variant, item, size) {
+  const product = variant?.product;
+  const groups = product?.sellingPlanGroups?.nodes;
+  return (
+    variant?.inventoryPolicy === "DENY" &&
+    typeof product?.id === "string" &&
+    product.id.length > 0 &&
+    ((size === 1 && item.product_gid == null) ||
+      product.id === item.product_gid) &&
+    typeof product.requiresSellingPlan === "boolean" &&
+    product.variantsCount?.count === size &&
+    product.sellingPlanGroupsCount?.count === 0 &&
+    Array.isArray(groups) &&
+    groups.length === 0 &&
+    Array.isArray(variant.sellingPlanGroups?.nodes)
+  );
+}
+
 export async function protect(g, item, siblings = [item]) {
   const { productVariant: variant } = await g(inspectProduct, {
     id: "gid://shopify/ProductVariant/" + item.id,
   });
   const presold = siblings.some((s) => s.id === item.id && s.presold);
   if (
-    !variant ||
     !siblings.length ||
-    variant.inventoryPolicy !== "DENY" ||
-    variant.product.sellingPlanGroupsCount?.count !== 0 ||
+    !checkoutProductMatches(variant, item, siblings.length) ||
     variant.sellableOnlineQuantity == null ||
-    (item.product_gid && variant.product.id !== item.product_gid) ||
-    variant.product.variantsCount?.count !== siblings.length ||
     (siblings.length > 1 &&
-      (variant.product.id !== item.product_gid ||
-        siblings.some(
-          (s) =>
-            (s.stock > 0 && !s.presold) ||
-            s.has_group !== 0 ||
-            s.plan ||
-            s.pending ||
-            s.policy !== "DENY",
-        ))) ||
+      siblings.some(
+        (s) =>
+          (s.stock > 0 && !s.presold) ||
+          s.has_group !== 0 ||
+          s.plan ||
+          s.pending ||
+          s.policy !== "DENY",
+      )) ||
     (variant.sellableOnlineQuantity > 0 && !presold) ||
     !item.url ||
-    variant.sellingPlanGroups.nodes.some((group) => group.id !== item.groupid)
+    variant.sellingPlanGroups.nodes.some(
+      (group) => !group?.id || group.id !== item.groupid,
+    )
   )
     throw Error("Product is not eligible for plan-only checkout");
   if (variant.product.requiresSellingPlan) return false;
@@ -612,12 +641,8 @@ export async function restoreSales(d, shop, g, item) {
     id: "gid://shopify/ProductVariant/" + item.id,
   });
   if (
-    !v ||
-    v.inventoryPolicy !== "DENY" ||
-    v.product.variantsCount?.count !== siblings.length ||
-    (siblings.length > 1 && v.product.id !== item.product_gid) ||
-    v.sellingPlanGroups.nodes.length ||
-    v.product.sellingPlanGroupsCount?.count !== 0
+    !checkoutProductMatches(v, item, siblings.length) ||
+    v.sellingPlanGroups.nodes.length
   )
     throw operationError(
       "RestoreInventoryConflict",

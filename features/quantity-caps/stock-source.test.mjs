@@ -252,6 +252,7 @@ test("checkout protection accepts stock only on a declared variant", async (t) =
               requiresSellingPlan: false,
               variantsCount: { count: 2 },
               sellingPlanGroupsCount: { count: 0 },
+              sellingPlanGroups: { nodes: [] },
             },
             sellingPlanGroups: { nodes: [] },
           },

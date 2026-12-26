@@ -3,7 +3,7 @@
 Code: `features/fulfillment/`. Offline tests: `node --test "features/fulfillment/*.test.mjs"`
 (the directory form `node --test features/fulfillment/` does not pick up the test file).
 
-[Staging has verified merchant-managed fulfillment grants](blue-activation.md). No fulfillment was changed in this activation pass. The request and
+[Staging has verified merchant-managed fulfillment grants](blue-activation.md). The production reader returned complete results for closed test orders #1009 and #1010. Neither offered an eligible action. No fulfillment was changed. The request and
 payload shapes were re-checked against the public Admin GraphQL **2026-10**
 reference on 2026-12-26 (section 3). Everything the reference does not say is
 listed below as a tester step, most important first. Keep the flag off for merchants until

@@ -2,7 +2,7 @@
 
 Flag: `FEATURE_CATALOG_RULES` (needs `CAMPAIGN_TOOLS=1`). Parity rows 30 to 33.
 
-[The December 26 staging checks](blue-activation.md) read the live catalog and wrote drafts only in memory. The steps below cover publishing, error recovery and large-store checks before wider activation.
+[The December 26 staging checks](blue-activation.md) read the live catalog and wrote drafts only in memory. Both targeting paths also passed the isolated single-product live selection and recheck cases. After cleanup, the deployed scan query read 13 products. An ID range starting after product three returned all ten remaining records in order, including two inactive products. A cursor after product five returned the last eight in order. All variant counts were available. The largest product had two variants. Large-store performance and restart recovery still require separate checks.
 
 The feature sends **queries only**. A draft is a row in the local
 `draft_history` table. No selling plan, metafield or product is written, so

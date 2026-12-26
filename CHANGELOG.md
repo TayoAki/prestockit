@@ -5,6 +5,7 @@
 - Released Flow, two inactive validation Functions and the POS tile. Fixed owner controls, storefront confirmation, subscriber imports, rejoin withdrawal, reporting and the standalone Dawn action.
 - Hardened API pagination and key scope checks, trigger delivery, translation publishing, metafield cleanup and initial waitlist usage accounting.
 - Added a [row-by-row status report](docs/verification/blue-activation.md). The earlier release evidence below remains specific to version 28.
+- Verified collection signup through Shopify Flow, both targeting engines and a discounted Dawn cart. The product protection and restoration checks now inspect the group connection even when Shopify reports a count of zero. The attribution privacy regression checks the entire stored record.
 
 ## Earlier review fixes
 

@@ -562,7 +562,9 @@ test("plan-only protection refuses sibling variants, unrelated offers and unconf
     product: {
       id: "p",
       variantsCount: { count: 2 },
+      requiresSellingPlan: false,
       sellingPlanGroupsCount: { count: 0 },
+      sellingPlanGroups: { nodes: [] },
     },
     inventoryPolicy: "DENY",
     sellableOnlineQuantity: 0,
@@ -624,6 +626,7 @@ test("ordinary checkout restoration requires ownership, no offers and DENY", asy
       id: "p",
       variantsCount: { count: 1 },
       sellingPlanGroupsCount: { count: 0 },
+      sellingPlanGroups: { nodes: [] },
       requiresSellingPlan: true,
     },
     sellingPlanGroups: { nodes: [] },
@@ -649,6 +652,55 @@ test("ordinary checkout restoration requires ownership, no offers and DENY", asy
   assert.equal(writes, 1);
   assert.equal(d.one("select * from protections"), undefined);
 });
+test("checkout changes need a complete fresh group check on the expected product", async () => {
+  assert.equal(inspectProduct.match(/\bsellingPlanGroups\s*\(/g)?.length, 2);
+  const d = database(":memory:");
+  const item = { id: "1", product_gid: "p", url: "https://example.org" };
+  d.run("insert into stores(shop) values('a')");
+  d.run("insert into items(shop,id) values('a','1')");
+  d.run("insert into protections values('a','1')");
+  const product = {
+    id: "p",
+    variantsCount: { count: 1 },
+    sellingPlanGroupsCount: { count: 0 },
+    sellingPlanGroups: { nodes: [] },
+  };
+  let writes = 0;
+  for (const { variantGroups = { nodes: [] }, ...patch } of [
+    { variantGroups: null },
+    { variantGroups: { nodes: [null] } },
+    { id: "different-product" },
+    { id: undefined },
+    { sellingPlanGroupsCount: null },
+    { sellingPlanGroupsCount: { count: 1 } },
+    { sellingPlanGroups: undefined },
+    { sellingPlanGroups: { nodes: null } },
+    { sellingPlanGroups: { nodes: { length: 0 } } },
+    { sellingPlanGroups: { nodes: [{ id: "foreign" }] } },
+    { requiresSellingPlan: undefined },
+  ]) {
+    let restoring = false;
+    const g = async (q) => {
+      if (q !== inspectProduct) writes++;
+      return {
+        productVariant: {
+          inventoryPolicy: "DENY",
+          sellableOnlineQuantity: 0,
+          sellingPlanGroups: variantGroups,
+          product: { ...product, requiresSellingPlan: restoring, ...patch },
+        },
+      };
+    };
+    await assert.rejects(protect(g, item), /not eligible/);
+    restoring = true;
+    await assert.rejects(restoreSales(d, "a", g, item), {
+      name: "RestoreInventoryConflict",
+    });
+    assert.equal(writes, 0);
+    assert.equal(d.one("select count(*) n from protections").n, 1);
+  }
+});
+
 import { expirePlans, checkGroup } from "./shop.js";
 test("expiry respects noon UTC, retries uncertain deletion and preserves unrelated plans", async () => {
   const d = database(":memory:");
@@ -1088,6 +1140,7 @@ test("multi-variant protection, independent publication and product-wide restora
     }));
   const item = () => d.one("select * from items where id='11'");
   let only = false;
+  const productGroups = [];
   const g = async (q, a) => {
     if (q === inspectProduct)
       return {
@@ -1097,6 +1150,7 @@ test("multi-variant protection, independent publication and product-wide restora
             ...variants[0].product,
             requiresSellingPlan: only,
             sellingPlanGroupsCount: { count: 0 },
+            sellingPlanGroups: { nodes: productGroups },
           },
         },
       };
@@ -1120,6 +1174,15 @@ test("multi-variant protection, independent publication and product-wide restora
   await assert.rejects(protect(g, item(), family(d, "a", item())));
   variants[1].sellableOnlineQuantity = 0;
   await refresh();
+  // A sibling acquired an allocation after sync. Shopify can still report a
+  // product count of zero and no selling plans on the selected variant.
+  productGroups.push({ id: "late-sibling-group" });
+  await assert.rejects(
+    protect(g, item(), family(d, "a", item())),
+    /not eligible/,
+  );
+  assert.equal(only, false);
+  productGroups.pop();
   assert.equal(await protect(g, item(), family(d, "a", item())), true);
   d.run("insert into protections select shop,id from items");
   variants.forEach((x) => (x.product.requiresSellingPlan = true));
@@ -1132,6 +1195,13 @@ test("multi-variant protection, independent publication and product-wide restora
   d.run("update items set plan=null,groupid=null");
   variants[0].inventoryPolicy = "DENY";
   await refresh();
+  productGroups.push({ id: "late-sibling-group" });
+  await assert.rejects(restoreSales(d, "a", g, sibling()), {
+    name: "RestoreInventoryConflict",
+  });
+  assert.equal(only, true);
+  assert.equal(d.one("select count(*) n from protections").n, 2);
+  productGroups.pop();
   await restoreSales(d, "a", g, sibling());
   assert.equal(only, false);
   assert.equal(d.one("select count(*) n from protections").n, 0);

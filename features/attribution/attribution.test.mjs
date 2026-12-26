@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, shop } from "../_reporting/fixture.mjs";
+import { signLink } from "../../feature-kit.js";
 import { milli, paidLines } from "./index.js";
 
 const day = 86400000;
@@ -418,11 +419,17 @@ test("amounts are parsed exactly", () => {
 
 test("attribution keeps no readable buyer or order identity, and an erased buyer leaves no trace", async (t) => {
   const f = seeded(t);
-  const code = f.alert("101", "ann@example.test", { sent: Date.now() - day });
+  // Put the order number in a legitimate timestamp on every run. A search
+  // for "1042" in serialized timestamps or opaque tags used to fail at random.
+  const before = Date.now();
+  const sent = before - day;
+  const placed = (Math.floor(before / 10000) - 1) * 10000 + 1042;
+  const code = f.alert("101", "ann@example.test", { sent });
   await f
     .hook(
       "orders/paid",
       order(5001987, "ann@example.test", [[101, 1, "20.00"]], {
+        created_at: new Date(placed).toISOString(),
         name: "#1042",
         order_number: 1042,
         contact_email: "ann@example.test",
@@ -448,31 +455,41 @@ test("attribution keeps no readable buyer or order identity, and an erased buyer
     "attribution_settings",
     "attribution_totals",
   ]);
-  const stored = tables
-    .map((name) => JSON.stringify(f.d.all(`select * from ${name}`)))
-    .join("\n");
-  for (const secret of [
-    "ann@",
-    "example.test",
-    "Ann",
-    "Buyer",
-    "Main St",
-    "5001987",
-    "1042",
-    "777001",
-    code,
-  ])
-    assert.ok(!stored.includes(secret), secret);
+  const row = f.d.one("select * from attribution_matches");
+  assert.ok(row.created >= before && row.created <= Date.now());
+  // Check the entire stored row. A new plaintext column fails this test
+  // even when no particular example of private data was anticipated.
+  assert.deepEqual(
+    { ...row },
+    {
+      shop,
+      order_tag: signLink(f.env, "attribution", ["order", shop, "5001987"]),
+      alert_tag: signLink(f.env, "attribution", ["alert", shop, code]),
+      recipient: f.digest("ann@example.test"),
+      id: "101",
+      units: 1,
+      amount: 20000,
+      currency: "EUR",
+      alert_sent: sent,
+      ordered: placed,
+      created: row.created,
+    },
+  );
+  for (const name of tables.filter((n) => n !== "attribution_matches"))
+    assert.deepEqual(f.d.all(`select * from ${name}`), []);
   // The report and the dashboard carry totals and item titles only.
   const shown = JSON.stringify([
     await f.report(),
     (await f.admin("load", "owner").expect(200)).body.features.attribution,
   ]);
-  assert.doesNotMatch(shown, /ann@|example\.test|5001987|1042|recipient|tag/);
+  assert.doesNotMatch(
+    shown,
+    /ann@|example\.test|Ann|Buyer|Main St|(?<!\d)(5001987|1042|777001)(?!\d)|recipient|tag/,
+  );
+  assert.ok(!shown.includes(code));
   // The same buyer under another shop key would hash differently: the tag
   // is keyed, not a plain digest of the address.
   const { createHash } = await import("node:crypto");
-  const row = f.d.one("select recipient,order_tag from attribution_matches");
   assert.notEqual(
     row.recipient,
     createHash("sha256").update("ann@example.test").digest("hex"),
