@@ -52,6 +52,7 @@ function fakeShopify() {
   const calls = [];
   const reads = [];
   const faults = [];
+  const fulfillments = [];
   const options = { merge: false, holdMovesLines: false };
   let serial = 5000;
   let clock = Date.parse("2026-01-01T00:00:00Z");
@@ -306,6 +307,54 @@ function fakeShopify() {
       }
       return { [field]: { fulfillmentOrderSplits: results, userErrors: [] } };
     }
+    if (name === "FulfillmentCreate") {
+      // fulfillmentCreate: plain UserError. Only a fulfillment order that
+      // offers CREATE_FULFILLMENT is fulfilled. A group without line items
+      // fulfills everything that is left on its fulfillment order.
+      const no = (message) => ({
+        fulfillmentCreate: {
+          fulfillment: null,
+          userErrors: [{ field: ["fulfillment"], message }],
+        },
+      });
+      const input = v.fulfillment;
+      const work = [];
+      for (const part of input.lineItemsByFulfillmentOrder) {
+        const { record, fo } = find(part.fulfillmentOrderId);
+        if (!fo) return no("Fulfillment order does not exist.");
+        if (!actions(fo).includes("CREATE_FULFILLMENT"))
+          return no("Fulfillment order is not in a fulfillable state.");
+        const items =
+          part.fulfillmentOrderLineItems ??
+          fo.lines.map((item) => ({
+            id: item.id,
+            quantity: item.remainingQuantity,
+          }));
+        if (pick(fo, items)) return no("Invalid fulfillment order line item.");
+        work.push({ record, fo, items });
+      }
+      const id = next("Fulfillment");
+      for (const { record, fo, items } of work) {
+        for (const item of items)
+          fo.lines.find((entry) => entry.id === item.id).remainingQuantity -=
+            item.quantity;
+        if (fo.lines.every((entry) => entry.remainingQuantity === 0))
+          fo.status = "CLOSED";
+        touch(record, fo);
+      }
+      fulfillments.push({
+        id,
+        notifyCustomer: input.notifyCustomer ?? false,
+        trackingInfo: input.trackingInfo ?? null,
+        lines: work.flatMap(({ items }) => items),
+      });
+      return {
+        fulfillmentCreate: {
+          fulfillment: { id, status: "SUCCESS" },
+          userErrors: [],
+        },
+      };
+    }
     throw Error("Unexpected mutation " + name);
   }
   const slice = (list, after, size) => {
@@ -464,6 +513,7 @@ function fakeShopify() {
     calls,
     reads,
     faults,
+    fulfillments,
     options,
     fetch,
     order,
@@ -597,6 +647,9 @@ test("the feature is inert with its flag off", async (t) => {
       "fulfillmentRun",
       "fulfillmentStatus",
       "fulfillmentOrder",
+      "fulfillmentMoney",
+      "fulfillmentCancel",
+      "fulfillmentRefund",
     ])
       await admin({ action, order: "1", job: "a".repeat(16) }).expect(400);
     const load = await admin({ action: "load" });
@@ -646,7 +699,12 @@ test("actions need a session with order access and a valid body", async (t) => {
   assert.deepEqual(past.body, { ok: false, reason: "date_range" });
   assert.deepEqual(store.sent, []);
   const load = await admin({ action: "load" }).expect(200);
-  assert.deepEqual(load.body.features.fulfillment, { canAct: true, jobs: [] });
+  // This session has order access only, and the cancellation engine is off.
+  assert.deepEqual(load.body.features.fulfillment, {
+    canAct: true,
+    money: { enabled: false, canAct: false },
+    jobs: [],
+  });
   // Staff without order access see no jobs and no controls.
   const viewer = await admin({ action: "load" }, "viewer").expect(200);
   assert.deepEqual(viewer.body.features.fulfillment, {
@@ -818,6 +876,7 @@ test("hold separates preorder items so the rest of a mixed order ships now", asy
         release: "already",
         split: "ok",
         reschedule: "not_scheduled",
+        fulfill: "ok",
       },
     },
   ]);
@@ -1428,9 +1487,9 @@ test("order data is sealed, erased on redaction and expired after retention", as
     } else {
       // Rows written while the feature was on, before it was switched off.
       d.run(
-        "insert into fulfillment_jobs values(?,?,?,?,?,?,?,?,?,?)",
+        "insert into fulfillment_jobs values(?,?,?,?,?,?,?,?,?,?,?,?)",
         ...[shop, "j".repeat(16), "release", null, null, null, "x", 2],
-        ...[Date.now(), Date.now()],
+        ...[Date.now(), Date.now(), 0, null],
       );
       for (const [seq, id] of ["7001234", "7005678"].entries()) {
         const tag = signLink(env, "fulfillment", ["order", shop, id]);
@@ -1468,9 +1527,9 @@ test("order data is sealed, erased on redaction and expired after retention", as
     // Retention runs with the flag off too, and keeps recent jobs.
     d.run("update fulfillment_jobs set updated=?", Date.now() - 31 * day);
     d.run(
-      "insert into fulfillment_jobs values(?,?,?,?,?,?,?,?,?,?)",
+      "insert into fulfillment_jobs values(?,?,?,?,?,?,?,?,?,?,?,?)",
       ...[shop, "r".repeat(16), "hold", null, null, null, "x", 0],
-      ...[Date.now(), Date.now() - 29 * day],
+      ...[Date.now(), Date.now() - 29 * day, 0, null],
     );
     await work();
     assert.deepEqual(
@@ -2643,4 +2702,343 @@ test("the panel records every job of a selection before it runs the first", asyn
     assert.equal(html.split("r_" + reason + ":").length, 4);
   }
   window.close();
+});
+
+// ---- Mark as fulfilled (parity row 34) ------------------------------------
+
+test("mark as fulfilled ships only ready preorder lines, with tracking, once", async (t) => {
+  const { perform, start, hook, store, d, v } = fixture(t);
+  // Order 1: one open fulfillment order with a preorder line and an
+  // in-stock line. Order 2: on hold. Order 3: still scheduled. Order 4:
+  // ready but unpaid.
+  const mixed = store.order(1, [
+    store.group("OPEN", [store.line(10, 2), store.line(20, 1, false)]),
+  ]);
+  store.order(2, [store.group("ON_HOLD", [store.line(10, 1)])]);
+  store.order(3, [
+    store.group("SCHEDULED", [store.line(10, 1)], { fulfillAt: later }),
+  ]);
+  store.order(4, [store.group("OPEN", [store.line(10, 1)])], {
+    finance: "PENDING",
+  });
+  const tracking = {
+    number: "1Z999",
+    company: "UPS",
+    url: "https://track.example.test/1Z999",
+  };
+  const report = await perform("fulfill", [1], { notify: true, tracking });
+  assert.deepEqual(outcome(report), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentCreate"]);
+  const [call] = store.calls;
+  const [fo] = mixed.groups;
+  // The preorder line is named with its quantity. The in-stock line of the
+  // same fulfillment order is not part of the request and stays to ship.
+  assert.deepEqual(call.variables, {
+    fulfillment: {
+      lineItemsByFulfillmentOrder: [
+        {
+          fulfillmentOrderId: fo.id,
+          fulfillmentOrderLineItems: [{ id: fo.lines[0].id, quantity: 2 }],
+        },
+      ],
+      notifyCustomer: true,
+      trackingInfo: tracking,
+    },
+  });
+  assert.equal(fo.lines[0].remainingQuantity, 0);
+  assert.equal(fo.lines[1].remainingQuantity, 1);
+  assert.equal(fo.status, "OPEN");
+  assert.deepEqual(store.fulfillments[0].trackingInfo, tracking);
+  // The tracking details are sealed at rest and never in the clear.
+  const stored = d.one("select notify,tracking from fulfillment_jobs");
+  assert.equal(stored.notify, 1);
+  assert.doesNotMatch(stored.tracking, /1Z999/);
+  assert.deepEqual(v.open(shop, stored.tracking), tracking);
+  assert.equal(
+    d.one("select state from fulfillment_writes where op='fulfill'").state,
+    "confirmed",
+  );
+  // Again: nothing is left to fulfill, and nothing is sent.
+  const again = await perform("fulfill", [1], { notify: true });
+  assert.deepEqual(outcome(again), ["refused:nothing_to_do"]);
+  // Nothing is released or opened to make it fulfillable, and an unpaid
+  // order is not shipped. No buyer notification unless it was asked for.
+  const rest = await perform("fulfill", [2, 3, 4]);
+  assert.deepEqual(outcome(rest), [
+    "refused:on_hold",
+    "refused:still_scheduled",
+    "refused:payment_pending",
+  ]);
+  assert.deepEqual(store.sent, ["FulfillmentCreate"]);
+  // Tracking belongs to one parcel, and to this kind of job only.
+  await start("fulfill", [2, 3], { tracking }).expect(400);
+  await start("release", [2], { notify: true }).expect(400);
+  await start("hold", [2], { tracking }).expect(400);
+  await start("fulfill", [2], {
+    tracking: { number: "1", url: "javascript:alert(1)" },
+  }).expect(400);
+  await start("fulfill", [2], { tracking: { company: "UPS" } }).expect(400);
+  // Redaction of the order removes its tracking details as well.
+  await hook("customers/redact", {
+    shop_domain: shop,
+    customer: { id: 7, email: "buyer@example.test" },
+    orders_to_redact: [1],
+  }).expect(200);
+  assert.deepEqual(
+    d
+      .all("select tracking from fulfillment_jobs where tracking is not null")
+      .map((row) => row.tracking),
+    [],
+  );
+});
+
+test("mark as fulfilled defaults to no notification and handles every ready group", async (t) => {
+  const { perform, store } = fixture(t);
+  store.order(1, [
+    store.group("OPEN", [store.line(10, 1)]),
+    store.group("OPEN", [store.line(11, 3)]),
+    store.group("OPEN", [store.line(20, 1, false)]),
+  ]);
+  const report = await perform("fulfill", [1]);
+  assert.deepEqual(outcome(report), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentCreate", "FulfillmentCreate"]);
+  for (const call of store.calls) {
+    assert.equal(call.variables.fulfillment.notifyCustomer, false);
+    assert.equal("trackingInfo" in call.variables.fulfillment, false);
+  }
+  const groups = store.orders.get("gid://shopify/Order/1").groups;
+  assert.deepEqual(
+    groups.map((fo) => fo.status),
+    ["CLOSED", "CLOSED", "OPEN"],
+  );
+});
+
+test("a fulfillment whose answer was lost is confirmed by reading and never sent twice", async (t) => {
+  const { perform, runJob, start, store, d, work } = fixture(t);
+  store.order(1, [store.group("OPEN", [store.line(10, 1)])]);
+  store.order(2, [store.group("OPEN", [store.line(10, 1)])]);
+  // Applied, answer lost.
+  store.faults.push({ write: "lost", name: "FulfillmentCreate" });
+  const begun = await start("fulfill", [1]).expect(200);
+  let report = (await runJob(begun.body.job).expect(200)).body;
+  // The read after the lost answer cannot be told from a normal one here:
+  // the write stays unproven until a read shows it.
+  assert.ok(
+    ["uncertain:awaiting_confirmation", "done"].includes(outcome(report)[0]),
+  );
+  for (let pass = 0; pass < 3 && !report.finished; pass++)
+    report = (await runJob(begun.body.job).expect(200)).body;
+  assert.deepEqual(outcome(report), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentCreate"]);
+  assert.equal(store.fulfillments.length, 1);
+
+  // Not applied, request dropped: never sent again by itself. After the
+  // settle window a read proves it did not happen and the merchant decides.
+  store.faults.push({ write: "drop", name: "FulfillmentCreate" });
+  const second = await start("fulfill", [2]).expect(200);
+  report = (await runJob(second.body.job).expect(200)).body;
+  assert.deepEqual(outcome(report), ["uncertain:awaiting_confirmation"]);
+  report = (await runJob(second.body.job).expect(200)).body;
+  await work();
+  // One request per order has left the process, the dropped one included.
+  assert.equal(store.sent.length, 2);
+  assert.equal(store.fulfillments.length, 1);
+  d.run(
+    "update fulfillment_writes set created=? where state='uncertain'",
+    Date.now() - settleWindow - 1000,
+  );
+  report = (await runJob(second.body.job).expect(200)).body;
+  assert.deepEqual(outcome(report), ["failed:not_applied"]);
+  assert.equal(store.sent.length, 2);
+  // A deliberate new job then fulfills it, once.
+  assert.deepEqual(outcome(await perform("fulfill", [2])), ["done"]);
+  assert.equal(store.fulfillments.length, 2);
+});
+
+test("a fulfillment request always names its lines and has the documented shape", () => {
+  assert.match(queries.fulfill, /\$fulfillment:FulfillmentInput!/);
+  assert.ok(
+    queries.fulfill.includes(
+      "fulfillmentCreate(fulfillment:$fulfillment){fulfillment{id status} userErrors{field message}}",
+    ),
+  );
+  const group = {
+    id: "A",
+    status: "OPEN",
+    at: null,
+    actions: new Set(["CREATE_FULFILLMENT"]),
+    holds: [],
+    selected: [{ id: "a", remainingQuantity: 2, lineItem: { id: "L1" } }],
+    others: [{ id: "b", remainingQuantity: 1, lineItem: { id: "L2" } }],
+    thirdParty: false,
+  };
+  const plan = decide({ kind: "fulfill" }, group);
+  assert.equal(plan.op, "fulfill");
+  assert.deepEqual(plan.variables.fulfillment, {
+    lineItemsByFulfillmentOrder: [
+      {
+        fulfillmentOrderId: "A",
+        fulfillmentOrderLineItems: [{ id: "a", quantity: 2 }],
+      },
+    ],
+    notifyCustomer: false,
+  });
+  assert.equal(unsafe(plan), false);
+  assert.deepEqual(
+    decide({ kind: "fulfill" }, { ...group, thirdParty: true }),
+    {
+      refuse: "third_party",
+    },
+  );
+  assert.deepEqual(
+    decide({ kind: "fulfill" }, { ...group, actions: new Set() }),
+    {
+      refuse: "not_supported",
+    },
+  );
+  // Without named lines Shopify would fulfill the whole fulfillment order.
+  for (const fulfillmentOrderLineItems of [
+    undefined,
+    [],
+    [{ id: "a", quantity: 0 }],
+    [{ quantity: 1 }],
+  ])
+    assert.equal(
+      unsafe({
+        op: "fulfill",
+        variables: {
+          fulfillment: {
+            lineItemsByFulfillmentOrder: [
+              { fulfillmentOrderId: "A", fulfillmentOrderLineItems },
+            ],
+          },
+        },
+      }),
+      true,
+    );
+  assert.equal(
+    unsafe({
+      op: "fulfill",
+      variables: { fulfillment: { lineItemsByFulfillmentOrder: [] } },
+    }),
+    true,
+  );
+  // Proof: the recorded fulfillment order no longer has the lines to ship.
+  const order = (status, remainingQuantity, cancelledAt = null) => ({
+    cancelledAt,
+    fulfillmentOrders: {
+      nodes: [
+        {
+          id: "A",
+          status,
+          lineItems: { nodes: [{ remainingQuantity, lineItem: { id: "L1" } }] },
+        },
+      ],
+    },
+  });
+  const record = { fo: "A", lines: ["L1"] };
+  assert.equal(verify("fulfill", record, order("CLOSED", 0)), true);
+  assert.equal(verify("fulfill", record, order("OPEN", 2)), false);
+  assert.equal(verify("fulfill", record, order("CANCELLED", 0)), false);
+  // A cancelled order has nothing left to ship either: no proof.
+  assert.equal(
+    verify("fulfill", record, order("CLOSED", 0, "2026-01-01")),
+    null,
+  );
+  assert.equal(
+    verify("fulfill", { fo: "B", lines: ["L1"] }, order("CLOSED", 0)),
+    null,
+  );
+});
+
+test("tables from before mark-as-fulfilled are widened without losing a row", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { migrate } = await import("./engine.js");
+  const db = new DatabaseSync(":memory:");
+  // The definitions as they were shipped before.
+  db.exec(`pragma foreign_keys=ON;
+    CREATE TABLE stores(shop TEXT PRIMARY KEY);
+    CREATE TABLE fulfillment_jobs(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN('hold','release','split','reschedule')),
+      fulfill_at INTEGER,variant TEXT,release TEXT,digest TEXT NOT NULL,
+      total INTEGER NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,id));
+    CREATE TABLE fulfillment_targets(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      job TEXT NOT NULL,seq INTEGER NOT NULL,
+      order_tag TEXT NOT NULL,payload TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN
+        ('planned','done','already','refused','failed','uncertain','review')),
+      reason TEXT,applied INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,job,seq),
+      FOREIGN KEY(shop,job) REFERENCES fulfillment_jobs(shop,id) ON DELETE CASCADE);
+    CREATE TABLE fulfillment_writes(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,job TEXT NOT NULL,seq INTEGER NOT NULL,
+      order_tag TEXT NOT NULL,op TEXT NOT NULL CHECK(op IN
+        ('open','hold','releaseHold','split','reschedule')),
+      payload TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN
+        ('sending','confirmed','rejected','uncertain','absent','unknown')),
+      created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,id),
+      FOREIGN KEY(shop,job,seq) REFERENCES fulfillment_targets(shop,job,seq) ON DELETE CASCADE);
+    INSERT INTO stores VALUES('${shop}');
+    INSERT INTO fulfillment_jobs VALUES('${shop}','job-1','hold',NULL,'10','2027-01-01','digest',1,5,6);
+    INSERT INTO fulfillment_targets VALUES('${shop}','job-1',0,'tag','sealed','uncertain','awaiting_confirmation',1,7);
+    INSERT INTO fulfillment_writes VALUES('${shop}','write-1','job-1',0,'tag','hold','sealed','uncertain',8,9);`);
+  assert.throws(() =>
+    db.exec(
+      `INSERT INTO fulfillment_jobs VALUES('${shop}','job-2','fulfill',NULL,NULL,NULL,'d',1,1,1)`,
+    ),
+  );
+  migrate(db);
+  migrate(db);
+  const all = (sql) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((row) => ({ ...row }));
+  assert.deepEqual(all("select * from fulfillment_jobs"), [
+    {
+      shop,
+      id: "job-1",
+      kind: "hold",
+      fulfill_at: null,
+      variant: "10",
+      release: "2027-01-01",
+      digest: "digest",
+      total: 1,
+      created: 5,
+      updated: 6,
+      notify: 0,
+      tracking: null,
+    },
+  ]);
+  assert.equal(all("select * from fulfillment_targets")[0].state, "uncertain");
+  assert.deepEqual(all("select id,op,state,created from fulfillment_writes"), [
+    { id: "write-1", op: "hold", state: "uncertain", created: 8 },
+  ]);
+  // The new kind and operation are accepted, and the references still hold.
+  db.exec(
+    `INSERT INTO fulfillment_jobs(shop,id,kind,digest,total,created,updated) VALUES('${shop}','job-2','fulfill','d',1,1,1);
+     INSERT INTO fulfillment_targets VALUES('${shop}','job-2',0,'tag','sealed','planned',NULL,0,1);
+     INSERT INTO fulfillment_writes VALUES('${shop}','write-2','job-2',0,'tag','fulfill','sealed','sending',1,1);`,
+  );
+  assert.deepEqual(all("pragma foreign_key_check"), []);
+  assert.equal(all("pragma foreign_keys")[0].foreign_keys, 1);
+  assert.throws(() =>
+    db.exec(
+      `INSERT INTO fulfillment_targets VALUES('${shop}','missing',0,'tag','sealed','planned',NULL,0,1)`,
+    ),
+  );
+  db.exec(`DELETE FROM fulfillment_jobs WHERE id='job-1'`);
+  assert.equal(all("select * from fulfillment_writes").length, 1);
+  assert.equal(
+    all("select name from sqlite_master where name like '%_copy'").length,
+    0,
+  );
+  db.close();
 });

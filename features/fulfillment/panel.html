@@ -20,6 +20,7 @@
       type="button"
       data-ft="loadOrders"
     ></button>
+    <p id="fulfillmentMoneyNote" hidden></p>
     <div id="fulfillmentOrders"></div>
   </fieldset>
   <fieldset>
@@ -31,8 +32,27 @@
         <option value="hold" data-ft="hold"></option>
         <option value="split" data-ft="split"></option>
         <option value="reschedule" data-ft="reschedule"></option>
+        <option value="fulfill" data-ft="fulfill"></option>
       </select>
     </label>
+    <div id="fulfillmentShipFields" hidden>
+      <label>
+        <input id="fulfillmentNotify" type="checkbox" checked />
+        <span data-ft="notifyLabel"></span>
+      </label>
+      <label>
+        <span data-ft="trackNumber"></span>
+        <input id="fulfillmentTrackNumber" type="text" maxlength="120" />
+      </label>
+      <label>
+        <span data-ft="trackCompany"></span>
+        <input id="fulfillmentTrackCompany" type="text" maxlength="80" />
+      </label>
+      <label>
+        <span data-ft="trackUrl"></span>
+        <input id="fulfillmentTrackUrl" type="url" maxlength="500" />
+      </label>
+    </div>
     <label id="fulfillmentDateField" hidden>
       <span data-ft="dateLabel"></span>
       <input id="fulfillmentDate" type="date" />
@@ -174,6 +194,75 @@
         st_OPEN: "Ready to fulfill",
         st_ON_HOLD: "On hold",
         st_IN_PROGRESS: "In progress",
+        fulfill: "Mark as fulfilled",
+        helpFulfill:
+          "Preorder items that are ready to fulfill are marked as fulfilled in Shopify. Items on hold or still scheduled are not touched: release them first. Orders that are not fully paid are skipped. Tracking details can be added when one order is selected.",
+        notifyLabel: "Send Shopify’s shipping notification to the buyer",
+        trackNumber: "Tracking number (optional, one order only)",
+        trackCompany: "Carrier (optional)",
+        trackUrl: "Tracking link (optional)",
+        trackOne:
+          "Tracking details belong to one parcel. Select a single order, or clear the tracking fields.",
+        trackBad:
+          "The tracking link must start with https:// or http://, and needs a tracking number.",
+        r_on_hold: "On hold. Release it first, then mark it as fulfilled.",
+        r_still_scheduled:
+          "Still scheduled for its ship date. Release it first, then mark it as fulfilled.",
+        moneyUnknown:
+          "No answer was received. Nothing is sent again by itself. What follows was read from the order just now: check it before you try again.",
+        moneyOpen: "Cancel or refund",
+        moneyOff:
+          "Cancel and refund are not available here because buyer cancellation is switched off for this app. Both use its safeguards. Use Shopify to cancel or refund.",
+        cancelFull:
+          "Cancel the whole order and refund {amount} to the original payment method. The items are restocked and Shopify notifies the buyer.",
+        cancelPartial:
+          "Remove the preorder items from the order and refund {amount} to the original payment method. The rest of the order is unchanged. Shopify notifies the buyer.",
+        cancelReason: "Reason",
+        reason_CUSTOMER: "The buyer asked",
+        reason_INVENTORY: "No stock",
+        reason_OTHER: "Other",
+        cancelGo: "Cancel and refund {amount}",
+        refundHelp:
+          "Refund a preorder line without cancelling it. The item stays on the order and still ships. The full line amount goes back to the original payment method and Shopify notifies the buyer.",
+        refundLine: "{title} × {quantity}",
+        refundGo: "Refund {amount}",
+        confirmGo: "Confirm: {action}",
+        ms_cancelled: "Cancelled. Nothing had to be refunded.",
+        ms_already_cancelled: "The order is already cancelled.",
+        ms_refunded: "Done. {amount} refunded to the original payment method.",
+        ms_refund_pending:
+          "Done in Shopify. The refund of {amount} is not shown on the order yet and is being confirmed.",
+        ms_in_progress:
+          "Sent once. Waiting to confirm it by reading the order. It is never sent again blindly.",
+        ms_pending:
+          "Sent once. Waiting to confirm it by reading the order. It is never sent again blindly.",
+        ms_needs_review:
+          "The refund of {amount} could not be confirmed. Check the order in Shopify before doing anything else.",
+        ms_not_completed: "Nothing was changed. You can try again.",
+        m_cancellation_off:
+          "Cancel and refund are not available here because buyer cancellation is switched off for this app.",
+        m_order_not_found: "Shopify no longer returns this order.",
+        m_not_found: "Shopify no longer returns this order.",
+        m_scope:
+          "Your account or this app is not allowed to cancel or refund orders for this store.",
+        m_shopify_unavailable:
+          "Shopify could not be reached. Nothing was changed. Try again.",
+        m_no_preorder: "No preorder items from this app are left on the order.",
+        m_fulfilled:
+          "The preorder items are already fulfilled. Use a return or a refund in Shopify.",
+        m_unavailable:
+          "This order cannot be changed here. Outside the live app only test orders can be cancelled or refunded, and very large orders are left to Shopify.",
+        m_refused: "Shopify refused the change. Nothing was changed.",
+        m_try_again:
+          "Nothing was changed. Shopify did not take the request just now, or another change to this order is still being confirmed. Try again in a moment. If it keeps happening, check that your account may cancel and refund orders.",
+        m_changed:
+          "The order changed since you reviewed it. Nothing was changed. Review it again.",
+        m_cancelled: "The order is cancelled.",
+        m_not_paid:
+          "Less than this line’s amount has been received and not refunded. Refund a partial amount in Shopify.",
+        m_nothing_paid: "This line has no amount to refund.",
+        m_refund_unavailable:
+          "The original payment cannot take this refund. Refund it in Shopify.",
       },
       fr: {
         title: "Traitement des précommandes",
@@ -293,6 +382,79 @@
         st_OPEN: "Prête à traiter",
         st_ON_HOLD: "Retenue",
         st_IN_PROGRESS: "En cours",
+        fulfill: "Marquer comme traitée",
+        helpFulfill:
+          "Les articles en précommande prêts à traiter sont marqués comme traités dans Shopify. Les articles retenus ou encore planifiés ne sont pas touchés : libérez-les d’abord. Les commandes qui ne sont pas entièrement payées sont ignorées. Des informations de suivi peuvent être ajoutées lorsqu’une seule commande est sélectionnée.",
+        notifyLabel:
+          "Envoyer au client la notification d’expédition de Shopify",
+        trackNumber: "Numéro de suivi (facultatif, une seule commande)",
+        trackCompany: "Transporteur (facultatif)",
+        trackUrl: "Lien de suivi (facultatif)",
+        trackOne:
+          "Les informations de suivi concernent un seul colis. Sélectionnez une seule commande ou videz les champs de suivi.",
+        trackBad:
+          "Le lien de suivi doit commencer par https:// ou http:// et nécessite un numéro de suivi.",
+        r_on_hold:
+          "Retenue. Libérez-la d’abord, puis marquez-la comme traitée.",
+        r_still_scheduled:
+          "Encore planifiée pour sa date d’expédition. Libérez-la d’abord, puis marquez-la comme traitée.",
+        moneyUnknown:
+          "Aucune réponse n’a été reçue. Rien n’est renvoyé automatiquement. Ce qui suit vient d’être relu sur la commande : vérifiez-le avant de réessayer.",
+        moneyOpen: "Annuler ou rembourser",
+        moneyOff:
+          "L’annulation et le remboursement ne sont pas disponibles ici, car l’annulation par le client est désactivée pour cette application. Les deux utilisent ses protections. Utilisez Shopify pour annuler ou rembourser.",
+        cancelFull:
+          "Annuler toute la commande et rembourser {amount} sur le moyen de paiement d’origine. Les articles sont remis en stock et Shopify prévient le client.",
+        cancelPartial:
+          "Retirer les articles en précommande de la commande et rembourser {amount} sur le moyen de paiement d’origine. Le reste de la commande ne change pas. Shopify prévient le client.",
+        cancelReason: "Motif",
+        reason_CUSTOMER: "Demande du client",
+        reason_INVENTORY: "Pas de stock",
+        reason_OTHER: "Autre",
+        cancelGo: "Annuler et rembourser {amount}",
+        refundHelp:
+          "Remboursez une ligne en précommande sans l’annuler. L’article reste sur la commande et sera expédié. Le montant total de la ligne retourne sur le moyen de paiement d’origine et Shopify prévient le client.",
+        refundLine: "{title} × {quantity}",
+        refundGo: "Rembourser {amount}",
+        confirmGo: "Confirmer : {action}",
+        ms_cancelled: "Annulée. Il n’y avait rien à rembourser.",
+        ms_already_cancelled: "La commande est déjà annulée.",
+        ms_refunded:
+          "Terminé. {amount} remboursés sur le moyen de paiement d’origine.",
+        ms_refund_pending:
+          "Effectué dans Shopify. Le remboursement de {amount} n’apparaît pas encore sur la commande et est en cours de confirmation.",
+        ms_in_progress:
+          "Envoyé une fois. Nous attendons de le confirmer en relisant la commande. Rien n’est jamais renvoyé à l’aveugle.",
+        ms_pending:
+          "Envoyé une fois. Nous attendons de le confirmer en relisant la commande. Rien n’est jamais renvoyé à l’aveugle.",
+        ms_needs_review:
+          "Le remboursement de {amount} n’a pas pu être confirmé. Vérifiez la commande dans Shopify avant toute autre action.",
+        ms_not_completed: "Rien n’a changé. Vous pouvez réessayer.",
+        m_cancellation_off:
+          "L’annulation et le remboursement ne sont pas disponibles ici, car l’annulation par le client est désactivée pour cette application.",
+        m_order_not_found: "Shopify ne renvoie plus cette commande.",
+        m_not_found: "Shopify ne renvoie plus cette commande.",
+        m_scope:
+          "Votre compte ou cette application n’est pas autorisé à annuler ou rembourser les commandes de cette boutique.",
+        m_shopify_unavailable:
+          "Shopify est injoignable. Rien n’a changé. Réessayez.",
+        m_no_preorder:
+          "Il ne reste aucun article en précommande de cette application sur la commande.",
+        m_fulfilled:
+          "Les articles en précommande sont déjà traités. Utilisez un retour ou un remboursement dans Shopify.",
+        m_unavailable:
+          "Cette commande ne peut pas être modifiée ici. Hors de l’application en production, seules les commandes de test peuvent être annulées ou remboursées, et les très grandes commandes sont laissées à Shopify.",
+        m_refused: "Shopify a refusé la modification. Rien n’a changé.",
+        m_try_again:
+          "Rien n’a changé. Shopify n’a pas pris la demande pour le moment, ou une autre modification de cette commande est encore en cours de confirmation. Réessayez dans un instant. Si cela persiste, vérifiez que votre compte peut annuler et rembourser des commandes.",
+        m_changed:
+          "La commande a changé depuis votre vérification. Rien n’a changé. Vérifiez-la de nouveau.",
+        m_cancelled: "La commande est annulée.",
+        m_not_paid:
+          "Le montant reçu et non remboursé est inférieur au montant de cette ligne. Remboursez un montant partiel dans Shopify.",
+        m_nothing_paid: "Cette ligne n’a aucun montant à rembourser.",
+        m_refund_unavailable:
+          "Le paiement d’origine ne peut pas recevoir ce remboursement. Remboursez-le dans Shopify.",
       },
       es: {
         title: "Preparación de preventas",
@@ -413,6 +575,77 @@
         st_OPEN: "Listo para preparar",
         st_ON_HOLD: "Retenido",
         st_IN_PROGRESS: "En curso",
+        fulfill: "Marcar como preparado",
+        helpFulfill:
+          "Los artículos en preventa listos para preparar se marcan como preparados en Shopify. Los artículos retenidos o aún programados no se tocan: libéralos primero. Los pedidos que no están totalmente pagados se omiten. Se pueden añadir datos de seguimiento cuando hay un solo pedido seleccionado.",
+        notifyLabel: "Enviar al comprador la notificación de envío de Shopify",
+        trackNumber: "Número de seguimiento (opcional, un solo pedido)",
+        trackCompany: "Transportista (opcional)",
+        trackUrl: "Enlace de seguimiento (opcional)",
+        trackOne:
+          "Los datos de seguimiento corresponden a un solo paquete. Selecciona un único pedido o vacía los campos de seguimiento.",
+        trackBad:
+          "El enlace de seguimiento debe empezar por https:// o http:// y necesita un número de seguimiento.",
+        r_on_hold:
+          "Retenido. Libéralo primero y después márcalo como preparado.",
+        r_still_scheduled:
+          "Sigue programado para su fecha de envío. Libéralo primero y después márcalo como preparado.",
+        moneyUnknown:
+          "No se recibió respuesta. Nada se vuelve a enviar por sí solo. Lo que sigue se acaba de leer del pedido: compruébalo antes de volver a intentarlo.",
+        moneyOpen: "Cancelar o reembolsar",
+        moneyOff:
+          "Cancelar y reembolsar no están disponibles aquí porque la cancelación por el comprador está desactivada en esta aplicación. Ambas usan sus protecciones. Usa Shopify para cancelar o reembolsar.",
+        cancelFull:
+          "Cancelar todo el pedido y reembolsar {amount} al método de pago original. Los artículos se reponen y Shopify avisa al comprador.",
+        cancelPartial:
+          "Quitar del pedido los artículos en preventa y reembolsar {amount} al método de pago original. El resto del pedido no cambia. Shopify avisa al comprador.",
+        cancelReason: "Motivo",
+        reason_CUSTOMER: "Lo pidió el comprador",
+        reason_INVENTORY: "Sin stock",
+        reason_OTHER: "Otro",
+        cancelGo: "Cancelar y reembolsar {amount}",
+        refundHelp:
+          "Reembolsa una línea en preventa sin cancelarla. El artículo sigue en el pedido y se enviará. El importe completo de la línea vuelve al método de pago original y Shopify avisa al comprador.",
+        refundLine: "{title} × {quantity}",
+        refundGo: "Reembolsar {amount}",
+        confirmGo: "Confirmar: {action}",
+        ms_cancelled: "Cancelado. No había nada que reembolsar.",
+        ms_already_cancelled: "El pedido ya está cancelado.",
+        ms_refunded: "Hecho. {amount} reembolsados al método de pago original.",
+        ms_refund_pending:
+          "Hecho en Shopify. El reembolso de {amount} aún no aparece en el pedido y se está confirmando.",
+        ms_in_progress:
+          "Enviado una vez. Esperamos confirmarlo leyendo el pedido. Nunca se vuelve a enviar a ciegas.",
+        ms_pending:
+          "Enviado una vez. Esperamos confirmarlo leyendo el pedido. Nunca se vuelve a enviar a ciegas.",
+        ms_needs_review:
+          "No se pudo confirmar el reembolso de {amount}. Comprueba el pedido en Shopify antes de hacer nada más.",
+        ms_not_completed: "No se cambió nada. Puedes volver a intentarlo.",
+        m_cancellation_off:
+          "Cancelar y reembolsar no están disponibles aquí porque la cancelación por el comprador está desactivada en esta aplicación.",
+        m_order_not_found: "Shopify ya no devuelve este pedido.",
+        m_not_found: "Shopify ya no devuelve este pedido.",
+        m_scope:
+          "Tu cuenta o esta aplicación no tiene permiso para cancelar o reembolsar pedidos de esta tienda.",
+        m_shopify_unavailable:
+          "No se pudo conectar con Shopify. No se cambió nada. Inténtalo de nuevo.",
+        m_no_preorder:
+          "No quedan artículos en preventa de esta aplicación en el pedido.",
+        m_fulfilled:
+          "Los artículos en preventa ya están preparados. Usa una devolución o un reembolso en Shopify.",
+        m_unavailable:
+          "Este pedido no se puede cambiar aquí. Fuera de la aplicación en producción solo se pueden cancelar o reembolsar pedidos de prueba, y los pedidos muy grandes se dejan a Shopify.",
+        m_refused: "Shopify rechazó el cambio. No se cambió nada.",
+        m_try_again:
+          "No se cambió nada. Shopify no aceptó la solicitud en este momento, u otro cambio de este pedido aún se está confirmando. Inténtalo en un momento. Si sigue ocurriendo, comprueba que tu cuenta puede cancelar y reembolsar pedidos.",
+        m_changed:
+          "El pedido cambió desde que lo revisaste. No se cambió nada. Revísalo de nuevo.",
+        m_cancelled: "El pedido está cancelado.",
+        m_not_paid:
+          "Se ha recibido y no reembolsado menos que el importe de esta línea. Reembolsa un importe parcial en Shopify.",
+        m_nothing_paid: "Esta línea no tiene importe que reembolsar.",
+        m_refund_unavailable:
+          "El pago original no puede recibir este reembolso. Reembólsalo en Shopify.",
       },
     };
     const lang = ["fr", "es"].find((code) =>
@@ -443,6 +676,18 @@
     let busy = false;
     let pending = null;
     let api = null;
+    // What this person may do with money, from the last load.
+    let money = { enabled: false, canAct: false };
+    const cash = (value, currency) => {
+      try {
+        return new Intl.NumberFormat(lang ?? "en", {
+          style: "currency",
+          currency,
+        }).format(Number(value));
+      } catch {
+        return value + " " + currency;
+      }
+    };
 
     function table(parent, headings) {
       const node = add(parent, "table");
@@ -507,7 +752,13 @@
               }),
             );
             if (group.thirdParty) add(item, "p", t("r_third_party"));
-            for (const kind of ["release", "hold", "split", "reschedule"]) {
+            for (const kind of [
+              "release",
+              "hold",
+              "split",
+              "reschedule",
+              "fulfill",
+            ]) {
               if (group.can[kind] !== "ok") continue;
               const act = add(item, "button", t(kind));
               act.type = "button";
@@ -522,6 +773,133 @@
           out.replaceChildren(add(out, "li", t("loadFailed")));
         }
       };
+      // Cancel and refund act on the order from its own row. Shown only to
+      // staff who may use them, and only while the engine behind them is on.
+      if (!money.enabled || !money.canAct) return;
+      const open = add(cell, "button", t("moneyOpen"));
+      open.type = "button";
+      const box = add(cell, "div");
+      open.onclick = () => moneyView(box, id);
+    }
+    // A button that acts on the second click, so money never moves on one.
+    function twoStep(parent, label, act) {
+      const button = add(parent, "button", label);
+      button.type = "button";
+      let armed = false;
+      button.onclick = async () => {
+        if (busy) return;
+        if (!armed) {
+          armed = true;
+          button.textContent = t("confirmGo", { action: label });
+          return;
+        }
+        busy = true;
+        button.disabled = true;
+        try {
+          await act();
+        } finally {
+          busy = false;
+        }
+      };
+      return button;
+    }
+    const said = (result, currency) =>
+      result.state === "ineligible" || result.ok === false
+        ? t("m_" + result.reason)
+        : t("ms_" + (result.status ?? result.state), {
+            amount: cash(result.amount ?? "0", result.currencyCode ?? currency),
+          });
+    async function moneyView(box, id, note) {
+      box.replaceChildren(add(box, "p", t("loading")));
+      let info;
+      try {
+        info = await api.request({ action: "fulfillmentMoney", order: id });
+      } catch {
+        return void box.replaceChildren(add(box, "p", t("loadFailed")));
+      }
+      box.replaceChildren();
+      const result = add(box, "p", note ?? "");
+      result.setAttribute("role", "status");
+      if (!info.ok) return void add(box, "p", t("m_" + info.reason));
+      // Sent once. A failed answer is never followed by the same request:
+      // the row is read again, which shows what the engine recorded.
+      const send = async (body) => {
+        let text;
+        try {
+          text = said(await api.request(body), info.refunds.currencyCode);
+        } catch {
+          text = t("moneyUnknown");
+        }
+        await moneyView(box, id, text);
+      };
+      const { cancel, refunds } = info;
+      if (cancel.state === "eligible") {
+        const amount = cash(cancel.amount, cancel.currencyCode);
+        add(
+          box,
+          "p",
+          t(cancel.mode === "full" ? "cancelFull" : "cancelPartial", {
+            amount,
+          }),
+        );
+        const list = add(box, "ul");
+        for (const line of cancel.lines)
+          add(
+            list,
+            "li",
+            t("refundLine", { title: line.title, quantity: line.quantity }),
+          );
+        const field = add(box, "label");
+        add(field, "span", t("cancelReason") + " ");
+        const reason = add(field, "select");
+        for (const code of ["CUSTOMER", "INVENTORY", "OTHER"])
+          add(reason, "option", t("reason_" + code)).value = code;
+        twoStep(box, t("cancelGo", { amount }), () =>
+          send({
+            action: "fulfillmentCancel",
+            order: id,
+            reason: reason.value,
+            expect: { mode: cancel.mode, amount: cancel.amount },
+          }),
+        );
+      } else if (cancel.state === "ineligible")
+        add(box, "p", t("m_" + cancel.reason));
+      else
+        add(
+          box,
+          "p",
+          t("ms_" + cancel.state, {
+            amount: cash(cancel.amount ?? "0", cancel.currencyCode ?? "XXX"),
+          }),
+        );
+      if (!refunds.lines.length) return;
+      add(box, "p", t("refundHelp"));
+      const list = add(box, "ul");
+      for (const line of refunds.lines) {
+        const amount = cash(line.amount, refunds.currencyCode);
+        const item = add(
+          list,
+          "li",
+          t("refundLine", { title: line.title, quantity: line.quantity }) + " ",
+        );
+        if (line.state === "ok")
+          twoStep(item, t("refundGo", { amount }), () =>
+            send({
+              action: "fulfillmentRefund",
+              order: id,
+              line: line.line,
+              expect: line.amount,
+            }),
+          );
+        else
+          add(
+            item,
+            "span",
+            line.state === "ineligible"
+              ? t("m_" + line.reason)
+              : t("ms_" + line.state, { amount }),
+          );
+      }
     }
     async function loadBatches() {
       const box = el("fulfillmentBatches");
@@ -594,6 +972,7 @@
     function kindChanged() {
       const kind = el("fulfillmentKind").value;
       el("fulfillmentDateField").hidden = kind !== "reschedule";
+      el("fulfillmentShipFields").hidden = kind !== "fulfill";
       el("fulfillmentKindHelp").textContent = t(
         "help" + kind[0].toUpperCase() + kind.slice(1),
       );
@@ -623,6 +1002,31 @@
       if (!total) return status(t("nothingSelected"));
       if (kind === "reschedule" && !/^\d{4}-\d{2}-\d{2}$/.test(date))
         return status(t("needDate"));
+      // Mark as fulfilled: the notification choice, and tracking details
+      // for the one parcel of a single order.
+      let shipping = {};
+      if (kind === "fulfill") {
+        const value = (name) => el("fulfillmentTrack" + name).value.trim();
+        const [number, company, url] = ["Number", "Company", "Url"].map(value);
+        if (
+          (url && !/^https?:\/\/\S+$/.test(url)) ||
+          (!number && (url || company))
+        )
+          return status(t("trackBad"));
+        if (number && total !== 1) return status(t("trackOne"));
+        shipping = {
+          notify: el("fulfillmentNotify").checked,
+          ...(number
+            ? {
+                tracking: {
+                  number,
+                  ...(company ? { company } : {}),
+                  ...(url ? { url } : {}),
+                },
+              }
+            : {}),
+        };
+      }
       // One job holds at most 100 orders. Each job gets its key now, so a
       // repeated request can never start the same work twice.
       const jobs = [];
@@ -635,6 +1039,7 @@
             ...(spec.variant ? { variant: spec.variant } : {}),
             ...(spec.release ? { release: spec.release } : {}),
             ...(kind === "reschedule" ? { date } : {}),
+            ...shipping,
           });
       pending = jobs;
       confirming(true);
@@ -796,6 +1201,14 @@
       section.hidden = Boolean(view.failed) || !view.canAct;
       if (section.hidden) return;
       api = { request, reload };
+      money = {
+        enabled: Boolean(view.money?.enabled),
+        canAct: Boolean(view.money?.canAct),
+      };
+      // Says why cancel and refund are missing, to staff who could use them.
+      const off = el("fulfillmentMoneyNote");
+      off.hidden = !money.canAct || money.enabled;
+      off.textContent = off.hidden ? "" : t("moneyOff");
       for (const node of section.querySelectorAll("[data-ft]"))
         node.textContent = t(node.dataset.ft);
       kindChanged();

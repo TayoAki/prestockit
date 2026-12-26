@@ -110,11 +110,17 @@ export const FEATURE_TIERS = Object.freeze({
     },
   },
   // Rows 21 and 22. Starting a job is the switch. fulfillmentRun continues
-  // a job that was started while the plan allowed it.
+  // a job that was started while the plan allowed it. Row 34 (cancel,
+  // refund, mark as fulfilled) is Free, so a "fulfill" job is not gated.
   fulfillment: {
     rows: [21, 22, 34],
     tier: "lite",
-    gates: { fulfillmentStart: "fulfillment_holds" },
+    gates: {
+      fulfillmentStart: when(
+        (body) => body?.kind !== "fulfill",
+        "fulfillment_holds",
+      ),
+    },
   },
   "html-templates": {
     rows: [78],

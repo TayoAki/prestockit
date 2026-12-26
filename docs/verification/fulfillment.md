@@ -262,6 +262,117 @@ Record which of these is true, because the engine behaves differently:
    longer lists that order.
 2. Thirty days after a job, its row is gone (or set the clock in staging).
 
+### Step 14. Mark as fulfilled (row 34)
+
+Needs `write_merchant_managed_fulfillment_orders` and the staff permission
+"Fulfill and ship orders". Use `Check` after each step, and add
+`fulfillments(first: 5) { id status trackingInfo { company number url } }`
+to the order in that query.
+
+1. Order A released (step 2), paid. In the app: Orders, Load orders, select A,
+   "Mark as fulfilled", leave tracking empty, untick the notification, Review,
+   Confirm.
+   Expected: `Changed`. In `Check` the fulfillment order is `CLOSED`, the
+   order has one fulfillment, the buyer received **no** shipping email.
+   **Record** whether the closed fulfillment order is still returned by
+   `order.fulfillmentOrders` with the same ID and `remainingQuantity: 0` (the
+   proof read relies on it; if Shopify stops returning it, the job reports
+   `Waiting for confirmation from Shopify` and then `Check this order in Shopify`
+   instead of `Changed`: tell the developer).
+2. A new order like A, released. Mark as fulfilled with the notification
+   ticked, tracking number `1Z999AA10123456784`, carrier `UPS`, no link.
+   Expected: one fulfillment with that number and company; the buyer's
+   shipping email shows a clickable tracking number. Repeat with a carrier
+   name that is not in Shopify's list and a link: the link is used.
+3. Order B after step 3.3 (preorder part `OPEN`, in-stock part unfulfilled in
+   the **same** fulfillment order: use a fresh mixed order that was never
+   split and is released). Mark as fulfilled.
+   Expected: only the 2 preorder units are fulfilled; the in-stock unit is
+   still `remainingQuantity: 1` in the same, still open fulfillment order.
+   **Record the status** Shopify gives that fulfillment order (`OPEN` or
+   `IN_PROGRESS`).
+4. An order on hold, a still scheduled one and order D (unpaid), together.
+   Expected: `Not changed. On hold. Release it first…`,
+   `Not changed. Still scheduled…`, `Not changed. The order is not fully paid…`.
+   `Check` unchanged for all three.
+5. Mark order A as fulfilled again.
+   Expected: `Not changed. No matching preorder items left to ship.`
+6. Select two orders and type a tracking number.
+   Expected: refused in the panel before anything is saved
+   (`Tracking details belong to one parcel…`).
+7. Close the tab during a job of about 20 orders, reopen, Continue.
+   Expected: every order has exactly one fulfillment.
+8. With `FEATURE_PLANS=1` on the Free plan: "Mark as fulfilled" works, while
+   "Hold" answers that the plan is required.
+
+### Step 15. Cancel and refund from the order row (row 34)
+
+Needs `FEATURE_CANCELLATION=1` as well. Both actions run the buyer
+cancellation engine, so **do `docs/verification/cancellation.md` steps 1 to 4
+first**: whatever they show about refunds applies here too. The requests use
+the staff member's own token.
+
+1. With `FEATURE_CANCELLATION` unset: Orders, Load orders.
+   Expected: no "Cancel or refund" button, and the note
+   `Cancel and refund are not available here because buyer cancellation is switched off…`.
+2. Staff member with Orders access but without product edit access.
+   Expected: the panel is shown, without "Cancel or refund" and without the note.
+3. Order A (paid, one preorder unit, test order). "Cancel or refund".
+   Expected: `Cancel the whole order and refund <total>…`, the line listed.
+   Choose "No stock", press the button once: it only changes to
+   `Confirm: …`. Press again.
+   Expected: `Done. <total> refunded…`. In Shopify: order cancelled, reason
+   Inventory, restocked, one refund of the total to the original payment
+   method, timeline note "Cancelled by the merchant through PreStockIt", the
+   buyer received Shopify's cancellation email. The app's cancellation list
+   shows the order. **No** "A buyer cancelled" email reaches the merchant.
+4. Open the buyer's "Manage or cancel" link of that order.
+   Expected: it reports the finished cancellation, no form.
+5. Order B (2 preorder units + 1 in-stock item, paid). "Cancel or refund".
+   Expected: `Remove the preorder items from the order and refund <2 units>…`.
+   Confirm. In Shopify: the preorder line is removed and restocked, **exactly
+   one** refund for the two units (see cancellation step 1 for whether
+   Shopify refunds on the edit by itself), the in-stock item untouched.
+6. A new order like B. Open "Cancel or refund", then in Shopify admin remove
+   one preorder unit, then confirm in the app.
+   Expected: `The order changed since you reviewed it. Nothing was changed.`
+7. Staff member **without** Shopify's permission to refund or cancel orders
+   (but with product edit access): cancel a fresh order.
+   Expected: `Nothing was changed. Shopify did not take the request just now…`
+   and the order unchanged. **Record** what Shopify answers for an online
+   token whose user lacks the permission (an access-denied error is treated
+   as "nothing ran"; anything else is settled by reading and shows as
+   `Sent once…` until the read says the order is unchanged, ten minutes).
+8. **Line refund.** A new order like B, paid. "Cancel or refund", under
+   "Refund a preorder line without cancelling it" press `Refund <2 units>`
+   twice.
+   Expected: `Done. <amount> refunded…`. In Shopify: one refund of exactly
+   that amount with no items on it, note "Refunded by the merchant through
+   PreStockIt", the line still on the order with quantity 2 and still to
+   fulfill, the buyer received Shopify's refund email. Run in GraphiQL:
+   `order(id:) { netPaymentSet { presentmentMoney { amount } } currentTotalPriceSet { presentmentMoney { amount } } transactions { kind status amountSet { presentmentMoney { amount } } } }`.
+   **Record** that `currentTotalPriceSet` did not change, that
+   `netPaymentSet` fell by the amount, and that a `REFUND` transaction with
+   status `SUCCESS` (or `PENDING`) for the amount is listed: the proof read
+   sums those transactions.
+9. Press the same line again (reload first).
+   Expected: no button, the line shows `Done. <amount> refunded…`. One refund
+   in Shopify.
+10. After step 8, cancel the same order from the app.
+    Expected: the preview offers a refund of **0** for the preorder lines
+    (they are already refunded); the lines are removed, no second refund.
+    If Shopify shows another refund here, stop and tell the developer.
+11. Order paid with a deposit only (`FEATURE_DEPOSITS`), or an unpaid order.
+    Expected: `Less than this line’s amount has been received…`, no refund.
+12. A multi-currency order (buyer currency differs from the shop's).
+    Expected: the amounts shown and refunded are in the buyer's currency.
+13. An order paid with two payment methods (gift card + card).
+    Expected: the refund goes back to the original transactions in the order
+    they were taken, never more than each one received. Record what Shopify
+    does for the gift card part.
+14. Staging only: a real (non-test) order.
+    Expected: `This order cannot be changed here…` for both actions.
+
 ## 3. Checked against the 2026-10 reference (no store needed)
 
 Confirmed unchanged:
@@ -303,6 +414,33 @@ Confirmed unchanged:
   `{ fulfillment_order: { id, status, fulfill_at } }`; when a merge happened
   the merged fulfillment order is the one in the body.
 
+Added for row 34 (checked on shopify.dev on 2026-12-26):
+
+- `fulfillmentCreate(fulfillment: FulfillmentInput!, message: String)`; payload
+  `fulfillment`, `userErrors` of plain `UserError` (no `code`). Scopes: one of
+  the fulfillment-order write scopes, and the staff permission
+  `fulfill_and_ship_orders`.
+- `FulfillmentInput { lineItemsByFulfillmentOrder!, notifyCustomer (default false), originAddress, trackingInfo }`.
+  `FulfillmentOrderLineItemsInput { fulfillmentOrderId!, fulfillmentOrderLineItems }`:
+  "If left blank, all line items of the fulfillment order will be fulfilled",
+  so the engine always names the lines and refuses to send a request without
+  them. `FulfillmentTrackingInput { company, number, url, numbers, urls }`: a
+  `url` should come with a `number`; company names must match Shopify's list
+  exactly to get automatic links.
+- `orderCancel(orderId:, reason: OrderCancelReason!, restock:, notifyCustomer:, refundMethod:, staffNote:)`;
+  `OrderCancelReason`: `CUSTOMER`, `DECLINED`, `FRAUD`, `INVENTORY`, `OTHER`,
+  `STAFF`. The merchant chooses among `CUSTOMER`, `INVENTORY` and `OTHER`.
+- `RefundInput { orderId!, note, notify, currency, transactions, refundLineItems, ... }`:
+  a line refund sends `transactions` only. `Order.currentTotalPriceSet` is
+  "the total price of the order, after returns", `Order.netPaymentSet` is
+  "received minus refunded".
+
+Not stated by the reference (hence steps 14.1, 14.3, 15.7, 15.8, 15.13):
+whether a closed fulfillment order stays in `Order.fulfillmentOrders`; the
+status of a partly fulfilled fulfillment order; the error an online token
+gets when its user may not refund; whether a refund without line items moves
+`currentTotalPriceSet`; how a refund is split over several payment methods.
+
 Corrected in code and in the test fake:
 
 - Typed user errors (`field message code`) are now requested on hold,
@@ -329,6 +467,16 @@ holds; whether `Order.updatedAt` moves with fulfillment order changes.
 - Optional: `read_third_party_fulfillment_orders` for the clearer
   "third party" message (step 10).
 - Decide on the two-step hold for scheduled items (step 1).
-- Out of scope, as built: no cancel, refund or mark-as-fulfilled from the app;
-  a job only advances while a staff member's browser drives it (the worker
+- Cancel and refund need `FEATURE_CANCELLATION=1` and its scopes
+  (`write_orders`, `write_order_edits`). Staff members need those scopes on
+  their own session too, because the requests use the staff token: after the
+  scopes change, each staff member has to open the app once so Shopify
+  issues a token with them.
+- As built: a merchant cancellation covers what a buyer cancellation covers
+  (the whole order when it holds only this app's preorder items, otherwise
+  all of its unfulfilled preorder lines), not a hand-picked line. A line
+  refund is the full line amount, once per line through the app, and leaves
+  partial amounts to Shopify admin. A line refund that ends in "needs
+  review" is shown in the panel and is not emailed.
+- A job only advances while a staff member's browser drives it (the worker
   only confirms unproven writes by reading).

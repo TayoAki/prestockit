@@ -47,6 +47,7 @@ export const coverage = Object.freeze({
   attribution_refunds: "none",
   cancellation_requests: "cancellation",
   cancellation_links: "cancellation",
+  cancellation_refunds: "cancellation",
   catalog_rules_jobs: "none",
   catalog_rules_products: "none",
   catalog_rules_rows: "none",
@@ -219,6 +220,25 @@ export function featureRecords(db, key, shop, subject) {
                 scope: row.mode === "full" ? "whole_order" : "preorder_lines",
                 status: row.state,
                 refundAmount: row.refund_amount,
+                currency: row.currency,
+                refundStatus: row.refund_state,
+                requestedAtMs: row.created,
+                updatedAtMs: row.updated,
+              }),
+            );
+        if (has("cancellation_refunds"))
+          for (const row of all(
+            "select * from cancellation_refunds where shop=? and order_id=?",
+            shop,
+            id,
+          ))
+            found.push(
+              tidy({
+                kind: "line_refund",
+                orderId: id,
+                requestedFrom: row.source,
+                status: row.state,
+                refundAmount: row.amount,
                 currency: row.currency,
                 refundStatus: row.refund_state,
                 requestedAtMs: row.created,
