@@ -8,7 +8,16 @@ import { build } from "../../server.js";
 import { vault } from "../../db.js";
 import { loadFeatures } from "../../registry.js";
 import { signLink } from "../../feature-kit.js";
-import { decide, settleWindow, verify } from "./engine.js";
+import {
+  decide,
+  holdPrefix,
+  limits,
+  ownHolds,
+  queries,
+  settleWindow,
+  unsafe,
+  verify,
+} from "./engine.js";
 
 const shop = "demo.myshopify.com";
 const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
@@ -21,13 +30,33 @@ const soon = new Date(Date.now() + 20 * day).toISOString().slice(0, 10);
 const later = new Date(Date.now() + 40 * day).toISOString().slice(0, 10);
 
 // An in-memory Shopify. Nothing in this file reaches the network.
+//
+// It follows the Admin GraphQL 2026-10 reference for every mutation the
+// engine sends (checked on shopify.dev, see docs/verification/fulfillment.md):
+//   fulfillmentOrderOpen        only a SCHEDULED fulfillment order (or one in
+//                               progress) opens; plain UserError, no code
+//   fulfillmentOrderReschedule  only SCHEDULED, only a future time; may MERGE
+//                               with another fulfillment order of the same time
+//   fulfillmentOrderHold        several holds per fulfillment order, a handle
+//                               is unique per app and fulfillment order, line
+//                               items cannot be named on one already on hold
+//   fulfillmentOrderReleaseHold without holdIds EVERY hold is released; the
+//                               fulfillment order is OPEN after its last hold
+//   fulfillmentOrderSplit       the named lines move to a NEW fulfillment order
+// Where the reference is silent (which actions a scheduled fulfillment order
+// supports, what a split does to holds) the fake takes the outcome that is
+// worst for the engine, or the test sets it explicitly.
 function fakeShopify() {
   const orders = new Map();
   const sent = [];
+  const calls = [];
   const reads = [];
   const faults = [];
+  const options = { merge: false, holdMovesLines: false };
   let serial = 5000;
+  let clock = Date.parse("2026-01-01T00:00:00Z");
   const next = (kind) => "gid://shopify/" + kind + "/" + ++serial;
+  const stamp = () => new Date((clock += 1000)).toISOString();
   const line = (variant, quantity, preorder = true) => ({
     id: next("FulfillmentOrderLineItem"),
     remainingQuantity: quantity,
@@ -41,6 +70,7 @@ function fakeShopify() {
     id: next("FulfillmentOrder"),
     status,
     fulfillAt: null,
+    updatedAt: stamp(),
     requestStatus: "UNSUBMITTED",
     holds: [],
     service: null,
@@ -48,7 +78,14 @@ function fakeShopify() {
     ...extra,
   });
   function order(id, groups, extra = {}) {
-    const record = { id, name: "#" + id, cancelledAt: null, groups, ...extra };
+    const record = {
+      id,
+      name: "#" + id,
+      cancelledAt: null,
+      updatedAt: stamp(),
+      groups,
+      ...extra,
+    };
     orders.set("gid://shopify/Order/" + id, record);
     return record;
   }
@@ -56,7 +93,7 @@ function fakeShopify() {
     fo.actions ??
     {
       SCHEDULED: ["MARK_AS_OPEN"],
-      OPEN: ["CREATE_FULFILLMENT", "HOLD", "SPLIT", "MOVE"],
+      OPEN: ["CREATE_FULFILLMENT", "HOLD", "SPLIT", "MOVE", "REPORT_PROGRESS"],
       ON_HOLD: ["RELEASE_HOLD", "HOLD"],
     }[fo.status] ??
     [];
@@ -65,55 +102,298 @@ function fakeShopify() {
       for (const fo of record.groups) if (fo.id === id) return { record, fo };
     return {};
   };
+  const touch = (record, ...groups) => {
+    record.updatedAt = stamp();
+    for (const fo of groups) fo.updatedAt = record.updatedAt;
+  };
   const errors = (code) =>
     Response.json({ errors: [{ extensions: { code } }] });
+  // A typed user error, as every payload but fulfillmentOrderOpen has.
+  const refuse = (field, code, message = "No") => ({
+    [field]: { userErrors: [{ field: ["id"], message, code }] },
+  });
+  // Lines and quantities named in an input, checked like Shopify does.
+  function pick(fo, items) {
+    const seen = new Set();
+    for (const item of items) {
+      const found = fo.lines.find((entry) => entry.id === item.id);
+      if (seen.has(item.id)) return "DUPLICATED_FULFILLMENT_ORDER_LINE_ITEMS";
+      seen.add(item.id);
+      if (!(item.quantity > 0)) return "GREATER_THAN_ZERO";
+      if (!found || item.quantity > found.remainingQuantity)
+        return "INVALID_LINE_ITEM_QUANTITY";
+    }
+    return null;
+  }
+  // Move the named units out of a fulfillment order into a new one.
+  function carve(record, fo, items) {
+    const moved = [];
+    for (const item of items) {
+      const found = fo.lines.find((entry) => entry.id === item.id);
+      moved.push({
+        ...found,
+        id: next("FulfillmentOrderLineItem"),
+        remainingQuantity: item.quantity,
+      });
+      found.remainingQuantity -= item.quantity;
+    }
+    fo.lines = fo.lines.filter((entry) => entry.remainingQuantity > 0);
+    const created = group(fo.status, moved, {
+      fulfillAt: fo.fulfillAt,
+      service: fo.service,
+    });
+    record.groups.push(created);
+    touch(record, fo, created);
+    return created;
+  }
   function apply(name, v) {
     if (name === "FulfillmentOpen") {
-      find(v.id).fo.status = "OPEN";
-      return { fulfillmentOrderOpen: { userErrors: [] } };
+      const { record, fo } = find(v.id);
+      // Plain UserError: field and message only.
+      const no = (message) => ({
+        fulfillmentOrderOpen: {
+          fulfillmentOrder: null,
+          userErrors: [{ field: ["id"], message }],
+        },
+      });
+      if (!fo) return no("Fulfillment order does not exist.");
+      if (!["SCHEDULED", "IN_PROGRESS"].includes(fo.status))
+        return no("Fulfillment order must be scheduled.");
+      fo.status = "OPEN";
+      touch(record, fo);
+      return {
+        fulfillmentOrderOpen: {
+          fulfillmentOrder: { id: fo.id, status: fo.status },
+          userErrors: [],
+        },
+      };
     }
     if (name === "FulfillmentReschedule") {
-      find(v.id).fo.fulfillAt = v.at;
-      return { fulfillmentOrderReschedule: { userErrors: [] } };
+      const field = "fulfillmentOrderReschedule";
+      const { record, fo } = find(v.id);
+      if (!fo) return refuse(field, "FULFILLMENT_ORDER_NOT_FOUND");
+      if (fo.status !== "SCHEDULED") return refuse(field, null);
+      if (!(Date.parse(v.at) > Date.now())) return refuse(field, null);
+      fo.fulfillAt = v.at;
+      touch(record, fo);
+      let result = fo;
+      const twin =
+        options.merge &&
+        record.groups.find(
+          (other) =>
+            other !== fo &&
+            other.status === "SCHEDULED" &&
+            Date.parse(other.fulfillAt) === Date.parse(v.at),
+        );
+      if (twin) {
+        // "Fulfillment orders may be merged if they have the same fulfillAt
+        // datetime": the rescheduled one disappears into the other.
+        twin.lines.push(
+          ...fo.lines.map((item) => ({
+            ...item,
+            id: next("FulfillmentOrderLineItem"),
+          })),
+        );
+        record.groups.splice(record.groups.indexOf(fo), 1);
+        touch(record, twin);
+        result = twin;
+      }
+      return {
+        [field]: {
+          fulfillmentOrder: { id: result.id, fulfillAt: result.fulfillAt },
+          userErrors: [],
+        },
+      };
     }
     if (name === "FulfillmentReleaseHold") {
-      const { fo } = find(v.id);
-      fo.holds = fo.holds.filter((hold) => !v.holds.includes(hold.id));
-      if (!fo.holds.length) fo.status = "OPEN";
-      return { fulfillmentOrderReleaseHold: { userErrors: [] } };
-    }
-    const move = (record, fo, picked, keepPicked) => {
-      const ids = new Set(picked.map((item) => item.id));
-      const chosen = fo.lines.filter((item) => ids.has(item.id));
-      const rest = fo.lines.filter((item) => !ids.has(item.id));
-      const moved = (keepPicked ? rest : chosen).map((item) => ({
-        ...item,
-        id: next("FulfillmentOrderLineItem"),
-      }));
-      fo.lines = keepPicked ? chosen : rest;
-      const created = group(fo.status, moved, { fulfillAt: fo.fulfillAt });
-      record.groups.push(created);
-      return created;
-    };
-    if (name === "FulfillmentHold") {
+      const field = "fulfillmentOrderReleaseHold";
       const { record, fo } = find(v.id);
-      if (v.hold.fulfillmentOrderLineItems)
-        move(record, fo, v.hold.fulfillmentOrderLineItems, true);
-      fo.holds.push({
+      if (!fo) return refuse(field, "FULFILLMENT_ORDER_NOT_FOUND");
+      // Shopify releases every hold when holdIds is left out.
+      fo.holds =
+        v.holds == null
+          ? []
+          : fo.holds.filter((hold) => !v.holds.includes(hold.id));
+      // The reference shows OPEN after the last hold. Whether a fulfillment
+      // order held while scheduled goes back to SCHEDULED is not documented,
+      // so a test can ask for that with `resume`.
+      if (!fo.holds.length && fo.status === "ON_HOLD")
+        fo.status = fo.resume ?? "OPEN";
+      touch(record, fo);
+      return {
+        [field]: {
+          fulfillmentOrder: { id: fo.id, status: fo.status },
+          userErrors: [],
+        },
+      };
+    }
+    if (name === "FulfillmentHold") {
+      const field = "fulfillmentOrderHold";
+      const { record, fo } = find(v.id);
+      const input = v.hold;
+      assert.ok(input.reason, "reason is required");
+      if (!fo) return refuse(field, "FULFILLMENT_ORDER_NOT_FOUND");
+      if (!actions(fo).includes("HOLD")) return refuse(field, null);
+      const handle = input.handle ?? "";
+      assert.ok(handle.length <= 64);
+      const own = fo.holds.filter((hold) => hold.heldByRequestingApp);
+      if (own.some((hold) => hold.handle === handle))
+        return refuse(field, "DUPLICATE_FULFILLMENT_HOLD_HANDLE");
+      if (own.length >= 10)
+        return refuse(field, "FULFILLMENT_ORDER_HOLD_LIMIT_REACHED");
+      const items = input.fulfillmentOrderLineItems ?? [];
+      let held = fo;
+      let remaining = null;
+      if (items.length) {
+        if (fo.status === "ON_HOLD")
+          return refuse(field, "FULFILLMENT_ORDER_NOT_SPLITTABLE");
+        const problem = pick(fo, items);
+        if (problem) return refuse(field, problem);
+        if (options.holdMovesLines) {
+          // The held lines get the new fulfillment order.
+          held = carve(record, fo, items);
+          remaining = fo;
+        } else {
+          const rest = fo.lines
+            .map((entry) => ({
+              id: entry.id,
+              quantity:
+                entry.remainingQuantity -
+                (items.find((item) => item.id === entry.id)?.quantity ?? 0),
+            }))
+            .filter((item) => item.quantity > 0);
+          remaining = rest.length ? carve(record, fo, rest) : null;
+        }
+      }
+      const hold = {
         id: next("FulfillmentHold"),
-        handle: v.hold.handle,
+        handle,
         heldByRequestingApp: true,
-      });
-      fo.status = "ON_HOLD";
-      return { fulfillmentOrderHold: { userErrors: [] } };
+      };
+      held.holds.push(hold);
+      held.status = "ON_HOLD";
+      touch(record, held);
+      return {
+        [field]: {
+          fulfillmentHold: { id: hold.id, handle },
+          fulfillmentOrder: { id: held.id, status: held.status },
+          remainingFulfillmentOrder: remaining && { id: remaining.id },
+          userErrors: [],
+        },
+      };
     }
     if (name === "FulfillmentSplit") {
-      const [{ fulfillmentOrderId, fulfillmentOrderLineItems }] = v.splits;
-      const { record, fo } = find(fulfillmentOrderId);
-      move(record, fo, fulfillmentOrderLineItems, false);
-      return { fulfillmentOrderSplit: { userErrors: [] } };
+      const field = "fulfillmentOrderSplit";
+      const results = [];
+      for (const split of v.splits) {
+        const { record, fo } = find(split.fulfillmentOrderId);
+        if (!fo) return refuse(field, "FULFILLMENT_ORDER_NOT_FOUND");
+        if (!split.fulfillmentOrderLineItems.length)
+          return refuse(field, "NO_LINE_ITEMS_PROVIDED_TO_SPLIT");
+        if (!actions(fo).includes("SPLIT"))
+          return refuse(field, "FULFILLMENT_ORDER_NOT_FOUND");
+        const problem = pick(fo, split.fulfillmentOrderLineItems);
+        if (problem) return refuse(field, problem);
+        // The reference does not say what happens to holds. Worst case:
+        // the new fulfillment order starts without any.
+        const created = carve(record, fo, split.fulfillmentOrderLineItems);
+        if (created.status === "ON_HOLD") created.status = "OPEN";
+        results.push({
+          fulfillmentOrder: { id: fo.id },
+          remainingFulfillmentOrder: { id: created.id },
+          replacementFulfillmentOrder: null,
+        });
+      }
+      return { [field]: { fulfillmentOrderSplits: results, userErrors: [] } };
     }
     throw Error("Unexpected mutation " + name);
+  }
+  const slice = (list, after, size) => {
+    const from = after == null ? 0 : Number(after.slice(1));
+    return {
+      pageInfo: {
+        hasNextPage: from + size < list.length,
+        endCursor: list.length
+          ? "c" + Math.min(from + size, list.length)
+          : null,
+      },
+      nodes: list.slice(from, from + size),
+    };
+  };
+  const groupNode = (fo, location) => ({
+    id: fo.id,
+    status: fo.status,
+    fulfillAt: fo.fulfillAt,
+    updatedAt: fo.updatedAt,
+    requestStatus: fo.requestStatus,
+    supportedActions: actions(fo).map((action) => ({ action })),
+    fulfillmentHolds: fo.holds,
+    ...(location
+      ? {
+          assignedLocation: {
+            location: {
+              fulfillmentService: fo.service && { type: fo.service },
+            },
+          },
+        }
+      : {}),
+    lineItems: slice(fo.lines, null, 20),
+  });
+  // Like Shopify without the third-party scope: a fulfillment order at a
+  // fulfillment service location is not returned.
+  const visible = (record) =>
+    record.groups.filter((fo) => fo.visible !== false);
+  // Every line of the order, whoever ships it.
+  const orderLines = (record) =>
+    record.groups.flatMap((fo) =>
+      fo.lines.map((item) => ({
+        ...item.lineItem,
+        currentQuantity: item.remainingQuantity,
+        unfulfilledQuantity: item.remainingQuantity,
+      })),
+    );
+  function read(name, variables) {
+    if (name === "FulfillmentStateLines") {
+      const { fo } = find(variables.id);
+      return {
+        fulfillmentOrder: fo && {
+          id: fo.id,
+          status: fo.status,
+          updatedAt: fo.updatedAt,
+          lineItems: slice(fo.lines, variables.after, 50),
+        },
+      };
+    }
+    const record = orders.get(variables.id);
+    if (!record) return { order: null };
+    const location = !/Basic$/.test(name);
+    const base = { id: variables.id, updatedAt: record.updatedAt };
+    const groups = (after) => {
+      const part = slice(visible(record), after, 8);
+      return {
+        ...part,
+        nodes: part.nodes.map((fo) => groupNode(fo, location)),
+      };
+    };
+    if (/^FulfillmentStatePage/.test(name))
+      return { order: { ...base, fulfillmentOrders: groups(variables.after) } };
+    if (name === "FulfillmentStateOrderLines")
+      return {
+        order: {
+          ...base,
+          lineItems: slice(orderLines(record), variables.after, 50),
+        },
+      };
+    return {
+      order: {
+        ...base,
+        name: record.name,
+        cancelledAt: record.cancelledAt,
+        displayFinancialStatus: record.finance ?? "PAID",
+        lineItems: slice(orderLines(record), null, 50),
+        fulfillmentOrders: groups(null),
+      },
+    };
   }
   async function fetch(url, { body }) {
     assert.equal(new URL(url).hostname, shop);
@@ -138,69 +418,27 @@ function fakeShopify() {
       });
     const [, type, name] = /^(query|mutation)\s+(\w+)/.exec(query);
     if (type === "query") {
-      assert.match(name, /^FulfillmentState(Basic)?$/);
+      assert.match(
+        name,
+        /^FulfillmentState(Basic|Page|PageBasic|Lines|OrderLines)?$/,
+      );
       reads.push(name);
-      const at = faults.findIndex((fault) => fault.read);
+      const at = faults.findIndex(
+        (fault) => fault.read && (!fault.name || fault.name === name),
+      );
       if (at >= 0) {
         const [fault] = faults.splice(at, 1);
         if (fault.read === "down") return new Response("", { status: 500 });
         if (fault.read === "denied") return errors("ACCESS_DENIED");
+        // Something else changes the order between two pages of one read.
+        if (fault.read === "change") fault.change();
       }
-      if (faults.noLocation && name === "FulfillmentState")
+      if (faults.noLocation && /^FulfillmentState(Page)?$/.test(name))
         return errors("ACCESS_DENIED");
-      const record = orders.get(variables.id);
-      return Response.json({
-        data: {
-          order: record && {
-            id: variables.id,
-            name: record.name,
-            cancelledAt: record.cancelledAt,
-            displayFinancialStatus: record.finance ?? "PAID",
-            // Every line of the order, whoever ships it.
-            lineItems: {
-              nodes: record.groups.flatMap((fo) =>
-                fo.lines.map((item) => ({
-                  ...item.lineItem,
-                  currentQuantity: item.remainingQuantity,
-                  unfulfilledQuantity: item.remainingQuantity,
-                })),
-              ),
-            },
-            fulfillmentOrders: {
-              pageInfo: { hasNextPage: Boolean(record.more) },
-              // Like Shopify without the third-party scope: a fulfillment
-              // order at a fulfillment service location is not returned.
-              nodes: record.groups
-                .filter((fo) => fo.visible !== false)
-                .map((fo) => ({
-                  id: fo.id,
-                  status: fo.status,
-                  fulfillAt: fo.fulfillAt,
-                  requestStatus: fo.requestStatus,
-                  supportedActions: actions(fo).map((action) => ({ action })),
-                  fulfillmentHolds: fo.holds,
-                  ...(name === "FulfillmentState"
-                    ? {
-                        assignedLocation: {
-                          location: {
-                            fulfillmentService: fo.service && {
-                              type: fo.service,
-                            },
-                          },
-                        },
-                      }
-                    : {}),
-                  lineItems: {
-                    pageInfo: { hasNextPage: false },
-                    nodes: fo.lines,
-                  },
-                })),
-            },
-          },
-        },
-      });
+      return Response.json({ data: read(name, variables) });
     }
     sent.push(name);
+    calls.push({ name, variables });
     const fault = faults.find(
       (item) => item.write && (!item.name || item.name === name),
     );
@@ -214,11 +452,24 @@ function fakeShopify() {
         data: { [field]: { userErrors: [{ message: "No" }] } },
       });
     }
+    // Something else changes the order between our read and this write.
+    if (fault?.write === "change") fault.change(variables);
     const data = apply(name, variables);
     if (fault?.write === "lost") throw new TypeError("fetch failed");
     return Response.json({ data });
   }
-  return { orders, sent, reads, faults, fetch, order, group, line };
+  return {
+    orders,
+    sent,
+    calls,
+    reads,
+    faults,
+    options,
+    fetch,
+    order,
+    group,
+    line,
+  };
 }
 
 function fixture(t, { flag = "1" } = {}) {
@@ -396,6 +647,58 @@ test("actions need a session with order access and a valid body", async (t) => {
   assert.deepEqual(store.sent, []);
   const load = await admin({ action: "load" }).expect(200);
   assert.deepEqual(load.body.features.fulfillment, { canAct: true, jobs: [] });
+  // Staff without order access see no jobs and no controls.
+  const viewer = await admin({ action: "load" }, "viewer").expect(200);
+  assert.deepEqual(viewer.body.features.fulfillment, {
+    canAct: false,
+    jobs: [],
+  });
+});
+
+test("every reason the engine can report is explained in three languages", () => {
+  const html = readFileSync(new URL("panel.html", import.meta.url), "utf8");
+  const source =
+    readFileSync(new URL("engine.js", import.meta.url), "utf8") +
+    readFileSync(new URL("index.js", import.meta.url), "utf8");
+  const reasons = new Set([
+    ...[...source.matchAll(/refuse: "([a-z_]+)"/g)].map((match) => match[1]),
+    ...[...source.matchAll(/reason: "([a-z_]+)"/g)].map((match) => match[1]),
+    ...[
+      ...source.matchAll(
+        /"(?:refused|failed|review|uncertain)",\s*"([a-z_]+)"/g,
+      ),
+    ].map((match) => match[1]),
+    "not_visible",
+    "nothing_to_do",
+    "changed_meanwhile",
+    "hold_limit",
+    "shopify_refused",
+    "awaiting_confirmation",
+    "unconfirmed_write",
+    "throttled",
+    "shopify_unavailable",
+    "scope",
+    "opened_not_held",
+  ]);
+  for (const expected of [
+    "held_together",
+    "date_passed",
+    "changed_meanwhile",
+    "hold_limit",
+    "not_applied",
+    "check_in_shopify",
+    "awaiting_confirmation",
+    "unconfirmed_write",
+    "too_large",
+    "mixed_fulfillment_order",
+  ])
+    assert.ok(reasons.has(expected), expected);
+  for (const reason of reasons)
+    assert.equal(
+      html.split("r_" + reason + ":").length - 1,
+      3,
+      "r_" + reason + " in en, fr and es",
+    );
 });
 
 test("a batch is released in bulk with per-order results and is idempotent", async (t) => {
@@ -571,7 +874,13 @@ test("split moves preorder lines to their own fulfillment order", async (t) => {
   store.order(5, [store.group("OPEN", [store.line(10, 1)])], {
     cancelledAt: "2026-01-01T00:00:00Z",
   });
-  store.order(6, [store.group("OPEN", [store.line(10, 1)])], { more: true });
+  // More fulfillment orders than are read page by page (48).
+  store.order(
+    6,
+    Array.from({ length: 49 }, () =>
+      store.group("OPEN", [store.line(10, 1), store.line(20, 1, false)]),
+    ),
+  );
   const report = await perform("split", [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(outcome(report), [
     "done",
@@ -716,13 +1025,23 @@ test("a variant batch never changes other lines of a shared fulfillment order", 
   });
   const held = {
     status: "ON_HOLD",
-    holds: [{ id: "H1", heldByRequestingApp: true }],
+    holds: [{ id: "H1", handle: "prestockit-a", heldByRequestingApp: true }],
   };
+  // On hold together with lines outside the selection: neither released
+  // (that would free the other lines) nor split (the reference does not say
+  // which part keeps the hold), whatever Shopify lists as supported.
+  for (const kind of ["release", "split"])
+    assert.deepEqual(
+      decide(
+        { kind },
+        fo({ ...held, actions: new Set(["RELEASE_HOLD", "SPLIT", "HOLD"]) }),
+      ),
+      { refuse: "held_together" },
+    );
   for (const [job, group] of [
     [{ kind: "reschedule", fulfill_at: noon(later) }, fo()],
     [{ kind: "release" }, fo()],
     [{ kind: "hold" }, fo()],
-    [{ kind: "release" }, fo({ ...held, actions: new Set(["RELEASE_HOLD"]) })],
   ]) {
     assert.deepEqual(decide(job, group), { refuse: "mixed_fulfillment_order" });
     group.actions.add("SPLIT");
@@ -1044,7 +1363,7 @@ test("the worker settles an unconfirmed write by reading only", async (t) => {
       holds: [
         {
           id: "gid://shopify/FulfillmentHold/9",
-          handle: "x",
+          handle: "prestockit-x",
           heldByRequestingApp: true,
         },
       ],
@@ -1221,6 +1540,35 @@ test("verify only accepts proof from the order that was read", () => {
     ),
     true,
   );
+  // The same handle on a fulfillment order without the recorded lines, on a
+  // finished one, or placed by another app, proves nothing.
+  for (const other of [
+    node("B", {
+      fulfillmentHolds: [{ handle: "h" }],
+      lineItems: { nodes: [{ remainingQuantity: 1, lineItem: { id: "L2" } }] },
+    }),
+    node("A", { status: "CLOSED", fulfillmentHolds: [{ handle: "h" }] }),
+    node("A", {
+      fulfillmentHolds: [{ handle: "h", heldByRequestingApp: false }],
+    }),
+  ])
+    assert.equal(verify("hold", record, order(other)), false);
+  // A fulfillment order whose lines were not all read proves nothing.
+  assert.equal(
+    verify(
+      "split",
+      record,
+      order(
+        node("A", {
+          lineItems: {
+            pageInfo: { hasNextPage: true },
+            nodes: [{ remainingQuantity: 1, lineItem: { id: "L1" } }],
+          },
+        }),
+      ),
+    ),
+    null,
+  );
   assert.equal(verify("reschedule", record, order(node("A"))), false);
   assert.equal(
     verify(
@@ -1244,8 +1592,11 @@ test("verify only accepts proof from the order that was read", () => {
       status: "ON_HOLD",
       actions: new Set(["RELEASE_HOLD"]),
       holds: [
-        { id: "H1", heldByRequestingApp: true },
-        { id: "H2", heldByRequestingApp: false },
+        { id: "H1", handle: "prestockit-a", heldByRequestingApp: true },
+        { id: "H2", handle: "prestockit-b", heldByRequestingApp: false },
+        // This app's, but not placed by this feature.
+        { id: "H3", handle: "balance-due", heldByRequestingApp: true },
+        { id: "H4", handle: null, heldByRequestingApp: true },
       ],
       selected: [],
       others: [],
@@ -1253,6 +1604,801 @@ test("verify only accepts proof from the order that was read", () => {
     },
   );
   assert.deepEqual(plan.variables, { id: "A", holds: ["H1"] });
+});
+
+test("every request has the shape of the 2026-10 Admin GraphQL reference", () => {
+  // fulfillmentOrderOpen(id:) returns plain UserError: no code field.
+  assert.match(
+    queries.open,
+    /fulfillmentOrderOpen\(id:\$id\)\{fulfillmentOrder\{id status\} userErrors\{field message\}\}/,
+  );
+  // The other payloads have their own typed errors with a code.
+  for (const [name, call] of [
+    ["hold", "fulfillmentOrderHold(id:$id,fulfillmentHold:$hold)"],
+    ["releaseHold", "fulfillmentOrderReleaseHold(id:$id,holdIds:$holds)"],
+    ["split", "fulfillmentOrderSplit(fulfillmentOrderSplits:$splits)"],
+    ["reschedule", "fulfillmentOrderReschedule(id:$id,fulfillAt:$at)"],
+  ]) {
+    assert.ok(queries[name].includes(call), name);
+    assert.ok(queries[name].includes("userErrors{field message code}"), name);
+  }
+  assert.match(queries.hold, /\$hold:FulfillmentOrderHoldInput!/);
+  assert.match(
+    queries.hold,
+    /fulfillmentHold\{id handle\} fulfillmentOrder\{id status\} remainingFulfillmentOrder\{id\}/,
+  );
+  assert.match(queries.split, /\$splits:\[FulfillmentOrderSplitInput!\]!/);
+  assert.match(
+    queries.split,
+    /fulfillmentOrderSplits\{fulfillmentOrder\{id\} remainingFulfillmentOrder\{id\} replacementFulfillmentOrder\{id\}\}/,
+  );
+  assert.match(queries.reschedule, /\$at:DateTime!/);
+  // Shopify releases every hold when holdIds is missing, so here it is a
+  // required variable and a plan without IDs never leaves the process.
+  assert.match(queries.releaseHold, /\$holds:\[ID!\]!/);
+  for (const holds of [undefined, null, [], [null], [""]])
+    assert.equal(
+      unsafe({ op: "releaseHold", variables: { id: "A", holds } }),
+      true,
+    );
+  assert.equal(
+    unsafe({ op: "releaseHold", variables: { id: "A", holds: ["H"] } }),
+    false,
+  );
+  for (const fulfillmentOrderLineItems of [[], [{ id: "a", quantity: 0 }]])
+    assert.equal(
+      unsafe({
+        op: "split",
+        variables: {
+          splits: [{ fulfillmentOrderId: "A", fulfillmentOrderLineItems }],
+        },
+      }),
+      true,
+    );
+  assert.equal(
+    unsafe({ op: "hold", variables: { hold: { handle: "" } } }),
+    true,
+  );
+  // The hold input: a documented reason, no merchant notification, a
+  // handle of at most 64 characters with this feature's prefix.
+  const group = {
+    id: "A",
+    status: "OPEN",
+    at: null,
+    actions: new Set(["HOLD"]),
+    holds: [],
+    selected: [{ id: "a", remainingQuantity: 2, lineItem: { id: "L1" } }],
+    others: [],
+    thirdParty: false,
+  };
+  const plan = decide({ kind: "hold", id: "j".repeat(64) }, group);
+  assert.deepEqual(Object.keys(plan.variables.hold).sort(), [
+    "handle",
+    "notifyMerchant",
+    "reason",
+    "reasonNotes",
+  ]);
+  assert.equal(plan.variables.hold.reason, "INVENTORY_OUT_OF_STOCK");
+  assert.equal(plan.variables.hold.notifyMerchant, false);
+  assert.ok(plan.variables.hold.handle.startsWith(holdPrefix));
+  assert.ok(plan.variables.hold.handle.length <= 64);
+  // The same intent has the same handle, another job another one.
+  assert.equal(
+    decide({ kind: "hold", id: "j".repeat(64) }, group).variables.hold.handle,
+    plan.variables.hold.handle,
+  );
+  assert.notEqual(
+    decide({ kind: "hold", id: "k".repeat(64) }, group).variables.hold.handle,
+    plan.variables.hold.handle,
+  );
+  assert.equal(ownHolds([{ heldByRequestingApp: true, handle: "" }]).length, 0);
+});
+
+test("large orders are read page by page, and a read that changed midway is not used", async (t) => {
+  const { perform, start, runJob, admin, store } = fixture(t);
+  // Ten fulfillment orders (pages of 8). One of them has 45 lines (first
+  // page 20): preorder units on every page, in-stock units between them.
+  const big = store.group(
+    "OPEN",
+    Array.from({ length: 45 }, (_, at) => store.line(10, 1, at % 3 === 0)),
+  );
+  const wide = store.order(1, [
+    ...Array.from({ length: 9 }, () =>
+      store.group("SCHEDULED", [store.line(10, 1)], {
+        fulfillAt: soon + "T12:00:00Z",
+      }),
+    ),
+    big,
+  ]);
+  const inspect = await admin({ action: "fulfillmentOrder", order: "1" });
+  assert.equal(inspect.body.complete, true);
+  assert.equal(inspect.body.groups.length, 10);
+  assert.deepEqual(
+    [inspect.body.groups[9].preorderUnits, inspect.body.groups[9].otherUnits],
+    [15, 30],
+  );
+  assert.ok(store.reads.includes("FulfillmentStatePage"));
+  assert.ok(store.reads.includes("FulfillmentStateLines"));
+  // Hold: every preorder unit of the large fulfillment order is named, so
+  // the 30 in-stock units are left ready to ship.
+  assert.deepEqual(outcome(await perform("hold", [1])), ["done"]);
+  const holdCalls = store.calls.filter(
+    (call) => call.name === "FulfillmentHold",
+  );
+  assert.equal(
+    holdCalls.find((call) => call.variables.id === big.id).variables.hold
+      .fulfillmentOrderLineItems.length,
+    15,
+  );
+  assert.equal(big.status, "ON_HOLD");
+  assert.equal(big.lines.length, 15);
+  assert.ok(big.lines.every((item) => item.lineItem.sellingPlan));
+  const rest = wide.groups.at(-1);
+  assert.deepEqual(
+    [rest.status, rest.lines.length, rest.holds.length],
+    ["OPEN", 30, 0],
+  );
+  assert.equal(wide.groups.filter((fo) => fo.status === "ON_HOLD").length, 10);
+  // Release finds all ten again and nothing is sent twice.
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("release", [1])), ["done"]);
+  assert.deepEqual(store.sent, Array(10).fill("FulfillmentReleaseHold"));
+  assert.deepEqual(outcome(await perform("release", [1])), ["already"]);
+  // An order with more lines than one page: the hidden-item check sees all.
+  store.order(2, [
+    store.group(
+      "OPEN",
+      Array.from({ length: 60 }, () => store.line(20, 1, false)),
+    ),
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: later,
+      visible: false,
+    }),
+  ]);
+  assert.deepEqual(outcome(await perform("release", [2])), [
+    "refused:not_visible",
+  ]);
+  assert.ok(store.reads.includes("FulfillmentStateOrderLines"));
+  // Beyond the limits nothing is decided.
+  store.order(3, [
+    store.group(
+      "OPEN",
+      Array.from({ length: 20 + 50 * limits.groupLinePages + 1 }, (_, at) =>
+        store.line(10, 1, at === 0),
+      ),
+    ),
+  ]);
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("hold", [3])), ["refused:too_large"]);
+  assert.equal(
+    (await admin({ action: "fulfillmentOrder", order: "3" })).body.complete,
+    false,
+  );
+  // Another actor changes the order between two pages. Once: the whole
+  // read is repeated. Every time: the order waits, nothing is sent.
+  const four = store.order(
+    4,
+    Array.from({ length: 9 }, () => store.group("OPEN", [store.line(10, 1)])),
+  );
+  const bump = () => {
+    four.updatedAt = new Date(Date.parse(four.updatedAt) + 5000).toISOString();
+  };
+  for (const name of ["FulfillmentStatePage", "FulfillmentStatePage"])
+    store.faults.push({ read: "change", name, change: bump });
+  const begun = await start("hold", [4]).expect(200);
+  let report = (await runJob(begun.body.job)).body;
+  assert.equal(report.stalled, "shopify_unavailable");
+  assert.deepEqual(outcome(report), ["planned"]);
+  assert.deepEqual(store.sent, []);
+  store.faults.push({
+    read: "change",
+    name: "FulfillmentStatePage",
+    change: bump,
+  });
+  report = (await runJob(begun.body.job)).body;
+  assert.deepEqual(outcome(report), ["done"]);
+  assert.deepEqual(store.sent, Array(9).fill("FulfillmentHold"));
+  // A line that moves between two pages of one fulfillment order.
+  const five = store.order(5, [
+    store.group(
+      "OPEN",
+      Array.from({ length: 30 }, () => store.line(10, 1)),
+    ),
+  ]);
+  store.sent.length = 0;
+  for (let n = 0; n < 2; n++)
+    store.faults.push({
+      read: "change",
+      name: "FulfillmentStateLines",
+      change() {
+        five.groups[0].updatedAt = new Date(
+          Date.parse(five.groups[0].updatedAt) + 5000,
+        ).toISOString();
+      },
+    });
+  const last = await start("hold", [5]).expect(200);
+  report = (await runJob(last.body.job)).body;
+  assert.equal(report.stalled, "shopify_unavailable");
+  assert.deepEqual(store.sent, []);
+});
+
+test("a split is sent once whatever is lost, and a job resumes after a crash at every step", async (t) => {
+  const { start, runJob, perform, work, store, d } = fixture(t);
+  const mixed = (id) =>
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(11, 3), store.line(22, 2)], {
+        fulfillAt: soon + "T12:00:00Z",
+        actions: ["MARK_AS_OPEN", "SPLIT"],
+      }),
+    ]);
+  const shape = (record) =>
+    record.groups.map((fo) => [
+      fo.lines
+        .map(
+          (item) =>
+            tailOf(item.lineItem.variant.id) + "x" + item.remainingQuantity,
+        )
+        .join("+"),
+      fo.status,
+      Date.parse(fo.fulfillAt),
+    ]);
+  const job = (ids) =>
+    start("reschedule", ids, { date: later, variant: "11", release: soon });
+  const moved = [
+    ["22x2", "SCHEDULED", noon(soon)],
+    ["11x3", "SCHEDULED", noon(later)],
+  ];
+  // 1. The split is applied but its response is lost.
+  const one = mixed(1);
+  store.faults.push({ write: "lost", name: "FulfillmentSplit" });
+  let begun = await job([1]).expect(200);
+  let report = (await runJob(begun.body.job)).body;
+  assert.deepEqual(outcome(report), ["uncertain:awaiting_confirmation"]);
+  assert.deepEqual(store.sent, ["FulfillmentSplit"]);
+  // Continuing proves the split by reading and goes on to the reschedule.
+  report = (await runJob(begun.body.job)).body;
+  assert.deepEqual(outcome(report), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentSplit", "FulfillmentReschedule"]);
+  assert.deepEqual(shape(one), moved);
+  // 2. The split never reaches Shopify. It is not sent again by this job,
+  // by the worker, or by another job, until a read can count as proof.
+  const two = mixed(2);
+  store.sent.length = 0;
+  store.faults.push({ write: "drop", name: "FulfillmentSplit" });
+  begun = await job([2]).expect(200);
+  for (let pass = 0; pass < 3; pass++) {
+    report = (await runJob(begun.body.job)).body;
+    await work();
+  }
+  assert.deepEqual(outcome(report), ["uncertain:awaiting_confirmation"]);
+  assert.deepEqual(outcome(await perform("split", [2])), [
+    "refused:unconfirmed_write",
+  ]);
+  assert.deepEqual(store.sent, ["FulfillmentSplit"]);
+  d.run(
+    "update fulfillment_writes set created=created-? where state='uncertain'",
+    settleWindow + 1000,
+  );
+  await work();
+  report = (await runJob(begun.body.job)).body;
+  assert.deepEqual(outcome(report), ["failed:not_applied"]);
+  assert.deepEqual(shape(two), [["11x3+22x2", "SCHEDULED", noon(soon)]]);
+  assert.deepEqual(store.sent, ["FulfillmentSplit"]);
+  // A deliberate new job then does both steps, once each.
+  assert.deepEqual(
+    outcome(
+      await perform("reschedule", [2], {
+        date: later,
+        variant: "11",
+        release: soon,
+      }),
+    ),
+    ["done"],
+  );
+  assert.deepEqual(shape(two), moved);
+  assert.deepEqual(store.sent, [
+    "FulfillmentSplit",
+    "FulfillmentSplit",
+    "FulfillmentReschedule",
+  ]);
+  // 3. The process dies right after sending: the write is still recorded
+  // as "sending" and the order as waiting. Applied or not, the next run
+  // reads first and does not send that step again.
+  const crash = () => {
+    d.run(
+      "update fulfillment_writes set state='sending' where state='uncertain'",
+    );
+    d.run("update fulfillment_targets set state='planned',reason=null");
+  };
+  for (const [id, fault, name, after, sentAfter] of [
+    // Split applied, then crash: resume goes straight to the reschedule.
+    [3, "lost", "FulfillmentSplit", ["done"], ["FulfillmentReschedule"]],
+    // Split not applied, then crash: resume waits, sends nothing.
+    [4, "drop", "FulfillmentSplit", ["uncertain:awaiting_confirmation"], []],
+    // Reschedule applied, then crash: resume finds it done.
+    [5, "lost", "FulfillmentReschedule", ["done"], []],
+    // Reschedule not applied, then crash: resume waits, sends nothing.
+    [
+      6,
+      "drop",
+      "FulfillmentReschedule",
+      ["uncertain:awaiting_confirmation"],
+      [],
+    ],
+  ]) {
+    d.run("delete from fulfillment_jobs");
+    const record = mixed(id);
+    store.faults.push({ write: fault, name });
+    begun = await job([id]).expect(200);
+    await runJob(begun.body.job);
+    crash();
+    store.sent.length = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      report = (await runJob(begun.body.job)).body;
+      await work();
+    }
+    assert.deepEqual(outcome(report), after, "order " + id);
+    assert.deepEqual(store.sent, sentAfter, "order " + id);
+    // Units are never duplicated or lost by a repeat.
+    assert.equal(
+      record.groups
+        .flatMap((fo) => fo.lines)
+        .reduce((sum, item) => sum + item.remainingQuantity, 0),
+      5,
+    );
+    assert.ok(record.groups.length <= 2);
+  }
+  // 4. The process dies after a step was confirmed, before the order's
+  // result was stored: the next run decides from a fresh read.
+  d.run("delete from fulfillment_jobs");
+  const seven = mixed(7);
+  begun = await job([7]).expect(200);
+  await runJob(begun.body.job);
+  assert.deepEqual(shape(seven), moved);
+  d.run("update fulfillment_targets set state='planned',reason=null,applied=0");
+  store.sent.length = 0;
+  report = (await runJob(begun.body.job)).body;
+  assert.equal(report.finished, true);
+  assert.deepEqual(store.sent, []);
+});
+
+test("release only ever removes the hold this feature placed", async (t) => {
+  const { perform, start, runJob, work, store } = fixture(t);
+  const foreign = (id, handle, own = false) => ({
+    id: "gid://shopify/FulfillmentHold/" + id,
+    handle,
+    heldByRequestingApp: own,
+  });
+  // 1: held by this feature and, later, also by the merchant and by
+  // another part of this app.
+  const one = store.order(1, [store.group("OPEN", [store.line(10, 1)])]);
+  // 2: only held by others. 3: by this app, but not by this feature.
+  const two = store.order(2, [
+    store.group("ON_HOLD", [store.line(10, 1)], {
+      holds: [foreign(21, "prestockit-looks-like-ours")],
+    }),
+  ]);
+  const three = store.order(3, [
+    store.group("ON_HOLD", [store.line(10, 1)], {
+      holds: [foreign(31, "balance-due", true), foreign(32, "", true)],
+    }),
+  ]);
+  assert.deepEqual(outcome(await perform("hold", [1])), ["done"]);
+  one.groups[0].holds.push(foreign(11, "fraud"), foreign(12, "other", true));
+  const mine = one.groups[0].holds[0].id;
+  // The response to the release is lost. It is proven by reading.
+  store.sent.length = 0;
+  store.faults.push({ write: "lost", name: "FulfillmentReleaseHold" });
+  const begun = await start("release", [1, 2, 3]).expect(200);
+  let report;
+  for (let pass = 0; pass < 4; pass++) {
+    report = (await runJob(begun.body.job)).body;
+    await work();
+  }
+  assert.deepEqual(outcome(report), [
+    "done:held_by_other",
+    "refused:held_by_other",
+    "refused:held_by_other",
+  ]);
+  assert.deepEqual(store.sent, ["FulfillmentReleaseHold"]);
+  const releases = store.calls.filter(
+    (call) => call.name === "FulfillmentReleaseHold",
+  );
+  assert.deepEqual(
+    releases.map((call) => call.variables),
+    [{ id: one.groups[0].id, holds: [mine] }],
+  );
+  // Every other hold is still in place and the orders are still on hold.
+  assert.deepEqual(
+    one.groups[0].holds.map((hold) => hold.handle),
+    ["fraud", "other"],
+  );
+  for (const record of [one, two, three])
+    assert.equal(record.groups[0].status, "ON_HOLD");
+  assert.equal(two.groups[0].holds.length, 1);
+  assert.equal(three.groups[0].holds.length, 2);
+  // No other kind of job releases or opens a held order.
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("split", [1, 2, 3])), [
+    "already",
+    "already",
+    "already",
+  ]);
+  assert.deepEqual(
+    outcome(await perform("reschedule", [1, 2, 3], { date: later })),
+    Array(3).fill("refused:not_scheduled"),
+  );
+  // Holding an order someone else holds adds this feature's hold beside
+  // theirs (Shopify allows several holds since 2025-01).
+  assert.deepEqual(outcome(await perform("hold", [2])), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentHold"]);
+  assert.equal(two.groups[0].holds.length, 2);
+  assert.deepEqual(outcome(await perform("release", [2])), [
+    "done:held_by_other",
+  ]);
+  assert.deepEqual(
+    two.groups[0].holds.map((hold) => hold.handle),
+    ["prestockit-looks-like-ours"],
+  );
+  assert.equal(two.groups[0].status, "ON_HOLD");
+  // If Shopify puts a released fulfillment order back on its schedule, the
+  // release job opens it as its next recorded step.
+  const four = store.order(4, [
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: later + "T12:00:00Z",
+      actions: ["MARK_AS_OPEN", "HOLD"],
+      resume: "SCHEDULED",
+    }),
+  ]);
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("hold", [4])), ["done"]);
+  delete four.groups[0].actions;
+  assert.deepEqual(outcome(await perform("release", [4])), ["done"]);
+  assert.deepEqual(store.sent, [
+    "FulfillmentHold",
+    "FulfillmentReleaseHold",
+    "FulfillmentOpen",
+  ]);
+  assert.equal(four.groups[0].status, "OPEN");
+  // Not one release without hold IDs was ever sent.
+  for (const call of store.calls)
+    if (call.name === "FulfillmentReleaseHold")
+      assert.ok(call.variables.holds.length > 0);
+});
+
+test("two tabs or two staff members driving the same work change each order once", async (t) => {
+  const { admin, runJob, store } = fixture(t);
+  const ids = [1, 2, 3, 4, 5, 6, 7];
+  for (const id of ids)
+    store.order(id, [
+      store.group("OPEN", [store.line(10, 1), store.line(20, 1, false)]),
+    ]);
+  const body = (request) => ({
+    action: "fulfillmentStart",
+    request,
+    kind: "hold",
+    orders: ids.map(String),
+  });
+  // A double click: the same request key twice, at the same time.
+  const key = "double-click-key-0001";
+  const begun = await Promise.all([admin(body(key)), admin(body(key))]);
+  assert.deepEqual(
+    begun.map((response) => [response.status, response.body.job]),
+    [
+      [200, key],
+      [200, key],
+    ],
+  );
+  // A second tab submits the same selection under its own key.
+  const other = "second-tab-key-00002";
+  assert.equal((await admin(body(other))).body.job, other);
+  // Both jobs are driven at once, several requests each.
+  let reports;
+  for (let round = 0; round < 6; round++)
+    reports = await Promise.all(
+      [key, key, other, key, other].map(
+        async (job) => (await runJob(job)).body,
+      ),
+    );
+  assert.ok(reports.every((report) => report.finished));
+  assert.deepEqual(store.sent, Array(ids.length).fill("FulfillmentHold"));
+  for (const id of ids) {
+    const groups = store.orders.get("gid://shopify/Order/" + id).groups;
+    assert.equal(groups.length, 2);
+    assert.equal(groups.filter((fo) => fo.holds.length === 1).length, 1);
+  }
+  const states = reports
+    .slice(2, 4)
+    .flatMap((report) => report.results.map((result) => result.state));
+  assert.equal(states.filter((state) => state === "done").length, ids.length);
+  assert.equal(
+    states.filter((state) => state === "already").length,
+    ids.length,
+  );
+});
+
+test("an order that changed since the job was recorded is skipped with a reason", async (t) => {
+  const { start, runJob, perform, store } = fixture(t);
+  const ids = [1, 2, 3, 4, 5, 6, 7];
+  const records = ids.map((id) =>
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(10, 1)], {
+        fulfillAt: soon + "T12:00:00Z",
+      }),
+    ]),
+  );
+  const begun = await start("release", ids).expect(200);
+  // Before anyone runs the job:
+  records[0].cancelledAt = "2026-01-01T00:00:00Z"; // cancelled
+  Object.assign(records[1].groups[0], { status: "CLOSED" }); // fulfilled
+  records[1].groups[0].lines[0].remainingQuantity = 0;
+  records[2].groups[0].lines = []; // edited: the preorder line was removed
+  // merged with in-stock items into another fulfillment order
+  records[3].groups = [
+    store.group(
+      "SCHEDULED",
+      [...records[3].groups[0].lines, store.line(20, 1, false)],
+      { fulfillAt: soon + "T12:00:00Z" },
+    ),
+  ];
+  records[4].groups[0].status = "OPEN"; // released by someone else
+  Object.assign(records[5].groups[0], {
+    status: "ON_HOLD", // held by the merchant
+    holds: [
+      {
+        id: "gid://shopify/FulfillmentHold/1",
+        handle: "",
+        heldByRequestingApp: false,
+      },
+    ],
+  });
+  records[6].finance = "REFUNDED"; // refunded
+  let report;
+  do report = (await runJob(begun.body.job)).body;
+  while (!report.finished);
+  assert.deepEqual(outcome(report), [
+    "refused:order_cancelled",
+    "refused:nothing_to_do",
+    "refused:nothing_to_do",
+    "refused:mixed_fulfillment_order",
+    "already",
+    "refused:held_by_other",
+    "refused:payment_pending",
+  ]);
+  assert.deepEqual(store.sent, []);
+  // The fulfillment order is replaced between our read and our write:
+  // Shopify refuses, the step is reported, and nothing is forced.
+  const eight = store.order(8, [
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: soon + "T12:00:00Z",
+    }),
+  ]);
+  store.faults.push({
+    write: "change",
+    change() {
+      eight.groups = [
+        store.group("SCHEDULED", eight.groups[0].lines, {
+          fulfillAt: soon + "T12:00:00Z",
+        }),
+      ];
+    },
+  });
+  assert.deepEqual(outcome(await perform("reschedule", [8], { date: later })), [
+    "failed:changed_meanwhile",
+  ]);
+  assert.equal(Date.parse(eight.groups[0].fulfillAt), noon(soon));
+  assert.deepEqual(store.sent, ["FulfillmentReschedule"]);
+  // Held or opened by someone else in that same moment: also refused.
+  const nine = store.order(9, [
+    store.group("SCHEDULED", [store.line(10, 1)], { fulfillAt: later }),
+  ]);
+  store.faults.push({
+    write: "change",
+    change() {
+      nine.groups[0].status = "ON_HOLD";
+    },
+  });
+  assert.deepEqual(outcome(await perform("release", [9])), [
+    "failed:shopify_refused",
+  ]);
+  assert.equal(nine.groups[0].status, "ON_HOLD");
+});
+
+test("nothing becomes ready to ship unless release was chosen", async (t) => {
+  const { perform, start, runJob, store, d } = fixture(t);
+  const snapshot = (fo) =>
+    JSON.stringify([
+      fo.status,
+      fo.fulfillAt,
+      fo.holds,
+      fo.lines.map((item) => [item.lineItem.id, item.remainingQuantity]),
+    ]);
+  // Where Shopify offers a hold on a scheduled fulfillment order, hold,
+  // split and reschedule never send an open.
+  for (const [id, kind, rest] of [
+    [1, "hold", {}],
+    [2, "split", {}],
+    [3, "reschedule", { date: later }],
+  ]) {
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(10, 1), store.line(20, 1, false)], {
+        fulfillAt: soon + "T12:00:00Z",
+        actions: ["MARK_AS_OPEN", "HOLD", "SPLIT"],
+      }),
+    ]);
+    await perform(kind, [id], rest);
+  }
+  assert.ok(!store.sent.includes("FulfillmentOpen"));
+  assert.ok(!store.sent.includes("FulfillmentReleaseHold"));
+  for (const record of store.orders.values())
+    for (const fo of record.groups) assert.notEqual(fo.status, "OPEN");
+  // A partial hold leaves the other lines exactly as they were, whichever
+  // part Shopify gives the new fulfillment order to.
+  for (const holdMovesLines of [false, true]) {
+    store.options.holdMovesLines = holdMovesLines;
+    const id = holdMovesLines ? 11 : 10;
+    const others = [store.line(20, 2, false), store.line(21, 1, false)];
+    const record = store.order(id, [
+      store.group("OPEN", [store.line(10, 2), ...others]),
+    ]);
+    const before = JSON.stringify(
+      others.map((item) => [item.lineItem.id, item.remainingQuantity]),
+    );
+    assert.deepEqual(outcome(await perform("hold", [id])), ["done"]);
+    const [held] = record.groups.filter((fo) => fo.holds.length);
+    const [free] = record.groups.filter((fo) => !fo.holds.length);
+    assert.equal(record.groups.length, 2);
+    assert.deepEqual(
+      held.lines.map((item) => tailOf(item.lineItem.variant.id)),
+      ["10"],
+    );
+    assert.deepEqual(
+      [free.status, free.fulfillAt, free.holds],
+      ["OPEN", null, []],
+    );
+    assert.equal(
+      JSON.stringify(
+        free.lines.map((item) => [item.lineItem.id, item.remainingQuantity]),
+      ),
+      before,
+    );
+    // Releasing the held part does not touch the other part either.
+    const untouched = snapshot(free);
+    assert.deepEqual(outcome(await perform("release", [id])), ["done"]);
+    assert.equal(snapshot(free), untouched);
+  }
+  store.options.holdMovesLines = false;
+  // Two preorder variants held together in one fulfillment order: a
+  // release of one variant would free both, so nothing is sent.
+  const together = store.order(20, [
+    store.group("OPEN", [store.line(11, 1), store.line(22, 1)]),
+  ]);
+  assert.deepEqual(outcome(await perform("hold", [20])), ["done"]);
+  together.groups[0].actions = ["RELEASE_HOLD", "HOLD", "SPLIT"];
+  const held = snapshot(together.groups[0]);
+  store.sent.length = 0;
+  assert.deepEqual(outcome(await perform("release", [20], { variant: "11" })), [
+    "refused:held_together",
+  ]);
+  assert.deepEqual(outcome(await perform("split", [20], { variant: "11" })), [
+    "refused:held_together",
+  ]);
+  assert.deepEqual(store.sent, []);
+  assert.equal(snapshot(together.groups[0]), held);
+  assert.equal(together.groups.length, 1);
+  // The whole order selected: one release, of this feature's hold.
+  assert.deepEqual(outcome(await perform("release", [20])), ["done"]);
+  // A reschedule job continued after its date has passed changes nothing.
+  const late = store.order(30, [
+    store.group("SCHEDULED", [store.line(10, 1), store.line(20, 1, false)], {
+      fulfillAt: soon + "T12:00:00Z",
+      actions: ["MARK_AS_OPEN", "SPLIT"],
+    }),
+  ]);
+  const before = snapshot(late.groups[0]);
+  const begun = await start("reschedule", [30], { date: later }).expect(200);
+  d.run("update fulfillment_jobs set fulfill_at=?", Date.now() - 1000);
+  store.sent.length = 0;
+  assert.deepEqual(outcome((await runJob(begun.body.job)).body), [
+    "refused:date_passed",
+  ]);
+  assert.deepEqual(store.sent, []);
+  assert.equal(snapshot(late.groups[0]), before);
+});
+
+test("a reschedule is sent once, survives a merge, and its notice is queued once", async (t) => {
+  const { app, start, runJob, perform, work, store, d } = fixture(t);
+  // Shopify may merge the rescheduled fulfillment order into another one
+  // of the same date. The result is recognised by its order lines.
+  store.options.merge = true;
+  const record = store.order(1, [
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: soon + "T12:00:00Z",
+    }),
+    store.group("SCHEDULED", [store.line(11, 1)], {
+      fulfillAt: later + "T12:00:00Z",
+    }),
+  ]);
+  const original = record.groups[0].id;
+  store.faults.push({ write: "lost" });
+  const begun = await start("reschedule", [1], {
+    date: later,
+    variant: "10",
+    release: soon,
+  }).expect(200);
+  let report;
+  for (let pass = 0; pass < 4; pass++) {
+    report = (await runJob(begun.body.job)).body;
+    await work();
+  }
+  assert.deepEqual(outcome(report), ["done"]);
+  assert.deepEqual(store.sent, ["FulfillmentReschedule"]);
+  assert.equal(record.groups.length, 1);
+  assert.notEqual(record.groups[0].id, original);
+  assert.equal(record.groups[0].lines.length, 2);
+  // The same batch again, or the same date again: nothing more is sent, so
+  // Shopify has exactly one reschedule to announce.
+  for (const rest of [
+    { date: later, variant: "10", release: soon },
+    { date: later },
+  ])
+    assert.deepEqual(outcome(await perform("reschedule", [1], rest)), [
+      "already",
+    ]);
+  assert.equal(store.sent.length, 1);
+  // Shopify delivers that one event more than once (retries, and once per
+  // subscription). The delay notice is queued once.
+  const deliver = (event) =>
+    request(app)
+      .post("/hooks")
+      .set("X-Shopify-Shop-Domain", shop)
+      .set("X-Shopify-Topic", "fulfillment_orders/rescheduled")
+      .set("X-Shopify-Event-Id", event)
+      .set("X-Shopify-Triggered-At", new Date().toISOString())
+      .set("x-fixture", "signed")
+      .send({
+        fulfillment_order: {
+          id: record.groups[0].id,
+          status: "scheduled",
+          fulfill_at: later + "T12:00:00Z",
+        },
+      });
+  for (let n = 0; n < 3; n++) await deliver("event-reschedule-1").expect(200);
+  assert.equal(d.one("select count(*) n from delays").n, 1);
+});
+
+test("Shopify's own duplicate-hold refusal counts as proof, and its limits are reported", async (t) => {
+  const { perform, store } = fixture(t);
+  // The hold is already there although our read did not show it (applied
+  // by an earlier attempt of the same intent). Shopify refuses the
+  // duplicate handle, and the read proves the hold exists.
+  const one = store.order(1, [store.group("OPEN", [store.line(10, 1)])]);
+  store.faults.push({
+    write: "change",
+    change(variables) {
+      one.groups[0].holds.push({
+        id: "gid://shopify/FulfillmentHold/77",
+        handle: variables.hold.handle,
+        heldByRequestingApp: true,
+      });
+      one.groups[0].status = "ON_HOLD";
+    },
+  });
+  assert.deepEqual(outcome(await perform("hold", [1])), ["done"]);
+  assert.equal(one.groups[0].holds.length, 1);
+  assert.deepEqual(outcome(await perform("hold", [1])), ["already"]);
+  assert.deepEqual(store.sent, ["FulfillmentHold"]);
+  // Ten holds by this app already (none by this feature).
+  store.order(2, [
+    store.group("ON_HOLD", [store.line(10, 1)], {
+      holds: Array.from({ length: 10 }, (_, at) => ({
+        id: "gid://shopify/FulfillmentHold/" + (100 + at),
+        handle: "other-" + at,
+        heldByRequestingApp: true,
+      })),
+    }),
+  ]);
+  assert.deepEqual(outcome(await perform("hold", [2])), ["failed:hold_limit"]);
 });
 
 test("the panel drives a job with a stable request key, in three languages", async () => {
