@@ -14,7 +14,9 @@ const url = manageLink(ctx, shop, orderId); // orderId: numeric ID as a string
 Returns an absolute https URL (`APP_URL/f/cancellation/m/<nonce>.<signature>`).
 It is synchronous, needs only `ctx.d` and `ctx.env`, and returns the same link
 every time for one order. Add `?lang=fr` or `?lang=es` to force a language;
-otherwise the page follows `Accept-Language`. The page answers 404 while the
+otherwise the page follows `Accept-Language`. With `FEATURE_I18N=1` the page
+knows all 24 languages of `features/i18n` (`./locales/<code>.json`, machine
+translated) and `?lang=` accepts any of their codes. The page answers 404 while the
 flag is off.
 
 ## Customer account extension contract
