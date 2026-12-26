@@ -12,5 +12,46 @@
       "label": "Envoyer des événements personnalisés",
       "info": "Déclenche des événements prestockit: sur les blocs. Ils ne contiennent jamais d’adresse e-mail ni de code de retrait."
     }
+  },
+  "quick": {
+    "cards": {
+      "name": "Précommande rapide",
+      "enabled": {
+        "label": "Afficher les boutons de précommande et d’alerte sur les fiches produit",
+        "info": "Ajoute un bouton sous chaque fiche produit proposant une précommande ou une option épuisée avec alerte. Les clients choisissent une variante et lisent les conditions dans une fenêtre. Ajoutez d’abord le bloc Preorder à votre modèle de produit."
+      },
+      "offer": {
+        "label": "Afficher les boutons pour",
+        "both": "Précommandes et alertes de réassort",
+        "preorder": "Précommandes uniquement",
+        "alert": "Alertes de réassort uniquement"
+      },
+      "cards": {
+        "label": "Sélecteur de fiche produit",
+        "info": "Convient à la plupart des thèmes. Modifiez-le seulement si aucun bouton n’apparaît : saisissez le sélecteur CSS d’une fiche produit."
+      },
+      "intercept": {
+        "label": "Ouvrir cette fenêtre depuis l’ajout rapide et l’aperçu rapide du thème",
+        "info": "Concerne uniquement les produits en précommande active, que l’ajout rapide du thème ne peut pas mettre au panier."
+      },
+      "after": {
+        "label": "Après l’ajout d’une précommande",
+        "cart": "Aller au panier",
+        "checkout": "Passer au paiement"
+      },
+      "proxy": {
+        "label": "Chemin du proxy d’application"
+      }
+    },
+    "featured": {
+      "name": "Précommande : produit",
+      "product": {
+        "label": "Produit"
+      },
+      "enabled": {
+        "label": "Afficher un bouton de précommande ou d’alerte pour ce produit",
+        "info": "Les clients choisissent une variante et lisent les conditions dans une fenêtre, sans quitter la page. Ajoutez d’abord le bloc Preorder à votre modèle de produit."
+      }
+    }
   }
 }

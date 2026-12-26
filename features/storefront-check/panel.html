@@ -1,0 +1,270 @@
+<section
+  id="storefrontCheckPanel"
+  aria-labelledby="storefrontCheckTitle"
+  hidden
+>
+  <h2 id="storefrontCheckTitle"></h2>
+  <p id="storefrontCheckSummary"></p>
+  <p id="storefrontCheckNotice" hidden></p>
+  <ul id="storefrontCheckList"></ul>
+  <p id="storefrontCheckMore" hidden></p>
+  <button id="storefrontCheckAll" type="button" hidden></button>
+  <p id="storefrontCheckStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    // Fixed text in English, French and Spanish. {n}, {total} and {template}
+    // are replaced with numbers and a template name, never with HTML.
+    const copy = {
+      en: {
+        title: "Storefront check",
+        summary: "{n} of {total} product pages show the Preorder block.",
+        none: "No active preorders or sold-out products with alerts to check yet.",
+        waiting: "{n} waiting to be checked.",
+        allGood: "Everything checked is working.",
+        published:
+          "Your theme was published. Every page is being checked again.",
+        paused:
+          "The automatic check is not available right now. Nothing changed on your storefront and there is nothing for you to do. It will resume by itself.",
+        more: "{n} more pages need attention. Fix these first, then check again.",
+        offer: "Preorder",
+        alert: "Restock alert",
+        open: "Open the theme editor",
+        add: "Add the block in the theme editor",
+        again: "Check again",
+        all: "Check every page again",
+        checking: "Checking the live page…",
+        fixed: "Fixed. Shoppers can see the block on this page.",
+        still:
+          "Still not working. Follow the steps above, save the theme, then check again.",
+        busy: "The check is not available right now. Try again in a few minutes.",
+        gone: "This variant is no longer a preorder or a sold-out product with alerts.",
+        queued: "All pages will be checked again over the next few minutes.",
+        failed: "Could not start the check. Try again.",
+        noEditor:
+          "In Shopify, go to Online Store → Themes → Customize, then choose the “{template}” product template.",
+        missing:
+          "The Preorder block is not on the “{template}” template of your live theme, so shoppers cannot preorder or sign up there. Add the “Preorder” block to the product information section and save.",
+        hidden:
+          "The block is on “{template}” but shoppers cannot see it. In the theme editor, make sure the block and its section are not hidden and that the block is not inside a closed tab or pop-up. Then save.",
+        duplicate:
+          "The block appears more than once on “{template}”. Remove the extra copies so that only one is left, then save.",
+        disconnected:
+          "The block is on “{template}” but did not finish loading. Move it into the product information section, next to the Add to cart button, and check that “App proxy path” in the block settings is /apps/stock-options. Then save.",
+        wrong_target:
+          "The page that opened was not this product on your live theme. Make sure the product is available on the Online Store and that the store is not password protected, sync products, then check again.",
+        ineligible:
+          "This variant had no price or product address in the last product sync, so its page cannot be checked. Sync products, then check again.",
+      },
+      fr: {
+        title: "Vérification de la boutique",
+        summary: "{n} pages produit sur {total} affichent le bloc Précommande.",
+        none: "Aucune précommande active ni produit épuisé avec alertes à vérifier pour le moment.",
+        waiting: "{n} en attente de vérification.",
+        allGood: "Tout ce qui a été vérifié fonctionne.",
+        published:
+          "Votre thème a été publié. Toutes les pages sont vérifiées de nouveau.",
+        paused:
+          "La vérification automatique est indisponible pour le moment. Rien n’a changé sur votre boutique et vous n’avez rien à faire. Elle reprendra d’elle-même.",
+        more: "{n} autres pages demandent votre attention. Corrigez d’abord celles-ci, puis vérifiez de nouveau.",
+        offer: "Précommande",
+        alert: "Alerte de réassort",
+        open: "Ouvrir l’éditeur de thème",
+        add: "Ajouter le bloc dans l’éditeur de thème",
+        again: "Vérifier de nouveau",
+        all: "Vérifier de nouveau toutes les pages",
+        checking: "Vérification de la page en ligne…",
+        fixed: "Corrigé. Les clients voient le bloc sur cette page.",
+        still:
+          "Toujours en panne. Suivez les étapes ci-dessus, enregistrez le thème, puis vérifiez de nouveau.",
+        busy: "La vérification est indisponible pour le moment. Réessayez dans quelques minutes.",
+        gone: "Cette variante n’est plus une précommande ni un produit épuisé avec alertes.",
+        queued:
+          "Toutes les pages seront vérifiées de nouveau dans les prochaines minutes.",
+        failed: "Impossible de lancer la vérification. Réessayez.",
+        noEditor:
+          "Dans Shopify, ouvrez Boutique en ligne → Thèmes → Personnaliser, puis choisissez le modèle de produit « {template} ».",
+        missing:
+          "Le bloc Précommande est absent du modèle « {template} » de votre thème en ligne : les clients ne peuvent ni précommander ni s’inscrire sur cette page. Ajoutez le bloc « Preorder » à la section d’informations produit, puis enregistrez.",
+        hidden:
+          "Le bloc est présent sur « {template} » mais les clients ne le voient pas. Dans l’éditeur de thème, vérifiez que le bloc et sa section ne sont pas masqués et que le bloc n’est pas placé dans un onglet fermé ou une fenêtre contextuelle. Puis enregistrez.",
+        duplicate:
+          "Le bloc apparaît plusieurs fois sur « {template} ». Supprimez les copies en trop pour n’en garder qu’une, puis enregistrez.",
+        disconnected:
+          "Le bloc est présent sur « {template} » mais son chargement n’a pas abouti. Placez-le dans la section d’informations produit, près du bouton Ajouter au panier, et vérifiez que « App proxy path » dans les paramètres du bloc vaut /apps/stock-options. Puis enregistrez.",
+        wrong_target:
+          "La page ouverte n’était pas ce produit sur votre thème en ligne. Vérifiez que le produit est disponible sur la boutique en ligne et que la boutique n’est pas protégée par mot de passe, synchronisez les produits, puis vérifiez de nouveau.",
+        ineligible:
+          "Cette variante n’avait ni prix ni adresse de produit lors de la dernière synchronisation : sa page ne peut pas être vérifiée. Synchronisez les produits, puis vérifiez de nouveau.",
+      },
+      es: {
+        title: "Comprobación de la tienda",
+        summary:
+          "{n} de {total} páginas de producto muestran el bloque de preventa.",
+        none: "Todavía no hay preventas activas ni productos agotados con avisos que comprobar.",
+        waiting: "{n} pendientes de comprobar.",
+        allGood: "Todo lo comprobado funciona.",
+        published:
+          "Se publicó tu tema. Todas las páginas se están comprobando de nuevo.",
+        paused:
+          "La comprobación automática no está disponible ahora mismo. Nada ha cambiado en tu tienda y no tienes que hacer nada. Se reanudará sola.",
+        more: "{n} páginas más necesitan atención. Corrige primero estas y vuelve a comprobar.",
+        offer: "Preventa",
+        alert: "Aviso de reposición",
+        open: "Abrir el editor de temas",
+        add: "Añadir el bloque en el editor de temas",
+        again: "Comprobar de nuevo",
+        all: "Comprobar de nuevo todas las páginas",
+        checking: "Comprobando la página publicada…",
+        fixed: "Corregido. Los compradores ven el bloque en esta página.",
+        still:
+          "Sigue sin funcionar. Sigue los pasos anteriores, guarda el tema y vuelve a comprobar.",
+        busy: "La comprobación no está disponible ahora mismo. Inténtalo de nuevo en unos minutos.",
+        gone: "Esta variante ya no es una preventa ni un producto agotado con avisos.",
+        queued:
+          "Todas las páginas se comprobarán de nuevo en los próximos minutos.",
+        failed: "No se pudo iniciar la comprobación. Inténtalo de nuevo.",
+        noEditor:
+          "En Shopify, ve a Tienda online → Temas → Personalizar y elige la plantilla de producto «{template}».",
+        missing:
+          "El bloque de preventa no está en la plantilla «{template}» de tu tema publicado, así que los compradores no pueden reservar ni apuntarse en esa página. Añade el bloque «Preorder» a la sección de información del producto y guarda.",
+        hidden:
+          "El bloque está en «{template}» pero los compradores no lo ven. En el editor de temas, comprueba que el bloque y su sección no estén ocultos y que el bloque no esté dentro de una pestaña cerrada o una ventana emergente. Después guarda.",
+        duplicate:
+          "El bloque aparece más de una vez en «{template}». Elimina las copias sobrantes para dejar solo una y guarda.",
+        disconnected:
+          "El bloque está en «{template}» pero no terminó de cargarse. Colócalo en la sección de información del producto, junto al botón Añadir al carrito, y comprueba que «App proxy path» en los ajustes del bloque sea /apps/stock-options. Después guarda.",
+        wrong_target:
+          "La página que se abrió no era este producto en tu tema publicado. Comprueba que el producto esté disponible en la tienda online y que la tienda no esté protegida con contraseña, sincroniza los productos y vuelve a comprobar.",
+        ineligible:
+          "Esta variante no tenía precio ni dirección de producto en la última sincronización, así que su página no se puede comprobar. Sincroniza los productos y vuelve a comprobar.",
+      },
+    };
+    const language = () => {
+      const code = (document.documentElement.lang || navigator.language || "en")
+        .slice(0, 2)
+        .toLowerCase();
+      return copy[code] ? code : "en";
+    };
+    const fill = (text, values) =>
+      text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
+    const el = (id) => document.getElementById(id);
+    const make = (parent, tag, text) => {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    // Message shown after an action. It survives the redraw that follows.
+    let message = "";
+
+    (window.psFeatures ??= {})["storefront-check"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const panel = el("storefrontCheckPanel");
+      if (!view || view === true || view.failed) {
+        panel.hidden = true;
+        return;
+      }
+      const t = copy[language()];
+      const status = el("storefrontCheckStatus");
+      panel.hidden = false;
+      el("storefrontCheckTitle").textContent = t.title;
+      el("storefrontCheckSummary").textContent = !view.total
+        ? t.none
+        : [
+            fill(t.summary, { n: view.passing, total: view.total }),
+            view.waiting ? fill(t.waiting, { n: view.waiting }) : "",
+            !view.waiting && !view.problems.length ? t.allGood : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+      const notice = el("storefrontCheckNotice");
+      const justPublished =
+        view.published && view.waiting && view.published > (view.lastRun ?? 0);
+      notice.textContent = view.paused
+        ? t.paused
+        : justPublished
+          ? t.published
+          : "";
+      notice.hidden = !notice.textContent;
+      status.textContent = message;
+
+      const run = async (button, body, done) => {
+        button.disabled = true;
+        status.textContent = t.checking;
+        try {
+          message = done(await request(body));
+        } catch {
+          message = t.failed;
+        }
+        status.textContent = message;
+        try {
+          await reload();
+        } catch {
+          button.disabled = false;
+        }
+      };
+
+      const list = el("storefrontCheckList");
+      list.replaceChildren();
+      for (const row of view.problems) {
+        const item = make(list, "li");
+        make(
+          item,
+          "strong",
+          (t[row.kind] ?? t.offer) + " · " + (row.title || row.id),
+        );
+        make(
+          item,
+          "p",
+          fill(t[row.outcome] ?? t.hidden, { template: row.template }),
+        );
+        const safe =
+          typeof row.editor === "string" &&
+          row.editor.startsWith("https://admin.shopify.com/store/");
+        if (safe) {
+          const link = make(
+            item,
+            "a",
+            row.outcome === "missing" ? t.add : t.open,
+          );
+          link.href = row.editor;
+          link.target = "_top";
+          link.rel = "noopener";
+        } else if (!["wrong_target", "ineligible"].includes(row.outcome)) {
+          make(item, "p", fill(t.noEditor, { template: row.template }));
+        }
+        if (view.canEdit) {
+          const again = make(item, "button", t.again);
+          again.type = "button";
+          again.onclick = () =>
+            run(again, { action: "storefrontCheckRun", id: row.id }, (r) =>
+              r.ok
+                ? r.outcome === "verified"
+                  ? t.fixed
+                  : t.still
+                : r.reason === "not_tracked"
+                  ? t.gone
+                  : t.busy,
+            );
+        }
+      }
+      const more = el("storefrontCheckMore");
+      more.textContent = view.more ? fill(t.more, { n: view.more }) : "";
+      more.hidden = !view.more;
+      const all = el("storefrontCheckAll");
+      all.textContent = t.all;
+      all.hidden = !view.canEdit || !view.total;
+      all.disabled = false;
+      all.onclick = () =>
+        run(all, { action: "storefrontCheckRun" }, (r) =>
+          r.ok ? t.queued : t.failed,
+        );
+    };
+  })();
+</script>

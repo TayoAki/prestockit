@@ -12,5 +12,46 @@
       "label": "Send custom events",
       "info": "Dispatches prestockit: events on the blocks. They never contain an email address or a withdrawal code."
     }
+  },
+  "quick": {
+    "cards": {
+      "name": "Quick preorder cards",
+      "enabled": {
+        "label": "Show preorder and restock buttons on product cards",
+        "info": "Adds a button under each product card that has a preorder or a sold-out option with alerts. Buyers choose a variant and see the terms in a dialog. Add the Preorder block to your product template first."
+      },
+      "offer": {
+        "label": "Show buttons for",
+        "both": "Preorders and restock alerts",
+        "preorder": "Preorders only",
+        "alert": "Restock alerts only"
+      },
+      "cards": {
+        "label": "Product card selector",
+        "info": "Works with most themes as it is. Change it only if no button appears: enter the CSS selector of one product card."
+      },
+      "intercept": {
+        "label": "Open this dialog from the theme’s quick add and quick view",
+        "info": "Applies only to products with an active preorder, which the theme’s own quick add cannot add to the cart."
+      },
+      "after": {
+        "label": "After adding a preorder",
+        "cart": "Go to the cart",
+        "checkout": "Go to checkout"
+      },
+      "proxy": {
+        "label": "App proxy path"
+      }
+    },
+    "featured": {
+      "name": "Quick preorder product",
+      "product": {
+        "label": "Product"
+      },
+      "enabled": {
+        "label": "Show a preorder or restock button for this product",
+        "info": "Buyers choose a variant and see the terms in a dialog without leaving the page. Add the Preorder block to your product template first."
+      }
+    }
   }
 }
