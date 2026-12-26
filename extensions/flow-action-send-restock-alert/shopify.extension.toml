@@ -1,0 +1,18 @@
+# Shopify Flow action. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Send restock alerts now"
+type = "flow_action"
+handle = "send-restock-alert"
+description = "Releases the waiting list of a variant on the next PreStockIt pass, ignoring the pacing interval. Alerts still go out only if Shopify confirms the variant can be bought."
+# Resolved against application_url. Served by features/flow (FEATURE_FLOW=1).
+runtime_url = "/f/flow/action"
+
+[settings]
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "variant_id"
+  name = "Variant ID"
+  description = "The product variant's numeric ID or its GID (gid://shopify/ProductVariant/...)."
+  required = true

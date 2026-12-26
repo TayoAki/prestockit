@@ -1,0 +1,17 @@
+# Shopify Flow trigger. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Preorder placed"
+type = "flow_trigger"
+handle = "preorder-placed"
+description = "Starts when an order contains at least one PreStockIt preorder item."
+
+[settings]
+
+  [[settings.fields]]
+  type = "order_reference"
+
+  [[settings.fields]]
+  type = "number_decimal"
+  key = "Preorder units"
+  description = "Total preorder units on the order."
