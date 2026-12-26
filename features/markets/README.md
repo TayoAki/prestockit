@@ -110,12 +110,11 @@ reported as `scope` (the app lacks `read_markets`), anything else as
    A test fails if only one of the two is done. Until then row 75 is
    partial: signups are refused and recorded per market, emails are not
    market-aware.
-2. `server.js` `/proxy` agreement gate: treat
+2. Done. The `server.js` `/proxy` agreement gate treats
    `/f/markets/c/<country>/withdraw` like `/withdraw`, and
-   `/f/markets/c/<country>/status` like `/status`. Today a shop that has not
-   accepted the current agreement answers 403 on the market path where the
-   built-in paths answer 202 and `{}`. `markets.test.mjs` holds this case as a
-   `todo` test that passes once the gate is changed.
+   `/f/markets/c/<country>/status` like `/status`, while this feature is on:
+   a shop that has not accepted the current agreement answers 202 and `{}`
+   there, as on the built-in paths (`markets.test.mjs`).
 3. `privacy-export.mjs`: include `markets_signups` rows (market and country)
    for the alert codes of the requested customer.
 4. Optional hardening, so that the built-in `/proxy/status`, `/proxy/cart`

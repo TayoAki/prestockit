@@ -1558,57 +1558,75 @@ test("alert rules are reported as applied only when the alert sender uses them",
 });
 
 // The agreement gate in server.js exempts "/withdraw" and answers {} for
-// "/status" by exact path. The market path matches neither, and a feature
-// cannot change the gate. Marked todo until server.js treats
-// /f/markets/c/<country>/withdraw and /status like the built-in paths
-// (README.md, integration point 2). The first half passes today.
-test(
-  "a shop that has not accepted the agreement: withdraw and status on the market path behave like the built-in paths",
-  {
-    todo: "server.js /proxy gate must exempt the market withdraw and status paths",
-  },
-  async (t) => {
-    const qa = "themelizard.myshopify.com";
-    const env = {
-      NODE_ENV: "staging",
-      ACCEPTANCE_MODE: "test",
-      DB_PATH: ":memory:",
-      DATA_KEY: randomBytes(32).toString("base64"),
-      APP_URL: "https://test.invalid",
-      SHOPIFY_API_KEY: "fixture",
-      SHOPIFY_API_SECRET: "fixture",
-      FEATURE_MARKETS: "1",
-    };
-    const api = {
-      utils: {
-        validateHmac: async (query) => query.get("signature") === "good",
-      },
-    };
-    const { app, d } = build(env, () => api, { features });
-    d.run("insert into stores(shop,dirty) values(?,0)", qa);
-    const post = (path, body) =>
-      request(app)
-        .post("/proxy/" + path + "?shop=" + qa + "&signature=good")
-        .send(body);
-    // Built-in paths: status answers {} and withdraw is not refused.
-    const status = await post("status", { id: "42", version: 2 });
-    assert.equal(status.status, 200);
-    assert.deepEqual(status.body, {});
-    const withdraw = await post("withdraw", { receipt: "unknown" });
-    assert.notEqual(withdraw.status, 403);
-    // Another market route stays refused, as the built-in one is.
-    assert.equal((await post("subscribe", {})).status, 403);
-    assert.equal((await post("f/markets/c/CA/subscribe", {})).status, 403);
-    // The same two requests through the market path.
-    const marketStatus = await post("f/markets/c/CA/status", {
-      id: "42",
-      version: 2,
-    });
-    assert.equal(marketStatus.status, 200);
-    assert.deepEqual(marketStatus.body, {});
-    const marketWithdraw = await post("f/markets/c/CA/withdraw", {
-      receipt: "unknown",
-    });
-    assert.equal(marketWithdraw.status, withdraw.status);
-  },
-);
+// "/status". It treats /f/markets/c/<country>/withdraw and /status like
+// those built-in paths while this feature is on (README.md, integration
+// point 2), and no other market route.
+test("a shop that has not accepted the agreement: withdraw and status on the market path behave like the built-in paths", async (t) => {
+  const qa = "themelizard.myshopify.com";
+  const env = {
+    NODE_ENV: "staging",
+    ACCEPTANCE_MODE: "test",
+    DB_PATH: ":memory:",
+    DATA_KEY: randomBytes(32).toString("base64"),
+    APP_URL: "https://test.invalid",
+    SHOPIFY_API_KEY: "fixture",
+    SHOPIFY_API_SECRET: "fixture",
+    FEATURE_MARKETS: "1",
+  };
+  const api = {
+    utils: {
+      validateHmac: async (query) => query.get("signature") === "good",
+    },
+  };
+  const { app, d } = build(env, () => api, { features });
+  d.run("insert into stores(shop,dirty) values(?,0)", qa);
+  const post = (path, body) =>
+    request(app)
+      .post("/proxy/" + path + "?shop=" + qa + "&signature=good")
+      .send(body);
+  // Built-in paths: status answers {} and withdraw is not refused.
+  const status = await post("status", { id: "42", version: 2 });
+  assert.equal(status.status, 200);
+  assert.deepEqual(status.body, {});
+  const withdraw = await post("withdraw", { receipt: "unknown" });
+  assert.notEqual(withdraw.status, 403);
+  // Another market route stays refused, as the built-in one is.
+  assert.equal((await post("subscribe", {})).status, 403);
+  assert.equal((await post("f/markets/c/CA/subscribe", {})).status, 403);
+  // The same two requests through the market path.
+  const marketStatus = await post("f/markets/c/CA/status", {
+    id: "42",
+    version: 2,
+  });
+  assert.equal(marketStatus.status, 200);
+  assert.deepEqual(marketStatus.body, {});
+  const marketWithdraw = await post("f/markets/c/CA/withdraw", {
+    receipt: "unknown",
+  });
+  assert.equal(marketWithdraw.status, withdraw.status);
+  // Only those two routes, and only one path segment for the country.
+  for (const path of [
+    "f/markets/c/CA/cart",
+    "f/markets/c/CA/badges",
+    "f/markets/c/CA/x/status",
+    "f/markets/c/status",
+    "f/markets/status",
+    "f/other/c/CA/status",
+  ])
+    assert.equal((await post(path, {})).status, 403, path);
+  // With the flag off the market path is refused like any unknown path.
+  const off = build({ ...env, FEATURE_MARKETS: "0" }, () => api, {
+    features,
+  });
+  off.d.run("insert into stores(shop,dirty) values(?,0)", qa);
+  for (const path of ["f/markets/c/CA/status", "f/markets/c/CA/withdraw"])
+    assert.equal(
+      (
+        await request(off.app)
+          .post("/proxy/" + path + "?shop=" + qa + "&signature=good")
+          .send({})
+      ).status,
+      403,
+      path,
+    );
+});
