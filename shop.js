@@ -345,33 +345,62 @@ export async function recoverPlan(d, shop, g, pending) {
   recordPlan(d, shop, pending, pending.eta, groups[0], offer?.revision);
   return true;
 }
+// Stock sources (parity rows 18 and 29). features/quantity-caps registers a
+// resolver for one database handle, and only while FEATURE_QUANTITY_CAPS=1.
+// Without a resolver nothing below changes: every variant of the product must
+// be sold out before a preorder, exactly as before. With one, a variant the
+// merchant declared as "presold from stock on hand" may hold stock. It must
+// then DENY overselling and its plan reserves inventory at sale, so Shopify's
+// own inventory decrement is the hard, atomic limit.
+const stockSources = new WeakMap();
+export function registerStockSources(d, resolver) {
+  if (typeof resolver?.has !== "function" || typeof resolver.ids !== "function")
+    throw Error("Invalid stock source resolver");
+  stockSources.set(d, resolver);
+}
+export function fromStock(d, shop, id) {
+  return stockSources.get(d)?.has(shop, id) === true;
+}
+export function stockSourceIds(d, shop) {
+  return stockSources.get(d)?.ids(shop) ?? [];
+}
+function markSources(d, shop, rows) {
+  const resolver = stockSources.get(d);
+  if (resolver)
+    for (const row of rows) if (resolver.has(shop, row.id)) row.presold = true;
+  return rows;
+}
 export function family(d, shop, item) {
-  if (item.variant_count === 1) return [item];
+  if (item.variant_count === 1) return markSources(d, shop, [item]);
   if (!item.product_gid || !(item.variant_count > 1)) return [];
-  const rows = d.all(
-    "select i.*,exists(select 1 from pending_plans p where p.shop=i.shop and p.id=i.id) pending from items i where shop=? and product_gid=? and url is not null",
-    shop,
-    item.product_gid,
-  );
+  const rows = markSources(d, shop, familyRows(d, shop, item));
   return rows.length === item.variant_count &&
     rows.every((r) => r.variant_count === item.variant_count) &&
     rows.some((r) => r.id === item.id)
     ? rows
     : [];
 }
+function familyRows(d, shop, item) {
+  return d.all(
+    "select i.*,exists(select 1 from pending_plans p where p.shop=i.shop and p.id=i.id) pending from items i where shop=? and product_gid=? and url is not null",
+    shop,
+    item.product_gid,
+  );
+}
 export async function publish(d, shop, g, item, date, verify = false) {
   const eta = new Date(date + "T12:00:00Z");
   const available = item.planonly ? family(d, shop, item) : [];
+  const stocked = fromStock(d, shop, item.id);
   if (
     !(eta > Date.now()) ||
     eta.toISOString().slice(0, 10) !== date ||
     item.plan ||
     !item.planonly ||
     !available.length ||
-    available.some((s) => s.stock == null || s.stock > 0) ||
+    available.some((s) => s.stock == null || (s.stock > 0 && !s.presold)) ||
     !item.url ||
-    item.policy !== "CONTINUE" ||
-    item.stock > 0
+    item.policy !== (stocked ? "DENY" : "CONTINUE") ||
+    (stocked ? !(item.stock > 0) : item.stock > 0)
   )
     throw Error("Ineligible");
   const pending = d.one(
@@ -425,7 +454,7 @@ export async function publish(d, shop, g, item, date, verify = false) {
               fulfillmentExactTime: eta.toISOString(),
             },
           },
-          inventoryPolicy: { reserve: "ON_FULFILLMENT" },
+          inventoryPolicy: { reserve: stocked ? "ON_SALE" : "ON_FULFILLMENT" },
         },
       ],
     },
@@ -494,6 +523,7 @@ export async function protect(g, item, siblings = [item]) {
   const { productVariant: variant } = await g(inspectProduct, {
     id: "gid://shopify/ProductVariant/" + item.id,
   });
+  const presold = siblings.some((s) => s.id === item.id && s.presold);
   if (
     !variant ||
     !siblings.length ||
@@ -506,13 +536,13 @@ export async function protect(g, item, siblings = [item]) {
       (variant.product.id !== item.product_gid ||
         siblings.some(
           (s) =>
-            s.stock > 0 ||
+            (s.stock > 0 && !s.presold) ||
             s.has_group !== 0 ||
             s.plan ||
             s.pending ||
             s.policy !== "DENY",
         ))) ||
-    variant.sellableOnlineQuantity > 0 ||
+    (variant.sellableOnlineQuantity > 0 && !presold) ||
     !item.url ||
     variant.sellingPlanGroups.nodes.some((group) => group.id !== item.groupid)
   )
@@ -712,6 +742,7 @@ export async function verifyPublished(g, item) {
 export async function updateShipDate(d, shop, g, item, date) {
   const when = Date.parse(date + "T12:00Z");
   const siblings = family(d, shop, item);
+  const stocked = fromStock(d, shop, item.id);
   const cutoff = d.one(
     "select ends from end_schedule where shop=? and id=? and plan=?",
     shop,
@@ -723,7 +754,7 @@ export async function updateShipDate(d, shop, g, item, date) {
     siblings.some(
       (row) =>
         row.stock == null ||
-        row.stock > 0 ||
+        (row.stock > 0 && !row.presold) ||
         !row.planonly ||
         !d.one(
           "select 1 from protections where shop=? and id=?",
@@ -742,8 +773,8 @@ export async function updateShipDate(d, shop, g, item, date) {
     date === item.eta ||
     !item.planonly ||
     !item.plan ||
-    item.stock > 0 ||
-    item.policy !== "CONTINUE" ||
+    (item.stock > 0 && !stocked) ||
+    item.policy !== (stocked ? "DENY" : "CONTINUE") ||
     Date.parse(item.eta + "T12:00Z") <= Date.now()
   )
     throw Error("Ineligible");

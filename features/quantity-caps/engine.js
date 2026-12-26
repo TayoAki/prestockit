@@ -1,0 +1,804 @@
+// Counter, reconciliation and enforcement for per-offer quantity caps.
+// The reasoning, including the residual race window, is in DESIGN.md.
+import { createHmac } from "node:crypto";
+import { z } from "zod";
+import { checkGroup, pause, verifyExclusive } from "../../shop.js";
+
+export const namespace = "$app:prestockit";
+export const key = "cap";
+const day = 86400000;
+// An order older than this is folded into an anonymous total and its record
+// is deleted. Nothing older is ever counted again, so it cannot count twice.
+export const horizon = 400 * day;
+const idle = 30 * day;
+const variantGid = "gid://shopify/ProductVariant/";
+const planGid = "gid://shopify/SellingPlan/";
+const orderGid = "gid://shopify/Order/";
+const digits = /^[1-9]\d{0,23}$/;
+
+export const queries = Object.freeze({
+  order: `query QuantityCapsOrder($id:ID!,$after:String){order(id:$id){id createdAt cancelledAt lineItems(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{currentQuantity variant{id} sellingPlan{sellingPlanId}}}}}`,
+  sweep: `query QuantityCapsSweep($query:String!,$after:String){orders(first:50,after:$after,query:$query,sortKey:UPDATED_AT){pageInfo{hasNextPage endCursor} nodes{id createdAt cancelledAt lineItems(first:50){pageInfo{hasNextPage} nodes{currentQuantity variant{id} sellingPlan{sellingPlanId}}}}}}`,
+  guard: `query QuantityCapsGuard($id:ID!){productVariant(id:$id){id inventoryPolicy metafield(namespace:"${namespace}",key:"${key}"){value}}}`,
+  reserve: `query QuantityCapsReserve($id:ID!){sellingPlanGroup(id:$id){id sellingPlans(first:2){nodes{id inventoryPolicy{reserve}}}}}`,
+  set: `mutation QuantityCapsSet($metafields:[MetafieldsSetInput!]!){metafieldsSet(metafields:$metafields){metafields{key value} userErrors{message}}}`,
+});
+
+export function migrate(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS quantity_caps_rules(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      cap INTEGER CHECK(cap IS NULL OR cap>0),
+      per_order INTEGER CHECK(per_order IS NULL OR per_order>0),
+      hold_back INTEGER NOT NULL DEFAULT 0 CHECK(hold_back>=0),
+      source TEXT NOT NULL DEFAULT 'backorder' CHECK(source IN('backorder','stock')),
+      started INTEGER NOT NULL,
+      folded INTEGER NOT NULL DEFAULT 0 CHECK(folded>=0),
+      wanted TEXT,sent TEXT,confirmed TEXT,
+      sync TEXT NOT NULL DEFAULT 'idle' CHECK(sync IN('idle','sending','uncertain')),
+      checked INTEGER NOT NULL DEFAULT 0,
+      drift TEXT CHECK(drift IS NULL OR drift IN('policy','reserve','guard')),
+      updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,id));
+    CREATE TABLE IF NOT EXISTS quantity_caps_orders(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      order_tag TEXT NOT NULL,ref TEXT,created INTEGER NOT NULL,
+      dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN(0,1)),
+      erased INTEGER NOT NULL DEFAULT 0 CHECK(erased IN(0,1)),
+      attempts INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,order_tag));
+    CREATE INDEX IF NOT EXISTS quantity_caps_orders_dirty ON quantity_caps_orders(shop,dirty,attempts,updated);
+    CREATE INDEX IF NOT EXISTS quantity_caps_orders_age ON quantity_caps_orders(shop,created);
+    CREATE TABLE IF NOT EXISTS quantity_caps_lines(
+      shop TEXT NOT NULL,order_tag TEXT NOT NULL,id TEXT NOT NULL,
+      units INTEGER NOT NULL CHECK(units>=0),
+      PRIMARY KEY(shop,order_tag,id),
+      FOREIGN KEY(shop,order_tag) REFERENCES quantity_caps_orders(shop,order_tag) ON DELETE CASCADE);
+    CREATE INDEX IF NOT EXISTS quantity_caps_lines_variant ON quantity_caps_lines(shop,id);
+    CREATE TABLE IF NOT EXISTS quantity_caps_pauses(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,plan TEXT NOT NULL,groupid TEXT NOT NULL,
+      reason TEXT NOT NULL CHECK(reason IN('cap','drift')),
+      state TEXT NOT NULL CHECK(state IN('pending','sending','uncertain','done','blocked')),
+      attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,id,plan));
+    CREATE TABLE IF NOT EXISTS quantity_caps_sweeps(
+      shop TEXT PRIMARY KEY REFERENCES stores(shop) ON DELETE CASCADE,
+      since INTEGER NOT NULL,mark INTEGER NOT NULL,cursor TEXT,ran INTEGER NOT NULL DEFAULT 0);
+  `);
+}
+
+// Orders are keyed by a keyed digest. The readable order ID is kept sealed,
+// only so the merchant can be shown which orders went past a cap.
+export function orderTag(env, shop, order) {
+  if (!env.DATA_KEY) throw Error("Missing data key");
+  return createHmac("sha256", env.DATA_KEY)
+    .update(JSON.stringify(["quantity-caps-order-v1", shop, String(order)]))
+    .digest("hex");
+}
+
+const number = z.union([
+  z.string().regex(digits),
+  z.int().positive().transform(String),
+]);
+const orderPayload = z.looseObject({
+  id: number,
+  created_at: z.string().nullish(),
+  cancelled_at: z.string().nullish(),
+  line_items: z
+    .array(
+      z.looseObject({
+        variant_id: number.nullish(),
+        quantity: z.int().nonnegative().max(1000000),
+      }),
+    )
+    .max(1000)
+    .optional(),
+});
+
+function capped(d, shop) {
+  return new Set(
+    d
+      .all("SELECT id FROM quantity_caps_rules WHERE shop=?", shop)
+      .map((row) => row.id),
+  );
+}
+function payloadUnits(lines, ids) {
+  const units = new Map();
+  for (const line of lines ?? [])
+    if (line.variant_id && ids.has(line.variant_id))
+      units.set(
+        line.variant_id,
+        (units.get(line.variant_id) ?? 0) + line.quantity,
+      );
+  return units;
+}
+function insertOrder({ d, v, shop, now }, tag, order, created) {
+  return d.run(
+    `INSERT OR IGNORE INTO quantity_caps_orders(shop,order_tag,ref,created,dirty,updated)
+     SELECT shop,?,?,?,1,? FROM stores WHERE shop=?`,
+    tag,
+    v.seal(shop, { order }),
+    created,
+    now,
+    shop,
+  ).changes;
+}
+function writeLines(d, shop, tag, units) {
+  d.run(
+    "DELETE FROM quantity_caps_lines WHERE shop=? AND order_tag=?",
+    shop,
+    tag,
+  );
+  for (const [id, count] of units)
+    d.run(
+      "INSERT INTO quantity_caps_lines(shop,order_tag,id,units) VALUES(?,?,?,?)",
+      shop,
+      tag,
+      id,
+      count,
+    );
+}
+
+// orders/create. The payload is a provisional signal, counted at once so the
+// limit moves before any network request. A read of the order confirms it.
+// A replay, or a create that arrives after its own cancellation, changes
+// nothing: only the first event for an order may insert it.
+export function recordCreated(ctx, payload) {
+  const parsed = orderPayload.safeParse(payload);
+  if (!parsed.success) return false;
+  const { d, shop, now, env } = ctx;
+  const { id, created_at, cancelled_at, line_items } = parsed.data;
+  const time = Date.parse(created_at ?? "");
+  const created = Number.isFinite(time) ? time : now;
+  if (created < now - horizon) return false;
+  const units = payloadUnits(line_items, capped(d, shop));
+  if (!units.size) return false;
+  let counted = false;
+  d.atomic(() => {
+    const tag = orderTag(env, shop, id);
+    if (!insertOrder(ctx, tag, id, created)) return;
+    if (cancelled_at) for (const variant of units.keys()) units.set(variant, 0);
+    writeLines(d, shop, tag, units);
+    counted = true;
+  });
+  return counted;
+}
+
+// orders/cancelled. Releases the units at once and asks for a confirming read.
+export function recordCancelled(ctx, payload) {
+  const parsed = orderPayload.safeParse(payload);
+  if (!parsed.success) return false;
+  const { d, shop, now, env } = ctx;
+  const { id, created_at, line_items } = parsed.data;
+  const tag = orderTag(env, shop, id);
+  let changed = false;
+  d.atomic(() => {
+    const row = d.one(
+      "SELECT erased FROM quantity_caps_orders WHERE shop=? AND order_tag=?",
+      shop,
+      tag,
+    );
+    if (row?.erased) return;
+    if (!row) {
+      const units = payloadUnits(line_items, capped(d, shop));
+      const time = Date.parse(created_at ?? "");
+      const created = Number.isFinite(time) ? time : now;
+      if (!units.size || created < now - horizon) return;
+      if (!insertOrder(ctx, tag, id, created)) return;
+      for (const variant of units.keys()) units.set(variant, 0);
+      writeLines(d, shop, tag, units);
+    } else {
+      d.run(
+        "UPDATE quantity_caps_lines SET units=0 WHERE shop=? AND order_tag=?",
+        shop,
+        tag,
+      );
+      d.run(
+        "UPDATE quantity_caps_orders SET dirty=1,attempts=0,updated=? WHERE shop=? AND order_tag=?",
+        now,
+        shop,
+        tag,
+      );
+    }
+    changed = true;
+  });
+  return changed;
+}
+
+// orders/edited and refunds/create carry no line detail we can trust. They
+// only mark the order for a read. An edit can add a capped line to an order
+// we have never seen, so that topic may create the record.
+export function recordTouched(ctx, order, create = false) {
+  const id = number.safeParse(order);
+  if (!id.success) return false;
+  const { d, shop, now, env } = ctx;
+  const tag = orderTag(env, shop, id.data);
+  const known = d.run(
+    "UPDATE quantity_caps_orders SET dirty=1,attempts=0,updated=? WHERE shop=? AND order_tag=? AND erased=0",
+    now,
+    shop,
+    tag,
+  ).changes;
+  if (known) return true;
+  if (
+    !create ||
+    !capped(d, shop).size ||
+    d.one(
+      "SELECT 1 FROM quantity_caps_orders WHERE shop=? AND order_tag=?",
+      shop,
+      tag,
+    )
+  )
+    return false;
+  return insertOrder(ctx, tag, id.data, now) === 1;
+}
+
+// The authoritative count for one order, from a read of Shopify. node is
+// null when Shopify no longer has the order.
+export function applyOrder(ctx, order, node) {
+  const { d, shop, now, env } = ctx;
+  const ids = capped(d, shop);
+  const owned = new Set(
+    d
+      .all("SELECT plan FROM plans WHERE shop=?", shop)
+      .map((row) => planGid + row.plan),
+  );
+  const units = new Map();
+  if (node && !node.cancelledAt)
+    for (const line of node.lines) {
+      const variant = line.variant?.id?.startsWith(variantGid)
+        ? line.variant.id.slice(variantGid.length)
+        : null;
+      if (
+        !variant ||
+        !ids.has(variant) ||
+        !owned.has(line.sellingPlan?.sellingPlanId) ||
+        !Number.isSafeInteger(line.currentQuantity) ||
+        line.currentQuantity <= 0
+      )
+        continue;
+      units.set(variant, (units.get(variant) ?? 0) + line.currentQuantity);
+    }
+  const time = Date.parse(node?.createdAt ?? "");
+  const tag = orderTag(env, shop, order);
+  d.atomic(() => {
+    const row = d.one(
+      "SELECT erased,created FROM quantity_caps_orders WHERE shop=? AND order_tag=?",
+      shop,
+      tag,
+    );
+    if (row?.erased) return;
+    if (!row) {
+      if (!units.size || !Number.isFinite(time) || time < now - horizon) return;
+      if (!insertOrder(ctx, tag, order, time)) return;
+    }
+    writeLines(d, shop, tag, units);
+    d.run(
+      "UPDATE quantity_caps_orders SET created=?,dirty=0,attempts=0,updated=? WHERE shop=? AND order_tag=?",
+      Number.isFinite(time) ? time : row.created,
+      now,
+      shop,
+      tag,
+    );
+  });
+}
+
+async function readOrder(g, order) {
+  const lines = [];
+  let after = null;
+  let head;
+  for (let page = 0; page < 10; page++) {
+    const { order: node } = await g(queries.order, {
+      id: orderGid + order,
+      after,
+    });
+    if (!node) return null;
+    head ??= node;
+    lines.push(...node.lineItems.nodes);
+    if (!node.lineItems.pageInfo.hasNextPage) return { ...head, lines };
+    after = node.lineItems.pageInfo.endCursor;
+    if (!after) break;
+  }
+  throw Error("Order has too many lines");
+}
+
+// Confirm provisional counts by reading each marked order.
+export async function confirmOrders(ctx, limit = 10) {
+  const { d, v, shop, now, g } = ctx;
+  const rows = d.all(
+    `SELECT order_tag,ref FROM quantity_caps_orders
+     WHERE shop=? AND dirty=1 AND erased=0 ORDER BY attempts,updated LIMIT ?`,
+    shop,
+    limit,
+  );
+  let failed = false;
+  for (const row of rows) {
+    try {
+      const { order } = v.open(shop, row.ref);
+      applyOrder(ctx, order, await readOrder(g, order));
+    } catch {
+      failed = true;
+      d.run(
+        "UPDATE quantity_caps_orders SET attempts=attempts+1,updated=? WHERE shop=? AND order_tag=?",
+        now,
+        shop,
+        row.order_tag,
+      );
+    }
+  }
+  return { read: rows.length, failed };
+}
+
+// Catch what webhooks missed: walk orders by update time, a few pages per
+// pass, and count them from the same read.
+export async function sweep(ctx, pages = 3, every = 600000) {
+  const { d, shop, now, g } = ctx;
+  const first = d.one(
+    "SELECT min(started) started FROM quantity_caps_rules WHERE shop=?",
+    shop,
+  )?.started;
+  if (first == null) return false;
+  let state = d.one("SELECT * FROM quantity_caps_sweeps WHERE shop=?", shop);
+  if (!state) {
+    state = { since: first - 60000, mark: now, cursor: null, ran: 0 };
+    d.run(
+      "INSERT INTO quantity_caps_sweeps(shop,since,mark,cursor,ran) VALUES(?,?,?,NULL,0)",
+      shop,
+      state.since,
+      now,
+    );
+  }
+  if (!state.cursor) {
+    if (now - state.ran < every) return false;
+    state.mark = now;
+  }
+  let after = state.cursor;
+  for (let page = 0; page < pages; page++) {
+    const { orders } = await g(queries.sweep, {
+      query: "updated_at:>='" + new Date(state.since).toISOString() + "'",
+      after,
+    });
+    for (const node of orders.nodes) {
+      const order = node.id?.startsWith(orderGid)
+        ? node.id.slice(orderGid.length)
+        : "";
+      if (!digits.test(order)) continue;
+      if (node.lineItems.pageInfo.hasNextPage) {
+        // Too long for the list read. Count it from its own read instead.
+        const mine = node.lineItems.nodes.some((line) =>
+          capped(d, shop).has(line.variant?.id?.slice(variantGid.length)),
+        );
+        if (!recordTouched(ctx, order) && mine) {
+          const time = Date.parse(node.createdAt);
+          if (Number.isFinite(time) && time >= now - horizon)
+            insertOrder(ctx, orderTag(ctx.env, shop, order), order, time);
+        }
+        continue;
+      }
+      applyOrder(ctx, order, { ...node, lines: node.lineItems.nodes });
+    }
+    after = orders.pageInfo.hasNextPage ? orders.pageInfo.endCursor : null;
+    if (!after) break;
+  }
+  if (after)
+    d.run(
+      "UPDATE quantity_caps_sweeps SET cursor=?,mark=? WHERE shop=?",
+      after,
+      state.mark,
+      shop,
+    );
+  else
+    d.run(
+      "UPDATE quantity_caps_sweeps SET cursor=NULL,since=?,mark=?,ran=? WHERE shop=?",
+      // Overlap the next pass so an order updated during this one is not lost.
+      state.mark - 300000,
+      state.mark,
+      now,
+      shop,
+    );
+  return true;
+}
+export function requestSweep(d, shop) {
+  d.run(
+    `UPDATE quantity_caps_sweeps SET ran=0,cursor=NULL,
+       since=(SELECT min(started)-60000 FROM quantity_caps_rules r WHERE r.shop=quantity_caps_sweeps.shop)
+     WHERE shop=? AND EXISTS(SELECT 1 FROM quantity_caps_rules r WHERE r.shop=quantity_caps_sweeps.shop)`,
+    shop,
+  );
+}
+
+export function sold(d, shop, rule) {
+  return (
+    rule.folded +
+    d.one(
+      `SELECT coalesce(sum(l.units),0) units FROM quantity_caps_lines l
+       JOIN quantity_caps_orders o USING(shop,order_tag)
+       WHERE l.shop=? AND l.id=? AND o.created>=?`,
+      shop,
+      rule.id,
+      rule.started,
+    ).units
+  );
+}
+// Units still for sale, or null when the rule has no cap.
+export function left(rule, units) {
+  return rule.cap == null ? null : rule.cap - rule.hold_back - units;
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((name) => [name, canonical(value[name])]),
+    );
+  return value;
+}
+function same(a, b) {
+  if (a == null || b == null) return a == null && b == null;
+  try {
+    return (
+      JSON.stringify(canonical(JSON.parse(a))) ===
+      JSON.stringify(canonical(JSON.parse(b)))
+    );
+  } catch {
+    return false;
+  }
+}
+// What the checkout Function should read for this variant. With no live
+// offer there is nothing to limit, so ordinary sales are never blocked.
+export function guardValue(rule, item, units) {
+  const remaining = left(rule, units);
+  if (!item?.plan || (remaining == null && rule.per_order == null))
+    return JSON.stringify({ v: 1 });
+  return JSON.stringify({
+    v: 1,
+    plan: item.plan,
+    left: remaining == null ? null : Math.max(0, remaining),
+    max: rule.per_order,
+  });
+}
+
+function setRule(d, shop, id, fields) {
+  const names = Object.keys(fields);
+  d.run(
+    `UPDATE quantity_caps_rules SET ${names.map((name) => name + "=?").join(",")} WHERE shop=? AND id=?`,
+    ...names.map((name) => fields[name]),
+    shop,
+    id,
+  );
+}
+
+// Intent first, one request, then proof. An unanswered request is never
+// repeated: reconcileGuard reads the metafield and decides from what it finds.
+async function syncGuard(ctx, rule, wanted) {
+  const { d, shop, g } = ctx;
+  if (rule.sync !== "idle") return;
+  if (same(rule.confirmed, wanted)) {
+    if (rule.wanted !== wanted) setRule(d, shop, rule.id, { wanted });
+    return;
+  }
+  setRule(d, shop, rule.id, {
+    wanted,
+    sent: wanted,
+    sync: "sending",
+    updated: Date.now(),
+  });
+  let result;
+  try {
+    ({ metafieldsSet: result } = await g(queries.set, {
+      metafields: [
+        {
+          ownerId: variantGid + rule.id,
+          namespace,
+          key,
+          type: "json",
+          value: wanted,
+        },
+      ],
+    }));
+  } catch {
+    setRule(d, shop, rule.id, { sync: "uncertain" });
+    return;
+  }
+  if (result?.userErrors?.length)
+    // A definite refusal. Nothing was written.
+    return setRule(d, shop, rule.id, { sync: "idle", drift: "guard" });
+  if (same(result?.metafields?.[0]?.value, wanted))
+    return setRule(d, shop, rule.id, {
+      sync: "idle",
+      confirmed: wanted,
+      drift: rule.drift === "guard" ? null : rule.drift,
+    });
+  setRule(d, shop, rule.id, { sync: "uncertain" });
+}
+async function reconcileGuard(ctx, rule) {
+  const { d, shop, g, now } = ctx;
+  const { productVariant } = await g(queries.guard, {
+    id: variantGid + rule.id,
+  });
+  // A deleted variant has no checkout to guard.
+  const actual = productVariant
+    ? (productVariant.metafield?.value ?? null)
+    : rule.wanted;
+  setRule(d, shop, rule.id, { sync: "idle", confirmed: actual, checked: now });
+  return productVariant;
+}
+
+function liveItem(d, shop, id) {
+  return d.one(
+    `SELECT i.*,exists(select 1 from pending_plans p where p.shop=i.shop and p.id=i.id) pending
+     FROM items i WHERE i.shop=? AND i.id=?`,
+    shop,
+    id,
+  );
+}
+function forget(d, shop, item) {
+  // The same statement expirePlans uses once Shopify confirms the group is gone.
+  d.run(
+    "update items set plan=null,groupid=null,eta=null,has_group=null where shop=? and id=? and groupid=?",
+    shop,
+    item.id,
+    item.groupid,
+  );
+}
+
+// Automatic pause. The offer's selling plan group is deleted, exactly as the
+// merchant's own Pause does, so on a plan-only product nothing can be bought.
+async function autoPause(ctx, item, reason) {
+  const { d, shop, g, now } = ctx;
+  if (!item?.plan || !item.groupid || item.pending) return;
+  d.run(
+    `INSERT OR IGNORE INTO quantity_caps_pauses(shop,id,plan,groupid,reason,state,created,updated)
+     VALUES(?,?,?,?,?,'pending',?,?)`,
+    shop,
+    item.id,
+    item.plan,
+    item.groupid,
+    reason,
+    now,
+    now,
+  );
+  const row = d.one(
+    "SELECT state,attempts FROM quantity_caps_pauses WHERE shop=? AND id=? AND plan=?",
+    shop,
+    item.id,
+    item.plan,
+  );
+  if (row.state !== "pending") return;
+  const mark = (state) =>
+    d.run(
+      "UPDATE quantity_caps_pauses SET state=?,updated=? WHERE shop=? AND id=? AND plan=?",
+      state,
+      Date.now(),
+      shop,
+      item.id,
+      item.plan,
+    );
+  if (row.attempts >= 5) return mark("blocked");
+  d.run(
+    "UPDATE quantity_caps_pauses SET state='sending',attempts=attempts+1,updated=? WHERE shop=? AND id=? AND plan=?",
+    now,
+    shop,
+    item.id,
+    item.plan,
+  );
+  try {
+    await verifyExclusive(g, item);
+  } catch (error) {
+    // Nothing was written. A group that is no longer exactly ours is not
+    // ours to delete: leave it for the merchant.
+    return mark(
+      error?.message === "Selling plan no longer matches this variant"
+        ? "blocked"
+        : "pending",
+    );
+  }
+  try {
+    await pause(d, shop, g, item);
+  } catch (error) {
+    return mark(error?.message === "Delete failed" ? "pending" : "uncertain");
+  }
+  mark("done");
+}
+async function reconcilePauses(ctx) {
+  const { d, shop, g, now } = ctx;
+  for (const row of d.all(
+    `SELECT * FROM quantity_caps_pauses WHERE shop=? AND
+       (state='uncertain' OR (state='sending' AND updated<?)) LIMIT 10`,
+    shop,
+    now - 60000,
+  )) {
+    const { sellingPlanGroup } = await g(checkGroup, { id: row.groupid });
+    if (sellingPlanGroup === null) forget(d, shop, row);
+    // A group that is still there proves the delete never landed, so the
+    // next enforcement pass may send it once more.
+    d.run(
+      "UPDATE quantity_caps_pauses SET state=?,updated=? WHERE shop=? AND id=? AND plan=?",
+      sellingPlanGroup === null ? "done" : "pending",
+      now,
+      shop,
+      row.id,
+      row.plan,
+    );
+  }
+}
+
+// A stock-source offer is only a hard limit while the variant denies
+// overselling and its plan reserves inventory at sale. Read both.
+async function verifyRule(ctx, rule, item) {
+  const { d, shop, g, now } = ctx;
+  const variant = await reconcileGuard(ctx, rule);
+  let drift = null;
+  if (rule.source === "stock" && item?.plan && variant) {
+    if (variant.inventoryPolicy !== "DENY") drift = "policy";
+    else {
+      const { sellingPlanGroup } = await g(queries.reserve, {
+        id: item.groupid,
+      });
+      const plan = sellingPlanGroup?.sellingPlans?.nodes?.find(
+        (node) => node.id === planGid + item.plan,
+      );
+      if (plan && plan.inventoryPolicy?.reserve !== "ON_SALE")
+        drift = "reserve";
+    }
+  }
+  setRule(d, shop, rule.id, { drift, checked: now });
+  return drift;
+}
+
+// One pass over a shop's rules: stop what must stop, then bring the checkout
+// guard up to date. Callers hold the shop lock.
+export async function enforce(ctx, verifyEvery = 600000) {
+  const { d, shop, now } = ctx;
+  await reconcilePauses(ctx);
+  for (const stale of d.all(
+    "SELECT * FROM quantity_caps_rules WHERE shop=? AND (sync='uncertain' OR (sync='sending' AND updated<?))",
+    shop,
+    now - 60000,
+  ))
+    await reconcileGuard(ctx, stale);
+  for (const { id } of d.all(
+    "SELECT id FROM quantity_caps_rules WHERE shop=? ORDER BY id",
+    shop,
+  )) {
+    const read = () =>
+      d.one(
+        "SELECT * FROM quantity_caps_rules WHERE shop=? AND id=?",
+        shop,
+        id,
+      );
+    let rule = read();
+    let item = liveItem(d, shop, id);
+    const units = sold(d, shop, rule);
+    const remaining = left(rule, units);
+    let drift = rule.drift;
+    if (
+      item?.plan &&
+      verifyEvery != null &&
+      now - rule.checked >= verifyEvery &&
+      (rule.source === "stock" || rule.cap != null || rule.per_order != null)
+    ) {
+      drift = await verifyRule(ctx, rule, item);
+      rule = read();
+    }
+    if (item?.plan && remaining != null && remaining <= 0)
+      await autoPause(ctx, item, "cap");
+    else if (item?.plan && (drift === "policy" || drift === "reserve"))
+      await autoPause(ctx, item, "drift");
+    item = liveItem(d, shop, id);
+    await syncGuard(ctx, read(), guardValue(rule, item, units));
+  }
+}
+
+// customers/redact for one order. The record goes, the units stay counted in
+// an anonymous total, and a keyed tombstone stops a replay counting it again.
+export function eraseOrder(ctx, order) {
+  const { d, shop, env, now } = ctx;
+  if (!digits.test(String(order))) return;
+  const tag = orderTag(env, shop, order);
+  d.atomic(() => {
+    if (
+      !d.one(
+        "SELECT 1 FROM quantity_caps_orders WHERE shop=? AND order_tag=? AND erased=0",
+        shop,
+        tag,
+      )
+    )
+      return;
+    fold(d, shop, tag);
+    d.run(
+      "UPDATE quantity_caps_orders SET erased=1,ref=NULL,dirty=0,updated=? WHERE shop=? AND order_tag=?",
+      now,
+      shop,
+      tag,
+    );
+  });
+}
+function fold(d, shop, tag) {
+  d.run(
+    `UPDATE quantity_caps_rules SET folded=folded+coalesce((
+       SELECT l.units FROM quantity_caps_lines l JOIN quantity_caps_orders o USING(shop,order_tag)
+       WHERE l.shop=quantity_caps_rules.shop AND l.id=quantity_caps_rules.id
+         AND l.order_tag=? AND o.created>=quantity_caps_rules.started),0)
+     WHERE shop=?`,
+    tag,
+    shop,
+  );
+  d.run(
+    "DELETE FROM quantity_caps_lines WHERE shop=? AND order_tag=?",
+    shop,
+    tag,
+  );
+}
+
+// Retention. Local deletes only, bounded, safe to repeat.
+export function expire(ctx) {
+  const { d, shop, now } = ctx;
+  let more = false;
+  d.atomic(() => {
+    // Records that no current rule counts, untouched for 30 days.
+    const unused = d.run(
+      `DELETE FROM quantity_caps_orders WHERE shop=? AND rowid IN (
+         SELECT o.rowid FROM quantity_caps_orders o WHERE o.shop=? AND o.erased=0 AND o.updated<=?
+           AND NOT EXISTS (SELECT 1 FROM quantity_caps_lines l JOIN quantity_caps_rules r
+             ON r.shop=l.shop AND r.id=l.id
+             WHERE l.shop=o.shop AND l.order_tag=o.order_tag AND o.created>=r.started)
+         LIMIT 500)`,
+      shop,
+      shop,
+      now - idle,
+    ).changes;
+    // Everything past the horizon, counted or not, tombstones included.
+    const old = d.all(
+      "SELECT order_tag FROM quantity_caps_orders WHERE shop=? AND created<=? LIMIT 500",
+      shop,
+      now - horizon,
+    );
+    for (const { order_tag } of old) {
+      fold(d, shop, order_tag);
+      d.run(
+        "DELETE FROM quantity_caps_orders WHERE shop=? AND order_tag=?",
+        shop,
+        order_tag,
+      );
+    }
+    const pauses = d.run(
+      `DELETE FROM quantity_caps_pauses WHERE shop=? AND rowid IN (
+         SELECT rowid FROM quantity_caps_pauses WHERE shop=? AND state IN('done','blocked') AND updated<=? LIMIT 500)`,
+      shop,
+      shop,
+      now - 90 * day,
+    ).changes;
+    more = unused === 500 || old.length === 500 || pauses === 500;
+  });
+  return more;
+}
+
+// Orders past the cap, oldest first, so the merchant can see which buyers
+// came after the last unit. Readable IDs are opened only here.
+export function overOrders(ctx, rule, limit = 50) {
+  const { d, v, shop } = ctx;
+  if (rule.cap == null) return [];
+  let running = rule.folded;
+  const over = [];
+  for (const row of d.all(
+    `SELECT o.ref,l.units FROM quantity_caps_lines l JOIN quantity_caps_orders o USING(shop,order_tag)
+     WHERE l.shop=? AND l.id=? AND o.created>=? AND l.units>0 ORDER BY o.created,o.order_tag`,
+    shop,
+    rule.id,
+    rule.started,
+  )) {
+    running += row.units;
+    if (running > rule.cap && row.ref && over.length < limit)
+      over.push({
+        order: v.open(shop, row.ref).order,
+        units: row.units,
+        over: Math.min(row.units, running - rule.cap),
+      });
+  }
+  return over;
+}

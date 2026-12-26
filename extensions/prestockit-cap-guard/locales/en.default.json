@@ -1,0 +1,4 @@
+{
+  "name": "PreStockIt preorder limit",
+  "description": "Stops a cart or checkout from taking more preorder units than an offer has left."
+}
