@@ -3,6 +3,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { providerTag, retryWindow, submissionError } from "./mail.js";
+import { resolveSender } from "./features/sender/resolve.js";
 
 // A deliberate, typed refusal. The admin action runner answers with
 // { error: code } and this status instead of the generic 502.
@@ -108,8 +109,15 @@ export async function sendMail(
     (!z.email().safeParse(env.QA_INBOX).success || to !== env.QA_INBOX)
   )
     return "blocked";
+  const prior = d.one(
+    "SELECT state,body_tag,attempts,started FROM feature_mail WHERE shop=? AND feature=? AND key=?",
+    shop,
+    feature,
+    key,
+  );
   const body = JSON.stringify({
-    from: env.MAIL_FROM,
+    // A retry resolves the sender as it stood at the first attempt.
+    ...resolveSender(d, env, shop, prior?.started ?? now),
     to: [to],
     subject,
     text,
@@ -121,12 +129,6 @@ export async function sendMail(
     key,
     body,
   ]).digest("hex");
-  const prior = d.one(
-    "SELECT state,body_tag,attempts,started FROM feature_mail WHERE shop=? AND feature=? AND key=?",
-    shop,
-    feature,
-    key,
-  );
   const finish = (state, provider = null) => {
     d.run(
       "UPDATE feature_mail SET state=?,updated=?,provider_tag=coalesce(?,provider_tag) WHERE shop=? AND feature=? AND key=?",

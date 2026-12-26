@@ -1,3 +1,5 @@
+import { merchantSender, resolveSender } from "./features/sender/resolve.js";
+import { applyHtmlTemplate } from "./features/html-templates/render.js";
 import {
   createHash,
   createHmac,
@@ -364,10 +366,14 @@ function webhookScope(env) {
 export function mailWebhookReady(env) {
   return !!webhookScope(env);
 }
-function scopedReceipt(env, context, id, envelope) {
+// `own(address)` says whether a From other than the global sender is still
+// this app's mail: a merchant's verified sender (features/sender).
+function scopedReceipt(env, context, id, envelope, own) {
+  const from = mailbox(envelope?.from);
   if (
     !context ||
-    mailbox(envelope?.from) !== context.sender ||
+    !from ||
+    (from !== context.sender && !own?.(from)) ||
     !Array.isArray(envelope.to) ||
     envelope.to.length !== 1 ||
     envelope.broadcast_id ||
@@ -441,8 +447,9 @@ export function finishDelivery(
   // match the older unscoped digest when processing signed events.
   const tag =
     typeof id === "string" && id && env.DATA_KEY
-      ? (scopedReceipt(env, webhookScope(env), id, envelope) ??
-        providerTag(env, "message", id))
+      ? (scopedReceipt(env, webhookScope(env), id, envelope, (from) =>
+          merchantSender(d, env, from, shop),
+        ) ?? providerTag(env, "message", id))
       : null;
   d.run(
     `UPDATE mail_jobs SET state=?,retryable=?,updated=?,provider_tag=?
@@ -520,8 +527,14 @@ export function registerMailHooks(app, d, env) {
       const observed = Date.parse(body.created_at);
       if (!Number.isFinite(observed) || observed > Date.now() + 300000)
         return res.sendStatus(400);
-      const tag = scopedReceipt(env, context, id, body.data);
+      // The shop is not known until the receipt is found, so a merchant
+      // From is first matched against every shop and then, below, against
+      // the shop that owns the message.
+      const tag = scopedReceipt(env, context, id, body.data, (from) =>
+        merchantSender(d, env, from),
+      );
       if (!tag) return res.sendStatus(204);
+      const from = mailbox(body.data.from);
       const event = providerTag(env, "resend-event", [
         context.scope,
         req.get("svix-id"),
@@ -536,6 +549,8 @@ export function registerMailHooks(app, d, env) {
         // An unknown message never creates a recipient, shop or event.
         if (!row) return;
         found = true;
+        if (from !== context.sender && !merchantSender(d, env, from, row.shop))
+          return;
         const { changes } = d.run(
           "INSERT OR IGNORE INTO mail_events(shop,job,event_tag,outcome,observed) VALUES(?,?,?,?,?)",
           row.shop,
@@ -1031,7 +1046,10 @@ export async function mailAdmin(
         ).changes
       ) {
         try {
-          const envelope = { from: env.MAIL_FROM, to: [env.QA_INBOX] };
+          const envelope = {
+            ...resolveSender(d, env, shop),
+            to: [env.QA_INBOX],
+          };
           const response = await send("https://api.resend.com/emails", {
             method: "POST",
             redirect: "error",
@@ -1373,7 +1391,12 @@ function published(d, shop, kind, requested) {
   return null;
 }
 export function applyMailDesign(d, shop, env, kind, context, base) {
-  if (env.MAIL_TEMPLATES !== "1") return base;
+  // A merchant's raw HTML template (features/html-templates) is applied on
+  // top of whichever message would otherwise go out. It returns its input
+  // unchanged when its flag is off, no template is live or rendering fails.
+  const html = (message) =>
+    applyHtmlTemplate(d, shop, env, kind, context, message);
+  if (env.MAIL_TEMPLATES !== "1") return html(base);
   const locale =
     kind === "restock"
       ? d.one(
@@ -1383,8 +1406,11 @@ export function applyMailDesign(d, shop, env, kind, context, base) {
         )?.locale
       : undefined;
   const current = published(d, shop, kind, locale);
-  if (!current) return base;
-  return { ...base, ...compose(current.design, kind, current.locale, context) };
+  if (!current) return html(base);
+  return html({
+    ...base,
+    ...compose(current.design, kind, current.locale, context),
+  });
 }
 function sampleData(kind) {
   return kind === "restock"

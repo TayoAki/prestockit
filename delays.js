@@ -1,3 +1,4 @@
+import { resolveSender } from "./features/sender/resolve.js";
 import { createHash } from "node:crypto";
 import {
   applyMailDesign,
@@ -260,7 +261,7 @@ export function delays(d, v, env, send = fetch, link = manageLink) {
     const late =
       Date.parse(when) - Date.parse([...origins].sort()[0]) > 30 * 86400000;
     const envelope = {
-      from: env.MAIL_FROM,
+      ...resolveSender(d, env, shop, row.created),
       to: [env.NODE_ENV === "production" ? buyer.email : env.QA_INBOX],
     };
     const message = JSON.stringify(
