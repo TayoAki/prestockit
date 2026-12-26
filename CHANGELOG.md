@@ -1,7 +1,9 @@
 # Changes since 1575651
 
-## December 26, 2026 · Combined release candidate
+## December 26, 2026 · Staging version 33
 
+- Verified full and mixed buyer cancellations, separate refund amounts and cleanup, plus the inventory-to-email journey on ThemeLizard. See the [test record](docs/verification/combined-staging.md).
+- Updated the separate private inspector to check the signup configuration read without permitting signup submissions. Both preview themes passed. The published product template still lacks the block.
 - Merged the parallel features and staging fixes. Kept the mixed-order refusal, consent controls and market checks, plus direct staff actions, scheduled balance updates and expanded translations.
 - Fixed POS response validation, quantity preservation and translated confirmation prompts. Rechecked all four Shopify translation keys for stock and delay messages.
 - Separated theme editor guidance from the main product block. Removed unverified claims about inventory stopping at zero. Keep the pilot limited to sold-out products with sufficient fulfillment capacity.

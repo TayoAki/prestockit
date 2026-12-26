@@ -1,6 +1,6 @@
 # Verification on a development store: buyer cancellation
 
-On ThemeLizard, staging version 28 was exercised with two test orders. The buyer
+ThemeLizard hosted separate pairs of test orders for version 28 and [version 33](combined-staging.md). The buyer
 used signed links delivered by email to cancel a whole preorder and the preorder
 line of a mixed order. See [test evidence](../../TESTING.md) for the observed
 results. The account block and agreement rollover require separate checks.
@@ -105,10 +105,10 @@ and one refund.
 
 ## 9. Agreement renewal
 
-- **Decided: cancellation works without the shop's current agreement acceptance.** To
-  see it: on staging, deploy a new agreement revision, open an emailed link before
-  re-accepting (the order page loads), cancel, and check the order is cancelled and the
-  confirmation email arrives while the rest of the storefront is still off.
+A merchant who has yet to renew can still service an earlier purchase if the
+app verifies a continuing grant for that order. Test that case before changing
+agreement versions. New activity still requires the current agreement.
+
 - **Order-level grant check (default).** Follow
   the [rollover runbook](cancellation-rollover.md). Before re-acceptance, check the
   emailed link and account block for a preorder covered by a continuing cancellation

@@ -1,12 +1,12 @@
 # PreStockIt
 
-## Combined release candidate
+## Combined staging release
 
 The release branch combines the staging safety fixes with the parallel feature changes. [Release verification](docs/verification/combined-staging.md) records the tests for this candidate. The older release records describe their own builds. Keep merchant access closed.
 
 ## Development-store status
 
-Shopify staging version 32 is restricted to ThemeLizard. The [55-feature verification record](docs/verification/blue-activation.md) separates tested paths from features that only have a switch or extension available. Keep merchant access, paid billing, deposits and checkout validation rules off. Treat market filters and inventory caps as advisory for preorders.
+Shopify staging version 33 is restricted to ThemeLizard. The [MVP decision](docs/verification/mvp-decision.md) describes the target merchant and launch criteria. The [version 32 feature inventory](docs/verification/blue-activation.md) records earlier test boundaries. Keep merchant access, paid billing, deposits and checkout validation rules off. Treat market filters and inventory caps as advisory for preorders.
 
 Shopify preorder management and restock notifications. Public source snapshot for review and development. Use Node 24 and npm ci. Supply all credentials outside Git. The Shopify extension sources and standalone SDK are separate from the Railway server. Local operating materials, private QA documents and evidence are excluded. The restricted delivery rehearsal requires its original private fixture.
 

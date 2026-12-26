@@ -1,6 +1,10 @@
 # Verification history
 
-## Combined build
+## Version 33 · December 26, 2026
+
+On Node 24.22.3, both full runs with Liquid rendering passed 2,430 tests with zero failures, skips, cancellations or pending tests. The separate inspector suite passed 42 tests with the release assets. Four authenticated preview measurements passed after a configuration-read fix. The live theme correctly reported the missing block. [Verification and remaining risks](docs/verification/combined-staging.md) includes test orders #1014 and #1015 and the Cedar alert.
+
+### Reproduction
 
 Run the full suite as below using the approved private fixture. Verify the fixture digest before linking it into the ignored rehearsal path. Compare the runtime manifest, app scopes, webhook bindings and extension identities against [the combined release record](docs/verification/combined-staging.md). Never replay a one-time store test from an earlier release.
 

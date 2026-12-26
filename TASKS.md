@@ -1,5 +1,15 @@
 # Release checks
 
+## Staging version 33
+
+- [x] Combine both branches, resolve 16 conflicts, run the application and inspector suites, release to staging and verify closed access.
+- [x] Verify both dated plans, buyer cancellation and refunds for #1014 and #1015. Reconcile the mixed order before removing the regular line. Confirm both orders have zero due and zero shipments.
+- [x] Verify Cedar signup, confirmation, the inventory webhook, one correct restock delivery and withdrawal. Restore stock and signup settings.
+- [x] Resolve the inspector's configuration read failure. Verify both variants in both previews and the missing block on the main theme.
+- [ ] Reconcile protection ownership for the older Ocean sample with the owner. Require separate channel review and a fresh published block check for every participating variant.
+- [ ] Verify restricted staff, physical mobile devices, cancellation across agreement renewal and the authenticated order status block. Reconcile the historical missing plan IDs before claiming full report coverage.
+- [ ] Validate supported alternate purchase paths and failure recovery. Keep enrollment, submission and paid options closed pending release review. See the [MVP criteria](docs/verification/mvp-decision.md) and [staging record](docs/verification/combined-staging.md).
+
 ## Staging version 32
 
 - [x] Verify effective grants, POS packaging, Shopify release, runtime hashes and closed access.
