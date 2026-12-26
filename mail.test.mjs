@@ -14,6 +14,8 @@ import {
   registerMailHooks,
   waitlistEnabled,
   withdraw,
+  applyMailDesign,
+  cancellationCopy,
 } from "./mail.js";
 const shop = "themelizard.myshopify.com",
   other = "second.myshopify.com";
@@ -463,7 +465,55 @@ test("PS-10-13 revised date and cancellation guidance stay mandatory in every su
   );
   const saved = await publish(await draft("delay", "fr"));
   assert.match(saved.preview.text, /8 janvier 2099/);
-  assert.match(saved.preview.text, /annulation/);
+  assert.ok(
+    saved.preview.text.endsWith(
+      "Gérer ou annuler votre précommande: https://example.test/manage",
+    ),
+  );
+  assert.ok(
+    saved.preview.html.includes(
+      '" href="https://example.test/manage">Gérer ou annuler votre précommande</a>',
+    ),
+  );
+  // Outbound copy: the link comes from the cancellation feature. A delay of
+  // more than 30 days adds the cancel-and-refund offer in every language.
+  const context = {
+    when: "2099-03-01",
+    order: "#1",
+    lines: [{ count: 1, title: "Example", original: "2099-01-01" }],
+  };
+  const sent = (extra) =>
+    applyMailDesign(d, shop, e, "delay", { ...context, ...extra }, {});
+  const late = sent({ manage: "https://example.test/m?a=1&b=2", late: true });
+  assert.match(late.text, /dépasse de plus de 30 jours la date initiale/);
+  assert.match(late.text, /remboursé intégralement/);
+  assert.ok(
+    late.text.endsWith(
+      "Annuler avec remboursement intégral ou gérer votre précommande: https://example.test/m?a=1&b=2",
+    ),
+  );
+  assert.ok(late.html.includes('href="https://example.test/m?a=1&amp;b=2"'));
+  assert.match(late.html, /<p>La nouvelle date d’expédition dépasse/);
+  // No link available: the earlier guidance stays, and so does the offer.
+  const bare = sent({ late: true });
+  assert.match(bare.text, /remboursé intégralement/);
+  assert.match(bare.text, /contactez la boutique/);
+  assert.doesNotMatch(bare.html, /href/);
+  assert.doesNotMatch(sent({}).text, /30 jours/);
+  assert.throws(() => sent({ manage: "http://insecure.example/" }));
+  for (const locale of ["en", "es", "fr"]) {
+    const copy = cancellationCopy(locale, {
+      manage: "https://example.test/manage",
+      late: true,
+    });
+    assert.ok(copy.offer && copy.label && copy.offer !== copy.label);
+    assert.ok(copy.text.endsWith(": https://example.test/manage"));
+    assert.doesNotMatch(copy.inert, /https:/);
+    assert.notEqual(
+      cancellationCopy(locale, {}).text,
+      cancellationCopy(locale, { late: true }).text,
+    );
+  }
   const p = await mailAdmin(
     d,
     shop,

@@ -9,7 +9,9 @@ import {
   providerTag,
   delayOrderTag,
   trimErasures,
+  cancellationCopy,
 } from "./mail.js";
+import { manageLink } from "./features/order-mail/manage.js";
 import { z } from "zod";
 const query = `query DelaySchedule($id:ID!, $after:String){
  fulfillmentOrder(id:$id){
@@ -22,7 +24,9 @@ const query = `query DelaySchedule($id:ID!, $after:String){
 }`;
 const recipient = `query DelayRecipient($id:ID!){order(id:$id){email cancelledAt}}`;
 
-export function delays(d, v, env, send = fetch) {
+// link resolves the buyer's "Manage or cancel your preorder" URL from the
+// cancellation feature, or null when that feature is absent or switched off.
+export function delays(d, v, env, send = fetch, link = manageLink) {
   // Use keyed tags for matching only. The order ID for authorized drilldown
   // remains encrypted and is purged with the original event.
   const tag = (kind, value) =>
@@ -249,6 +253,12 @@ export function delays(d, v, env, send = fetch) {
         (buyer.email !== env.QA_INBOX && buyer.email !== env.DELAY_QA_ALIAS))
     )
       return "blocked";
+    const manage = (await link({ d, v, env }, shop, order.id)) ?? undefined;
+    if (!active()) return "expired";
+    // More than 30 days past the earliest original date of an affected line:
+    // the notice must offer cancellation with a refund.
+    const late =
+      Date.parse(when) - Date.parse([...origins].sort()[0]) > 30 * 86400000;
     const envelope = {
       from: env.MAIL_FROM,
       to: [env.NODE_ENV === "production" ? buyer.email : env.QA_INBOX],
@@ -259,7 +269,7 @@ export function delays(d, v, env, send = fetch) {
         shop,
         env,
         "delay",
-        { when, lines: localized, order: order.name },
+        { when, lines: localized, order: order.name, manage, late },
         {
           ...envelope,
           subject: "Updated preorder shipping date for " + order.name,
@@ -269,7 +279,7 @@ export function delays(d, v, env, send = fetch) {
             "",
             ...lines,
             "",
-            "For cancellation options before shipping, open your order confirmation and select Cancel items if available, or contact the store with your order number.",
+            cancellationCopy("en", { manage, late }).text,
           ].join("\n"),
         },
       ),
