@@ -18,7 +18,16 @@ import { manageLink } from "./manage.js";
 
 const retention = 30 * 86400000;
 const lease = 600000;
-const attempts = 6;
+// Retries are bounded by time, not by a count: a row stays queued until the
+// provider's idempotency window (retryWindow, measured from the paid event)
+// has passed, where deliver() closes it. A Shopify or mail outage of several
+// hours therefore delays a confirmation instead of dropping it.
+const ceiling = 30 * 60000;
+// ctx.mail.send allows six submissions per message. The waits between them
+// are spread over the window (about 17 hours in all) instead of being spent
+// within the first half hour.
+const submissions = 6;
+const spacing = [60000, 600000, 3600000, 4 * 3600000, 12 * 3600000];
 const orderGid = /^gid:\/\/shopify\/Order\/[1-9]\d{0,22}$/;
 const numericId = z.union([
   z.int().positive(),
@@ -33,6 +42,10 @@ const paid = z.object({
 
 // https://shopify.dev/docs/api/admin-graphql/latest/objects/Order
 // https://shopify.dev/docs/api/admin-graphql/latest/objects/LineItem
+// No per-line amount is read. LineItem.discountedTotalSet leaves out
+// order-level discounts and, by default, discount codes, and it covers the
+// original quantity, so it can exceed what the buyer paid. The order-level
+// totalReceivedSet is exact and is the only amount shown.
 export const orderQuery = `query OrderMailOrder($id:ID!,$after:String){
  shop{name}
  order(id:$id){
@@ -40,8 +53,7 @@ export const orderQuery = `query OrderMailOrder($id:ID!,$after:String){
    totalReceivedSet{presentmentMoney{amount currencyCode}}
    totalOutstandingSet{presentmentMoney{amount currencyCode}}
    lineItems(first:50,after:$after){
-     nodes{name currentQuantity sellingPlan{name sellingPlanId}
-       discountedTotalSet{presentmentMoney{amount currencyCode}}}
+     nodes{name currentQuantity sellingPlan{name sellingPlanId}}
      pageInfo{hasNextPage endCursor}
    }
  }
@@ -106,7 +118,6 @@ async function prepare(ctx, row) {
           /^Preorder · ships (\d{4}-\d{2}-\d{2})$/.exec(
             line.sellingPlan.name,
           )?.[1] ?? null,
-        total: line.discountedTotalSet?.presentmentMoney ?? null,
       });
     }
     after = order.lineItems.pageInfo?.hasNextPage
@@ -241,21 +252,28 @@ export default {
       } catch {
         state = "pending";
       }
-      if (state === "pending" && row.attempt + 1 >= attempts) {
-        // Out of attempts. A request that may have left stays unknown.
-        state = d.one(
-          "SELECT 1 FROM feature_mail WHERE shop=? AND feature=? AND key=? AND state NOT IN ('accepted','failed')",
-          shop,
-          ctx.feature,
-          row.key,
-        )
-          ? "uncertain"
-          : "failed";
-      }
+      // How many requests have left for this message, if any.
+      const sent =
+        state === "pending"
+          ? d.one(
+              "SELECT state,attempts FROM feature_mail WHERE shop=? AND feature=? AND key=?",
+              shop,
+              ctx.feature,
+              row.key,
+            )
+          : null;
+      if (sent?.attempts >= submissions)
+        // The submission budget is spent. After a definite throttle nothing
+        // was delivered. Otherwise a request may have arrived, and that stays
+        // unknown.
+        state = sent.state === "retry" ? "failed" : "uncertain";
       if (state === "pending")
         d.run(
           "UPDATE order_mail_jobs SET attempt=attempt+1,retry=?,updated=? WHERE shop=? AND key=? AND state='pending'",
-          Date.now() + 60000 * 2 ** row.attempt,
+          Date.now() +
+            (sent
+              ? spacing[Math.min(sent.attempts, spacing.length) - 1]
+              : Math.min(60000 * 2 ** Math.min(row.attempt, 10), ceiling)),
           Date.now(),
           shop,
           row.key,

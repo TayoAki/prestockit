@@ -95,10 +95,11 @@ const day = (locale, iso) =>
     timeZone: "UTC",
   }).format(new Date(iso + "T12:00:00Z"));
 
-// data: { store, order, lines: [{ title, count, ships, total }], others,
+// data: { store, order, lines: [{ title, count, ships }], others,
 //         charged, outstanding, manage }
-// ships is YYYY-MM-DD or null. total, charged and outstanding are
-// { amount, currencyCode } or null. manage is an https URL or null.
+// ships is YYYY-MM-DD or null. charged and outstanding are
+// { amount, currencyCode } or null. A line carries no amount: only the
+// order-level totals are exact. manage is an https URL or null.
 export function confirmation(locale, data) {
   const l = translations[locale];
   const store = flat(data.store, 120);
@@ -107,15 +108,7 @@ export function confirmation(locale, data) {
     const when = line.ships
       ? l.ships + " " + day(locale, line.ships)
       : l.pending;
-    const total = money(locale, line.total);
-    return (
-      line.count +
-      " × " +
-      flat(line.title, 300) +
-      " · " +
-      when +
-      (total ? " · " + total : "")
-    );
+    return line.count + " × " + flat(line.title, 300) + " · " + when;
   });
   const charged = money(locale, data.charged);
   const outstanding =

@@ -8,7 +8,7 @@ import { loadFeatures } from "../../registry.js";
 import { verifyLink, signLink } from "../../feature-kit.js";
 import { cancellation, manageLink } from "./manage.js";
 import { confirmation, translations, localeOf } from "./copy.js";
-import { digest } from "./index.js";
+import { digest, orderQuery } from "./index.js";
 
 const shop = "demo.myshopify.com";
 const buyer = "buyer@example.test";
@@ -215,8 +215,12 @@ test("a paid preorder order sends one confirmation with items, date, charge and 
   const m = x.mail();
   assert.deepEqual(m.to, [buyer]);
   assert.equal(m.subject, "Your preorder is confirmed · #1001");
-  assert.match(m.text, /2 × Lamp · Brass · expected to ship March 5, 2099/);
-  assert.match(m.text, /\$40\.00/);
+  assert.match(m.text, /2 × Lamp · Brass · expected to ship March 5, 2099$/m);
+  // Shopify's per-line amount leaves out discount codes and order-level
+  // discounts, so it is neither requested nor shown, even when present.
+  assert.doesNotMatch(orderQuery, /discounted|originalTotal|Price/);
+  assert.doesNotMatch(m.text + m.html, /40\.00/);
+  assert.deepEqual(m.text.match(/\$[\d.]+/g), ["$65.00"]);
   assert.match(m.text, /Charged: \$65\.00/);
   assert.doesNotMatch(m.text, /Still to pay/);
   // Lines on another shop's plan or without a plan are not preorder items.
@@ -351,7 +355,7 @@ test("the confirmation follows the buyer's language and shows a remaining balanc
   const { text } = confirmation("en", {
     store: "S",
     order: "#1",
-    lines: [{ title: "A\nB", count: 1, ships: null, total: null }],
+    lines: [{ title: "A\nB", count: 1, ships: null }],
     others: false,
     charged: null,
     outstanding: null,
@@ -499,7 +503,7 @@ test("an unconfirmed submission is repeated only under the same key, then left u
   const keys = new Set(x.state.sent.map((r) => r.headers["Idempotency-Key"]));
   assert.equal(keys.size, 1);
   assert.equal(new Set(x.state.sent.map((r) => r.body)).size, 1);
-  assert.ok(x.state.sent.length <= 6);
+  assert.equal(x.state.sent.length, 6);
   const [row] = x.rows();
   assert.equal(row.state, "uncertain");
   assert.equal(row.message, null);
@@ -523,13 +527,60 @@ test("a permanent provider refusal and a Shopify outage both stop cleanly", asyn
   const outage = fixture(t);
   outage.state.shopify = () => new Response("{}", { status: 500 });
   await outage.paid().expect(200);
-  for (let pass = 0; pass < 8; pass++) {
+  // An outage far longer than six tries does not drop the confirmation.
+  for (let pass = 0; pass < 40; pass++) {
     await outage.work();
+    const [row] = outage.rows();
+    assert.equal(row.state, "pending");
+    // The wait grows, but never beyond half an hour.
+    const wait = row.retry - Date.now();
+    assert.ok(wait > 0 && wait <= 30 * 60000, "wait " + wait);
+    if (pass === 0) assert.ok(wait <= 60000);
     outage.due();
   }
+  assert.equal(outage.state.reads, 40);
   assert.equal(outage.state.sent.length, 0);
-  assert.equal(outage.rows()[0].state, "failed");
+  // Only the end of the provider window closes the row.
+  outage.d.run("update order_mail_jobs set created=created-23*3600000");
+  await outage.work();
+  assert.equal(outage.state.reads, 40);
+  assert.equal(outage.rows()[0].state, "expired");
   assert.equal(outage.rows()[0].order_ref, null);
+});
+
+test("a confirmation queued during a long outage is sent when Shopify returns", async (t) => {
+  const x = fixture(t);
+  x.state.shopify = () => new Response("{}", { status: 500 });
+  await x.paid().expect(200);
+  for (let pass = 0; pass < 10; pass++) {
+    await x.work();
+    x.due();
+  }
+  assert.equal(x.rows()[0].state, "pending");
+  assert.equal(x.state.sent.length, 0);
+  x.state.shopify = null;
+  await x.work();
+  assert.equal(x.state.sent.length, 1);
+  assert.equal(x.rows()[0].state, "sent");
+});
+
+test("provider retries are spread over hours and stop after six submissions", async (t) => {
+  const x = fixture(t);
+  x.state.provider = () => new Response("{}", { status: 429 });
+  await x.paid().expect(200);
+  const waits = [];
+  for (let pass = 0; pass < 8; pass++) {
+    await x.work();
+    const [row] = x.rows();
+    if (row.state === "pending")
+      waits.push(Math.round((row.retry - Date.now()) / 60000));
+    x.due();
+  }
+  assert.deepEqual(waits, [1, 10, 60, 240, 720]);
+  assert.equal(x.state.sent.length, 6);
+  // A definite throttle every time: nothing was delivered.
+  assert.equal(x.rows()[0].state, "failed");
+  assert.equal(x.rows()[0].message, null);
 });
 
 test("an order that is briefly unreadable is looked up again", async (t) => {
