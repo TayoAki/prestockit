@@ -14,11 +14,11 @@ status was set by reading the code, not the earlier notes.
 | Status | Rows | Meaning |
 | --- | --- | --- |
 | Built | 34 | Works with no flag |
-| Flagged | 61 | Code complete behind a flag; needs dev-store verification or owner setup |
-| Partial | 13 | Some of the capability exists. The row says what is missing and why |
+| Flagged | 73 | Code complete behind a flag; needs dev-store verification or owner setup |
+| Partial | 1 | Some of the capability exists. The row says what is missing and why |
 | Missing | 2 | Rows 104 and 105 are staffing, not code |
 
-Partial rows: 9, 11, 15, 25, 26, 29, 34, 47, 66, 73, 77, 103, 106.
+Partial row: 106.
 
 Before the feature work the counts were 33 Built, 9 Flagged, 21 Partial and 47 Missing.
 

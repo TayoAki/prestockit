@@ -199,7 +199,7 @@ test("PS-04-11 deletion rejects active, previously published, protected, schedul
     ],
     [
       "launches",
-      "insert into launches values(?,'11','key',1,1,'UTC','2099-02-15',1,'proof','editor','queued',null)",
+      "insert into launches values(?,'11','key',1,1,'UTC','2099-02-15',1,'proof','editor','queued',null,null)",
     ],
   ]) {
     d.run(mutation, shop);
