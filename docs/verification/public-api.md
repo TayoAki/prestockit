@@ -9,21 +9,21 @@ Set up once:
 
 ## 1. Which address the app sees (owner decision)
 
-The limit on failed authentications is per caller address. The app does not set Express `trust proxy` today, so behind the hosting proxy every caller has the proxy's address. This step shows what the deployment does.
+The limit on failed authentications is per caller address. `server.js` takes that address from the hosting proxy by hop count: `TRUST_PROXY_HOPS` (0 to 3), and when it is unset, 1 on Railway and 0 everywhere else (`docs/flags.md`, section 2). With 0 every caller has the proxy's address. This step shows whether the deployment's number is right. It must pass before `FEATURE_PUBLIC_API=1` stays on: with a number that is too low, all callers share one address **and** that address is blocked outright after 30 failures, so one stranger could lock out every key.
 
-1. From your machine run 31 failing requests:
+1. From your machine run 31 failing requests, each with a new key identifier:
 
    ```sh
-   for i in $(seq 31); do curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer psk_AAAAAAAAAAAAAAAA.$(printf 'A%.0s' $(seq 43))" "$U"; done | sort | uniq -c
+   for i in $(seq 31); do curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer psk_$(printf '%016d' $i).$(printf 'A%.0s' $(seq 43))" "$U"; done | sort | uniq -c
    ```
 
    Expected: 30 × `401`, 1 × `429`.
 
-2. Within the same minute, from a **different network** (a phone hotspot), run one failing request. Expected today: `429` (the address is shared; `401` is possible if the hosting platform uses several proxy addresses). With `trust proxy` configured it would be `401`.
-3. Within the same minute run `curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $R" "$U"` from the first machine. Expected today: `200` (valid keys are not blocked while the address is shared).
-4. Try to escape the limit: repeat step 1 adding `-H "X-Forwarded-For: 198.51.100.$i"`. Expected: the same counts as step 1. If every request answers `401`, the proxy passes a client-supplied address through and the app trusts it: report it at once.
+2. Within the same minute, from a **different network** (a phone hotspot), run one failing request. Expected with the right number: `401` (your first machine's address is blocked, not this one). If it answers `429`, the app still sees a shared proxy address: the number is too low. Set `TRUST_PROXY_HOPS` one higher and repeat, or set it to `0` until the right number is known (then only further failures are refused and valid keys keep working).
+3. Within the same minute run `curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $R" "$U"` from the first machine and from the second network. Expected with the right number: `429` from the first machine (its address is over budget, valid key or not) and `200` from the second network.
+4. Try to escape the limit: after a minute repeat step 1 adding `-H "X-Forwarded-For: 198.51.100.$i"`. Expected: the same counts as step 1. If every request answers `401`, the app believes an address the client wrote: the number is too high, or the proxy passes the client's header through without appending to it. Lower `TRUST_PROXY_HOPS` and report it at once.
 
-Decision for the owner: to make the limit per real caller, `server.js` needs `app.set("trust proxy", <number of proxies in front of the app>)` (for a single hosting proxy: `1`). After that change repeat steps 1 to 4: step 2 must answer `401`, step 3 must answer `429` from the first machine and `200` from the second network, step 4 must not change the counts.
+With `TRUST_PROXY_HOPS=0` (or unset outside Railway) the expected answers are the earlier ones: step 2 `429`, step 3 `200` from both, step 4 unchanged counts.
 
 ## 2. Keys in the embedded admin
 

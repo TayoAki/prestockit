@@ -1,5 +1,7 @@
 # Shared-file changes requested by hardening session 4 (integrations)
 
+> **Status after the backend shared-file pass (2026-12-26).** Applied: 2 (`docs/flags.md`), 3 (a note in `shopify.app.example.toml`). Nothing to do: 1, 5. Not applied: 4 (`admin.html`), 6 (theme extension), left for the extension and dashboard pass.
+
 None of these were made by this session. Each is small and independent.
 
 1. **`features/_privacy/export.js`: nothing to add.** No new table was

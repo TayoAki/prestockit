@@ -1,5 +1,7 @@
 # Shared edits requested by hardening session 3 (alerts and messaging)
 
+> **Status after the backend shared-file pass (2026-12-26).** Applied: 3 (the refund patch, with the template comment and the privacy coverage; the patch and its test note are deleted), 3b (`awaitingConfirmation` in the export), 5 (`features/README.md`). Answered without an edit: 2 (`privateAlertLink(env, shop, code)` from `alert-link.js` is the supported removal link, the same one the restock email carries; the confirmation page may use it). Not applied: 1 and 6 (`extensions/preorder`, left for the extension pass); 4 (needs the plans owner's decision on what an import row gets at the limit).
+
 None of these were made: the files belong to other owners. Most important first.
 
 ## 1. `extensions/preorder/blocks/waitlist.liquid`: tell the buyer about the confirmation email
