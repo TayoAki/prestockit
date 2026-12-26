@@ -274,9 +274,12 @@ test("a cancel that could not be carried out leaves the button and a retry notic
   assert.equal(block.state().view, "ready");
   block.ask();
   await block.confirm();
-  // Still cancellable: the button is back, with the portal's sentence.
-  assert.equal(block.state().view, "ready");
+  // Still cancellable: "we could not cancel, nothing was changed", with a
+  // retry that re-reads the order and brings the button back.
+  assert.equal(block.state().view, "failed");
   assert.equal(block.state().reason, "try_again");
+  await block.refresh();
+  assert.equal(block.state().view, "ready");
   assert.equal(block.state().status.lines.length, 1);
   assert.equal(f.fake.store.get("7010").cancelledAt, null);
   // The charge settles. The same block cancels on the next attempt.

@@ -43,10 +43,12 @@ refund:{amount,currencyCode}, manageUrl}`. `cancel` answers
    nothing and renders nothing. A staging app needs its own value before
    `shopify app deploy`.
 2. **Request network access.** `shopify.extension.toml` declares
-   `network_access = true`. Shopify only honours it after the app is approved:
-   Partner Dashboard, the app, **API access**, "Allow network access in
-   checkout and account UI extensions", then request access. Without approval
-   the request is blocked, which the block sees as a network failure on its
+   `network_access = true`, and Shopify requires the access request before
+   the extension can be published. In the Dev Dashboard: **Apps**, open the
+   app, **Settings**, **Access requests**, and next to **Network access**
+   choose **Enable network access** (Shopify's customer account
+   "capabilities" page; the request is granted at once). Without it the
+   request is blocked, which the block sees as a network failure on its
    first read, and it shows nothing.
 3. **Deploy.** `shopify app deploy` (or `shopify app dev`) adds a `uid` line to
    `shopify.extension.toml`. Commit it.
@@ -60,17 +62,19 @@ refund:{amount,currencyCode}, manageUrl}`. `cancel` answers
    Shopify admin: Settings, Checkout, Customize, open the **Order status**
    page, add the "PreStockIt manage preorder" app block and save. Merchant
    onboarding should link to this step. For the App Store review, record the
-   screencast with the block placed.
+   screencast with the block placed. Order status targets belong to customer
+   accounts: the block does not appear on the checkout Thank you page, which
+   only checkout UI extensions can extend.
 
 ## What the server must accept
 
 These are requirements on the cancellation feature, listed here because the
 extension depends on them:
 
-- **CORS.** The extension runs in a web worker on Shopify's origin. Both routes
-  must answer the `OPTIONS` preflight and send
-  `Access-Control-Allow-Origin: *` with `Authorization` and `Content-Type` in
-  `Access-Control-Allow-Headers`. Requests carry no cookies.
+- **CORS.** Shopify's documentation: extensions run "in a Web Worker with a
+  null origin" and the server "must include `Access-Control-Allow-Origin: *`".
+  Both routes also answer the `OPTIONS` preflight and allow `Authorization`
+  and `Content-Type`. Requests carry no cookies.
 - **Session token.** Verify the JWT with the app's client secret (HS256),
   check `aud` is the client id and `exp`/`nbf`, take the shop from `dest` and
   the customer from `sub`, and confirm that customer owns the order. Nothing in
@@ -82,11 +86,14 @@ extension depends on them:
 - **Status codes.** 401/403 not allowed, 404 feature off. A refusal may be 200,
   409 or 422 as long as the body has the contract shape. Anything else is
   treated as a failure.
-- **Reason codes.** The block has sentences for `fulfilled`, `refunded` and
-  `window_closed`, treats `cancelled`, `already_cancelled` and
-  `order_cancelled` on `status` as "already cancelled", and shows a general
-  message for any other code. Add codes in `REASONS` (`src/client.js`) and in
-  all three locale files.
+- **Reason codes.** The server sends `fulfilled`, `no_preorder`,
+  `unavailable`, `cancelled` and `pending` on `status`, and `try_again` or
+  `refused` with `state: "ineligible"` on `cancel` when it changed nothing.
+  The block has a sentence for `fulfilled` (and for `refunded` and
+  `window_closed`, which the server does not send today), treats `cancelled`
+  on `status` as "already cancelled", offers another try after `try_again`
+  and `refused`, and shows a general message for any other code. Add codes in
+  `REASONS` (`src/client.js`) and in all three locale files.
 
 ## Behaviour
 
@@ -98,6 +105,15 @@ extension depends on them:
 - A cancel whose answer is lost (network error, timeout, 5xx, unreadable body)
   is **never retried automatically**. The buyer sees "We could not confirm your
   cancellation" and the only action is reading the status again.
+- A cancel that the server could not carry out (`try_again`, `refused`:
+  nothing changed) shows "We could not cancel your preorder" with **Try
+  again**, which reads the status and returns to the cancel button. It never
+  sends a second cancel by itself.
+- When nothing has been charged for the preorder items (refund amount 0, for
+  example a payment that is only authorized), the confirm step and the end
+  state say that there is nothing to refund instead of naming a refund of 0.
+- The link under the block is labelled exactly as the storefront help and
+  the emails name it: "Manage or cancel your preorder".
 - `pending` keeps its message until the server stops reporting the order as
   eligible.
 - If the first `status` read fails for any reason (network error, blocked

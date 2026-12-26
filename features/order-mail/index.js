@@ -1,6 +1,11 @@
 // Preorder confirmation email (parity row 39, email part; requirement 5.4.9).
 //
-// orders/paid is recorded durably and nothing else happens in the webhook.
+// orders/create and orders/paid are recorded durably and nothing else happens
+// in the webhook. Both are needed: an order that is not paid in full at
+// checkout (a deposit, a payment due later, a payment still pending) gets no
+// orders/paid event until much later, and its buyer must still receive the
+// cancellation link straight away (requirement 5.4.8). One row per order,
+// whichever event comes first.
 // The worker then reads the order from Shopify, and when a line is on one of
 // this shop's preorder selling plans it sends the buyer one confirmation with
 // the items, the expected ship date, what was charged and the
@@ -29,6 +34,10 @@ const ceiling = 30 * 60000;
 // within the first half hour.
 const submissions = 6;
 const spacing = [60000, 600000, 3600000, 4 * 3600000, 12 * 3600000];
+// orders/create arrives while the payment may still be settling. The read
+// waits this long so "Charged" shows the real amount. A paid event makes the
+// order due at once.
+export const settle = 120000;
 const orderGid = /^gid:\/\/shopify\/Order\/[1-9]\d{0,22}$/;
 const numericId = z.union([
   z.int().positive(),
@@ -208,6 +217,43 @@ async function deliver(ctx, row) {
   );
 }
 
+// The orders/create handler (see the note in "webhooks" below).
+export const created = (ctx, payload) => queue(ctx, payload, settle);
+
+function queue(ctx, payload, wait) {
+  const parsed = paid.safeParse(payload);
+  // A malformed event never becomes valid. Do not ask for a redelivery.
+  if (!parsed.success) return;
+  const { d, v, env, shop } = ctx;
+  const id = parsed.data.admin_graphql_api_id;
+  const customer = parsed.data.customer?.id;
+  const tag = digest(env, "order", shop, id);
+  d.run(
+    `INSERT OR IGNORE INTO order_mail_jobs(shop,key,order_tag,customer_tag,order_ref,retry,created,updated)
+     SELECT shop,?,?,?,?,?,?,? FROM stores WHERE shop=?`,
+    tag,
+    tag,
+    customer === undefined ? null : digest(env, "customer", shop, customer),
+    v.seal(shop, id),
+    ctx.now + wait,
+    ctx.now,
+    ctx.now,
+    shop,
+  );
+  // Paid: a row that is only waiting for the payment to settle is due now.
+  // A row that was already tried keeps its backoff.
+  if (!wait)
+    d.run(
+      `UPDATE order_mail_jobs SET retry=? WHERE shop=? AND key=? AND state='pending'
+         AND attempt=0 AND message IS NULL AND retry>? AND retry<=created+?`,
+      ctx.now,
+      shop,
+      tag,
+      ctx.now,
+      settle,
+    );
+}
+
 export default {
   name: "order-mail",
   flag: "FEATURE_ORDER_MAIL",
@@ -231,29 +277,15 @@ export default {
   },
 
   webhooks: {
-    // One row per order, however often Shopify delivers the event. The
-    // handler only records. The worker decides whether the order is a
+    // One row per order, however often Shopify delivers either event. The
+    // handlers only record. The worker decides whether the order is a
     // preorder, because the webhook payload does not carry selling plans.
-    "orders/paid"(ctx, payload) {
-      const parsed = paid.safeParse(payload);
-      // A malformed event never becomes valid. Do not ask for a redelivery.
-      if (!parsed.success) return;
-      const { d, v, env, shop } = ctx;
-      const id = parsed.data.admin_graphql_api_id;
-      const customer = parsed.data.customer?.id;
-      const tag = digest(env, "order", shop, id);
-      d.run(
-        `INSERT OR IGNORE INTO order_mail_jobs(shop,key,order_tag,customer_tag,order_ref,created,updated)
-         SELECT shop,?,?,?,?,?,? FROM stores WHERE shop=?`,
-        tag,
-        tag,
-        customer === undefined ? null : digest(env, "customer", shop, customer),
-        v.seal(shop, id),
-        ctx.now,
-        ctx.now,
-        shop,
-      );
-    },
+    "orders/paid": (ctx, payload) => queue(ctx, payload, 0),
+    // NOT REGISTERED YET: "orders/create": created,
+    // The handler below is finished and tested, but a registered topic must
+    // be named for this feature in shopify.app.example.toml, a shared file
+    // (features/_wiring/app-config.test.mjs). The integrator adds both lines:
+    // see docs/verification/SHARED-EDITS-session-1.md, item 1.
   },
 
   async tick(ctx) {

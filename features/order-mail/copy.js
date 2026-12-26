@@ -37,21 +37,21 @@ export const translations = {
       "Vous pouvez annuler une précommande et être remboursé intégralement sur votre moyen de paiement d’origine tant qu’aucun de ses articles n’a été expédié.",
   },
   es: {
-    subject: "Tu pedido anticipado está confirmado",
-    thanks: "Gracias. Tu pedido anticipado en {store} está confirmado.",
+    subject: "Tu reserva está confirmada",
+    thanks: "Gracias. Tu reserva en {store} está confirmada.",
     order: "Pedido",
-    items: "Artículos en pedido anticipado",
+    items: "Artículos reservados",
     ships: "envío previsto el",
     pending: "fecha de envío por confirmar",
     others:
-      "Los demás artículos de este pedido no son pedidos anticipados y se envían en los plazos habituales de la tienda.",
+      "Los demás artículos de este pedido no son reservas y se envían en los plazos habituales de la tienda.",
     charged: "Importe cobrado",
     outstanding: "Pendiente de pago",
     estimate:
       "Las fechas de envío son estimaciones. Te escribiremos si la fecha cambia.",
-    manage: "Gestiona o cancela tu pedido anticipado",
+    manage: "Gestionar o cancelar tu reserva",
     cancel:
-      "Puedes cancelar un pedido anticipado con reembolso completo en tu método de pago original hasta que se envíe uno de sus artículos.",
+      "Puedes cancelar una reserva con reembolso completo en tu método de pago original hasta que se envíe uno de sus artículos.",
   },
 };
 

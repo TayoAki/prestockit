@@ -256,6 +256,40 @@ test("review notes name the order status block as it is, and list what it needs 
   );
 });
 
+test("review notes claim the manage link only as far as the code carries it", () => {
+  const notes = read("./docs/review-notes.md");
+  const blockers = notes.slice(
+    notes.indexOf("### 6.2 Submission blockers"),
+    notes.indexOf("### 6.3"),
+  );
+  assert.ok(blockers.length > 0);
+  // The confirmation is only sent on orders/paid until orders/create is
+  // registered for order-mail: the limit and its blocker are stated.
+  const orderMail = read("./features/order-mail/index.js");
+  if (!/^\s*"orders\/create":/m.test(orderMail)) {
+    assert.match(stateOf(notes, "5.4.8").how, /triggered by `orders\/paid`/);
+    assert.ok(
+      blockers.includes("`orders/create` handler that is not registered"),
+    );
+  }
+  // Every row that depends on a flag names it, and none claims a store proof.
+  for (const number of ["5.4.8", "5.4.9", "5.4.17"])
+    assert.match(stateOf(notes, number).state, /Code, flag|Link: Code, flag/);
+  assert.match(
+    notes,
+    /Nothing in this file has been exercised on a development store/,
+  );
+  // Order status targets do not render on the checkout Thank you page.
+  assert.doesNotMatch(notes, /thank-you page link|Thank-you and order status/i);
+  // The top of the notes names both flags, so nobody reviews a deployment
+  // without them.
+  const top = notes
+    .slice(0, notes.indexOf("## 1. Requirement table"))
+    .replace(/\s+/g, " ");
+  for (const flag of ["FEATURE_CANCELLATION", "FEATURE_ORDER_MAIL"])
+    assert.ok(top.includes(flag), flag);
+});
+
 test("review notes record the release gates for the self-cancellation copy and the agreement hash", () => {
   const notes = read("./docs/review-notes.md");
   const start = notes.indexOf("### 6.1 Release gates");

@@ -8,6 +8,7 @@ import {
   createManager,
   hasPlanLine,
   reasonKey,
+  refundKind,
 } from "./client.js";
 
 export default function block() {
@@ -74,11 +75,13 @@ function ManagePreorder({ api }) {
   const t = api.i18n.translate;
   const m = manager.current;
   const { view, status, busy } = state;
+  const kind = refundKind(status);
   const refund =
-    status?.refund &&
-    api.i18n.formatCurrency(Number(status.refund.amount), {
-      currency: status.refund.currencyCode,
-    });
+    kind === "amount" && status?.refund
+      ? api.i18n.formatCurrency(Number(status.refund.amount), {
+          currency: status.refund.currencyCode,
+        })
+      : null;
   /** @param {string} day */
   const date = (day) =>
     api.i18n.formatDate(new Date(day + "T12:00:00Z"), {
@@ -132,7 +135,11 @@ function ManagePreorder({ api }) {
               <s-paragraph>
                 {refund
                   ? t("confirm.bodyRefund", { amount: refund })
-                  : t("confirm.body")}
+                  : t(
+                      kind === "nothing"
+                        ? "confirm.bodyNothing"
+                        : "confirm.body",
+                    )}
               </s-paragraph>
               <s-stack direction="inline" gap="base">
                 <s-button
@@ -161,7 +168,11 @@ function ManagePreorder({ api }) {
             <s-paragraph>
               {refund
                 ? t("cancelled.bodyRefund", { amount: refund })
-                : t("cancelled.body")}
+                : t(
+                    kind === "nothing"
+                      ? "cancelled.bodyNothing"
+                      : "cancelled.body",
+                  )}
             </s-paragraph>
           </s-banner>
         )}
@@ -193,6 +204,21 @@ function ManagePreorder({ api }) {
             <s-stack gap="base">
               <s-paragraph>{t(reasonKey(state.reason))}</s-paragraph>
               {state.reason === "unavailable" && again}
+            </s-stack>
+          </s-banner>
+        )}
+
+        {view === "failed" && (
+          <s-banner tone="warning" heading={t("failed.heading")}>
+            <s-stack gap="base">
+              <s-paragraph>{t("failed.body")}</s-paragraph>
+              <s-button
+                disabled={busy}
+                loading={busy}
+                onClick={() => m?.refresh()}
+              >
+                {t("retry")}
+              </s-button>
             </s-stack>
           </s-banner>
         )}

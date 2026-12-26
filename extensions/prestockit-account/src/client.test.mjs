@@ -9,6 +9,7 @@ import {
   parseCancel,
   parseStatus,
   reasonKey,
+  refundKind,
   REASONS,
 } from "./client.js";
 import { APP_URL } from "./config.js";
@@ -395,6 +396,8 @@ test("a cancel that changed nothing and may be retried returns to the button wit
     const net = fakeFetch(
       [200, STATUS],
       [200, { state: "ineligible", reason }],
+      // The re-read: the server still reports the failed attempt.
+      [200, { ...STATUS, eligible: false, reason }],
       [200, { state: "cancelled" }],
     );
     const { m } = manager(net);
@@ -402,7 +405,11 @@ test("a cancel that changed nothing and may be retried returns to the button wit
     m.ask();
     await m.confirm();
     // Not the "can no longer be cancelled here / contact the store" end
-    // state: the order is still cancellable.
+    // state: the order is still cancellable. The buyer is offered a retry,
+    // which re-reads the order and returns to the button with the notice,
+    // even when the status itself carries the retryable reason.
+    assert.equal(m.state().view, "failed");
+    await m.refresh();
     assert.equal(m.state().view, "ready");
     assert.equal(m.state().reason, "try_again");
     assert.equal(m.state().status.lines.length, 1);
@@ -701,5 +708,81 @@ test("the block never logs, stores or reads buyer data itself", () => {
       source,
       /buyerIdentity|shippingAddress|billingAddress|\.email\b/,
     );
+  }
+});
+
+test("a cancel the server could not carry out offers another try, not a dead end", async () => {
+  for (const reason of ["try_again", "refused"]) {
+    const net = fakeFetch(
+      [200, STATUS],
+      [200, { state: "ineligible", reason }],
+      [200, STATUS],
+      [200, { state: "cancelled" }],
+    );
+    const { m } = manager(net);
+    await m.load();
+    m.ask();
+    await m.confirm();
+    // Nothing changed on the order: no "can no longer be cancelled" message.
+    assert.equal(m.state().view, "failed");
+    assert.equal(m.state().busy, false);
+    // Trying again is a deliberate new read, then a new confirm step.
+    await m.confirm();
+    assert.equal(net.calls.length, 2);
+    await m.refresh();
+    assert.equal(m.state().view, "ready");
+    m.ask();
+    await m.confirm();
+    assert.equal(m.state().view, "cancelled");
+    assert.equal(net.calls.filter((c) => c.url.endsWith("/cancel")).length, 2);
+  }
+  // A real refusal still ends the flow.
+  const net = fakeFetch(
+    [200, STATUS],
+    [200, { state: "ineligible", reason: "fulfilled" }],
+  );
+  const { m } = manager(net);
+  await m.load();
+  m.ask();
+  await m.confirm();
+  assert.equal(m.state().view, "ineligible");
+});
+
+test("refundKind: an amount, nothing charged yet, or unknown", () => {
+  const status = (refund) => parseStatus({ ...STATUS, refund });
+  assert.equal(
+    refundKind(status({ amount: "12.50", currencyCode: "EUR" })),
+    "amount",
+  );
+  // A preorder whose payment was not captured yet: never "a refund of 0.00".
+  assert.equal(
+    refundKind(status({ amount: "0.00", currencyCode: "EUR" })),
+    "nothing",
+  );
+  assert.equal(refundKind(status(undefined)), "unknown");
+  assert.equal(
+    refundKind(status({ amount: "x", currencyCode: "EUR" })),
+    "unknown",
+  );
+  assert.equal(refundKind(null), "unknown");
+  const source = readFileSync(new URL("OrderStatusBlock.jsx", here), "utf8");
+  assert.match(source, /confirm\.bodyNothing/);
+  assert.match(source, /cancelled\.bodyNothing/);
+});
+
+test("the link is named exactly as the storefront and the emails promise it", () => {
+  for (const [file, theme] of [
+    ["en.default.json", "en.default.json"],
+    ["fr.json", "fr.json"],
+    ["es.json", "es.json"],
+  ]) {
+    const mine = JSON.parse(
+      readFileSync(new URL("../locales/" + file, here), "utf8"),
+    );
+    const promised = readFileSync(
+      new URL("../../preorder/locales/" + theme, here),
+      "utf8",
+    );
+    assert.ok(promised.includes(mine.portal), file + ": " + mine.portal);
   }
 });

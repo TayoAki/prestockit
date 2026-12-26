@@ -239,10 +239,22 @@ export const REASONS = [
 ];
 // Answers to a cancel that changed nothing and may succeed on a new attempt
 // (a throttle, a balance charge in flight, a refusal by Shopify). The order
-// is still cancellable, so the buyer keeps the button and is never sent to
-// the store. The portal page shows the same sentence for the same answers.
+// is still cancellable, so the buyer is offered another try (the "failed"
+// view, then the button again with a notice) and is never sent to the
+// store. The portal page shows the same sentence for the same answers.
 export const RETRYABLE = ["try_again", "refused"];
 const GONE = ["cancelled", "already_cancelled", "order_cancelled"];
+
+/**
+ * How to speak about the refund: a known amount, nothing to refund (nothing
+ * was charged for these items yet), or an amount the server did not give.
+ * @param {Status|null|undefined} status
+ * @returns {"amount"|"nothing"|"unknown"}
+ */
+export function refundKind(status) {
+  if (!status?.refund) return "unknown";
+  return Number(status.refund.amount) > 0 ? "amount" : "nothing";
+}
 
 /** @param {string|null|undefined} reason */
 export function reasonKey(reason) {
@@ -252,7 +264,7 @@ export function reasonKey(reason) {
 
 /**
  * @typedef {"hidden"|"loading"|"ready"|"confirm"|"working"|"cancelled"|
- *   "already_cancelled"|"pending"|"ineligible"|"unconfirmed"|"error"|"signin"} View
+ *   "already_cancelled"|"pending"|"ineligible"|"failed"|"unconfirmed"|"error"|"signin"} View
  * @typedef {{view:View, status:Status|null, reason:string|null, busy:boolean}} State
  */
 
@@ -372,14 +384,11 @@ export function createManager({
         const result = await client.cancel(orderId);
         if (result.ok) {
           const { state: outcome, reason } = result.data;
-          // Nothing was changed and the preorder is still cancellable:
-          // back to the button, with a notice, not to "contact the store".
-          if (
-            outcome === "ineligible" &&
-            RETRYABLE.includes(reason ?? "") &&
-            state.status
-          )
-            return set({ view: "ready", reason: "try_again", busy: false });
+          // Nothing was changed and the preorder is still cancellable: the
+          // buyer is offered another try (a new read, then the button with
+          // a notice), never "contact the store".
+          if (outcome === "ineligible" && RETRYABLE.includes(reason ?? ""))
+            return set({ view: "failed", reason, busy: false });
           return set({ view: outcome, reason, busy: false });
         }
         if (result.error === "unauthorized")

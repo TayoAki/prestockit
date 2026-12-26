@@ -9,10 +9,11 @@
   "working": "Annulation en cours…",
   "retry": "Réessayer",
   "checkStatus": "Vérifier le statut",
-  "portal": "Ouvrir la page de votre précommande",
+  "portal": "Gérer ou annuler votre précommande",
   "confirm": {
     "heading": "Annuler cette précommande ?",
     "bodyRefund": "Nous annulerons les articles en précommande indiqués ci-dessus et rembourserons {{amount}} sur votre moyen de paiement d’origine. Cette action est définitive.",
+    "bodyNothing": "Nous annulerons les articles en précommande indiqués ci-dessus. Rien n’a encore été débité pour eux, il n’y a donc rien à rembourser. Cette action est définitive.",
     "body": "Nous annulerons les articles en précommande indiqués ci-dessus et rembourserons ce que vous avez payé pour eux sur votre moyen de paiement d’origine. Cette action est définitive.",
     "yes": "Oui, annuler la précommande",
     "no": "Conserver la précommande"
@@ -20,7 +21,8 @@
   "cancelled": {
     "heading": "Précommande annulée",
     "bodyRefund": "Votre remboursement de {{amount}} est en route vers votre moyen de paiement d’origine. Les banques mettent généralement quelques jours ouvrés à l’afficher.",
-    "body": "Votre remboursement est en route vers votre moyen de paiement d’origine. Les banques mettent généralement quelques jours ouvrés à l’afficher."
+    "body": "Votre remboursement est en route vers votre moyen de paiement d’origine. Les banques mettent généralement quelques jours ouvrés à l’afficher.",
+    "bodyNothing": "Rien n’avait été débité pour ces articles, il n’y a donc rien à rembourser."
   },
   "alreadyCancelled": {
     "heading": "Cette précommande est déjà annulée",
@@ -40,6 +42,10 @@
     "try_again": "Nous n’avons pas pu finaliser l’annulation. Rien n’a été modifié. Veuillez réessayer.",
     "unavailable": "Nous ne pouvons pas vérifier cette précommande pour le moment. Rien n’a été modifié. Veuillez réessayer dans un instant.",
     "other": "Contactez la boutique si vous avez besoin d’aide pour cette commande."
+  },
+  "failed": {
+    "heading": "Nous n’avons pas pu annuler votre précommande",
+    "body": "Rien n’a été modifié sur votre commande. Veuillez réessayer dans un instant."
   },
   "unconfirmed": {
     "heading": "Nous n’avons pas pu confirmer votre annulation",
