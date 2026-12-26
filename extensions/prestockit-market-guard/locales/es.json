@@ -1,0 +1,4 @@
+{
+  "name": "Regla de mercado de PreStockIt",
+  "description": "Detiene una preventa en el pago cuando el país del comprador o el país de entrega pertenece a un mercado que el comercio cerró para esa oferta."
+}
