@@ -29,17 +29,22 @@ test("cancellation guidance is preorder-only and keeps account and refund links 
     raw,
     /if shop.refund_policy.body != blank.*shop.refund_policy.url \| escape/,
   );
+  // The dashboard tells the merchant the same thing: buyers cancel by
+  // themselves, and nothing is approved, declined or requested.
   const guide = new JSDOM(readFileSync("admin.html", "utf8")).window.document;
   const steps = [...guide.querySelectorAll("details")].find((el) =>
     el
       .querySelector("summary")
-      ?.textContent.includes("Set up buyer cancellation requests"),
+      ?.textContent.includes("How buyers cancel a preorder"),
   ).textContent;
-  assert.match(steps, /This affects the whole store/);
-  assert.match(steps, /Remove items to approve/);
-  assert.match(steps, /only the requested items and quantities/);
-  assert.match(
+  assert.match(steps, /Manage or cancel your preorder/);
+  assert.match(steps, /confirmation email/);
+  assert.match(steps, /order status page/);
+  assert.match(steps, /do not approve, decline or review/);
+  assert.match(steps, /only the preorder items are removed and refunded/);
+  assert.match(steps, /original payment method/);
+  assert.doesNotMatch(
     steps,
-    /Mark as resolved closes the request without changing the order/,
+    /Remove items to approve|Decline request|Customer request|order number|contact page|Mark as resolved/,
   );
 });

@@ -184,7 +184,7 @@ test("review notes do not claim the manage link where the delay email or dashboa
     const { how, state } = stateOf(notes, number);
     assert.match(
       state,
-      /Open: delay email and dashboard section still use the old wording \(section 6\.2\)/,
+      /Open: the delay email still falls back to the old wording while the cancellation feature is off \(section 6\.2\)/,
       number,
     );
     assert.doesNotMatch(state, /^Code, flag$/, number);

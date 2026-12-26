@@ -242,28 +242,27 @@ test("PS-09-07 denied refresh drops prior evidence and tab focus returns to stat
   assert.doesNotMatch(doc.body.textContent, /private account details/);
   assert.equal(doc.activeElement, q("#ps-orders-status"));
 });
-test("PS-09-01/02/03/04/05/06 + PS-15-06 setup distinguishes rules, declines, unpaid orders and fallback contact", () => {
+test("PS-09-01/02/03/04/05/06 + PS-15-06 setup describes self-service cancellation, with no request, decline or contact route", () => {
   const doc = new JSDOM(readFileSync("admin.html", "utf8")).window.document;
   const guide = doc.querySelector("#buyerHelp");
   for (const pattern of [
-    /Store default/i,
-    /market/i,
-    /legacy/i,
-    /Customer request/i,
-    /Decline request/i,
-    /unpaid/i,
-    /refund later/i,
-    /order number/i,
-    /contact page/i,
+    /confirmation email/i,
+    /delay email/i,
+    /order status page/i,
+    /original payment method/i,
+    /mixed order/i,
+    /until any preorder unit on that line is fulfilled/i,
+    /never has to contact you/i,
+    /told after each cancellation/i,
   ])
     assert.match(guide.textContent, pattern);
-  assert.deepEqual(
-    [...guide.querySelectorAll("a")].map((a) => [
-      new URL(a.href).hostname,
-      a.rel,
-    ]),
-    Array(2).fill(["help.shopify.com", "noopener noreferrer"]),
+  // Requirement 5.4.8: no merchant step, no Shopify request, no contact
+  // fallback anywhere in the setup text.
+  assert.doesNotMatch(
+    guide.textContent,
+    /Store default|Customer request|Decline request|refund later|order number|contact page|Cancel items/i,
   );
+  assert.equal(guide.querySelectorAll("a").length, 0);
 });
 test("PS-09-02/05/07 unpaid finance and unsupported pending or declined assertions cannot supply a request decision", async (t) => {
   const first = await result({ finance: "PENDING" });
