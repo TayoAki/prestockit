@@ -19,6 +19,14 @@
         collectSent:
           "Charge sent. The result appears on the timeline within a few minutes.",
         collectNo: "This order cannot be charged right now.",
+        collectWhy: {
+          not_due:
+            "This balance is not due yet. It cannot be charged before the date the buyer agreed to.",
+          payment_pending:
+            "A payment on this order is still being processed. Wait for its result before collecting.",
+        },
+        storefrontNote:
+          "Deposits are not available yet, because the product page cannot sell them. A preorder discount can be applied now.",
         working: "Working…",
         error: "That did not work. Nothing was changed. Try again.",
         state: {
@@ -47,6 +55,12 @@
             "Every automatic attempt failed and the buyer was told. Contact the buyer, send an invoice from the order page, or cancel the order.",
           check_shopify:
             "The result of the last charge is unclear. Open the order in Shopify and check its payments before collecting again.",
+          check_access:
+            'PreStockIt cannot read this order in Shopify, so nothing is charged. Orders older than 60 days need the "read all orders" permission: the store owner must approve it. The order is read again every hour.',
+          refund_buyer:
+            "A charge arrived after this order was cancelled and has not been refunded. Refund the buyer from the order page in Shopify.",
+          collect_in_shopify:
+            "Shopify shows no payment schedule for this order, so PreStockIt will not charge it. Collect the balance from the order page in Shopify.",
           none: "Nothing to do.",
         },
         entry: {
@@ -68,6 +82,12 @@
           notified: "The buyer was emailed",
           notice_failed: "The buyer email could not be sent",
           notice_skipped: "The buyer has no email address on this order",
+          unreadable: "Shopify did not let PreStockIt read this order",
+          no_schedule:
+            "No payment schedule in Shopify. {owed} is owed and will not be charged automatically",
+          refund_due:
+            "A charge arrived after the order was cancelled. {amount} is held and not refunded",
+          refunded: "The cancelled order holds no more money",
         },
         plans: "Preorders with payment terms",
         noPlans: "No preorder has deposit terms yet.",
@@ -128,6 +148,8 @@
             "Shopify has not confirmed the change yet. It is checked again automatically.",
           no_deposit: "This preorder has no deposit.",
           unchanged: "That is already the balance date.",
+          storefront_unsupported:
+            "Deposits cannot be sold yet: the product page only supports preorders paid in full. Nothing was changed.",
         },
       },
       fr: {
@@ -148,6 +170,14 @@
         collectSent:
           "Prélèvement envoyé. Le résultat apparaît dans l’historique en quelques minutes.",
         collectNo: "Cette commande ne peut pas être débitée pour le moment.",
+        collectWhy: {
+          not_due:
+            "Ce solde n’est pas encore dû. Il ne peut pas être débité avant la date acceptée par l’acheteur.",
+          payment_pending:
+            "Un paiement est encore en cours de traitement pour cette commande. Attendez son résultat avant d’encaisser.",
+        },
+        storefrontNote:
+          "Les acomptes ne sont pas encore disponibles, car la page produit ne peut pas les vendre. Une remise de précommande peut être appliquée dès maintenant.",
         working: "En cours…",
         error: "Cela n’a pas fonctionné. Rien n’a été modifié. Réessayez.",
         state: {
@@ -176,6 +206,12 @@
             "Toutes les tentatives automatiques ont échoué et l’acheteur a été prévenu. Contactez l’acheteur, envoyez une facture depuis la page de la commande ou annulez la commande.",
           check_shopify:
             "Le résultat du dernier prélèvement est incertain. Ouvrez la commande dans Shopify et vérifiez ses paiements avant d’encaisser à nouveau.",
+          check_access:
+            "PreStockIt ne peut pas lire cette commande dans Shopify, donc rien n’est débité. Les commandes de plus de 60 jours exigent l’autorisation « lire toutes les commandes » : le propriétaire de la boutique doit l’approuver. La commande est relue toutes les heures.",
+          refund_buyer:
+            "Un paiement est arrivé après l’annulation de cette commande et n’a pas été remboursé. Remboursez l’acheteur depuis la page de la commande dans Shopify.",
+          collect_in_shopify:
+            "Shopify n’affiche aucun échéancier de paiement pour cette commande, donc PreStockIt ne la débitera pas. Encaissez le solde depuis la page de la commande dans Shopify.",
           none: "Rien à faire.",
         },
         entry: {
@@ -198,6 +234,12 @@
           notified: "L’acheteur a reçu un e-mail",
           notice_failed: "L’e-mail à l’acheteur n’a pas pu être envoyé",
           notice_skipped: "Cette commande n’a pas d’adresse e-mail d’acheteur",
+          unreadable: "Shopify n’a pas laissé PreStockIt lire cette commande",
+          no_schedule:
+            "Aucun échéancier de paiement dans Shopify. {owed} reste dû et ne sera pas débité automatiquement",
+          refund_due:
+            "Un paiement est arrivé après l’annulation de la commande. {amount} est conservé et non remboursé",
+          refunded: "La commande annulée ne conserve plus aucun montant",
         },
         plans: "Précommandes avec conditions de paiement",
         noPlans: "Aucune précommande n’a encore de conditions d’acompte.",
@@ -261,6 +303,8 @@
             "Shopify n’a pas encore confirmé la modification. Elle est vérifiée à nouveau automatiquement.",
           no_deposit: "Cette précommande n’a pas d’acompte.",
           unchanged: "C’est déjà la date du solde.",
+          storefront_unsupported:
+            "Les acomptes ne peuvent pas encore être vendus : la page produit ne gère que les précommandes payées en totalité. Rien n’a été modifié.",
         },
       },
       es: {
@@ -281,6 +325,14 @@
         collectSent:
           "Cobro enviado. El resultado aparece en el historial en unos minutos.",
         collectNo: "Este pedido no se puede cobrar en este momento.",
+        collectWhy: {
+          not_due:
+            "Este saldo aún no vence. No se puede cobrar antes de la fecha que aceptó el comprador.",
+          payment_pending:
+            "Todavía se está procesando un pago de este pedido. Espera su resultado antes de cobrar.",
+        },
+        storefrontNote:
+          "Los depósitos aún no están disponibles, porque la página del producto no puede venderlos. Ya se puede aplicar un descuento de pedido anticipado.",
         working: "Procesando…",
         error: "No funcionó. No se cambió nada. Inténtalo de nuevo.",
         state: {
@@ -309,6 +361,12 @@
             "Todos los intentos automáticos fallaron y se avisó al comprador. Contacta al comprador, envía una factura desde la página del pedido o cancela el pedido.",
           check_shopify:
             "El resultado del último cobro no está claro. Abre el pedido en Shopify y revisa sus pagos antes de cobrar de nuevo.",
+          check_access:
+            "PreStockIt no puede leer este pedido en Shopify, así que no se cobra nada. Los pedidos de más de 60 días requieren el permiso «leer todos los pedidos»: el propietario de la tienda debe aprobarlo. El pedido se vuelve a leer cada hora.",
+          refund_buyer:
+            "Llegó un cobro después de cancelar este pedido y no se ha reembolsado. Reembolsa al comprador desde la página del pedido en Shopify.",
+          collect_in_shopify:
+            "Shopify no muestra ningún calendario de pago para este pedido, así que PreStockIt no lo cobrará. Cobra el saldo desde la página del pedido en Shopify.",
           none: "Nada que hacer.",
         },
         entry: {
@@ -332,6 +390,12 @@
           notified: "Se envió un correo al comprador",
           notice_failed: "No se pudo enviar el correo al comprador",
           notice_skipped: "Este pedido no tiene correo del comprador",
+          unreadable: "Shopify no permitió a PreStockIt leer este pedido",
+          no_schedule:
+            "Sin calendario de pago en Shopify. Se deben {owed} y no se cobrarán automáticamente",
+          refund_due:
+            "Llegó un cobro después de cancelar el pedido. {amount} sigue retenido sin reembolsar",
+          refunded: "El pedido cancelado ya no retiene ningún importe",
         },
         plans: "Pedidos anticipados con condiciones de pago",
         noPlans:
@@ -396,6 +460,8 @@
             "Shopify aún no ha confirmado el cambio. Se comprueba de nuevo automáticamente.",
           no_deposit: "Este pedido anticipado no tiene depósito.",
           unchanged: "Esa ya es la fecha del saldo.",
+          storefront_unsupported:
+            "Todavía no se pueden vender depósitos: la página del producto solo admite pedidos anticipados pagados por completo. No se cambió nada.",
         },
       },
     };
@@ -551,7 +617,10 @@
               if (!confirm(t.collectAsk)) return;
               const result = await run(
                 { action: "depositsCollect", order: order.order },
-                (answer) => (answer.ok ? t.collectSent : t.collectNo),
+                (answer) =>
+                  answer.ok
+                    ? t.collectSent
+                    : (t.collectWhy[answer.result] ?? t.collectNo),
               );
               if (result) await reload();
             });
@@ -664,8 +733,11 @@
       const deposit = add(form, "select", undefined, {
         "aria-label": t.deposit,
       });
-      add(deposit, "option", t.depositPct, { value: "percentage" });
-      add(deposit, "option", t.depositFixed, { value: "fixed" });
+      // A deposit is offered only once the storefront can sell one.
+      if (view.storefront) {
+        add(deposit, "option", t.depositPct, { value: "percentage" });
+        add(deposit, "option", t.depositFixed, { value: "fixed" });
+      } else add(form, "p", t.storefrontNote, { "data-storefront": "" });
       add(deposit, "option", t.depositFull, { value: "full" });
       const depositValue = add(form, "input", undefined, {
         inputmode: "decimal",
@@ -689,6 +761,7 @@
       deposit.onchange = () => {
         depositValue.hidden = balanceBox.hidden = deposit.value === "full";
       };
+      deposit.onchange();
       discount.onchange = () => (discountValue.hidden = !discount.value);
       const amount = (kind, input) =>
         kind === "percentage" ? Number(input.value) : input.value.trim();

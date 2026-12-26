@@ -15,6 +15,12 @@
 //     payment for the previous one.
 //   - Every attempt starts with a fresh read: a cancelled or settled order
 //     is never charged.
+//   - An attempt is judged only by payments that did not exist when it was
+//     sent. An older failure is never counted against a newer attempt.
+//   - Nothing is charged before the date the buyer agreed to, by the worker
+//     or by a person, and nothing is charged without a payment schedule.
+//   - An order Shopify will not let the app read is kept and reported. Its
+//     row and timeline are never deleted because of a failed read.
 // Nothing about the buyer is stored: no email, name, address or order
 // number. The buyer's address is read from Shopify when a notice is sent.
 import { balanceDay, minor, money, termsInput } from "./plan.js";
@@ -25,6 +31,7 @@ export const maxAttempts = 4;
 export const retryDelays = [1, 3, 5].map((days) => days * 86400000);
 const confirmWindow = 6 * 3600000;
 const batch = 10;
+const hour = 3600000;
 
 export function migrate(db) {
   db.exec(`
@@ -43,7 +50,7 @@ export function migrate(db) {
       reason TEXT,blocked TEXT,dirty INTEGER NOT NULL DEFAULT 0,fulfilled INTEGER NOT NULL DEFAULT 0,
       currency TEXT,total TEXT,paid TEXT,refunded TEXT,owed TEXT,
       agreed INTEGER,due INTEGER,next INTEGER NOT NULL DEFAULT 0,schedule TEXT,
-      attempts INTEGER NOT NULL DEFAULT 0,attempt_started INTEGER,
+      attempts INTEGER NOT NULL DEFAULT 0,attempt_started INTEGER,baseline TEXT,
       notice TEXT,notice_n INTEGER,notice_next INTEGER,
       created INTEGER NOT NULL,updated INTEGER NOT NULL,checked INTEGER NOT NULL DEFAULT 0,closed INTEGER,
       PRIMARY KEY(shop,order_id));
@@ -55,9 +62,17 @@ export function migrate(db) {
       FOREIGN KEY(shop,order_id) REFERENCES deposits_orders(shop,order_id) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS deposits_event_order ON deposits_events(shop,order_id,n);
   `);
+  // The payments that existed when the current attempt was sent.
+  if (
+    !db
+      .prepare("PRAGMA table_info(deposits_orders)")
+      .all()
+      .some(({ name }) => name === "baseline")
+  )
+    db.exec("ALTER TABLE deposits_orders ADD COLUMN baseline TEXT");
 }
 
-export const orderState = `query DepositsOrder($id:ID!){order(id:$id){id cancelledAt totalPriceSet{shopMoney{amount currencyCode}} totalReceivedSet{shopMoney{amount}} totalRefundedSet{shopMoney{amount}} totalOutstandingSet{shopMoney{amount}} paymentTerms{paymentSchedules(first:5){nodes{id dueAt completedAt}}} lineItems(first:100){nodes{sellingPlan{sellingPlanId}}} transactions(first:100){kind status createdAt errorCode}}}`;
+export const orderState = `query DepositsOrder($id:ID!){order(id:$id){id cancelledAt totalPriceSet{shopMoney{amount currencyCode} presentmentMoney{amount currencyCode}} totalReceivedSet{shopMoney{amount} presentmentMoney{amount}} totalRefundedSet{shopMoney{amount} presentmentMoney{amount}} totalOutstandingSet{shopMoney{amount} presentmentMoney{amount}} paymentTerms{paymentSchedules(first:5){nodes{id dueAt completedAt}}} lineItems(first:100){nodes{sellingPlan{sellingPlanId}}} transactions(first:100){id kind status createdAt errorCode}}}`;
 // Kept apart from the order read: it needs the payment mandate scope, and a
 // missing scope must not stop the timeline from updating.
 export const orderMandate = `query DepositsMandate($id:ID!){order(id:$id){paymentCollectionDetails{vaultedPaymentMethods{id}}}}`;
@@ -102,45 +117,107 @@ function forget(ctx, order) {
   );
 }
 
-const sum = (set) => money(minor(set?.shopMoney?.amount) ?? 0n);
-function figures(order) {
+const sum = (set, kind) => money(minor(set?.[kind]?.amount) ?? 0n);
+// Amounts in the shop currency, or in the currency the buyer paid in.
+function figures(order, kind = "shopMoney") {
   return {
-    currency: order.totalPriceSet?.shopMoney?.currencyCode ?? null,
-    total: sum(order.totalPriceSet),
-    paid: sum(order.totalReceivedSet),
-    refunded: sum(order.totalRefundedSet),
-    owed: sum(order.totalOutstandingSet),
+    currency: order.totalPriceSet?.[kind]?.currencyCode ?? null,
+    total: sum(order.totalPriceSet, kind),
+    paid: sum(order.totalReceivedSet, kind),
+    refunded: sum(order.totalRefundedSet, kind),
+    owed: sum(order.totalOutstandingSet, kind),
   };
 }
+const held = (sums) => {
+  const net = minor(sums.paid) - minor(sums.refunded);
+  return net > 0n ? net : 0n;
+};
 async function read(ctx, g, order) {
   return (await g(orderState, { id: gid(order) })).order ?? null;
+}
+const paymentKinds = new Set(["SALE", "CAPTURE", "AUTHORIZATION"]);
+const payments = (order) =>
+  (order.transactions ?? []).filter((entry) => paymentKinds.has(entry.kind));
+// The instalment Shopify still expects. Without one there is no balance the
+// buyer agreed to have charged.
+const openSchedule = (order) =>
+  order.paymentTerms?.paymentSchedules?.nodes?.find(
+    (entry) => !entry.completedAt,
+  ) ?? null;
+
+// Shopify answered null. That also happens when the app may not read the
+// order (older than 60 days without read_all_orders), so nothing is
+// concluded and nothing is deleted. The row says so and is read again later.
+function unreadable(ctx, current) {
+  if (current.blocked === "order_unreadable")
+    // Seen before. Leave "updated" alone, so an order that is really gone
+    // still ages out through expire().
+    ctx.d.run(
+      "UPDATE deposits_orders SET dirty=0 WHERE shop=? AND order_id=?",
+      ctx.shop,
+      current.order_id,
+    );
+  else
+    ctx.d.atomic(() => {
+      set(ctx, current.order_id, { blocked: "order_unreadable", dirty: 0 });
+      event(ctx, current.order_id, "unreadable");
+    });
+  return "unreadable";
 }
 
 // Save what Shopify says now. Returns true when nothing is left to collect.
 function settle(ctx, current, order) {
   const seen = figures(order);
+  const id = current.order_id;
+  const close = (state, kind, detail) => {
+    set(ctx, id, { state, reason: null, notice: null, closed: ctx.now });
+    if (kind) event(ctx, id, kind, detail);
+  };
   ctx.d.atomic(() => {
-    set(ctx, current.order_id, { ...seen, dirty: 0 });
+    set(ctx, id, {
+      ...seen,
+      dirty: 0,
+      ...(current.blocked === "order_unreadable" ? { blocked: null } : {}),
+    });
     if (order.cancelledAt) {
-      if (current.state !== "cancelled") {
-        set(ctx, current.order_id, {
-          state: "cancelled",
-          reason: null,
+      const net = held(seen);
+      // Money that arrived since the last look, on an order we charged.
+      const arrived =
+        current.paid !== null &&
+        minor(seen.paid) > minor(current.paid) &&
+        net > 0n;
+      const refundDue = () => {
+        set(ctx, id, {
+          state: "action",
+          reason: "refund_due",
           notice: null,
-          closed: ctx.now,
+          closed: null,
         });
-        event(ctx, current.order_id, "cancelled", { paid: seen.paid });
-      }
+        event(ctx, id, "refund_due", { amount: money(net) });
+      };
+      if (current.state === "action" && current.reason === "refund_due") {
+        if (net === 0n) close("cancelled", "refunded");
+      } else if (current.state === "charging") {
+        // A charge is in flight. It can still land on the cancelled order,
+        // so keep reading until the confirmation window has passed.
+        if (current.reason !== "cancelled")
+          event(ctx, id, "cancelled", { paid: seen.paid });
+        if (arrived) refundDue();
+        else if (ctx.now - current.attempt_started > confirmWindow)
+          close("cancelled");
+        else
+          set(ctx, id, {
+            reason: "cancelled",
+            notice: null,
+            next: ctx.now + 120000,
+          });
+      } else if (current.state === "cancelled") {
+        if (arrived && current.attempts > 0) refundDue();
+      } else close("cancelled", "cancelled", { paid: seen.paid });
     } else if (minor(seen.owed) === 0n && current.state !== "paid") {
-      set(ctx, current.order_id, {
-        state: "paid",
-        reason: null,
-        notice: null,
-        closed: ctx.now,
-      });
       // "collected" is our own charge. Anything else was paid elsewhere,
       // for example by the buyer from the order page.
-      event(ctx, current.order_id, "paid", {
+      close("paid", "paid", {
         amount: seen.paid,
         by: current.state === "charging" ? "collected" : "other",
       });
@@ -149,33 +226,43 @@ function settle(ctx, current, order) {
   return Boolean(order.cancelledAt) || minor(seen.owed) === 0n;
 }
 
+// Every plan this shop has put terms on, confirmed or still being confirmed.
 const depositPlans = (ctx) =>
   new Map(
     ctx.d
-      .all(
-        "SELECT plan,terms,eta FROM deposits_plans WHERE shop=? AND terms IS NOT NULL",
-        ctx.shop,
-      )
+      .all("SELECT plan,terms,eta FROM deposits_plans WHERE shop=?", ctx.shop)
       .map((plan) => [plan.plan, plan]),
   );
 
 // First look at an order reported by a webhook. Orders without one of this
 // shop's deposit plans, and orders with nothing left to pay, are dropped.
 export async function intake(ctx, g, current) {
-  const order = await read(ctx, g, current.order_id);
+  const id = current.order_id;
+  // Not decided yet. expire() drops an order nobody could identify in a week.
+  const wait = (delay) => set(ctx, id, { dirty: 0, next: ctx.now + delay });
+  const order = await read(ctx, g, id);
+  if (!order) return wait(600000);
   const plans = depositPlans(ctx);
-  const plan = order?.lineItems?.nodes
-    ?.map((line) => line.sellingPlan?.sellingPlanId?.split("/").pop())
-    .map((id) => plans.get(id))
-    .find(Boolean);
-  if (!plan) return forget(ctx, current.order_id);
-  const terms = termsInput.parse(JSON.parse(plan.terms));
+  const matched = (order.lineItems?.nodes ?? [])
+    .map((line) => plans.get(line.sellingPlan?.sellingPlanId?.split("/").pop()))
+    .filter(Boolean);
+  if (!matched.length) return forget(ctx, id);
   const seen = figures(order);
-  if (order.cancelledAt || minor(seen.owed) === 0n)
-    return forget(ctx, current.order_id);
-  const schedule = order.paymentTerms?.paymentSchedules?.nodes?.find(
-    (entry) => !entry.completedAt,
-  );
+  if (order.cancelledAt || minor(seen.owed) === 0n) return forget(ctx, id);
+  // The plan's first terms are still being confirmed (the write may have
+  // landed and its answer been lost). Decide once the plan row is settled.
+  if (matched.some((plan) => !plan.terms)) return wait(60000);
+  // A plan without a deposit (a discount only) has no balance to collect:
+  // whatever is unpaid on such an order is not ours to charge.
+  const plan = matched
+    .map((entry) => ({
+      ...entry,
+      terms: termsInput.parse(JSON.parse(entry.terms)),
+    }))
+    .find(({ terms }) => terms.deposit.type !== "full");
+  if (!plan) return forget(ctx, id);
+  const { terms } = plan;
+  const schedule = openSchedule(order);
   // The ship date may have moved since the terms were confirmed.
   const live = ctx.d.one(
     "SELECT eta FROM items WHERE shop=? AND plan=?",
@@ -188,20 +275,29 @@ export async function intake(ctx, g, current) {
     (planned && Date.parse(planned + "T12:00:00Z")) ||
     ctx.now;
   ctx.d.atomic(() => {
-    set(ctx, current.order_id, {
+    set(ctx, id, {
       ...seen,
       plan: plan.plan,
-      mode: terms.balance?.mode ?? "date",
-      state: "scheduled",
+      mode: terms.balance.mode,
       dirty: 0,
       agreed,
       due: agreed,
-      next:
-        current.fulfilled && terms.balance?.mode === "fulfillment" ? 0 : agreed,
       schedule: schedule?.id ?? null,
+      ...(schedule
+        ? {
+            state: "scheduled",
+            next:
+              current.fulfilled && terms.balance.mode === "fulfillment"
+                ? 0
+                : agreed,
+          }
+        : // A deposit order with no payment schedule in Shopify. It is
+          // shown to the merchant and never charged by the app.
+          { state: "action", reason: "no_schedule", next: 0 }),
     });
-    event(ctx, current.order_id, "deposit", { amount: seen.paid });
-    event(ctx, current.order_id, "scheduled", { due: agreed, owed: seen.owed });
+    event(ctx, id, "deposit", { amount: seen.paid });
+    if (schedule) event(ctx, id, "scheduled", { due: agreed, owed: seen.owed });
+    else event(ctx, id, "no_schedule", { owed: seen.owed });
   });
 }
 
@@ -243,17 +339,40 @@ const errorCode = (value, fallback) =>
     ? value.toLowerCase()
     : fallback;
 
+// False while a scheduled balance is not yet due under the buyer's terms.
+export function chargeable(order, now) {
+  return !(
+    order.state === "scheduled" &&
+    now < order.agreed &&
+    !(order.mode === "fulfillment" && order.fulfilled)
+  );
+}
+
 // One charge attempt. manual is a merchant's deliberate "collect now".
 export async function charge(ctx, g, order, manual = false) {
   let current = row(ctx, order);
-  if (!current || !["scheduled", "failed", "action"].includes(current.state))
+  if (
+    !current ||
+    !["scheduled", "failed", "action"].includes(current.state) ||
+    current.reason === "refund_due"
+  )
     return "not_collectable";
   const seen = await read(ctx, g, order);
-  if (!seen) {
-    forget(ctx, order);
-    return "gone";
-  }
+  if (!seen) return unreadable(ctx, current);
   if (settle(ctx, current, seen)) return row(ctx, order).state;
+  // Never before the date the buyer agreed to, whoever asks. The one
+  // exception is a balance sold as "at fulfillment" on a shipped order.
+  if (!chargeable(current, ctx.now)) {
+    if (!manual)
+      set(ctx, order, { next: Math.max(current.due ?? 0, current.agreed) });
+    return "not_due";
+  }
+  // A payment is still being processed, ours or the buyer's own. Sending
+  // another one now could charge the buyer twice.
+  if (payments(seen).some((entry) => entry.status === "PENDING")) {
+    if (!manual) set(ctx, order, { next: ctx.now + 600000 });
+    return "payment_pending";
+  }
   // "At fulfillment": while the order has not shipped, follow the plan's
   // current ship date. A postponed shipment postpones the charge.
   if (!manual && current.mode === "fulfillment" && !current.fulfilled) {
@@ -271,6 +390,20 @@ export async function charge(ctx, g, order, manual = false) {
       return "postponed";
     }
   }
+  // Only the instalment Shopify shows as open is ever charged.
+  const schedule = openSchedule(seen)?.id;
+  if (typeof schedule !== "string" || !schedule) {
+    ctx.d.atomic(() => {
+      set(ctx, order, {
+        state: "action",
+        reason: "no_schedule",
+        schedule: null,
+      });
+      if (current.reason !== "no_schedule")
+        event(ctx, order, "no_schedule", { owed: figures(seen).owed });
+    });
+    return "no_schedule";
+  }
   let mandate;
   try {
     mandate = (await g(orderMandate, { id: gid(order) })).order
@@ -281,7 +414,7 @@ export async function charge(ctx, g, order, manual = false) {
     // where it is, say so on the timeline, and look again in an hour.
     set(ctx, order, {
       blocked: "missing_scope",
-      ...(manual ? {} : { next: ctx.now + 3600000 }),
+      ...(manual ? {} : { next: ctx.now + hour }),
     });
     return "missing_scope";
   }
@@ -306,6 +439,12 @@ export async function charge(ctx, g, order, manual = false) {
       blocked: null,
       attempts: attempt,
       attempt_started: ctx.now,
+      // What already existed. Only a payment that is not in this list can
+      // be the result of this attempt.
+      baseline: JSON.stringify(
+        (seen.transactions ?? []).map((entry) => entry.id).filter(Boolean),
+      ),
+      schedule,
       next: ctx.now + 60000,
     });
     event(ctx, order, "attempt", { attempt, manual, owed: figures(seen).owed });
@@ -321,7 +460,7 @@ export async function charge(ctx, g, order, manual = false) {
         // delivery of the same request as one payment.
         idempotencyKey:
           "prestockit-" + ctx.token.sign(["charge", ctx.shop, order, attempt]),
-        paymentScheduleId: current.schedule,
+        paymentScheduleId: schedule,
       })
     ).orderCreateMandatePayment;
   } catch {
@@ -337,21 +476,23 @@ export async function charge(ctx, g, order, manual = false) {
   return "sent";
 }
 
-const paymentKinds = new Set(["SALE", "CAPTURE", "AUTHORIZATION"]);
 // Decide the outcome of the recorded attempt by reading the order.
 export async function confirm(ctx, g, order) {
   const current = row(ctx, order);
   if (current?.state !== "charging") return "not_charging";
   const seen = await read(ctx, g, order);
-  if (!seen) {
-    forget(ctx, order);
-    return "gone";
-  }
+  // Nothing can be decided without the order. It is read again in an hour.
+  if (!seen) return unreadable(ctx, current);
   if (settle(ctx, current, seen)) return row(ctx, order).state;
-  const recent = (seen.transactions ?? []).filter(
-    (entry) =>
-      paymentKinds.has(entry.kind) &&
-      Date.parse(entry.createdAt) >= current.attempt_started - 120000,
+  // Only payments that did not exist when this attempt was sent. A failure
+  // that belongs to an earlier attempt says nothing about this one.
+  const before = current.baseline
+    ? new Set(JSON.parse(current.baseline))
+    : null;
+  const recent = payments(seen).filter((entry) =>
+    before
+      ? !before.has(entry.id)
+      : Date.parse(entry.createdAt) >= current.attempt_started,
   );
   const failure = recent.find((entry) =>
     ["FAILURE", "ERROR"].includes(entry.status),
@@ -430,26 +571,35 @@ export async function sendNotice(ctx, g, order) {
 // Refresh after a webhook said the order changed.
 async function refresh(ctx, g, current) {
   const seen = await read(ctx, g, current.order_id);
-  if (!seen) return forget(ctx, current.order_id);
+  if (!seen) return unreadable(ctx, current);
   settle(ctx, current, seen);
 }
 
 // One bounded pass for one shop. A failing order is skipped until the next
 // pass and never stops the others.
 export async function collectDue(ctx, g) {
+  // An unreadable order is read again once an hour, and a cancelled order
+  // that still holds money every six hours, instead of on every pass.
   const due = ctx.d.all(
     `SELECT order_id FROM deposits_orders WHERE shop=? AND (
-       state='new' OR dirty=1
-       OR (state IN('scheduled','failed','charging') AND next<=?)
+       dirty=1
+       OR (blocked='order_unreadable' AND checked<=?)
+       OR (coalesce(blocked,'')<>'order_unreadable' AND (
+         (state IN('new','scheduled','failed','charging') AND next<=?)
+         OR (state='action' AND reason='refund_due' AND checked<=?)))
        OR (notice IS NOT NULL AND notice_next<=?))
      ORDER BY checked,order_id LIMIT ?`,
     ctx.shop,
+    ctx.now - hour,
     ctx.now,
+    ctx.now - 6 * hour,
     ctx.now,
     batch,
   );
   let problems = 0;
   for (const { order_id: order } of due) {
+    let current = row(ctx, order);
+    const idle = ctx.now - current.checked;
     ctx.d.run(
       "UPDATE deposits_orders SET checked=? WHERE shop=? AND order_id=?",
       ctx.now,
@@ -457,19 +607,29 @@ export async function collectDue(ctx, g) {
       order,
     );
     try {
-      let current = row(ctx, order);
-      if (current.state === "new") await intake(ctx, g, current);
-      else if (current.state === "charging") {
-        if (current.next <= ctx.now || current.dirty)
-          await confirm(ctx, g, order);
-      } else if (current.dirty) await refresh(ctx, g, current);
-      current = row(ctx, order);
-      if (
-        current &&
-        ["scheduled", "failed"].includes(current.state) &&
-        current.next <= ctx.now
-      )
-        await charge(ctx, g, order);
+      const blocked = current.blocked === "order_unreadable";
+      if (!blocked || current.dirty || idle >= hour) {
+        if (current.state === "new") {
+          if (current.next <= ctx.now || current.dirty)
+            await intake(ctx, g, current);
+        } else if (current.state === "charging") {
+          if (current.next <= ctx.now || current.dirty || blocked)
+            await confirm(ctx, g, order);
+        } else if (
+          current.dirty ||
+          blocked ||
+          (current.reason === "refund_due" && idle >= 6 * hour)
+        )
+          await refresh(ctx, g, current);
+        current = row(ctx, order);
+        if (
+          current &&
+          ["scheduled", "failed"].includes(current.state) &&
+          current.blocked !== "order_unreadable" &&
+          current.next <= ctx.now
+        )
+          await charge(ctx, g, order);
+      }
       current = row(ctx, order);
       if (current?.notice && current.notice_next <= ctx.now)
         await sendNotice(ctx, g, order);
@@ -486,25 +646,41 @@ export async function collectDue(ctx, g) {
 // Shopify at the moment of the call. See paidSoFar in index.js.
 export async function paid(ctx, shop, order) {
   if (!/^[1-9]\d{0,23}$/.test(String(order))) throw Error("Invalid order");
+  const id = String(order);
   const scoped = { ...ctx, shop, now: ctx.now ?? Date.now() };
   const g = ctx.shop === shop && ctx.g ? ctx.g : await ctx.offline(shop);
-  const seen = await read(scoped, g, String(order));
-  if (!seen) return null;
+  const seen = await read(scoped, g, id);
+  const tracked = row(scoped, id);
+  if (!seen) {
+    if (!tracked) return null;
+    // We know this order exists and has a balance. A null answer means
+    // Shopify will not let the app read it, never "nothing paid".
+    unreadable(scoped, tracked);
+    throw Error("Order unreadable");
+  }
   const sums = figures(seen);
-  const tracked = row(scoped, String(order));
+  const buyer = figures(seen, "presentmentMoney");
   // Let the worker pick up whatever changed, such as a cancellation.
-  if (tracked) set(scoped, String(order), { dirty: 1 });
-  const net = minor(sums.paid) - minor(sums.refunded);
+  if (tracked) set(scoped, id, { dirty: 1 });
   return {
-    orderId: String(order),
+    orderId: id,
     currency: sums.currency,
     total: sums.total,
     paid: sums.paid,
     refunded: sums.refunded,
-    net: money(net > 0n ? net : 0n),
+    net: money(held(sums)),
     owed: sums.owed,
+    presentment: {
+      currency: buyer.currency,
+      total: buyer.total,
+      paid: buyer.paid,
+      refunded: buyer.refunded,
+      net: money(held(buyer)),
+      owed: buyer.owed,
+    },
     cancelled: Boolean(seen.cancelledAt),
     deposit: Boolean(tracked),
     state: tracked?.state ?? null,
+    pending: tracked?.state === "charging",
   };
 }

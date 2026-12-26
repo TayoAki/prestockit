@@ -17,6 +17,14 @@ import {
 } from "./plan.js";
 
 const settleWindow = 300000;
+
+// The product page block (preorder.liquid, stock.js) and the headless SDK
+// only sell a plan that is paid in full at checkout. A plan with a deposit
+// puts the block in its error state and disables the buy button, so putting
+// a deposit on a live preorder would take it off sale. Until those files
+// support deposits and the owner sets DEPOSITS_STOREFRONT=1, only terms
+// without a deposit (a preorder discount) can be applied.
+export const storefrontReady = (env) => env?.DEPOSITS_STOREFRONT === "1";
 const parse = (value) => (value ? termsInput.parse(JSON.parse(value)) : null);
 const planRow = (ctx, plan) =>
   ctx.d.one(
@@ -193,6 +201,8 @@ async function write(ctx, g, item, plan) {
 // the panel can explain them (see features/README.md).
 export async function applyTerms(ctx, g, { id, plan, terms }) {
   const item = target(ctx, { id, plan });
+  if (terms.deposit.type !== "full" && !storefrontReady(ctx.env))
+    return { ok: false, reason: "storefront_unsupported" };
   const row = await settled(ctx, g, plan);
   if (row)
     return {

@@ -440,9 +440,18 @@ test("paidSoFar reports what a cancellation can refund", async () => {
     refunded: "5.00",
     net: "15.00",
     owed: "80.00",
+    presentment: {
+      currency: "EUR",
+      total: "100.00",
+      paid: "20.00",
+      refunded: "5.00",
+      net: "15.00",
+      owed: "80.00",
+    },
     cancelled: false,
     deposit: true,
     state: "scheduled",
+    pending: false,
   });
   // The worker looks at the order again after the cancellation team did.
   assert.equal(order().dirty, 1);
@@ -541,4 +550,407 @@ test("buyer notices exist in every language and carry no surprises", () => {
     notice("failed", { ...base, locale: "de" }).subject,
     notice("failed", { ...base, locale: "en" }).subject,
   );
+});
+
+test("a person cannot collect before the date the buyer agreed to", async () => {
+  const { remote, ctx, at, hook, order } = setup();
+  remote.place(1);
+  hook("orders/create", created(1));
+  await collectDue(ctx, remote.g);
+  const due = noon(iso(10));
+  assert.equal(order().agreed, due);
+
+  // Ten days early: refused, nothing sent, nothing recorded as an attempt.
+  assert.equal(await charge(at(day), remote.g, "1", true), "not_due");
+  assert.equal(remote.state.charges.length, 0);
+  assert.deepEqual([order().state, order().attempts], ["scheduled", 0]);
+  assert.equal(summary(order(), ctx.now + day).collectable, false);
+  // The worker has the same guard, even if a row's clock were wrong.
+  ctx.d.run("update deposits_orders set next=0");
+  await collectDue(at(2 * day), remote.g);
+  assert.equal(remote.state.charges.length, 0);
+  assert.equal(order().next, due);
+
+  // From the agreed date on, a person may collect.
+  assert.equal(summary(order(), due + 1).collectable, true);
+  assert.equal(
+    await charge(at(due - ctx.now + 1), remote.g, "1", true),
+    "sent",
+  );
+  assert.equal(remote.state.charges.length, 1);
+
+  // A later balance date chosen by the merchant does not move the right to
+  // collect: the buyer agreed to the earlier one.
+  remote.place(2);
+  hook("orders/create", created(2));
+  await collectDue(ctx, remote.g);
+  ctx.d.run(
+    "update deposits_orders set due=?,next=? where order_id='2'",
+    due + 30 * day,
+    due + 30 * day,
+  );
+  assert.equal(summary(order("2"), due + day).collectable, true);
+});
+
+test("a balance sold at fulfillment can be collected early only once shipped", async () => {
+  const { remote, ctx, at, hook, order } = setup({ mode: "fulfillment" });
+  remote.place(1);
+  hook("orders/create", created(1));
+  await collectDue(ctx, remote.g);
+  assert.equal(await charge(at(day), remote.g, "1", true), "not_due");
+  assert.equal(summary(order(), ctx.now + day).collectable, false);
+  hook("orders/fulfilled", { id: 1 });
+  assert.equal(summary(order(), ctx.now + day).collectable, true);
+  assert.equal(await charge(at(day), remote.g, "1", true), "sent");
+  assert.equal(remote.state.charges.length, 1);
+});
+
+test("an earlier failure is never counted against a newer attempt", async () => {
+  const { remote, ctx, at, hook, order, kinds } = setup();
+  remote.place(1);
+  hook("orders/create", created(1));
+  await collectDue(ctx, remote.g);
+  // The gateway takes ninety seconds to decline the first attempt.
+  remote.state.outcome = "silent";
+  const start = 11 * day;
+  await collectDue(at(start), remote.g);
+  at(start + 90000);
+  remote.pay(remote.orders.get("1"), {
+    status: "FAILURE",
+    errorCode: "CARD_DECLINED",
+  });
+  await collectDue(at(start + 2 * 60000), remote.g);
+  assert.deepEqual([order().state, order().attempts], ["failed", 1]);
+  assert.equal(ctx.mail.sent.length, 1);
+
+  // "Collect now" thirty seconds after the failure. The gateway accepts
+  // the request and shows nothing yet.
+  const second = start + 2 * 60000 + 30000;
+  assert.equal(await charge(at(second), remote.g, "1", true), "sent");
+  assert.equal(remote.state.charges.length, 2);
+  // Later passes see only the first attempt's failed payment. It is not
+  // the result of the second attempt.
+  for (const minutes of [2, 5, 30])
+    await collectDue(at(second + minutes * 60000), remote.g);
+  assert.deepEqual([order().state, order().attempts], ["charging", 2]);
+  assert.equal(ctx.mail.sent.length, 1);
+  assert.equal(kinds().filter((kind) => kind === "failed").length, 1);
+  // So nobody can send a third charge while the second is unresolved.
+  assert.equal(summary(order(), ctx.now + second).collectable, false);
+  assert.equal(
+    await charge(at(second + 31 * 60000), remote.g, "1", true),
+    "not_collectable",
+  );
+  assert.equal(remote.state.charges.length, 2);
+
+  // The second attempt's own payment decides it.
+  remote.pay(remote.orders.get("1"), {
+    status: "FAILURE",
+    errorCode: "INSUFFICIENT_FUNDS",
+  });
+  await collectDue(at(second + 40 * 60000), remote.g);
+  assert.deepEqual(
+    [order().state, order().reason, order().attempts],
+    ["failed", "insufficient_funds", 2],
+  );
+  assert.equal(ctx.mail.sent.length, 2);
+});
+
+test("nothing is charged while a payment on the order is still pending", async () => {
+  const { remote, ctx, at, hook, order } = setup();
+  remote.place(1);
+  hook("orders/create", created(1));
+  await collectDue(ctx, remote.g);
+  const pending = remote.pay(remote.orders.get("1"), { status: "PENDING" });
+  assert.equal(
+    await charge(at(11 * day), remote.g, "1", true),
+    "payment_pending",
+  );
+  await collectDue(at(11 * day), remote.g);
+  assert.equal(remote.state.charges.length, 0);
+  assert.equal(order().state, "scheduled");
+  // Once it is decided, collection goes on.
+  pending.status = "FAILURE";
+  await collectDue(at(11 * day + 11 * 60000), remote.g);
+  assert.equal(remote.state.charges.length, 1);
+});
+
+test("an order placed while the plan's first terms are being confirmed is kept", async () => {
+  const { d, remote, ctx, at, hook, order } = setup();
+  // The Shopify write landed and its answer was lost: only "wanted" is set.
+  d.run(
+    "update deposits_plans set state='intended',wanted=terms,terms=NULL where shop=?",
+    shop,
+  );
+  remote.place(1);
+  remote.place(2);
+  for (const id of [1, 2]) hook("orders/create", created(id));
+  assert.equal(order("1").state, "new");
+  await collectDue(ctx, remote.g);
+  await collectDue(at(30000), remote.g);
+  assert.equal(order("1").state, "new");
+  assert.equal(order("1").next, ctx.now + 60000);
+  // A mismatch without confirmed terms is not settled either.
+  d.run("update deposits_plans set state='mismatch' where shop=?", shop);
+  await collectDue(at(2 * 60000), remote.g);
+  assert.equal(order("1").state, "new");
+
+  // The plan settles: the order is scheduled like any other.
+  d.run(
+    "update deposits_plans set state='active',terms=wanted,wanted=NULL where shop=?",
+    shop,
+  );
+  await collectDue(at(4 * 60000), remote.g);
+  assert.deepEqual(
+    [order("1").state, order("1").owed, order("2").state],
+    ["scheduled", "80.00", "scheduled"],
+  );
+  await collectDue(at(11 * day), remote.g);
+  assert.equal(remote.state.charges.length, 2);
+
+  // Had the write never landed, the plan row goes and so does the order.
+  remote.place(3);
+  d.run(
+    "update deposits_plans set state='intended',wanted=terms,terms=NULL where shop=?",
+    shop,
+  );
+  hook("orders/create", created(3));
+  d.run("delete from deposits_plans where shop=?", shop);
+  await collectDue(at(12 * day), remote.g);
+  assert.equal(order("3"), undefined);
+});
+
+test("a discount-only plan has no balance: its unpaid orders are left alone", async () => {
+  const { d, remote, ctx, at, hook, order } = setup();
+  d.run(
+    "update deposits_plans set terms=? where shop=?",
+    JSON.stringify({
+      deposit: { type: "full" },
+      balance: null,
+      discount: { type: "percentage", value: 10 },
+    }),
+    shop,
+  );
+  // Bank transfer or cash on delivery, and a manual-capture store.
+  remote.place(1, { total: "90.00", received: "0.00", schedule: false });
+  remote.place(2, { total: "90.00", received: "0.00", schedule: false });
+  remote.place(3, { total: "90.00", received: "0.00", mandate: null });
+  hook("orders/create", created(1, "pending"));
+  hook("orders/create", created(2, "authorized"));
+  hook("orders/create", created(3, "pending"));
+  assert.equal(d.all("select * from deposits_orders").length, 3);
+  await collectDue(ctx, remote.g);
+  await collectDue(at(400 * day), remote.g);
+  assert.equal(d.all("select * from deposits_orders").length, 0);
+  assert.equal(order(), undefined);
+  assert.equal(remote.state.charges.length, 0);
+  assert.equal(ctx.mail.sent.length, 0);
+  assert.equal(remote.state.buyerReads, 0);
+});
+
+test("a deposit order without a payment schedule is shown and never charged", async () => {
+  const { remote, ctx, at, hook, order, kinds } = setup();
+  remote.place(1, { schedule: false });
+  remote.place(2);
+  for (const id of [1, 2]) hook("orders/create", created(id));
+  await collectDue(ctx, remote.g);
+  assert.deepEqual(
+    [order("1").state, order("1").reason, order("1").owed],
+    ["action", "no_schedule", "80.00"],
+  );
+  assert.deepEqual(kinds("1"), ["deposit", "no_schedule"]);
+  const view = summary(order("1"), ctx.now + 20 * day);
+  assert.deepEqual(
+    [view.next.code, view.next.by, view.collectable],
+    ["collect_in_shopify", "merchant", false],
+  );
+  // The schedule disappears from an order that had one: same answer.
+  remote.orders.get("2").schedule = false;
+  await collectDue(at(11 * day), remote.g);
+  assert.deepEqual(
+    [order("2").state, order("2").reason],
+    ["action", "no_schedule"],
+  );
+  for (const id of ["1", "2"])
+    assert.equal(await charge(at(12 * day), remote.g, id, true), "no_schedule");
+  assert.equal(remote.state.charges.length, 0);
+  // The buyer is not written to about it.
+  assert.equal(ctx.mail.sent.length, 0);
+  // Every charge the app sends names the open payment schedule.
+  remote.orders.get("2").schedule = true;
+  assert.equal(await charge(at(12 * day), remote.g, "2", true), "sent");
+  assert.equal(
+    remote.state.charges[0].paymentScheduleId,
+    "gid://shopify/PaymentSchedule/9",
+  );
+});
+
+test("an order Shopify will not let the app read is kept and reported", async () => {
+  const { d, remote, ctx, at, hook, order, kinds } = setup();
+  remote.place(1);
+  remote.place(2);
+  for (const id of [1, 2]) hook("orders/create", created(id));
+  await collectDue(ctx, remote.g);
+  assert.equal(kinds("1").length, 2);
+  // Past the 60-day window without read_all_orders: order(id:) is null.
+  let hidden = true;
+  let reads = 0;
+  const g = async (query, variables) => {
+    if (hidden && variables.id.endsWith("/1")) {
+      reads++;
+      return { order: null };
+    }
+    return remote.g(query, variables);
+  };
+  await collectDue(at(11 * day), g);
+  assert.deepEqual(
+    [order("1").state, order("1").blocked, order("1").owed],
+    ["scheduled", "order_unreadable", "80.00"],
+  );
+  assert.deepEqual(kinds("1"), ["deposit", "scheduled", "unreadable"]);
+  const view = summary(order("1"), ctx.now + 11 * day);
+  assert.deepEqual(
+    [view.next.code, view.next.by, view.collectable],
+    ["check_access", "owner", false],
+  );
+  assert.equal(order("2").state, "charging");
+  assert.equal(remote.state.charges.length, 1);
+  // It is read again once an hour, not on every pass.
+  for (const minutes of [1, 2, 30])
+    await collectDue(at(11 * day + minutes * 60000), g);
+  assert.equal(reads, 1);
+  await collectDue(at(11 * day + 61 * 60000), g);
+  assert.equal(reads, 2);
+  assert.deepEqual(kinds("1"), ["deposit", "scheduled", "unreadable"]);
+  // A manual collection and the cancellation team get a clear answer.
+  assert.equal(
+    await charge(at(11 * day + 62 * 60000), g, "1", true),
+    "unreadable",
+  );
+  await assert.rejects(paidSoFar({ ...ctx, g }, shop, "1"), /Order unreadable/);
+  // An order this feature never tracked is still simply unknown.
+  assert.equal(await paidSoFar({ ...ctx, g }, shop, "404"), null);
+  assert.equal(d.all("select * from deposits_orders").length, 2);
+
+  // Access is granted: the order is collected as planned.
+  hidden = false;
+  await collectDue(at(11 * day + 3 * 3600000), g);
+  assert.deepEqual([order("1").state, order("1").blocked], ["charging", null]);
+  assert.equal(remote.state.charges.length, 2);
+
+  // The same during a charge: the attempt stays open, nothing is deleted.
+  hidden = true;
+  await collectDue(at(11 * day + 3 * 3600000 + 2 * 60000), g);
+  assert.deepEqual(
+    [order("1").state, order("1").blocked],
+    ["charging", "order_unreadable"],
+  );
+  hidden = false;
+  await collectDue(at(11 * day + 5 * 3600000), g);
+  assert.equal(order("1").state, "paid");
+
+  // A new order that cannot be read yet is looked at again, not dropped.
+  hook("orders/create", created(7));
+  await collectDue(at(12 * day), g);
+  assert.equal(order("7").state, "new");
+  remote.place(7, { dueAt: new Date(ctx.now + 30 * day).toISOString() });
+  await collectDue(at(12 * day + 11 * 60000), g);
+  assert.equal(order("7").state, "scheduled");
+});
+
+test("a charge that lands on a cancelled order is flagged for refund", async () => {
+  const { remote, ctx, at, hook, order, kinds } = setup();
+  remote.place(1);
+  remote.place(2);
+  for (const id of [1, 2]) hook("orders/create", created(id));
+  await collectDue(ctx, remote.g);
+  remote.state.outcome = "silent";
+  const start = 11 * day;
+  await collectDue(at(start), remote.g);
+  assert.equal(order("1").state, "charging");
+  assert.equal(remote.state.charges.length, 2);
+
+  // Both orders are cancelled and their deposits refunded mid-attempt.
+  for (const id of ["1", "2"]) {
+    const remoteOrder = remote.orders.get(id);
+    remoteOrder.cancelledAt = "2026-01-01T00:00:00Z";
+    remoteOrder.refunded = "20.00";
+    hook("orders/cancelled", { id });
+  }
+  // The cancellation team is told that the figure is not final.
+  const during = await paidSoFar(at(start + 60000), shop, "1");
+  assert.deepEqual(
+    [during.net, during.cancelled, during.state, during.pending],
+    ["0.00", true, "charging", true],
+  );
+  await collectDue(at(start + 2 * 60000), remote.g);
+  // Not closed: the charge can still arrive.
+  assert.deepEqual([order("1").state, order("1").closed], ["charging", null]);
+  assert.deepEqual(kinds("1").at(-1), "cancelled");
+
+  // The gateway job completes on order 1 only.
+  const landed = remote.orders.get("1");
+  landed.received = "100.00";
+  remote.pay(landed, { status: "SUCCESS" });
+  await collectDue(at(start + 10 * 60000), remote.g);
+  assert.deepEqual(
+    [order("1").state, order("1").reason, order("1").paid, order("1").closed],
+    ["action", "refund_due", "100.00", null],
+  );
+  const view = summary(order("1"), ctx.now + start + 10 * 60000);
+  assert.deepEqual(
+    [view.next.code, view.next.by, view.collectable],
+    ["refund_buyer", "merchant", false],
+  );
+  assert.deepEqual(kinds("1").slice(-2), ["cancelled", "refund_due"]);
+  assert.equal(
+    JSON.parse(
+      ctx.d.one("select detail from deposits_events where kind='refund_due'")
+        .detail,
+    ).amount,
+    "80.00",
+  );
+  const after = await paidSoFar(at(start + 11 * 60000), shop, "1");
+  assert.deepEqual([after.net, after.pending], ["80.00", false]);
+  // It cannot be charged again, and the buyer gets no payment email.
+  assert.equal(
+    await charge(at(start + 12 * 60000), remote.g, "1", true),
+    "not_collectable",
+  );
+  assert.equal(ctx.mail.sent.length, 0);
+  // It stays open until the money is refunded, then closes by itself.
+  await collectDue(at(start + 7 * 3600000), remote.g);
+  assert.equal(order("1").state, "action");
+  landed.refunded = "100.00";
+  await collectDue(at(start + 14 * 3600000), remote.g);
+  assert.deepEqual([order("1").state, order("1").reason], ["cancelled", null]);
+  assert.ok(order("1").closed);
+  assert.deepEqual(kinds("1").at(-1), "refunded");
+
+  // Order 2's charge never arrives: closed once the window has passed.
+  assert.equal(order("2").state, "cancelled");
+  assert.ok(order("2").closed);
+  assert.equal(kinds("2").filter((kind) => kind === "cancelled").length, 1);
+  assert.equal(remote.state.charges.length, 2);
+});
+
+test("paidSoFar reports the amounts to refund in the buyer's currency", async () => {
+  const { remote, ctx, hook } = setup();
+  // Shop currency EUR, paid in USD.
+  remote.place(1, { refunded: "5.00", rate: 1.1, buyerCurrency: "USD" });
+  hook("orders/create", created(1));
+  await collectDue(ctx, remote.g);
+  const answer = await paidSoFar(ctx, shop, "1");
+  assert.deepEqual(
+    [answer.currency, answer.paid, answer.net, answer.owed],
+    ["EUR", "20.00", "15.00", "80.00"],
+  );
+  assert.deepEqual(answer.presentment, {
+    currency: "USD",
+    total: "110.00",
+    paid: "22.00",
+    refunded: "5.50",
+    net: "16.50",
+    owed: "88.00",
+  });
 });

@@ -30,7 +30,7 @@ const scopes = {
   reader: "read_inventory,read_products,read_purchase_options,read_orders",
 };
 
-async function fixture(t, { flag = "1" } = {}) {
+async function fixture(t, { flag = "1", storefront = "1" } = {}) {
   const env = {
     DB_PATH: ":memory:",
     DATA_KEY: randomBytes(32).toString("base64"),
@@ -41,6 +41,7 @@ async function fixture(t, { flag = "1" } = {}) {
     MAIL_FROM: "PreStockIt <alerts@example.test>",
     QA_INBOX: "buyer@example.test",
     ...(flag === null ? {} : { FEATURE_DEPOSITS: flag }),
+    ...(storefront === null ? {} : { DEPOSITS_STOREFRONT: storefront }),
   };
   const api = {
     session: {
@@ -259,6 +260,7 @@ test("a merchant adds deposit terms, a buyer orders, and the balance is collecte
   const loaded = (await admin({ action: "load" }).expect(200)).body.features
     .deposits;
   assert.deepEqual(loaded.eligible, []);
+  assert.equal(loaded.storefront, true);
   assert.deepEqual(
     [
       loaded.plans[0].state,
@@ -329,6 +331,28 @@ test("a merchant adds deposit terms, a buyer orders, and the balance is collecte
     ],
   );
 
+  // The balance is not due: a person cannot charge it early.
+  assert.equal(order.collectable, false);
+  const early = await admin({ action: "depositsCollect", order: "5" }).expect(
+    200,
+  );
+  assert.deepEqual(
+    [early.body.ok, early.body.result, early.body.order.collectable],
+    [false, "not_due", false],
+  );
+  assert.equal(orders.state.charges.length, 0);
+  // The agreed date arrives.
+  d.run(
+    "update deposits_orders set agreed=?,due=?",
+    Date.now() - 1000,
+    Date.now() - 1000,
+  );
+  assert.equal(
+    (await admin({ action: "load" }).expect(200)).body.features.deposits
+      .orders[0].collectable,
+    true,
+  );
+
   // A failed manual collection: the timeline shows it and the buyer is told.
   orders.state.outcome = "decline";
   const collected = await admin({
@@ -393,6 +417,43 @@ test("a merchant adds deposit terms, a buyer orders, and the balance is collecte
   );
   assert.equal(orders.state.charges.length, 2);
   assert.equal(mails.length, 1);
+});
+
+test("a deposit cannot be applied until the storefront can sell one", async (t) => {
+  silence(t);
+  for (const storefront of [null, "0", "true"]) {
+    const { d, admin, plans, apply, terms } = await fixture(t, { storefront });
+    assert.equal(
+      (await admin({ action: "load" }).expect(200)).body.features.deposits
+        .storefront,
+      false,
+    );
+    // Percentage and fixed deposits are refused before anything is written:
+    // the live preorder stays on sale exactly as it was.
+    for (const deposit of [terms.deposit, { type: "fixed", value: "25.00" }])
+      await admin({ ...apply, terms: { ...terms, deposit } }).expect(200, {
+        ok: false,
+        reason: "storefront_unsupported",
+      });
+    assert.equal(plans.state.mutations.length, 0);
+    assert.equal(rows(d, "deposits_plans").length, 0);
+    assert.equal(plans.state.billing.checkoutCharge.value.percentage, 100);
+    // A discount on a plan paid in full is something the storefront sells.
+    await admin({
+      ...apply,
+      terms: {
+        deposit: { type: "full" },
+        balance: null,
+        discount: terms.discount,
+      },
+    }).expect(200, { ok: true });
+    assert.equal(plans.state.billing.checkoutCharge.value.percentage, 100);
+    assert.equal(
+      plans.state.billing.remainingBalanceChargeTrigger,
+      "NO_REMAINING_BALANCE",
+    );
+    assert.equal(plans.state.pricing[0].adjustmentValue.percentage, 10);
+  }
 });
 
 test("with the flag off the feature is inert, and still purges", async (t) => {
@@ -534,6 +595,7 @@ test("the panel renders the timeline and next action, and hides controls by role
   };
   const view = {
     canEdit: true,
+    storefront: true,
     plans: [
       {
         id: "10",
@@ -634,6 +696,40 @@ test("the panel renders the timeline and next action, and hides controls by role
     "depositsApply,11,43",
   );
   assert.equal(reloads, 0);
+
+  // A refused collection says why.
+  w.confirm = () => true;
+  parent.querySelectorAll("[data-order] button")[1].click();
+  await settle();
+  assert.equal(calls.at(-1).action, "depositsCollect");
+  assert.match(
+    parent.querySelector("[role=status]").textContent,
+    /ne peut pas être débitée/,
+  );
+
+  // Until the storefront can sell a deposit, only "full price" is offered.
+  parent.replaceChildren();
+  draw({ ...view, storefront: false });
+  const choice = parent.querySelector("[data-apply] select:nth-of-type(2)");
+  assert.deepEqual(
+    [...choice.options].map((option) => option.value),
+    ["full"],
+  );
+  assert.match(
+    parent.querySelector("[data-storefront]").textContent,
+    /pas encore disponibles/,
+  );
+  parent.querySelector("[data-apply] button").click();
+  await settle();
+  const last = JSON.parse(JSON.stringify(calls.at(-1)));
+  assert.deepEqual(
+    [last.action, last.terms.deposit, last.terms.balance],
+    ["depositsApply", { type: "full" }, null],
+  );
+  // An order that is not collectable has no "collect" button.
+  parent.replaceChildren();
+  draw({ ...view, orders: [{ ...order, collectable: false }] });
+  assert.ok(!buttons().includes("Encaisser maintenant"));
 
   // Staff who cannot edit get no charging or editing control.
   parent.replaceChildren();

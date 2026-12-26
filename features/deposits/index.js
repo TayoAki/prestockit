@@ -8,7 +8,12 @@
 //   panel.html   merchant panel (English, French, Spanish)
 import { z } from "zod";
 import { registerDepositTerms } from "../../shop.js";
-import { applyTerms, changeBalance, reconcilePlans } from "./apply.js";
+import {
+  applyTerms,
+  changeBalance,
+  reconcilePlans,
+  storefrontReady,
+} from "./apply.js";
 import { charge, collectDue, migrate, paid } from "./collect.js";
 import {
   amounts,
@@ -52,21 +57,38 @@ const staleDays = 400;
 //   ctx      a feature context (any feature's): needs d, and g or offline()
 //   shop     the shop domain
 //   orderId  numeric Shopify order ID, as a string or number
-// Resolves to null when Shopify has no such order, otherwise to
-//   { orderId, currency, total, paid, refunded, net, owed, cancelled,
-//     deposit, state }
-// Amounts are decimal strings in the shop currency. net is paid minus
-// refunded: the most a cancellation can still refund. deposit is true when
-// this feature is collecting a balance for the order, and state is then its
-// collection state. Throws when Shopify cannot be read: never treat an
-// error as "nothing paid".
+// Resolves to null only when Shopify has no such order and this feature
+// never tracked it, otherwise to
+//   { orderId, currency, total, paid, refunded, net, owed,
+//     presentment: { currency, total, paid, refunded, net, owed },
+//     cancelled, deposit, state, pending }
+// Amounts are decimal strings. net is paid minus refunded: the most a
+// cancellation can still refund.
+//   - The top-level amounts are in the shop currency, for reports.
+//   - presentment holds the same amounts in the currency the buyer paid
+//     in. REFUND WITH presentment.net AND presentment.currency: Shopify
+//     refunds in the order's presentment currency, so the shop-currency
+//     figure is the wrong amount whenever the two currencies differ.
+//   - deposit is true when this feature is collecting a balance for the
+//     order, and state is then its collection state.
+//   - pending is true while a charge this feature sent has no known result
+//     yet. More money may still arrive, also after the order is cancelled.
+//     Do not treat net as final: wait and call again until pending is
+//     false (at most six hours), or refund now and call again afterwards.
+//     If the charge lands on a cancelled order, the merchant's timeline
+//     shows it as "refund due" until it is refunded.
+// Throws when Shopify cannot be read, and when an order this feature tracks
+// comes back empty (the app may not read orders older than 60 days without
+// read_all_orders): never treat an error as "nothing paid".
 export async function paidSoFar(ctx, shop, orderId) {
   return paid(ctx, shop, orderId);
 }
 
 // For the integrator: the optional last argument of publish() in shop.js,
 // and the record to write once that publish() has verified the plan.
-export { publishTerms };
+// Do not publish deposit terms (deposit.type other than "full") this way
+// before storefrontReady(env) is true: the storefront cannot sell them yet.
+export { publishTerms, storefrontReady };
 export function recordPublished(ctx, shop, id, terms) {
   const item = ctx.d.one("SELECT * FROM items WHERE shop=? AND id=?", shop, id);
   if (!item?.plan || !item.groupid) throw Error("Not published");
@@ -162,11 +184,13 @@ export default {
             ctx.shop,
             order,
           ),
+          ctx.now,
         );
       },
     },
     // A deliberate charge by a person, outside the schedule. It follows the
-    // same rules as the worker: fresh read first, one recorded attempt.
+    // same rules as the worker: fresh read first, one recorded attempt, and
+    // never before the date the buyer agreed to.
     depositsCollect: {
       canReport: true,
       async handler(ctx) {
@@ -184,7 +208,7 @@ export default {
         return {
           ok: ["sent", "uncertain", "paid"].includes(result),
           result,
-          order: after ? summary(after) : null,
+          order: after ? summary(after, ctx.now) : null,
         };
       },
     },
@@ -209,7 +233,13 @@ export default {
         ctx.shop,
       )
       .filter((item) => Date.parse(item.eta + "T12:00:00Z") > ctx.now);
-    const view = { canEdit: ctx.staff.canEdit, plans, eligible };
+    const view = {
+      canEdit: ctx.staff.canEdit,
+      // False until the storefront can sell a deposit (see apply.js).
+      storefront: storefrontReady(ctx.env),
+      plans,
+      eligible,
+    };
     if (!ctx.staff.canReport) return view;
     return {
       ...view,
@@ -228,7 +258,7 @@ export default {
            ORDER BY state='action' DESC,state='failed' DESC,due LIMIT 50`,
           ctx.shop,
         )
-        .map(summary),
+        .map((row) => summary(row, ctx.now)),
     };
   },
 
@@ -239,10 +269,9 @@ export default {
       if (
         !numeric.safeParse(order).success ||
         ["paid", "refunded", "voided"].includes(payload.financial_status) ||
-        !ctx.d.one(
-          "SELECT 1 FROM deposits_plans WHERE shop=? AND terms IS NOT NULL",
-          ctx.shop,
-        )
+        // Any plan row counts, also one whose first terms are still being
+        // confirmed: the deposit may already be on sale in Shopify.
+        !ctx.d.one("SELECT 1 FROM deposits_plans WHERE shop=?", ctx.shop)
       )
         return;
       ctx.d.run(

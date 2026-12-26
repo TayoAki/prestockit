@@ -2,9 +2,13 @@
 // owed, when it will be charged, what failed and the next action. Codes
 // only: the panel turns them into English, French or Spanish.
 
+import { chargeable } from "./collect.js";
+
 // What happens next, and who has to act.
 //   by: "app" (nothing to do), "buyer", "merchant" or "owner".
 export function nextAction(order) {
+  if (order.blocked === "order_unreadable")
+    return { code: "check_access", by: "owner", at: null };
   if (order.blocked === "missing_scope" && order.state !== "charging")
     return { code: "grant_scope", by: "owner", at: null };
   switch (order.state) {
@@ -21,11 +25,12 @@ export function nextAction(order) {
     case "action":
       return {
         code:
-          order.reason === "no_payment_method"
-            ? "send_invoice"
-            : order.reason === "retries_exhausted"
-              ? "contact_buyer"
-              : "check_shopify",
+          {
+            no_payment_method: "send_invoice",
+            retries_exhausted: "contact_buyer",
+            refund_due: "refund_buyer",
+            no_schedule: "collect_in_shopify",
+          }[order.reason] ?? "check_shopify",
         by: "merchant",
         at: null,
       };
@@ -34,7 +39,10 @@ export function nextAction(order) {
   }
 }
 
-export function summary(order) {
+// collectable: a person may send a charge now. Never before the date the
+// buyer agreed to, and never for an order the app cannot read or should
+// not charge.
+export function summary(order, now = Date.now()) {
   return {
     order: order.order_id,
     state: order.state,
@@ -47,14 +55,18 @@ export function summary(order) {
     due: order.due,
     agreed: order.agreed,
     attempts: order.attempts,
-    collectable: ["scheduled", "failed", "action"].includes(order.state),
+    collectable:
+      ["scheduled", "failed", "action"].includes(order.state) &&
+      order.blocked !== "order_unreadable" &&
+      !["refund_due", "no_schedule"].includes(order.reason) &&
+      chargeable(order, now),
     next: nextAction(order),
   };
 }
 
-export function timeline(order, events) {
+export function timeline(order, events, now) {
   return {
-    ...summary(order),
+    ...summary(order, now),
     entries: events.map(({ at, kind, detail }) => ({
       ...JSON.parse(detail),
       at,

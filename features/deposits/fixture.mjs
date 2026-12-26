@@ -130,9 +130,13 @@ export function remotePlan({ eta, id = "10", plan = "42" } = {}) {
   return { state, g, group };
 }
 
-const money = (amount) => ({
+// rate and buyerCurrency model an order paid in another currency.
+const money = (amount, order) => ({
   shopMoney: { amount, currencyCode: "EUR" },
-  presentmentMoney: { amount, currencyCode: "EUR" },
+  presentmentMoney: {
+    amount: (Number(amount) * (order?.rate ?? 1)).toFixed(2),
+    currencyCode: order?.buyerCurrency ?? "EUR",
+  },
 });
 // Orders as Shopify would hold them, with a payment gateway that can be
 // told how the next charge ends.
@@ -141,6 +145,7 @@ export function remoteOrders() {
   const state = {
     charges: [],
     buyerReads: 0,
+    // "silent": accepted, and the gateway shows nothing yet.
     outcome: "success", // success | decline | reject | lose | drop | silent
     scopeDenied: false,
     clock: () => Date.now(),
@@ -154,6 +159,7 @@ export function remoteOrders() {
       refunded: "0.00",
       plan: "42",
       dueAt: null,
+      schedule: true, // false: Shopify holds no payment schedule
       mandate: "gid://shopify/PaymentMandate/7",
       transactions: [],
       email: "buyer@example.test",
@@ -162,6 +168,18 @@ export function remoteOrders() {
     };
     orders.set(String(id), order);
     return order;
+  }
+  let serial = 0;
+  // A payment as Shopify lists it on the order.
+  function pay(order, fields) {
+    const entry = {
+      id: "gid://shopify/OrderTransaction/" + ++serial,
+      kind: "SALE",
+      createdAt: new Date(state.clock()).toISOString(),
+      ...fields,
+    };
+    order.transactions.push(entry);
+    return entry;
   }
   const owed = (order) =>
     order.cancelledAt
@@ -175,11 +193,11 @@ export function remoteOrders() {
         order: order && {
           id: order.id,
           cancelledAt: order.cancelledAt,
-          totalPriceSet: money(order.total),
-          totalReceivedSet: money(order.received),
-          totalRefundedSet: money(order.refunded),
-          totalOutstandingSet: money(owed(order)),
-          paymentTerms: order.dueAt && {
+          totalPriceSet: money(order.total, order),
+          totalReceivedSet: money(order.received, order),
+          totalRefundedSet: money(order.refunded, order),
+          totalOutstandingSet: money(owed(order), order),
+          paymentTerms: order.schedule && {
             paymentSchedules: {
               nodes: [
                 {
@@ -224,13 +242,12 @@ export function remoteOrders() {
           email: order.email,
           customerLocale: order.locale,
           statusPageUrl: "https://example.test/orders/status",
-          totalOutstandingSet: money(owed(order)),
+          totalOutstandingSet: money(owed(order), order),
         },
       };
     }
     if (query === collectBalance) {
       state.charges.push(variables);
-      const at = new Date(state.clock()).toISOString();
       if (state.outcome === "drop") throw Error("Connection reset");
       if (state.outcome === "reject")
         return {
@@ -243,19 +260,10 @@ export function remoteOrders() {
         };
       if (state.outcome === "success" || state.outcome === "lose") {
         order.received = order.total;
-        order.transactions.push({
-          kind: "SALE",
-          status: "SUCCESS",
-          createdAt: at,
-        });
+        pay(order, { status: "SUCCESS" });
       }
       if (state.outcome === "decline")
-        order.transactions.push({
-          kind: "SALE",
-          status: "FAILURE",
-          errorCode: "CARD_DECLINED",
-          createdAt: at,
-        });
+        pay(order, { status: "FAILURE", errorCode: "CARD_DECLINED" });
       if (state.outcome === "lose") throw Error("Connection reset");
       return {
         orderCreateMandatePayment: { job: { id: "job" }, userErrors: [] },
@@ -263,7 +271,7 @@ export function remoteOrders() {
     }
     throw Error("Unexpected Shopify request");
   }
-  return { state, g, place, orders };
+  return { state, g, place, pay, orders };
 }
 
 // A shop context like the one the registry hands to tick and actions.
@@ -274,7 +282,7 @@ export function context(d, g, overrides = {}) {
     d,
     shop,
     now: Date.now(),
-    env: {},
+    env: { DEPOSITS_STOREFRONT: "1" },
     g,
     offline: async () => g,
     v: { audit: (...entry) => audits.push(entry) },
