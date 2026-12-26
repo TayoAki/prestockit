@@ -529,7 +529,7 @@ if (!customElements.get("prestockit-quick")) {
           (item) => item.id === ui.select.value,
         ));
         ui.sale.hidden = ui.alert.hidden = ui.receipt.hidden = true;
-        ui.ack.checked = false;
+        ui.ack.checked = ui.buy.disabled = false;
         ui.status.textContent = "";
         if (!v) return;
         if (!v.plan) {
@@ -569,6 +569,9 @@ if (!customElements.get("prestockit-quick")) {
           return ui.quantity.focus();
         }
         this._psibusy = ui.buy.disabled = true;
+        // Once Shopify accepted a cart write, this button never sends another
+        // for the same choice, whatever the answer looked like.
+        let added = false;
         try {
           // Ask again right before the cart write. A changed offer is never
           // sold on the terms the buyer acknowledged a moment ago.
@@ -592,23 +595,21 @@ if (!customElements.get("prestockit-quick")) {
             ui.status.textContent = this._psiword("changed");
             return;
           }
-          const line = (
-            await (
-              await this._psifetch(this._psiroot + "cart/add.js", {
-                items: [
-                  {
-                    id: v.id,
-                    quantity,
-                    selling_plan: v.plan,
-                    properties: {
-                      _preorder_plan: v.plan,
-                      "Expected shipment": v.eta,
-                    },
-                  },
-                ],
-              })
-            ).json()
-          ).items[0];
+          const response = await this._psifetch(this._psiroot + "cart/add.js", {
+            items: [
+              {
+                id: v.id,
+                quantity,
+                selling_plan: v.plan,
+                properties: {
+                  _preorder_plan: v.plan,
+                  "Expected shipment": v.eta,
+                },
+              },
+            ],
+          });
+          added = true;
+          const line = (await response.json()).items[0];
           if (
             String(line.variant_id ?? line.id) !== v.id ||
             String(line.selling_plan_allocation?.selling_plan?.id) !== v.plan
@@ -631,7 +632,8 @@ if (!customElements.get("prestockit-quick")) {
             ui.status.textContent = this._psiword("cart");
           }
         } finally {
-          this._psibusy = ui.buy.disabled = false;
+          this._psibusy = false;
+          ui.buy.disabled = added;
         }
       }
       async _psinotify() {

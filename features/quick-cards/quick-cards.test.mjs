@@ -864,6 +864,11 @@ test("an unconfirmed or failed cart write is reported and never repeated", async
     sale().querySelector("button").click();
     await h.settle(() => h.status() === words("fr").preorder[message]);
     await tick(30);
+    // A write Shopify accepted is not offered again. A refused one is.
+    const again = sale().querySelector("button");
+    assert.equal(again.disabled, message === "unconfirmed");
+    again.click();
+    await tick(30);
     assert.equal(h.calls.filter((c) => c.path === "/fr/cart/add.js").length, 1);
     assert.equal(h.navigations.length, 0);
   }
