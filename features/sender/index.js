@@ -172,6 +172,28 @@ function cleanRecords(records) {
     .filter((r) => r.type && r.name && r.value);
 }
 
+// Whether Resend will accept a From on this domain, from its own answer
+// (Resend docs, "Understand a domain status"). `verified` always. A domain
+// that also receives mail, or has two sending CNAMEs, can be
+// `partially_verified` while "you can send normally": that counts only when
+// every SPF and DKIM record in the same answer is itself verified. Every
+// other status (not_started, pending, partially_failed, failed,
+// temporary_failure) is not a verification.
+export function sendable(status, records) {
+  if (status === "verified") return true;
+  if (status !== "partially_verified" || !Array.isArray(records)) return false;
+  const sending = records.filter((r) =>
+    ["SPF", "DKIM"].includes(r?.record ?? r?.purpose),
+  );
+  return (
+    sending.length >= 2 &&
+    ["SPF", "DKIM"].every((kind) =>
+      sending.some((r) => (r.record ?? r.purpose) === kind),
+    ) &&
+    sending.every((r) => r.status === "verified")
+  );
+}
+
 export function createSender(options = {}) {
   const request = options.request ?? ((...args) => fetch(...args));
   const lookupTxt =
@@ -204,12 +226,19 @@ export function createSender(options = {}) {
       return { status: 0 };
     }
   }
-  const problem = ({ status }) =>
-    status === -1
+  // Resend reports a bad key as 401 on sending endpoints and as 400
+  // validation_error "API key is invalid" elsewhere; 403 covers a restricted,
+  // inactive or suspended key.
+  const badKey = ({ status, json }) =>
+    status === 401 ||
+    (status === 400 && /api key/i.test(String(json?.message ?? ""))) ||
+    (status === 403 && json?.name !== "validation_error");
+  const problem = (result) =>
+    result.status === -1
       ? "provider_not_configured"
-      : status === 401 || status === 403
+      : badKey(result) || result.status === 403
         ? "provider_key"
-        : status === 429
+        : result.status === 429
           ? "provider_busy"
           : "provider_unreachable";
 
@@ -272,19 +301,19 @@ export function createSender(options = {}) {
     }
     if (created.status >= 400 && created.status < 500) {
       // A definite refusal: nothing was created, so the intent is withdrawn.
-      // 403 is also how Resend says the name belongs to another account.
+      // Resend answers 403 validation_error ("has been registered already")
+      // when the name belongs to another team. Any other 403 is the key.
       if (![408, 409, 429].includes(created.status)) {
         d.run(
           "DELETE FROM sender_domains WHERE domain=? AND provider_id IS NULL",
           domain,
         );
         return {
-          error:
-            created.status === 401
-              ? "provider_key"
-              : created.status === 403
-                ? "domain_unavailable"
-                : "domain_rejected",
+          error: badKey(created)
+            ? "provider_key"
+            : created.status === 403
+              ? "domain_unavailable"
+              : "domain_rejected",
         };
       }
     }
@@ -366,13 +395,14 @@ export function createSender(options = {}) {
     }
     const owned = await ownership(env, shop, row.domain);
     const status = read.json.status.slice(0, 40);
-    const good = status === "verified" && owned === "found";
+    const accepts = sendable(status, read.json.records);
+    const good = accepts && owned === "found";
     // Resend refuses a From on a domain it does not hold verified, and the
     // send paths treat that refusal as final. So when the provider itself
     // says the domain is no longer verified, the sender is demoted at once
     // and mail falls back to the global sender. `temporary_failure` is the
     // provider's own grace period, during which it still accepts the From.
-    const providerBad = status !== "verified" && status !== "temporary_failure";
+    const providerBad = !accepts && status !== "temporary_failure";
     // The app's own ownership lookup is a single DNS question, so a missing
     // record must be seen twice in a row before it moves live mail.
     const ownershipBad = owned === "missing";
@@ -591,7 +621,15 @@ export function createSender(options = {}) {
       }
       if (issue && issue !== "dns_unreachable") step("dns", "warn", issue);
       else if (!records.length) step("dns", "warn", "dns_not_checked");
-      else if (records.every((r) => r.status === "verified"))
+      else if (
+        // Records for receiving or click tracking do not affect sending.
+        records
+          .filter(
+            (r) =>
+              !["Receiving", "Tracking", "TrackingCAA"].includes(r.purpose),
+          )
+          .every((r) => r.status === "verified")
+      )
         step("dns", "ok", "dns_verified");
       else
         step(
