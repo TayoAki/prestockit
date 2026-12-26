@@ -167,11 +167,16 @@ export function notifications(d, v, env, deliver = fetch) {
     requestedUnits,
     // Unverified storefront input: { name, consent, country }. The built-in
     // /proxy/subscribe route sends none, which counts as an unknown country.
+    // The country can only skip confirmation for a plain alert: a signup
+    // with marketing consent is always held unless confirmation is off.
     signup,
   ) {
     const policy = signupPolicy(d, env, shop);
     const extras = policy ? signupExtras(policy, signup, locale) : undefined;
-    if (policy && confirmationNeeded(policy, signup?.country)) {
+    if (
+      policy &&
+      confirmationNeeded(policy, signup?.country, Boolean(extras.consent))
+    ) {
       // Double opt-in. Nothing becomes an alert until the buyer opens the
       // signed link. The answer never depends on the address.
       const held = hold(shop, id, address, locale, requestedUnits, extras);

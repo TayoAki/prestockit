@@ -687,19 +687,19 @@ test("an unconfirmed customer write is settled by reading and never repeated", a
 });
 
 test("customer erasure, withdrawal and retention remove what the feature holds", async (t) => {
-  const f = await consenting(t, { confirm: "eu" });
-  // One confirmed-free alert with consent (country outside the list) and
-  // one request still waiting for confirmation.
-  assert.equal(f.count("signup_profiles"), 0);
+  // One alert with consent taken while confirmation was off, and one
+  // request still waiting for confirmation. With confirmation on, consent
+  // is always held, whatever country the form reports.
+  const f = await consenting(t);
+  const options = { consent: true, askName: true, saveCustomers: true };
+  await f.save({ ...options, confirm: "eu" }).expect(200);
   await f
-    .signup({ id: "101", name: "Ana", consent: true, country: "US" })
-    .expect(202);
-  await f
-    .signup({ id: "102", name: "Ana", consent: true, country: "DE" })
+    .signup({ id: "102", name: "Ana", consent: true, country: "US" })
     .expect(202);
   await settle();
+  await f.save(options).expect(200);
   assert.equal(f.count("signup_profiles"), 1);
-  assert.equal(f.count("signup_pending"), 2);
+  assert.equal(f.count("signup_pending"), 1);
   assert.equal(f.count("signup_customers"), 1);
   const exported = signupExport(
     {
@@ -716,8 +716,9 @@ test("customer erasure, withdrawal and retention remove what the feature holds",
     "shopify_customer_sync",
     "signup_profile",
     "unconfirmed_signup",
-    "unconfirmed_signup",
   ]);
+  // The frozen item title is not buyer data and is not exported.
+  assert.ok(!JSON.stringify(exported).includes("Hat"));
   const profile = exported.find((r) => r.kind === "signup_profile");
   assert.equal(profile.firstName, "Ana");
   assert.equal(profile.marketingConsent.optin, "single");
@@ -750,7 +751,7 @@ test("customer erasure, withdrawal and retention remove what the feature holds",
     { shop_domain: shop, customer: { email: buyer } },
     "forged",
   ).expect(401);
-  assert.equal(f.count("signup_pending"), 2);
+  assert.equal(f.count("signup_pending"), 1);
   await hook({
     shop_domain: shop,
     customer: { id: 1, email: "QA@example.test " },
@@ -788,18 +789,21 @@ test("customer erasure, withdrawal and retention remove what the feature holds",
 test("retention runs with the flag off: names follow the alert, consent records expire", async (t) => {
   // Write with the flag on, purge after it was switched off, same database.
   const on = fixture(t);
-  await on
-    .save({ confirm: "eu", consent: true, askName: true, saveCustomers: true })
-    .expect(200);
+  const options = { consent: true, askName: true, saveCustomers: true };
+  await on.save(options).expect(200);
   await on
     .signup({ id: "101", name: "Ana", consent: true, country: "US" })
     .expect(202);
+  await on.save({ ...options, confirm: "eu" }).expect(200);
   await on.signup({ id: "102", name: "Ana", country: "US" }).expect(202);
-  await on
-    .signup({ id: "102", name: "Ana", country: "DE", email: buyer })
-    .expect(202);
+  on.d.run(
+    "insert into items(shop,id,title,url,stock) values(?,'103','Hat · Green','https://demo.example/products/hat',0)",
+    shop,
+  );
+  await on.signup({ id: "103", name: "Ana", country: "DE" }).expect(202);
   await settle();
   assert.equal(on.count("signup_profiles"), 2);
+  assert.equal(on.count("signup_pending"), 1);
   // The scheduled purge of a used alert keeps the consent record without
   // the name. The alert without consent leaves nothing behind.
   on.d.run("update alerts set sent=?,email=''", Date.now() - 31 * day);
@@ -936,4 +940,131 @@ test("the storefront form shows the app's options and falls back to the built-in
   assert.equal(off.calls.at(-1).path, "/apps/stock-options/subscribe");
   assert.equal("consent" in off.calls.at(-1).body, false);
   assert.equal(off.block.querySelector("[data-receipt]").hidden, false);
+});
+
+test("a withdrawal during the customer read sends no Shopify write", async (t) => {
+  const f = await consenting(t);
+  const code = f.d.one("select code from alerts").code;
+  // The buyer withdraws while the worker awaits customerByIdentifier.
+  const api = shopify((query) => {
+    if (query === findCustomer) {
+      withdraw(f.d, code);
+      return { customerByIdentifier: null };
+    }
+    return {
+      customerCreate: {
+        customer: { id: "gid://shopify/Customer/7" },
+        userErrors: [],
+      },
+    };
+  });
+  await feature.tick(f.ctx(api.g));
+  assert.equal(api.calls.length, 1);
+  assert.equal(api.writes().length, 0);
+  assert.equal(f.count("signup_customers"), 0);
+
+  // A stale snapshot row (already withdrawn) is not even read from Shopify.
+  const g = await consenting(t);
+  const stale = customerRow(g);
+  withdraw(g.d, g.d.one("select code from alerts").code);
+  const idle = shopify(() => ({ customerByIdentifier: null }));
+  await feature.tick(g.ctx(idle.g));
+  assert.equal(idle.calls.length, 0);
+  assert.equal(stale.state, "queued");
+
+  // Withdrawn and signed up again during the read: the old intent is not
+  // written. The new one is, on the next pass, exactly once.
+  const h = await consenting(t);
+  let again = true;
+  const renewed = shopify((query) => {
+    if (query === findCustomer) {
+      if (again) {
+        again = false;
+        withdraw(h.d, h.d.one("select code from alerts").code);
+        notifications(h.d, h.v, h.env).subscribePublic(
+          shop,
+          "101",
+          buyer,
+          false,
+          "en",
+          undefined,
+          undefined,
+          { name: "Bea", consent: true },
+        );
+      }
+      return { customerByIdentifier: null };
+    }
+    return {
+      customerCreate: {
+        customer: { id: "gid://shopify/Customer/8" },
+        userErrors: [],
+      },
+    };
+  });
+  await feature.tick(h.ctx(renewed.g));
+  assert.equal(renewed.writes().length, 0);
+  assert.equal(customerRow(h).state, "queued");
+  await feature.tick(h.ctx(renewed.g));
+  assert.equal(renewed.writes().length, 1);
+  assert.equal(renewed.writes()[0].variables.input.firstName, "Bea");
+  assert.equal(customerRow(h).state, "done");
+});
+
+test("the body's country cannot skip confirmation for a signup with marketing consent", async (t) => {
+  const f = fixture(t);
+  await f
+    .save({ confirm: "eu", consent: true, askName: true, saveCustomers: true })
+    .expect(200);
+  const held = await f
+    .signup({ name: "Ana", consent: true, country: "US" })
+    .expect(202);
+  assert.equal(held.body.confirm, true);
+  await settle();
+  assert.equal(f.count("alerts"), 0);
+  assert.equal(f.count("signup_profiles"), 0);
+  assert.equal(f.count("signup_customers"), 0);
+  assert.equal(f.count("signup_pending"), 1);
+  assert.equal(f.mails.length, 1);
+  // Consent and the customer intent follow only the confirmed address.
+  await request(f.app).post(linkIn(f.mails[0], "confirm")).expect(200);
+  assert.equal(f.count("alerts"), 1);
+  const consent = f.v.open(
+    shop,
+    f.d.one("select consent from signup_profiles").consent,
+  );
+  assert.equal(consent.optin, "confirmed");
+  assert.equal(f.v.open(shop, customerRow(f).payload).optin, "confirmed");
+  // Without the box the country still decides for a plain alert, and a
+  // ticked box counts for nothing while the shop does not offer consent.
+  const plain = await f
+    .signup({ id: "102", consent: false, country: "US" })
+    .expect(202);
+  assert.equal(plain.body.confirm, false);
+  assert.equal(f.count("alerts"), 2);
+  await f.save({ confirm: "eu", consent: false }).expect(200);
+  f.d.run("delete from alerts");
+  const ignored = await f.signup({ consent: true, country: "US" }).expect(202);
+  assert.equal(ignored.body.confirm, false);
+  assert.equal(f.count("signup_profiles"), 0);
+});
+
+test("a confirmation mail is retried unchanged after the product title changes", async (t) => {
+  const f = fixture(t);
+  f.mailer.status = 500;
+  await f.signup({ country: "DE" }).expect(202);
+  await settle();
+  assert.equal(f.mails.length, 1);
+  assert.equal(f.d.one("select mail from signup_pending").mail, "uncertain");
+  f.d.run("update items set title='Cap · Red' where id='101'");
+  f.d.run("update signup_pending set created=created-60000");
+  f.mailer.status = 200;
+  await feature.tick(f.ctx());
+  assert.equal(f.d.one("select mail from signup_pending").mail, "accepted");
+  assert.equal(f.mails.length, 2);
+  assert.deepEqual(f.mails[1], f.mails[0]);
+  assert.match(f.mails[1].text, /Hat · Red/);
+  // The frozen title is sealed with the rest of the request.
+  assert.ok(
+    !f.d.one("select details from signup_pending").details.includes("Hat"),
+  );
 });

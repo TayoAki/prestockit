@@ -97,15 +97,17 @@ function mailReady(env, shop) {
 
 // One confirmation message per held request. The key is the request's
 // random reference, so a retry maps to the same provider idempotency key.
+// The text is built only from the stored row (the item title was frozen by
+// holdSignup): ctx.mail.send refuses a retry whose payload differs.
 async function sendConfirmation(ctx, shop, ref) {
   const row = ctx.d.one(
-    "SELECT p.ref,p.details,p.created,i.title FROM signup_pending p LEFT JOIN items i ON i.shop=p.shop AND i.id=p.id WHERE p.shop=? AND p.ref=?",
+    "SELECT ref,details FROM signup_pending WHERE shop=? AND ref=?",
     shop,
     ref,
   );
   if (!row) return;
   ctx.v.audit(shop, "signup_confirmation");
-  const { email, locale, name } = ctx.v.open(shop, row.details);
+  const { email, locale, name, title } = ctx.v.open(shop, row.details);
   const w = words[localeOf(locale)];
   const state = await ctx.mail.send(shop, {
     key: "confirm-" + row.ref,
@@ -117,7 +119,7 @@ async function sendConfirmation(ctx, shop, ref) {
       ",\n\n" +
       w.ask +
       "\n" +
-      (row.title ? row.title + "\n" : "") +
+      (title ? title + "\n" : "") +
       "\n" +
       confirmLink(ctx.env, shop, row.ref) +
       "\n\n" +
@@ -135,8 +137,17 @@ async function sendConfirmation(ctx, shop, ref) {
 // Save one consenting signup as a Shopify customer. Intent ('queued') was
 // recorded with the alert. Read first, mark 'sending' before the single
 // write, and settle an unknown outcome only by reading: never write twice.
-async function syncCustomer(ctx, row) {
+// The caller's row may be stale (tick works from a snapshot, and a withdrawal
+// can delete the intent while a request is awaited), so it is read again
+// here and the write is sent only if the 'sending' update matched it.
+async function syncCustomer(ctx, { recipient }) {
   const { d, v, shop, g } = ctx;
+  const row = d.one(
+    "SELECT recipient,state,payload,attempts FROM signup_customers WHERE shop=? AND recipient=? AND state IN('queued','sending')",
+    shop,
+    recipient,
+  );
+  if (!row) return;
   const settle = (state, customer = null) =>
     d.run(
       "UPDATE signup_customers SET state=?,customer=coalesce(?,customer),payload='',updated=? WHERE shop=? AND recipient=?",
@@ -211,14 +222,18 @@ async function syncCustomer(ctx, row) {
       },
     };
   }
-  d.run(
-    "UPDATE signup_customers SET state='sending',kind=?,customer=?,updated=? WHERE shop=? AND recipient=? AND state='queued'",
+  // The intent must still be the one that was read: the buyer may have
+  // withdrawn (row gone) or signed up again (new payload) during the read.
+  const marked = d.run(
+    "UPDATE signup_customers SET state='sending',kind=?,customer=?,updated=? WHERE shop=? AND recipient=? AND state='queued' AND payload=?",
     kind,
     found?.id ?? null,
     Date.now(),
     shop,
     row.recipient,
+    row.payload,
   );
+  if (marked.changes !== 1) return;
   let result;
   try {
     result = (

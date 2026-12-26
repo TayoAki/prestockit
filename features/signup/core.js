@@ -208,9 +208,14 @@ export function consentText(policy, locale) {
   const language = localeOf(locale);
   return policy["consent_" + language] || words[language].consent;
 }
-export function confirmationNeeded(policy, country) {
+// The country is an unverified value from the storefront form, so it may
+// only decide for a plain single-use alert. Marketing consent (and with it
+// the Shopify customer write) always waits for a confirmed address unless
+// the merchant turned confirmation off. "all" is the strict setting.
+export function confirmationNeeded(policy, country, consent = false) {
   if (policy.confirm === "all") return true;
   if (policy.confirm !== "eu") return false;
+  if (consent) return true;
   return (
     typeof country !== "string" ||
     !/^[A-Za-z]{2}$/.test(country) ||
@@ -258,12 +263,13 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
     return false;
   let ref = null;
   d.atomic(() => {
+    const item = d.one(
+      "SELECT title FROM items WHERE shop=? AND id=? AND url IS NOT NULL AND stock<=0",
+      shop,
+      id,
+    );
     if (
-      !d.one(
-        "SELECT 1 FROM items WHERE shop=? AND id=? AND url IS NOT NULL AND stock<=0",
-        shop,
-        id,
-      ) ||
+      !item ||
       // An active request needs no second confirmation.
       d.one(
         "SELECT 1 FROM alerts WHERE shop=? AND id=? AND recipient=? AND sent IS NULL AND attempt<7 AND created>?",
@@ -296,6 +302,11 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
         locale: localeOf(locale),
         ...(units === undefined ? {} : { units }),
         ...extras,
+        // Frozen here: the confirmation mail is built only from this row,
+        // so a retry carries the identical payload after a title change.
+        ...(typeof item.title === "string" && item.title
+          ? { title: item.title }
+          : {}),
       }),
       now,
     );
