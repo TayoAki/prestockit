@@ -1,0 +1,666 @@
+// Buyer cancellation engine. Every decision is made from a fresh Shopify read.
+// Intent is recorded before each Shopify write, the outcome is confirmed by
+// reading the order, and an unconfirmed write is never sent a second time.
+// The one exception is refundCreate, which carries Shopify's idempotency key:
+// repeating it with the same key and the same input cannot refund twice.
+//
+// API shapes (Admin GraphQL 2026-10):
+// https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderCancel
+// https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderEditBegin
+// https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderEditSetQuantity
+// https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderEditCommit
+// https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/refundCreate
+import { randomUUID } from "node:crypto";
+
+const money = "{presentmentMoney{amount currencyCode}}";
+export const queries = Object.freeze({
+  order: `query CancellationOrder($id:ID!,$after:String){
+    shop{name}
+    order(id:$id){
+      id name test cancelledAt taxesIncluded presentmentCurrencyCode
+      netPaymentSet${money} currentTotalPriceSet${money}
+      transactions(first:50){id kind status gateway amountSet${money} parentTransaction{id}}
+      lineItems(first:100,after:$after){
+        nodes{
+          id name quantity currentQuantity unfulfilledQuantity
+          sellingPlan{sellingPlanId name}
+          discountedUnitPriceAfterAllDiscountsSet${money}
+          taxLines{priceSet${money}}
+        }
+        pageInfo{hasNextPage endCursor}
+      }
+    }
+  }`,
+  owner: `query CancellationOwner($id:ID!){order(id:$id){id customer{id}}}`,
+  cancel: `mutation CancellationCancel($orderId:ID!,$staffNote:String){
+    orderCancel(orderId:$orderId,reason:CUSTOMER,restock:true,notifyCustomer:true,refundMethod:{originalPaymentMethodsRefund:true},staffNote:$staffNote){
+      job{id done} orderCancelUserErrors{code field}
+    }
+  }`,
+  job: `query CancellationJob($id:ID!){job(id:$id){id done}}`,
+  begin: `mutation CancellationEditBegin($id:ID!){
+    orderEditBegin(id:$id){
+      calculatedOrder{id lineItems(first:250){nodes{id quantity}}}
+      userErrors{field}
+    }
+  }`,
+  quantity: `mutation CancellationEditQuantity($id:ID!,$line:ID!){
+    orderEditSetQuantity(id:$id,lineItemId:$line,quantity:0,restock:true){
+      calculatedOrder{id} userErrors{field}
+    }
+  }`,
+  commit: `mutation CancellationEditCommit($id:ID!,$staffNote:String){
+    orderEditCommit(id:$id,notifyCustomer:true,staffNote:$staffNote){
+      order{id} userErrors{field}
+    }
+  }`,
+  // The directive takes a literal. The key is a UUID generated here, checked
+  // again before it is placed in the document.
+  refund: (key) => {
+    if (!/^[a-f0-9-]{36}$/.test(key)) throw Error("Invalid refund key");
+    return `mutation CancellationRefund($input:RefundInput!){
+      refundCreate(input:$input) @idempotent(key:"${key}"){
+        refund{id} userErrors{field}
+      }
+    }`;
+  },
+  shop: `query CancellationShop{shop{name contactEmail} shopLocales{locale primary}}`,
+});
+
+const staffNote = "Cancelled by the buyer through PreStockIt";
+const minute = 60000;
+// A write whose answer was lost is treated as not applied only after a fresh
+// negative read this long after it was sent. The buyer must then ask again.
+export const confirmWindow = 10 * minute;
+const jobWindow = 24 * 60 * minute;
+const refundRetryWindow = 30 * minute;
+const refundCheckWindow = 24 * 60 * minute;
+const refundAttempts = 3;
+
+export function migrateRequests(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cancellation_requests(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      order_id TEXT NOT NULL,
+      id TEXT NOT NULL UNIQUE,
+      source TEXT NOT NULL CHECK(source IN('link','account')),
+      mode TEXT NOT NULL CHECK(mode IN('full','partial')),
+      state TEXT NOT NULL CHECK(state IN('pending','done','failed','review')),
+      step TEXT NOT NULL CHECK(step IN('cancel_sent','cancel_job','edit','commit_sent','committed','refund_sent','complete')),
+      reason TEXT,
+      targets TEXT NOT NULL CHECK(json_valid(targets)),
+      job TEXT,
+      owed_before TEXT NOT NULL,
+      refund_amount TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      refund_state TEXT NOT NULL DEFAULT 'none' CHECK(refund_state IN('none','pending','verified')),
+      refund_key TEXT,
+      refund_plan TEXT,
+      refund_attempts INTEGER NOT NULL DEFAULT 0,
+      refund_started INTEGER,
+      label TEXT NOT NULL,
+      notice TEXT NOT NULL DEFAULT 'pending' CHECK(notice IN('pending','sent','skipped')),
+      recheck INTEGER NOT NULL DEFAULT 0,
+      created INTEGER NOT NULL,
+      sent INTEGER NOT NULL,
+      checked INTEGER NOT NULL,
+      updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,order_id));
+    CREATE INDEX IF NOT EXISTS cancellation_requests_work ON cancellation_requests(shop,state,updated);
+  `);
+}
+
+// Decimal strings to thousandths, so no currency loses precision.
+export function units(value) {
+  const match = /^(-?)(\d+)(?:\.(\d{0,3})\d*)?$/.exec(String(value ?? ""));
+  if (!match) throw Error("Invalid amount");
+  return BigInt(match[1] + match[2] + (match[3] ?? "").padEnd(3, "0"));
+}
+export function decimal(value) {
+  const sign = value < 0n ? "-" : "";
+  const size = value < 0n ? -value : value;
+  const fraction = (size % 1000n).toString().padStart(3, "0");
+  return (
+    sign +
+    size / 1000n +
+    "." +
+    (fraction.endsWith("0") ? fraction.slice(0, 2) : fraction)
+  );
+}
+const amount = (bag) => units(bag?.presentmentMoney?.amount ?? "0");
+const positive = (value) => (value > 0n ? value : 0n);
+
+// A mutation that Shopify certainly did not run: a GraphQL-level refusal, a
+// throttle or a 4xx. Anything else (timeout, reset, 5xx) is uncertain.
+function refused(error) {
+  return /^Shopify(?:ScopeDenied|GraphQL|Throttled|Http4\d\d)$/.test(
+    error?.name ?? "",
+  );
+}
+
+export async function readOrder(g, orderId) {
+  const id = "gid://shopify/Order/" + orderId;
+  let after = null;
+  let order;
+  const lines = [];
+  for (let page = 0; page < 5; page++) {
+    const data = await g(queries.order, { id, after });
+    if (!data?.order) return null;
+    order ??= { ...data.order, shopName: data.shop?.name ?? "" };
+    lines.push(...data.order.lineItems.nodes);
+    if (!data.order.lineItems.pageInfo.hasNextPage)
+      return { ...order, lines, incomplete: false };
+    after = data.order.lineItems.pageInfo.endCursor;
+  }
+  return { ...order, lines, incomplete: true };
+}
+
+function ownedPlan(d, shop, line) {
+  const plan = /^gid:\/\/shopify\/SellingPlan\/(\d+)$/.exec(
+    line.sellingPlan?.sellingPlanId ?? "",
+  )?.[1];
+  // plans holds every selling plan this app created for the shop. The plan
+  // group may already be gone from Shopify when a late preorder is cancelled.
+  if (
+    !plan ||
+    !d.one("SELECT 1 FROM plans WHERE shop=? AND plan=?", shop, plan)
+  )
+    return;
+  return plan;
+}
+function shipDate(d, shop, line, plan) {
+  const live = d.one(
+    "SELECT eta FROM items WHERE shop=? AND plan=? AND eta IS NOT NULL",
+    shop,
+    plan,
+  )?.eta;
+  const named = /(\d{4}-\d{2}-\d{2})\s*$/.exec(line.sellingPlan?.name ?? "");
+  const date = live ?? named?.[1];
+  return typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? date
+    : null;
+}
+// The amount the buyer has overpaid: net payment above the current total.
+function owed(order) {
+  return positive(
+    amount(order.netPaymentSet) - amount(order.currentTotalPriceSet),
+  );
+}
+function lineValue(order, line) {
+  let value =
+    amount(line.discountedUnitPriceAfterAllDiscountsSet) *
+    BigInt(line.currentQuantity);
+  if (!order.taxesIncluded && line.quantity > 0)
+    for (const tax of line.taxLines ?? [])
+      value +=
+        (amount(tax.priceSet) * BigInt(line.currentQuantity)) /
+        BigInt(line.quantity);
+  return value;
+}
+
+// Decide from one fresh read. Rule D1: a preorder line can be cancelled
+// until any unit on that line is fulfilled.
+//   { state: "cancelled" | "ineligible" | "eligible", reason?, mode?,
+//     lines: [{ title, quantity, shipDate }], refund: { amount, currencyCode },
+//     targets, owedBefore, name, shopName }
+export function assess(d, env, shop, order) {
+  if (!order)
+    return {
+      state: "ineligible",
+      reason: "not_found",
+      lines: [],
+      refund: { amount: "0.00", currencyCode: "XXX" },
+    };
+  const currencyCode = order.presentmentCurrencyCode;
+  const current = order.lines.filter((line) => line.currentQuantity > 0);
+  const ours = current
+    .map((line) => ({ line, plan: ownedPlan(d, shop, line) }))
+    .filter(({ plan }) => plan);
+  const view = (list) =>
+    list.map(({ line, plan }) => ({
+      title: String(line.name ?? ""),
+      quantity: line.currentQuantity,
+      shipDate: shipDate(d, shop, line, plan),
+    }));
+  const base = {
+    name: String(order.name ?? ""),
+    shopName: order.shopName,
+    lines: view(ours),
+    refund: { amount: "0.00", currencyCode },
+  };
+  if (order.cancelledAt) return { ...base, state: "cancelled" };
+  const no = (reason) => ({ ...base, state: "ineligible", reason });
+  if (order.incomplete) return no("unavailable");
+  // As in the delay mail path: outside production only test orders may be
+  // changed, so a staging deployment can never refund a real payment.
+  if (env.NODE_ENV !== "production" && !order.test) return no("unavailable");
+  if (!ours.length) return no("no_preorder");
+  const open = (line) => line.unfulfilledQuantity >= line.currentQuantity;
+  const eligible = ours.filter(({ line }) => open(line));
+  if (!eligible.length) return no("fulfilled");
+  const full = eligible.length === current.length && order.lines.every(open);
+  const net = amount(order.netPaymentSet);
+  const before = owed(order);
+  let refund;
+  if (full) refund = positive(net);
+  else {
+    const removed = eligible.reduce(
+      (sum, { line }) => sum + lineValue(order, line),
+      0n,
+    );
+    refund = positive(
+      positive(net - (amount(order.currentTotalPriceSet) - removed)) - before,
+    );
+  }
+  return {
+    ...base,
+    state: "eligible",
+    mode: full ? "full" : "partial",
+    lines: view(eligible),
+    refund: { amount: decimal(refund), currencyCode },
+    owedBefore: decimal(before),
+    targets: eligible.map(({ line }) => ({
+      id: line.id,
+      quantity: line.currentQuantity,
+    })),
+  };
+}
+
+export function request(d, shop, orderId) {
+  return d.one(
+    "SELECT * FROM cancellation_requests WHERE shop=? AND order_id=?",
+    shop,
+    orderId,
+  );
+}
+function set(d, row, fields, now = Date.now()) {
+  const names = Object.keys(fields);
+  d.run(
+    `UPDATE cancellation_requests SET ${names.map((name) => name + "=?,").join("")}updated=?,checked=?,recheck=0 WHERE shop=? AND order_id=? AND id=?`,
+    ...names.map((name) => fields[name]),
+    now,
+    now,
+    row.shop,
+    row.order_id,
+    row.id,
+  );
+  return request(d, row.shop, row.order_id);
+}
+const fail = (d, row, reason) => set(d, row, { state: "failed", reason });
+const touch = (d, row) => set(d, row, {});
+
+// What the buyer is told. Contract of POST /f/cancellation/account/cancel.
+export function outcome(row) {
+  if (row.state === "pending") return { state: "pending" };
+  if (row.state === "failed")
+    return { state: "ineligible", reason: row.reason ?? "try_again" };
+  return { state: "cancelled" };
+}
+
+// Call inside the shop's lock. One cancellation per order: an open request
+// is reconciled, never started again. Only a request that definitely changed
+// nothing ("failed") can be replaced by a new deliberate one.
+export async function cancelOrder(ctx, shop, orderId, source, g) {
+  const { d, env, v } = ctx;
+  let row = request(d, shop, orderId);
+  if (row?.state === "pending") row = await reconcile(ctx, row, g);
+  if (row && row.state !== "failed") return outcome(row);
+  const verdict = assess(d, env, shop, await readOrder(g, orderId));
+  if (verdict.state === "cancelled") return { state: "already_cancelled" };
+  if (verdict.state !== "eligible")
+    return { state: "ineligible", reason: verdict.reason };
+  const now = Date.now();
+  const full = verdict.mode === "full";
+  d.atomic(() => {
+    d.run(
+      "DELETE FROM cancellation_requests WHERE shop=? AND order_id=? AND state='failed'",
+      shop,
+      orderId,
+    );
+    d.run(
+      `INSERT INTO cancellation_requests(shop,order_id,id,source,mode,state,step,targets,owed_before,refund_amount,currency,label,created,sent,checked,updated)
+       VALUES(?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?)`,
+      shop,
+      orderId,
+      randomUUID(),
+      source,
+      verdict.mode,
+      full ? "cancel_sent" : "edit",
+      JSON.stringify(verdict.targets),
+      verdict.owedBefore,
+      verdict.refund.amount,
+      verdict.refund.currencyCode,
+      v.seal(shop, { name: verdict.name }),
+      now,
+      now,
+      now,
+      now,
+    );
+  });
+  row = request(d, shop, orderId);
+  row = full ? await cancelWhole(ctx, row, g) : await removeLines(ctx, row, g);
+  return outcome(row);
+}
+
+async function cancelWhole(ctx, row, g) {
+  const { d, env } = ctx;
+  let result;
+  try {
+    result = (
+      await g(queries.cancel, {
+        orderId: "gid://shopify/Order/" + row.order_id,
+        staffNote,
+      })
+    )?.orderCancel;
+  } catch (error) {
+    if (refused(error)) return fail(d, row, "try_again");
+    // Unknown outcome. The intent stays recorded and only reads follow.
+    return row;
+  }
+  if (!result?.job?.id || result.orderCancelUserErrors?.length)
+    return fail(d, row, "refused");
+  row = set(d, row, { step: "cancel_job", job: result.job.id });
+  // The job usually finishes within a second or two. Later passes of the
+  // worker keep reading if it does not.
+  const pause = Number(env.CANCELLATION_POLL_MS ?? 800);
+  for (let poll = 0; poll < 3 && row.state === "pending"; poll++) {
+    if (pause > 0) await new Promise((done) => setTimeout(done, pause));
+    try {
+      row = await reconcile(ctx, row, g);
+    } catch {
+      break;
+    }
+  }
+  return row;
+}
+
+async function removeLines(ctx, row, g) {
+  const { d } = ctx;
+  const targets = JSON.parse(row.targets);
+  // Beginning an edit and staging quantities change nothing on the order
+  // until the commit, so any failure here is safe to report as "try again".
+  let calculated;
+  try {
+    const begun = (
+      await g(queries.begin, { id: "gid://shopify/Order/" + row.order_id })
+    )?.orderEditBegin;
+    if (begun?.userErrors?.length || !begun?.calculatedOrder?.id)
+      return fail(d, row, "refused");
+    calculated = begun.calculatedOrder;
+    const staged = new Map(
+      calculated.lineItems.nodes.map((line) => [
+        line.id.split("/").pop(),
+        line,
+      ]),
+    );
+    for (const target of targets) {
+      const line = staged.get(target.id.split("/").pop());
+      if (!line || line.quantity !== target.quantity)
+        return fail(d, row, "refused");
+      const changed = (
+        await g(queries.quantity, { id: calculated.id, line: line.id })
+      )?.orderEditSetQuantity;
+      if (changed?.userErrors?.length || !changed?.calculatedOrder?.id)
+        return fail(d, row, "refused");
+    }
+  } catch {
+    return fail(d, row, "try_again");
+  }
+  row = set(d, row, { step: "commit_sent", sent: Date.now() });
+  let committed;
+  try {
+    committed = (await g(queries.commit, { id: calculated.id, staffNote }))
+      ?.orderEditCommit;
+  } catch (error) {
+    if (refused(error)) return fail(d, row, "try_again");
+    return row;
+  }
+  if (committed?.userErrors?.length || !committed?.order?.id)
+    return fail(d, row, "refused");
+  try {
+    return await reconcile(ctx, row, g);
+  } catch {
+    return request(d, row.shop, row.order_id);
+  }
+}
+
+// Allocate the owed amount to the buyer's original payments. Each refund
+// transaction names its parent, so the money returns the way it came.
+function planRefund(order, total) {
+  const returned = new Map();
+  for (const tx of order.transactions ?? [])
+    if (
+      tx.kind === "REFUND" &&
+      ["SUCCESS", "PENDING"].includes(tx.status) &&
+      tx.parentTransaction?.id
+    )
+      returned.set(
+        tx.parentTransaction.id,
+        (returned.get(tx.parentTransaction.id) ?? 0n) + amount(tx.amountSet),
+      );
+  let left = total;
+  const transactions = [];
+  for (const tx of order.transactions ?? []) {
+    if (left <= 0n) break;
+    if (!["SALE", "CAPTURE"].includes(tx.kind) || tx.status !== "SUCCESS")
+      continue;
+    const part = positive(amount(tx.amountSet) - (returned.get(tx.id) ?? 0n));
+    const take = part < left ? part : left;
+    if (take <= 0n) continue;
+    transactions.push({
+      orderId: order.id,
+      parentId: tx.id,
+      kind: "REFUND",
+      gateway: tx.gateway,
+      amount: decimal(take),
+    });
+    left -= take;
+  }
+  return { transactions, planned: total - left };
+}
+
+async function sendRefund(ctx, row, g) {
+  const { d } = ctx;
+  let result;
+  try {
+    result = (
+      await g(queries.refund(row.refund_key), {
+        input: JSON.parse(row.refund_plan),
+      })
+    )?.refundCreate;
+  } catch {
+    // Kept as sent. The next pass reads first, then may repeat the request
+    // with the same idempotency key and the same input.
+    return row;
+  }
+  if (result?.userErrors?.length || !result?.refund?.id) {
+    if (row.refund_attempts >= refundAttempts)
+      return set(d, row, { state: "review", reason: "refund_refused" });
+    return row;
+  }
+  // Shopify created the refund. Record that before the confirming read, so
+  // a failed read can never lead to another request.
+  row = set(d, row, {
+    state: "done",
+    step: "complete",
+    refund_state: "pending",
+  });
+  try {
+    const order = await readOrder(g, row.order_id);
+    if (order && owed(order) <= units(row.owed_before))
+      row = set(d, row, { refund_state: "verified" });
+  } catch {
+    // The worker verifies on a later pass.
+  }
+  return row;
+}
+
+// Bring one request in line with Shopify by reading. Returns the fresh row.
+export async function reconcile(ctx, row, g) {
+  const { d } = ctx;
+  const now = Date.now();
+  if (row.state === "done" && row.refund_state !== "pending") return row;
+  if (row.state !== "pending" && row.state !== "done") return row;
+  if (row.step === "edit") return fail(d, row, "try_again");
+  const order = await readOrder(g, row.order_id);
+  if (!order) return fail(d, row, "refused");
+  const before = units(row.owed_before);
+
+  if (row.state === "done") {
+    // Cancelled, refund not yet visible on the order.
+    const settled =
+      row.mode === "full"
+        ? amount(order.netPaymentSet) <= 0n
+        : owed(order) <= before;
+    if (settled) return set(d, row, { refund_state: "verified" });
+    if (now - row.updated > refundCheckWindow)
+      return set(d, row, { state: "review", reason: "refund_unverified" });
+    d.run(
+      "UPDATE cancellation_requests SET checked=?,recheck=0 WHERE shop=? AND order_id=? AND id=?",
+      now,
+      row.shop,
+      row.order_id,
+      row.id,
+    );
+    return request(d, row.shop, row.order_id);
+  }
+
+  if (row.mode === "full") {
+    const finish = (seen) => {
+      const net = amount(seen.netPaymentSet);
+      return set(d, row, {
+        state: "done",
+        step: "complete",
+        refund_state:
+          net > 0n
+            ? "pending"
+            : units(row.refund_amount) > 0n
+              ? "verified"
+              : "none",
+      });
+    };
+    if (order.cancelledAt) return finish(order);
+    if (row.job) {
+      const { job } = await g(queries.job, { id: row.job });
+      if (job?.done) {
+        const again = await readOrder(g, row.order_id);
+        return again?.cancelledAt ? finish(again) : fail(d, row, "refused");
+      }
+      if (now - row.sent > jobWindow) return fail(d, row, "refused");
+      return touch(d, row);
+    }
+    if (now - row.sent > confirmWindow) return fail(d, row, "try_again");
+    return touch(d, row);
+  }
+
+  if (row.step === "commit_sent") {
+    const lines = new Map(order.lines.map((line) => [line.id, line]));
+    const applied = JSON.parse(row.targets).every(
+      (target) => (lines.get(target.id)?.currentQuantity ?? 0) === 0,
+    );
+    if (!applied) {
+      if (order.cancelledAt)
+        return set(d, row, { state: "failed", reason: "refused" });
+      if (now - row.sent > confirmWindow) return fail(d, row, "try_again");
+      return touch(d, row);
+    }
+    row = set(d, row, { step: "committed" });
+  }
+
+  const due = positive(owed(order) - before);
+  if (row.step === "committed") {
+    if (due <= 0n)
+      return set(d, row, {
+        state: "done",
+        step: "complete",
+        // Nothing is owed. Either nothing had been paid for these lines, or
+        // Shopify already returned the money when the edit was committed.
+        refund_state: units(row.refund_amount) > 0n ? "verified" : "none",
+      });
+    const { transactions, planned } = planRefund(order, due);
+    if (!transactions.length)
+      return set(d, row, {
+        state: "review",
+        reason: "refund_unavailable",
+        refund_amount: decimal(due),
+      });
+    // Intent first: the key, the exact input and the amount are stored
+    // before the refund is requested.
+    row = set(d, row, {
+      step: "refund_sent",
+      refund_key: randomUUID(),
+      refund_plan: JSON.stringify({
+        orderId: order.id,
+        notify: true,
+        note: staffNote,
+        currency: order.presentmentCurrencyCode,
+        transactions,
+      }),
+      refund_amount: decimal(planned),
+      refund_attempts: 1,
+      refund_started: now,
+      sent: now,
+    });
+    return sendRefund(ctx, row, g);
+  }
+
+  if (row.step === "refund_sent") {
+    if (due <= 0n)
+      return set(d, row, {
+        state: "done",
+        step: "complete",
+        refund_state: "verified",
+      });
+    if (
+      row.refund_attempts >= refundAttempts ||
+      now - row.refund_started > refundRetryWindow
+    )
+      return set(d, row, { state: "review", reason: "refund_unconfirmed" });
+    if (now - row.sent < minute) return touch(d, row);
+    row = set(d, row, {
+      refund_attempts: row.refund_attempts + 1,
+      sent: now,
+    });
+    return sendRefund(ctx, row, g);
+  }
+  return row;
+}
+
+// Webhooks only mark the order for a fresh read. The worker does the rest.
+export function mark(d, shop, orderId) {
+  if (!/^\d{1,24}$/.test(String(orderId ?? ""))) return;
+  d.run(
+    "UPDATE cancellation_requests SET recheck=1 WHERE shop=? AND order_id=? AND (state='pending' OR (state='done' AND refund_state='pending'))",
+    shop,
+    String(orderId),
+  );
+}
+
+// One bounded worker pass for a shop. Returns false when a read failed, so
+// the caller can count the pass as failed after the other rows were handled.
+export async function reconcileShop(ctx, g, now = Date.now()) {
+  const { d, shop } = ctx;
+  const rows = d.all(
+    `SELECT * FROM cancellation_requests WHERE shop=? AND (
+       state='pending' OR (state='done' AND refund_state='pending' AND (recheck=1 OR checked<?)))
+     ORDER BY checked LIMIT 20`,
+    shop,
+    now - 10 * minute,
+  );
+  let ok = true;
+  for (const row of rows) {
+    try {
+      await reconcile(ctx, row, g);
+    } catch {
+      ok = false;
+      d.run(
+        "UPDATE cancellation_requests SET checked=? WHERE shop=? AND order_id=? AND id=?",
+        Date.now(),
+        shop,
+        row.order_id,
+        row.id,
+      );
+    }
+  }
+  return ok;
+}
