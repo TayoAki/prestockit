@@ -145,6 +145,11 @@
         cancel: "Cancel job",
         again: "Start another job",
         failed: "The request failed. Try again.",
+        uploadRetry: "The connection dropped. Retrying the upload…",
+        uploadStopped:
+          "The upload could not be completed, so the job was cancelled. Start a new job with the same file.",
+        uploadStuck:
+          "The upload could not be completed. Cancel the job, then start again.",
         csvHeader: "Expected the header variant,sku,dispatch.",
         csvRow: "Line {n}: expected a variant ID, a SKU and a dispatch date.",
         csvDate: "Line {n}: use a future dispatch date as YYYY-MM-DD.",
@@ -250,6 +255,11 @@
         cancel: "Annuler la tâche",
         again: "Lancer une autre tâche",
         failed: "La requête a échoué. Réessayez.",
+        uploadRetry: "La connexion a été interrompue. Nouvel essai d'envoi…",
+        uploadStopped:
+          "L'envoi n'a pas pu aboutir et la tâche a été annulée. Démarrez une nouvelle tâche avec le même fichier.",
+        uploadStuck:
+          "L'envoi n'a pas pu aboutir. Annulez la tâche, puis recommencez.",
         csvHeader: "En-tête attendu : variant,sku,dispatch.",
         csvRow:
           "Ligne {n} : un ID de variante, un SKU et une date d’expédition sont attendus.",
@@ -355,6 +365,11 @@
         cancel: "Cancelar tarea",
         again: "Iniciar otra tarea",
         failed: "La solicitud falló. Inténtalo de nuevo.",
+        uploadRetry: "La conexión se interrumpió. Reintentando la subida…",
+        uploadStopped:
+          "No se pudo completar la subida y la tarea se canceló. Inicia una nueva tarea con el mismo archivo.",
+        uploadStuck:
+          "No se pudo completar la subida. Cancela la tarea y vuelve a empezar.",
         csvHeader: "Se esperaba el encabezado variant,sku,dispatch.",
         csvRow:
           "Línea {n}: se esperaba un ID de variante, un SKU y una fecha de envío.",
@@ -577,6 +592,21 @@
       parts.push(part);
       return parts;
     }
+    // An upload request is safe to repeat: the server stores each row once on
+    // its line. A dropped request is sent again with the same offset and rows.
+    async function persist(body) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const result = await state.request(body);
+          if (attempt) say("");
+          return result;
+        } catch (error) {
+          if (attempt === 4) throw error;
+          say(t.uploadRetry);
+          await new Promise((done) => setTimeout(done, 1000 * 2 ** attempt));
+        }
+      }
+    }
     async function start() {
       if (state.busy) return;
       const kind = el("Kind").value,
@@ -611,10 +641,12 @@
       const id = result.job.id,
         parts = chunks(rows);
       state.busy = true;
+      let complete = false,
+        refused = null;
       try {
         let offset = 2;
         for (let i = 0; i < parts.length; i++) {
-          const sent = await state.request({
+          const sent = await persist({
             action: "catalogRulesUpload",
             job: id,
             offset,
@@ -622,17 +654,38 @@
             last: i === parts.length - 1,
           });
           if (!sent.ok) {
-            refusal(sent);
+            refused = sent;
             break;
           }
           offset += parts[i].length;
           el("Progress").textContent = fill(t.uploaded, sent.rows);
         }
+        complete = !refused;
         state.job = (
-          await state.request({ action: "catalogRulesStatus", job: id })
+          await persist({ action: "catalogRulesStatus", job: id })
         ).job;
       } catch {
-        say(t.failed);
+        // An unfinished upload is released below. After a complete one only
+        // the status read failed, and the job continues on the server.
+        if (complete) say(t.failed);
+      }
+      try {
+        // An unfinished upload would block every new job for the shop, so
+        // release it. A job that already moved on is left alone.
+        if (!complete) {
+          let job = (
+            await state.request({ action: "catalogRulesStatus", job: id })
+          ).job;
+          if (job?.state === "uploading")
+            job = (
+              await state.request({ action: "catalogRulesCancel", job: id })
+            ).job;
+          state.job = job;
+          if (refused) refusal(refused);
+          else say(job?.state === "cancelled" ? t.uploadStopped : "");
+        }
+      } catch {
+        say(t.uploadStuck);
       } finally {
         state.busy = false;
         paint();

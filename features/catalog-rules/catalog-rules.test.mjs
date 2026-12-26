@@ -1081,3 +1081,157 @@ test("the panel drives a job in the merchant's language and never renders markup
   );
   assert.equal(sent[before].action, "catalogRulesAdvance");
 });
+
+test("the panel retries a dropped CSV chunk and releases a job it cannot finish", async (t) => {
+  const html = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  const text = Function(
+    "return " + /const text = (\{[\s\S]*?\n    \});\n/.exec(html)[1],
+  )();
+  const id = "5f0c1b9e-4f52-4c4b-9f5e-1d2a3b4c5d6e";
+  const csv =
+    "variant,sku,dispatch\n" +
+    Array.from({ length: 150 }, (_, i) => `${i + 1},SKU-${i},${date}`).join(
+      "\n",
+    );
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  // `drop(body, attempt)` decides whether a request is lost.
+  async function upload(drop) {
+    const dom = new JSDOM(
+      `<!doctype html><html lang="en"><body><div id="cards"></div>${html}</body></html>`,
+      { runScripts: "dangerously", url: "https://test.invalid/?locale=en" },
+    );
+    t.after(() => dom.window.close());
+    const w = dom.window,
+      el = (name) => w.document.getElementById("catalogRules" + name);
+    // Keep the backoff, without its real duration.
+    const timer = w.setTimeout.bind(w),
+      waits = [];
+    w.setTimeout = (run, ms) => {
+      if (ms >= 1000) waits.push(ms);
+      return timer(run, Math.min(ms, 2));
+    };
+    const sent = [],
+      stored = new Map();
+    let state = "uploading";
+    const job = () => ({
+      id,
+      kind: "csv",
+      label: null,
+      name: "Lot",
+      date: null,
+      state,
+      mine: true,
+      stamp: 1,
+      updated: sent.length,
+      scanned: stored.size,
+      estimate: null,
+      duplicates: 0,
+      retrying: 0,
+      waiting: false,
+      products: { matched: 0, checked: 0, applied: 0 },
+      rows: { total: stored.size, pending: 0, saved: 0, skipped: 0 },
+      included: { variants: 0, products: 0 },
+      saved: 0,
+      skipped: 0,
+      reasons: {},
+    });
+    const attempts = new Map();
+    const reply = async (body) => {
+      const key = JSON.stringify(body),
+        attempt = (attempts.get(key) ?? 0) + 1;
+      attempts.set(key, attempt);
+      sent.push(plain(body));
+      if (drop(body, attempt)) throw Error("network");
+      if (body.action === "catalogRulesUpload") {
+        body.rows.forEach(([variant], index) =>
+          stored.set(variant, body.offset + index),
+        );
+        if (body.last) state = "review";
+        return { ok: true, rows: stored.size };
+      }
+      if (body.action === "catalogRulesCancel") state = "cancelled";
+      if (body.action === "catalogRulesRows")
+        return { ok: true, next: null, rows: [] };
+      return { ok: true, job: job() };
+    };
+    w.psFeatures["catalog-rules"](
+      w.document.getElementById("cards"),
+      { available: true, job: null },
+      { canEdit: true },
+      reply,
+    );
+    el("Kind").value = "csv";
+    el("Name").value = "Lot";
+    Object.defineProperty(el("File"), "files", {
+      value: [{ size: csv.length, text: async () => csv }],
+    });
+    el("Start").click();
+    const settle = async (done) => {
+      for (let turn = 0; turn < 600 && !done(); turn++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.ok(done(), el("Status").textContent);
+    };
+    return { el, sent, stored, waits, settle };
+  }
+
+  // One request for the second chunk is lost once: the same chunk is sent
+  // again and the upload finishes.
+  {
+    const { el, sent, stored, waits, settle } = await upload(
+      (body, attempt) =>
+        body.action === "catalogRulesUpload" &&
+        body.offset === 62 &&
+        attempt === 1,
+    );
+    await settle(() =>
+      new RegExp(text.en.states.review).test(el("Head").textContent),
+    );
+    const chunks = sent.filter((b) => b.action === "catalogRulesUpload");
+    assert.deepEqual(
+      chunks.map((b) => [b.offset, b.rows.length, b.last]),
+      [
+        [2, 60, false],
+        [62, 60, false],
+        [62, 60, false],
+        [122, 30, true],
+      ],
+    );
+    assert.deepEqual(chunks[1], chunks[2]);
+    assert.deepEqual(waits, [1000]);
+    assert.equal(stored.size, 150);
+    assert.equal(stored.get("150"), 151);
+    assert.ok(!sent.some((b) => b.action === "catalogRulesCancel"));
+    assert.equal(el("Status").textContent, "");
+  }
+
+  // Every request for a chunk is lost: after the backoff the job is
+  // cancelled, so it does not block the next job for the shop.
+  {
+    const { el, sent, waits, settle } = await upload(
+      (body) => body.action === "catalogRulesUpload" && body.offset === 62,
+    );
+    await settle(() => el("Status").textContent === text.en.uploadStopped);
+    assert.equal(
+      sent.filter((b) => b.action === "catalogRulesUpload" && b.offset === 62)
+        .length,
+      5,
+    );
+    assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+    assert.deepEqual(sent.at(-1), { action: "catalogRulesCancel", job: id });
+    assert.match(el("Head").textContent, new RegExp(text.en.states.cancelled));
+    assert.ok(el("Cancel").hidden && !el("Start").disabled);
+  }
+
+  // Nothing gets through any more: the merchant is told to cancel the job.
+  {
+    let down = false;
+    const { el, sent, settle } = await upload((body) => {
+      if (body.action === "catalogRulesUpload" && body.offset === 62)
+        down = true;
+      return down;
+    });
+    await settle(() => el("Status").textContent === text.en.uploadStuck);
+    assert.ok(!sent.some((b) => b.action === "catalogRulesCancel"));
+    assert.ok(!el("Cancel").hidden && !el("Cancel").disabled);
+  }
+});
