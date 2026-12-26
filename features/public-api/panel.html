@@ -1,0 +1,195 @@
+<section id="publicApiPanel" hidden>
+  <h2 id="publicApiTitle"></h2>
+  <p id="publicApiIntro"></p>
+  <p><code id="publicApiBase"></code></p>
+  <ul id="publicApiKeys"></ul>
+  <form id="publicApiForm">
+    <label
+      ><span id="publicApiLabelText"></span>
+      <input id="publicApiLabel" maxlength="60" required autocomplete="off"
+    /></label>
+    <label
+      ><span id="publicApiScopeText"></span>
+      <select id="publicApiScope">
+        <option value="read" id="publicApiScopeRead"></option>
+        <option value="write" id="publicApiScopeWrite"></option>
+      </select>
+    </label>
+    <button id="publicApiCreate" type="submit"></button>
+  </form>
+  <div id="publicApiSecret" hidden>
+    <p id="publicApiSecretText"></p>
+    <p><code id="publicApiSecretValue" style="user-select: all"></code></p>
+    <button id="publicApiSecretDone" type="button"></button>
+  </div>
+  <p id="publicApiStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Developer API keys",
+        intro:
+          "Keys let your own developers read offers, ship dates and waitlist counts, and add restock signups from a custom storefront. Keep keys on a server. Never put one in browser code.",
+        label: "Key name",
+        scope: "Access",
+        read: "Read only",
+        write: "Read and restock signup",
+        create: "Create key",
+        secret:
+          "Copy this key now. It is shown once and cannot be recovered.",
+        done: "I saved the key",
+        revoke: "Revoke",
+        revoked: "Revoked",
+        never: "never used",
+        used: "last used",
+        limit: "Key limit reached. Revoke a key you no longer use.",
+        failed: "That did not work. Try again.",
+        none: "No keys yet.",
+      },
+      fr: {
+        title: "Clés d’API pour développeurs",
+        intro:
+          "Les clés permettent à vos développeurs de lire les offres, les dates d’expédition et le nombre d’inscrits, et d’ajouter des inscriptions d’alerte depuis une boutique sur mesure. Gardez les clés sur un serveur. Ne les placez jamais dans le code du navigateur.",
+        label: "Nom de la clé",
+        scope: "Accès",
+        read: "Lecture seule",
+        write: "Lecture et inscription aux alertes",
+        create: "Créer la clé",
+        secret:
+          "Copiez cette clé maintenant. Elle n’est affichée qu’une fois et ne peut pas être récupérée.",
+        done: "J’ai enregistré la clé",
+        revoke: "Révoquer",
+        revoked: "Révoquée",
+        never: "jamais utilisée",
+        used: "dernière utilisation",
+        limit:
+          "Nombre maximal de clés atteint. Révoquez une clé que vous n’utilisez plus.",
+        failed: "L’opération a échoué. Réessayez.",
+        none: "Aucune clé pour le moment.",
+      },
+      es: {
+        title: "Claves de API para desarrolladores",
+        intro:
+          "Las claves permiten a tus desarrolladores leer ofertas, fechas de envío y recuentos de lista de espera, y añadir suscripciones de aviso desde una tienda a medida. Guarda las claves en un servidor. Nunca las pongas en código del navegador.",
+        label: "Nombre de la clave",
+        scope: "Acceso",
+        read: "Solo lectura",
+        write: "Lectura y suscripción a avisos",
+        create: "Crear clave",
+        secret:
+          "Copia esta clave ahora. Se muestra una sola vez y no se puede recuperar.",
+        done: "He guardado la clave",
+        revoke: "Revocar",
+        revoked: "Revocada",
+        never: "nunca usada",
+        used: "último uso",
+        limit: "Límite de claves alcanzado. Revoca una clave que ya no uses.",
+        failed: "No ha funcionado. Inténtalo de nuevo.",
+        none: "Todavía no hay claves.",
+      },
+    };
+    const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const t = copy[lang] || copy.en;
+    const el = (id) => document.getElementById(id);
+    (window.psFeatures ??= {})["public-api"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const panel = el("publicApiPanel");
+      // Only the store owner manages keys. Everyone else sees nothing.
+      panel.hidden = !view || view.failed || !view.owner;
+      if (panel.hidden) return;
+      const text = {
+        publicApiTitle: t.title,
+        publicApiIntro: t.intro,
+        publicApiLabelText: t.label,
+        publicApiScopeText: t.scope,
+        publicApiScopeRead: t.read,
+        publicApiScopeWrite: t.write,
+        publicApiCreate: t.create,
+        publicApiSecretText: t.secret,
+        publicApiSecretDone: t.done,
+        publicApiBase: view.base,
+      };
+      for (const [id, value] of Object.entries(text)) el(id).textContent = value;
+      const list = el("publicApiKeys");
+      list.replaceChildren();
+      if (!view.keys.length) {
+        const item = document.createElement("li");
+        item.textContent = t.none;
+        list.append(item);
+      }
+      const date = (ms) => new Date(ms).toLocaleDateString(lang);
+      for (const key of view.keys) {
+        const item = document.createElement("li");
+        const name = document.createElement("strong");
+        name.textContent = key.label;
+        const detail = document.createElement("span");
+        detail.textContent =
+          " · " +
+          (key.scope === "write" ? t.write : t.read) +
+          " · psk_" +
+          key.id +
+          "… · " +
+          (key.revoked
+            ? t.revoked + " " + date(key.revoked)
+            : key.lastUsed
+              ? t.used + " " + date(key.lastUsed)
+              : t.never) +
+          " ";
+        item.append(name, detail);
+        if (!key.revoked) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = t.revoke;
+          button.onclick = async () => {
+            button.disabled = true;
+            try {
+              await request({ action: "publicApiRevokeKey", id: key.id });
+              await reload();
+            } catch {
+              button.disabled = false;
+              el("publicApiStatus").textContent = t.failed;
+            }
+          };
+          item.append(button);
+        }
+        list.append(item);
+      }
+      el("publicApiSecretDone").onclick = () => {
+        el("publicApiSecretValue").textContent = "";
+        el("publicApiSecret").hidden = true;
+      };
+      // Assign, do not addEventListener: the renderer runs more than once.
+      el("publicApiForm").onsubmit = async (event) => {
+        event.preventDefault();
+        const status = el("publicApiStatus");
+        status.textContent = "";
+        el("publicApiCreate").disabled = true;
+        try {
+          const result = await request({
+            action: "publicApiCreateKey",
+            label: el("publicApiLabel").value,
+            scope: el("publicApiScope").value,
+          });
+          if (!result.ok) status.textContent = t.limit;
+          else {
+            el("publicApiLabel").value = "";
+            await reload();
+            // After the redraw, so the one-time secret stays on screen.
+            el("publicApiSecretValue").textContent = result.key;
+            el("publicApiSecret").hidden = false;
+          }
+        } catch {
+          status.textContent = t.failed;
+        } finally {
+          el("publicApiCreate").disabled = false;
+        }
+      };
+    };
+  })();
+</script>
