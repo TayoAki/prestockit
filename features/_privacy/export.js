@@ -122,6 +122,8 @@ export const coverage = Object.freeze({
   sms_subs: "textMessages",
   sms_messages: "textMessages",
   sms_orders: "textMessages",
+  sms_delay_texts: "textMessages",
+  sms_order_links: "textMessages",
   sms_optouts: "textMessages",
   sms_settings: "none",
   sms_links: "none",
@@ -413,14 +415,18 @@ export function featureRecords(db, key, shop, subject) {
             });
         if (has("sms_messages"))
           for (const row of all(
-            "select kind,state,reason,country,segments,started,updated from sms_messages where shop=? and tag=? order by started",
+            "select kind,ref like 'delay:%' delay,state,reason,country,segments,started,updated from sms_messages where shop=? and tag=? order by started",
             shop,
             tag,
           ))
             found.push(
               tidy({
                 kind:
-                  row.kind === "restock" ? "text_alert" : "text_confirmation",
+                  row.kind === "restock"
+                    ? "text_alert"
+                    : row.delay
+                      ? "text_delay_notice"
+                      : "text_confirmation",
                 status: row.state,
                 reason: row.reason,
                 country: row.country,
@@ -449,6 +455,34 @@ export function featureRecords(db, key, shop, subject) {
               orderId: id,
               status: row.state,
               queuedAtMs: row.queued,
+            });
+      // Order texts (features/sms/order-texts.js): a delay notice that was
+      // considered for a text, and the short link to the buyer's manage
+      // page. The link's code is a key to that page and is not exported.
+      if (has("sms_delay_texts"))
+        for (const id of orders)
+          for (const row of all(
+            "select state,queued from sms_delay_texts where shop=? and order_id=?",
+            shop,
+            id,
+          ))
+            found.push({
+              kind: "text_delay_notice_check",
+              orderId: id,
+              status: row.state,
+              queuedAtMs: row.queued,
+            });
+      if (has("sms_order_links"))
+        for (const id of orders)
+          for (const row of all(
+            "select created from sms_order_links where shop=? and order_id=?",
+            shop,
+            id,
+          ))
+            found.push({
+              kind: "text_manage_link",
+              orderId: id,
+              createdAtMs: row.created,
             });
       return found;
     },

@@ -20,6 +20,7 @@ import {
   restockText,
 } from "./messages.js";
 import { twilio } from "./twilio.js";
+import { migrateOrderTexts, orderTexts } from "./order-texts.js";
 
 const day = 86400000;
 const proxyPath = "/apps/stock-options/f/sms";
@@ -32,7 +33,7 @@ const midPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 const orderQuery = `query SmsOrder($id:ID!){order(id:$id){id name cancelledAt customerLocale
   customer{defaultPhoneNumber{phoneNumber marketingState}}
-  lineItems(first:100){nodes{currentQuantity sellingPlan{sellingPlanId} variant{id}}}}}`;
+  lineItems(first:100){nodes{currentQuantity sellingPlan{sellingPlanId name} variant{id}}}}}`;
 const shopQuery = `query SmsShop{shop{name primaryDomain{host}}}`;
 
 const subscribeInput = z.strictObject({
@@ -158,14 +159,17 @@ function migrate(db) {
     );
   db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_count
     ON sms_messages(shop,count_at) WHERE charged=1 AND counted=0`);
+  migrateOrderTexts(db);
 }
 
-// transport replaces fetch for Twilio, clock replaces Date.now and resolve
-// replaces the CNAME lookup. Tests inject all three.
+// transport replaces fetch for Twilio, clock replaces Date.now, resolve
+// replaces the CNAME lookup and manage the lookup of a buyer's cancel link
+// (order-texts.js). Tests inject them.
 export function createSms({
   transport = (...input) => fetch(...input),
   clock = Date.now,
   resolve = resolveCname,
+  manage,
 } = {}) {
   const digest = (env, parts) =>
     createHmac("sha256", env.DATA_KEY)
@@ -372,6 +376,12 @@ export function createSms({
       : null;
   }
 
+  // Order texts with FEATURE_ORDER_MAIL on as well (order-texts.js).
+  const texts = orderTexts(
+    { clock, gate, record, attempt, shopTag, orderQuery },
+    manage,
+  );
+
   // Restock: a waiting signup whose variant is confirmed sellable again.
   async function restocks(ctx, api, settings) {
     const now = clock();
@@ -542,11 +552,13 @@ export function createSms({
             )?.eta ?? null,
         ),
       );
-      const body = confirmText(order.customerLocale, {
-        brand: settings.brand,
-        name: order.name,
-        eta: etas.size === 1 ? [...etas][0] : null,
-      });
+      const body = texts.on(ctx.env)
+        ? await texts.confirmBody(ctx, settings, order, lines, id)
+        : confirmText(order.customerLocale, {
+            brand: settings.brand,
+            name: order.name,
+            eta: etas.size === 1 ? [...etas][0] : null,
+          });
       const cost =
         countSegments(body) * (priceTable(ctx.env)[parsed.country] ?? 0);
       const verdict = gate(
@@ -892,6 +904,8 @@ export function createSms({
         enabled: Boolean(s?.enabled),
         restock: s ? Boolean(s.restock) : true,
         confirm: Boolean(s?.confirm),
+        // The confirmation carries the cancel link and delays are texted.
+        orderTexts: texts.on(ctx.env),
         brand: s?.brand ?? "",
         capUsd: cap,
         linkMode: s?.link_mode ?? "app",
@@ -1026,6 +1040,12 @@ export function createSms({
         perShop(proxyLimits.link),
         redirect(ctx, (req) => req.query.shop),
       );
+      texts.mount(
+        router,
+        ctx,
+        perShop(proxyLimits.link),
+        (req) => req.query.shop,
+      );
     },
 
     routes(router, ctx) {
@@ -1037,6 +1057,7 @@ export function createSms({
         shared(1200),
         redirect(ctx, () => null),
       );
+      texts.mount(router, ctx, shared(1200), () => null);
 
       const form = express.urlencoded({ extended: false, limit: "16kb" });
       const signed = (req, res, next) => {
@@ -1233,7 +1254,10 @@ export function createSms({
           id,
           clock(),
         );
+        texts.paid(ctx, id);
       },
+      // Only with FEATURE_ORDER_MAIL: an order not paid at checkout.
+      "orders/create": (ctx, payload) => texts.created(ctx, payload),
     },
 
     async tick(ctx) {
@@ -1247,6 +1271,7 @@ export function createSms({
       if (!settings.enabled) return;
       await confirmations(ctx, api, settings);
       if (settings.restock) await restocks(ctx, api, settings);
+      await texts.delayNotices(ctx, api, settings);
     },
 
     erase: {
@@ -1261,6 +1286,7 @@ export function createSms({
           "sms_links",
           "sms_ledger",
           "sms_settings",
+          ...texts.tables.map(([table]) => table),
         ])
           ctx.d.run("DELETE FROM " + table + " WHERE shop=?", ctx.shop);
       },
@@ -1286,6 +1312,7 @@ export function createSms({
           ctx.shop,
           orderId,
         );
+        texts.eraseOrder(ctx, orderId);
       },
     },
 
@@ -1304,6 +1331,11 @@ export function createSms({
           new Date(now - 400 * day).toISOString().slice(0, 10),
         ],
         ["sms_ledger", "period", period(now - 760 * day)],
+        ...texts.tables.map(([table, column, age]) => [
+          table,
+          column,
+          now - age,
+        ]),
       ])
         if (
           ctx.d.run(

@@ -139,6 +139,20 @@ function seed(f, who, orderId, phone, { link = true } = {}) {
     orderId,
     now,
   );
+  run(
+    "INSERT OR IGNORE INTO sms_delay_texts(shop,key,order_id,state,queued) VALUES(?,?,?,'done',?)",
+    shop,
+    "notice-" + orderId,
+    orderId,
+    now,
+  );
+  run(
+    "INSERT OR IGNORE INTO sms_order_links(code,shop,order_id,created) VALUES(?,?,?,?)",
+    "LINKCODE-" + orderId,
+    shop,
+    orderId,
+    now,
+  );
   // fulfillment
   run(
     `INSERT INTO fulfillment_jobs(shop,id,kind,digest,total,created,updated)
@@ -406,6 +420,8 @@ test("the export holds every feature's records for this buyer and nobody else's,
       "text_alert",
       "text_alert_signup",
       "text_confirmation_check",
+      "text_delay_notice_check",
+      "text_manage_link",
     ],
     waitlistImport: ["import_memory", "imported_waitlist_request"],
   });
@@ -459,7 +475,10 @@ test("the export holds every feature's records for this buyer and nobody else's,
   // Nobody else's records, and nothing that grants access or identifies a
   // row internally.
   assert.doesNotMatch(raw, /6001|other@example|4155550199/);
-  assert.doesNotMatch(raw, /SECRET-BODY|dedupe|nonce|order_tag|"tag"|"mid/);
+  assert.doesNotMatch(
+    raw,
+    /SECRET-BODY|LINKCODE|dedupe|nonce|order_tag|"tag"|"mid/,
+  );
   const nonce = d.one(
     "select nonce from cancellation_links where order_id='5001'",
   ).nonce;

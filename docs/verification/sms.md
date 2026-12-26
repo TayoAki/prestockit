@@ -76,6 +76,56 @@ not settle are steps 2, 4 and 5.
 10. **Budget.** Set the budget to 0.03 USD, cause two texts: the second is
     held and the dashboard shows the limit warning.
 
+## Order texts (`FEATURE_SMS=1` with `FEATURE_ORDER_MAIL=1`)
+
+Never run against a store or a Twilio account. Tested with stand-ins in
+`features/sms/order-texts.test.mjs`. Extra setup: `FEATURE_ORDER_MAIL=1`,
+`FEATURE_CANCELLATION=1`, `orders/paid` and `orders/create` subscribed
+(`shopify.app.example.toml`), "Text a preorder confirmation..." ticked in the
+dashboard, and a test customer whose phone is the QA phone and who accepted
+SMS at checkout. Outside production only test orders of
+`themelizard.myshopify.com` produce a delay email, and so a delay text.
+
+11. **Confirmation with ship date and cancel link.** Buy a preorder with the
+    Bogus Gateway as that customer. One text arrives within about a minute:
+    store name, order name, "Estimated shipping: <date of the selling plan>",
+    "Manage or cancel: <link>" and "Reply STOP to opt out". Tap the link: it
+    lands on that order's manage page (the same page as the link in the
+    confirmation email). Resend the `orders/paid` delivery from the Partner
+    tools: no second text. In the Twilio console note `num_segments` (two is
+    expected with a long app host) and compare it with the dashboard usage
+    after about six minutes.
+12. **Language.** Repeat with the checkout in French, then Spanish: the text
+    is in that language (`Order.customerLocale`).
+13. **Order not paid at checkout.** With manual payment capture on, buy a
+    preorder: the text arrives about two minutes after checkout, and no
+    second one at capture. This needs the `orders/create` subscription.
+14. **Delay notice.** Move the fulfillment date of that order's scheduled
+    fulfillment order later (the step that produces the delay email in
+    `verification/messaging.md`). After the delay email arrives, one text
+    follows within a worker pass or two: "is delayed. New estimated
+    shipping: <new date>" with the same link. Move the date again: one more
+    text. Check `Customer.defaultPhoneNumber` and `LineItem.sellingPlan
+{ name sellingPlanId }` are answered on the deployed API version: a
+    wrong field shows as a failing worker pass (`/health`).
+15. **Who is not texted.** Repeat step 11 with a customer who did not accept
+    SMS at checkout, then text `STOP` from the QA phone and repeat steps 11
+    and 14: no text in any of these. Text `START` afterwards.
+16. **Link domains and the app proxy.** With "store domain" chosen for
+    links, the cancel link is
+    `https://<store>/apps/stock-options/f/sms/c/<code>`: tap it and confirm
+    the app proxy passes the 302 on to the manage page on the app domain.
+17. **Erasure.** Send `customers/redact` with the order in
+    `orders_to_redact`: the rows for it in `sms_order_links` and
+    `sms_delay_texts` are gone and the old link answers 404.
+
+Known limits: a delay text follows the delay email, so a buyer whose delay
+email could not be sent gets no text either. The consent that is read is
+Shopify's SMS marketing consent for the customer's default phone number, as
+for the confirmation text. Order texts are counted in the segment ledger
+and the monthly SMS budget; they are not counted as restock alerts in the
+plan's alert allowance (the order itself is metered as a preorder order).
+
 ## Owner decisions, not tester steps
 
 - SMS is metered but no Shopify usage charge is created. Billing for texts

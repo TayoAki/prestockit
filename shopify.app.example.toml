@@ -159,7 +159,8 @@ topics = [
   # cancellation link late). Also: plans (order metering at checkout),
   # quantity-caps (count sold units at once), deposits (discover a deposit
   # order), alert-triggers (stop reminders after a purchase), flow (Preorder
-  # placed at checkout).
+  # placed at checkout), sms (confirmation text for an order not paid at
+  # checkout, only with FEATURE_ORDER_MAIL=1).
   "orders/create",
 ]
 uri = "/hooks"
