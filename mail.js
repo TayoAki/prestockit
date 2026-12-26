@@ -1,3 +1,4 @@
+import { resolveSender } from "./features/sender/resolve.js";
 import {
   createHash,
   createHmac,
@@ -1030,7 +1031,10 @@ export async function mailAdmin(
         ).changes
       ) {
         try {
-          const envelope = { from: env.MAIL_FROM, to: [env.QA_INBOX] };
+          const envelope = {
+            ...resolveSender(d, env, shop),
+            to: [env.QA_INBOX],
+          };
           const response = await send("https://api.resend.com/emails", {
             method: "POST",
             redirect: "error",

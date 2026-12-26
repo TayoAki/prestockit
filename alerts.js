@@ -1,3 +1,4 @@
+import { resolveSender } from "./features/sender/resolve.js";
 import { eraseOrderTags } from "./order-tags.js";
 import { forgetPaidOrder } from "./tag-inbox.js";
 import { randomUUID, createHmac } from "node:crypto";
@@ -425,7 +426,7 @@ export function notifications(d, v, env, deliver = fetch) {
               forget: privateAlertLink(env, shop, code),
             },
             {
-              from: env.MAIL_FROM,
+              ...resolveSender(d, env, shop),
               to: [v.open(shop, row.email)],
               subject: "Back in stock at " + shop,
               text:
