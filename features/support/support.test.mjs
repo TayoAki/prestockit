@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 import { fixture, shop, variant } from "./fixture.mjs";
 import { copy } from "./copy.js";
 import { fixKinds, problemIds, problems } from "./repair.js";
+import { carriesSecret, screen } from "./index.js";
 import { diagnose } from "./diagnostics.js";
 
 const inbox = "help@example.test";
@@ -760,4 +761,242 @@ test("the support panel renders problems and the consent flow", async (t) => {
   render({ failed: true });
   assert.equal(root.hidden, true);
   window.close();
+});
+
+// Fake credentials are assembled from pieces so that no string in this file
+// has the shape of a real provider key.
+const fake = (...parts) => parts.join("");
+
+test("a message with buyer details or anything shaped like a credential is refused", async (t) => {
+  const owner = "owner@example.test";
+  const personal = [
+    "Please look at the order of jane@buyer.example now",
+    "The buyer called from +44 20 7946 0958 about the button.",
+    "Call the customer back on (555) 010-4477 about it please.",
+    "Order #10482 did not get the preorder tag, please check.",
+    "La commande numéro 20931 est restée sans réponse du tout.",
+    "El pedido 30417 no recibió el aviso de reposición ayer.",
+  ];
+  const secrets = [
+    "My token is " + fake("shp", "at_", "0123456789abcdef0123456789abcdef"),
+    "Resend key " + fake("re", "_", "AbCdEfGh12345678IjKlMnOp") + " fails",
+    "Use " + fake("sk", "_live_", "51AbCdEfGh1234") + " to test it",
+    "Authorization: " + fake("Bea", "rer ", "abcDEF123456ghiJKL789") + " ok",
+    "Here it is: password: hunter2hunter2 for the admin",
+    "Mi contraseña = tortuga-9912 para entrar al panel",
+    "The key is " + fake("9f86d081884c7d65", "9a2feaa0c55ad015") + " ok",
+    "JWT " +
+      fake("eyJ", "hbGciOiJIUzI1", ".", "eyJzdWIiOiIxMjM0", ".", "abcd1234"),
+  ];
+  const fine = [
+    "The preorder button does not show on my product page.",
+    "Reply to owner@example.test please, I am the owner.",
+    "Variant 45678901234567 shows the wrong ship date 2027-03-01.",
+    "See https://demo.example/products/winter-jacket-2027-limited-edition-blue",
+    "I have 3 offers and 120 signups waiting since 2026-12-01.",
+  ];
+  for (const message of personal)
+    assert.equal(screen(message, owner), "personal_data", message);
+  for (const message of secrets)
+    assert.equal(screen(message, owner), "secret", message);
+  for (const message of fine)
+    assert.equal(screen(message, owner), null, message);
+
+  // The same refusals through the real actions. Nothing is stored or sent.
+  const { admin, d, sent } = fixture(t, ["support"], mailEnv);
+  for (const [message, reason] of [
+    [personal[1], "personal_data"],
+    [personal[3], "personal_data"],
+    [secrets[0], "secret"],
+    [secrets[4], "secret"],
+  ]) {
+    const shown = await preview(admin, { message });
+    assert.deepEqual(shown, { ok: false, reason });
+    assert.equal(
+      (await send(admin, { message }, "0".repeat(64))).reason,
+      reason,
+    );
+  }
+  assert.equal(sent.length, 0);
+  assert.equal(d.one("select count(*) n from support_tickets").n, 0);
+  // Every refusal has words in the three languages.
+  for (const lang of ["en", "fr", "es"])
+    for (const reason of ["personal_data", "secret"])
+      assert.ok(copy[lang].reasons[reason].length > 20, lang + reason);
+});
+
+test("no configured credential and no stored buyer record can reach a ticket", async (t) => {
+  const env = {
+    ...mailEnv,
+    RESEND_API_KEY: fake("re", "_fixture_", "provider_key_0001"),
+    SHOPIFY_API_SECRET: fake("fixture", "-client-", "secret-0001"),
+    PARTNER_TOKEN: fake("fixture", "-partner-", "token-0001"),
+    RESEND_WEBHOOK_SECRET: fake("fixture", "-webhook-", "secret-0001"),
+    TWILIO_AUTH_TOKEN: fake("fixture", "-twilio-", "token-0001"),
+    SUPPORT_CHAT_SCRIPT_URL: "https://chat.example.test/widget.js",
+  };
+  const { admin, d, sent } = fixture(t, ["support"], env);
+  variant(d, 21, { plan: "601", eta: "2027-04-01", title: "Buyer Named Coat" });
+  check(d, 21, "verified");
+  alert(d, 21, "recipient-hash-0001", { sent: Date.now() });
+  alert(d, 21, "recipient-hash-0002");
+  const shown = await preview(admin, { report });
+  assert.equal(shown.ok, true);
+  const mailed = await send(admin, { report }, shown.digest);
+  assert.equal(mailed.state, "sent");
+  const whole = JSON.stringify(sent.at(-1).body);
+  for (const text of [shown.text, whole]) {
+    for (const [name, value] of Object.entries(env))
+      if (/KEY|SECRET|TOKEN/.test(name)) assert.ok(!text.includes(value), name);
+    for (const part of [
+      "recipient-hash",
+      "sealed",
+      "code-recipient",
+      "Buyer Named Coat",
+      "demo.example/products",
+      "offline-secret",
+      "chat.example.test",
+    ])
+      assert.ok(!text.includes(part), part);
+  }
+  // Only switch names leave the environment, never a value.
+  assert.match(shown.text, /"switchesOn": \[\s*"FEATURE_SUPPORT"\s*\]/);
+
+  // The final guard: a credential value anywhere in the text stops the ticket.
+  assert.equal(carriesSecret(env, "x " + env.PARTNER_TOKEN + " y"), true);
+  assert.equal(carriesSecret(env, shown.text), false);
+  // Short ordinary values are not credentials.
+  assert.equal(carriesSecret({ MODE_TOKEN: "test" }, "a test"), false);
+});
+
+test("consent covers the recipient and subject, and the mail is exactly what was shown", async (t) => {
+  const { admin, sent } = fixture(t, ["support"], mailEnv);
+  const shown = await preview(admin);
+  assert.equal(shown.address, inbox);
+  assert.equal(shown.subject, "[PreStockIt] storefront abcdefghijkl0001");
+  // A digest of the text alone (what an older page would send) is not consent.
+  const { createHash } = await import("node:crypto");
+  const textOnly = createHash("sha256").update(shown.text).digest("hex");
+  const stale = await send(admin, {}, textOnly);
+  assert.equal(stale.reason, "changed");
+  assert.equal(stale.subject, shown.subject);
+  assert.equal(sent.length, 0);
+  assert.equal((await send(admin, {}, shown.digest)).state, "sent");
+  assert.equal(sent.length, 1);
+  const { body } = sent[0];
+  assert.deepEqual([].concat(body.to), [shown.address]);
+  assert.equal(body.subject, shown.subject);
+  assert.equal(body.text, shown.text);
+  // Plain text only: no HTML part, no attachment, no copy to anyone else.
+  for (const field of ["html", "attachments", "cc", "bcc"])
+    assert.equal(body[field], undefined, field);
+
+  // A different inbox at send time is a different consent.
+  const moved = fixture(t, ["support"], mailEnv);
+  const first = await preview(moved.admin);
+  const other = fixture(t, ["support"], {
+    ...mailEnv,
+    SUPPORT_EMAIL: "other@example.test",
+    QA_INBOX: "other@example.test",
+  });
+  const refused = await send(other.admin, {}, first.digest);
+  assert.equal(refused.reason, "changed");
+  assert.equal(refused.address, "other@example.test");
+  assert.equal(other.sent.length, 0);
+});
+
+// The report attached to a ticket is read from the dashboard's own
+// "Developer diagnostics" panel. This drives the real panel, not a stand-in,
+// so a change to its report format that the server would silently drop
+// (clientReport is strict) fails here.
+test("the real Developer diagnostics panel yields a report the server accepts", async (t) => {
+  const { readFileSync } = await import("node:fs");
+  const { clientReport } = await import("./diagnostics.js");
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const { window } = new JSDOM(
+    "<!doctype html><body><main></main><div id=wrap></div>" +
+      read("../../diagnostics-admin.html") +
+      read("./panel.html"),
+    { runScripts: "dangerously", url: "https://test.invalid/" },
+  );
+  t.after(() => window.close());
+  const now = Date.now();
+  const data = {
+    shop,
+    canManagePlan: true,
+    themeEditorAccess: "owner",
+    canEdit: true,
+    preferences: {},
+    items: [],
+    billing: { allowed: true, ending: false, mode: "Free plan verified" },
+    catalogHealth: { state: "ready", attempted: now - 2500, completed: now },
+    operations: { needsReview: [] },
+    mail: true,
+    webhookConfigured: true,
+    ordersEnabled: true,
+    reportFailed: false,
+  };
+  const main = window.document.querySelector("main");
+  window.renderDiagnostics(main, data, () => true);
+  const pane = window.diagnosticsPanel(data);
+  assert.equal(pane?.id, "ps-developer-diagnostics");
+  // A browser fires "toggle" when a script sets details.open. JSDOM does
+  // not, so the same call is made here when the support panel opens it.
+  let opened = 0;
+  const proto = Object.getOwnPropertyDescriptor(
+    window.HTMLDetailsElement.prototype,
+    "open",
+  );
+  Object.defineProperty(pane, "open", {
+    configurable: true,
+    get: () => proto.get.call(pane),
+    set(value) {
+      const before = proto.get.call(pane);
+      proto.set.call(pane, value);
+      if (before !== Boolean(value)) {
+        if (value) opened++;
+        pane.ontoggle?.();
+      }
+    },
+  });
+  const bodies = [];
+  const view = {
+    owner: true,
+    problems: [],
+    address: inbox,
+    chat: null,
+    tickets: [],
+    copy,
+  };
+  window.psFeatures.support(
+    window.document.getElementById("wrap"),
+    view,
+    data,
+    async (body) => {
+      bodies.push(body);
+      return { ok: true, problems: [] };
+    },
+    async () => {},
+  );
+  const again = [
+    ...window.document.querySelectorAll("#supportPanel button"),
+  ].find((button) => button.textContent === copy.en.checkAgain);
+  again.click();
+  for (let tries = 0; tries < 100 && !bodies.length; tries++)
+    await new Promise((done) => setTimeout(done, 10));
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].action, "supportRepair");
+  // The panel was opened to read it and closed again afterwards.
+  assert.equal(opened, 1);
+  assert.equal(pane.open, false);
+  const parsed = clientReport.safeParse(bodies[0].report);
+  assert.equal(parsed.success, true, JSON.stringify(bodies[0].report));
+  assert.equal(parsed.data.ownerDashboard, "loaded");
+  // Status codes only: every value is a short lowercase code.
+  for (const value of Object.values(parsed.data))
+    assert.match(value, /^[a-z_]{1,24}$/);
+
+  // A staff member the dashboard gives no diagnostics panel sends none.
+  const staffData = { ...data, canManagePlan: false };
+  assert.equal(window.diagnosticsPanel(staffData), undefined);
 });

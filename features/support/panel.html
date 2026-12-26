@@ -228,6 +228,9 @@
       const box = add(form, "section", null, "ps-box");
       box.hidden = true;
       const previewTitle = add(box, "strong");
+      // The subject line of the email, exactly as it will be sent.
+      const previewSubject = add(box, "p");
+      previewSubject.dataset.subject = "";
       add(box, "p", t.previewNote);
       const preview = add(box, "pre");
       preview.tabIndex = 0;
@@ -261,6 +264,8 @@
       const show = (result) => {
         digest = result.digest;
         preview.textContent = result.text;
+        previewSubject.textContent =
+          typeof result.subject === "string" ? result.subject : "";
         previewTitle.textContent = fill(t.previewTitle, {
           address: result.address ?? address(),
         });

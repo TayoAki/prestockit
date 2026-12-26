@@ -175,7 +175,9 @@ const en = {
     changed:
       "Your diagnostics changed while you were reading. Review the updated text below and send again.",
     personal_data:
-      "Your message contains an email address. Remove buyer details and try again.",
+      "Your message contains an email address, a phone number or an order number. Remove buyer details and try again.",
+    secret:
+      "Your message looks like it contains a password, an access token or an API key. Remove it and try again. Support never needs one.",
     invalid: "Check the email address and message, then try again.",
   },
   fallbackAddress: "the support address on the app listing",
@@ -373,7 +375,9 @@ const fr = {
     changed:
       "Vos diagnostics ont changé pendant votre lecture. Vérifiez le texte mis à jour ci-dessous et envoyez à nouveau.",
     personal_data:
-      "Votre message contient une adresse e-mail. Retirez les données d’acheteur et réessayez.",
+      "Votre message contient une adresse e-mail, un numéro de téléphone ou un numéro de commande. Retirez les données d’acheteur et réessayez.",
+    secret:
+      "Votre message semble contenir un mot de passe, un jeton d’accès ou une clé d’API. Retirez-le et réessayez. L’assistance n’en a jamais besoin.",
     invalid: "Vérifiez l’adresse e-mail et le message, puis réessayez.",
   },
   fallbackAddress:
@@ -571,7 +575,9 @@ const es = {
     changed:
       "Tus diagnósticos cambiaron mientras leías. Revisa el texto actualizado de abajo y envía de nuevo.",
     personal_data:
-      "Tu mensaje contiene un correo electrónico. Quita los datos de compradores e inténtalo de nuevo.",
+      "Tu mensaje contiene un correo electrónico, un número de teléfono o un número de pedido. Quita los datos de compradores e inténtalo de nuevo.",
+    secret:
+      "Tu mensaje parece contener una contraseña, un token de acceso o una clave de API. Quítalo e inténtalo de nuevo. El soporte nunca lo necesita.",
     invalid: "Revisa el correo electrónico y el mensaje, e inténtalo de nuevo.",
   },
   fallbackAddress: "la dirección de soporte de la ficha de la aplicación",

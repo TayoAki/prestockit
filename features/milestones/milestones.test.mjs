@@ -572,3 +572,164 @@ test("the panel shows results and opens Shopify's prompt once, after a redraw", 
   assert.ok(root.textContent.includes("Primeros resultados"));
   window.close();
 });
+
+// Shopify shows its review modal at most once in any 60 days and three times
+// in any 365 days (shopify.dev, App Bridge reviews API, read 2026-12-26).
+// Whatever the browser reports back, and however often a new success
+// arrives, our own asks must stay inside both limits.
+test("no sequence of outcomes can ask more often than Shopify allows", () => {
+  const outcomes = [...resultCodes, null];
+  for (const cooldown of [cooldownDays({}), 60]) {
+    for (let seed = 1; seed <= 40; seed++) {
+      let state = seed;
+      const random = (n) => {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        return state % n;
+      };
+      const asks = [];
+      // Three years, checked twice a day, with a fresh success every day
+      // and never an open problem: the most eager merchant possible.
+      for (let now = 3 * day; now < 1100 * day; now += day / 2) {
+        const decision = decide({
+          now,
+          owner: true,
+          installed: 0,
+          events: [{ kind: "alert_sent", reached: true, at: now - hour }],
+          asks,
+          blocked: false,
+          cooldown,
+        });
+        if (decision.ask)
+          asks.push({ asked: now, code: outcomes[random(outcomes.length)] });
+      }
+      // Count every ask as if Shopify had shown its modal for it.
+      for (let i = 1; i < asks.length; i++)
+        assert.ok(asks[i].asked - asks[i - 1].asked >= 7 * day);
+      const shown = asks.filter(
+        ({ code }) =>
+          ![
+            "already-open",
+            "cancelled",
+            "mobile-app",
+            "open-in-progress",
+            "recently-installed",
+          ].includes(code),
+      );
+      for (let i = 1; i < shown.length; i++)
+        assert.ok(shown[i].asked - shown[i - 1].asked >= 60 * day, "60 days");
+      for (const { asked } of shown)
+        assert.ok(
+          shown.filter((s) => s.asked >= asked && s.asked - asked < 365 * day)
+            .length <= 2,
+          "fewer than three in any 365 days",
+        );
+      // After "already-reviewed" nothing is ever asked again.
+      const reviewed = asks.findIndex((a) => a.code === "already-reviewed");
+      if (reviewed !== -1) assert.equal(reviewed, asks.length - 1);
+    }
+  }
+  // The cooldown can be lengthened by configuration, never shortened below
+  // Shopify's own.
+  for (const value of ["1", "30", "59", "0", "-5", "abc", "", "400"])
+    assert.equal(cooldownDays({ MILESTONES_REVIEW_COOLDOWN_DAYS: value }), 90);
+  assert.equal(cooldownDays({ MILESTONES_REVIEW_COOLDOWN_DAYS: "60" }), 60);
+  // Exactly the codes Shopify documents, so an unknown answer is refused
+  // and its ask stays counted as shown.
+  assert.deepEqual([...resultCodes].sort(), [
+    "already-open",
+    "already-reviewed",
+    "annual-limit-reached",
+    "cancelled",
+    "cooldown-period",
+    "merchant-ineligible",
+    "mobile-app",
+    "open-in-progress",
+    "recently-installed",
+    "success",
+  ]);
+});
+
+test("an open problem or a missing success always wins over every other rule", () => {
+  const base = {
+    now: 100 * day,
+    owner: true,
+    installed: 0,
+    events: [{ kind: "alert_sent", reached: true, at: 99 * day }],
+    asks: [],
+    blocked: false,
+    cooldown: 90,
+  };
+  assert.deepEqual(decide(base), { ask: true });
+  assert.equal(decide({ ...base, blocked: true }).ask, false);
+  assert.equal(decide({ ...base, owner: false }).ask, false);
+  assert.equal(decide({ ...base, events: [] }).ask, false);
+  assert.equal(
+    decide({
+      ...base,
+      events: [{ kind: "alert_sent", reached: false, at: null }],
+    }).ask,
+    false,
+  );
+  // A success from long ago is not "the end of a successful workflow".
+  assert.equal(
+    decide({
+      ...base,
+      events: [{ kind: "alert_sent", reached: true, at: 60 * day }],
+    }).reason,
+    "stale_success",
+  );
+});
+
+// Shopify's rules forbid offering anything in exchange for a review, and
+// the only review request this app makes is Shopify's own modal. So none of
+// the merchant-facing files of the support and review tooling may mention a
+// review, a rating or a reward at all, in any of the three languages.
+test("no merchant-facing text asks for a review or offers anything for one", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const words =
+    /\b(reviews?|ratings?|rate us|stars?|testimonial|incentiv\w*|rewards?|gift\w*|coupon\w*|discount\w*|free month|credit for|avis|évaluation\w*|étoiles?|récompense\w*|cadeau\w*|remise\w*|réduction\w*|reseñas?|valoraci[oó]n\w*|estrellas?|recompensa\w*|regalo\w*|descuento\w*|cupón|cupones)\b/i;
+  const strings = (value, out = []) => {
+    if (typeof value === "string") out.push(value);
+    else if (value && typeof value === "object")
+      for (const inner of Object.values(value)) strings(inner, out);
+    return out;
+  };
+  const sources = {
+    milestones: copy,
+    support: (await import("../support/copy.js")).copy,
+    switch: (await import("../switch/copy.js")).copy,
+  };
+  // Support and switch use "review" for other things ("Cart review", "review
+  // the text"), so there the check is for a rating request or a reward.
+  const reward =
+    /\b(app store|ratings?|rate us|stars?|testimonial|incentiv\w*|rewards?|gift\w*|coupon\w*|free month|credit for|évaluation\w*|étoiles?|récompense\w*|cadeau\w*|reseñas?|valoraci[oó]n\w*|estrellas?|recompensa\w*|regalo\w*|cupón|cupones)\b/i;
+  for (const [name, source] of Object.entries(sources))
+    for (const text of strings(source))
+      assert.doesNotMatch(
+        text,
+        name === "milestones" ? words : reward,
+        name + ": " + text,
+      );
+  // Panels carry no words of their own about reviews either: every visible
+  // string comes from copy. Text nodes and string literals are checked.
+  for (const name of ["milestones", "support", "switch", "tasklist"]) {
+    const dir = new URL("../" + name + "/", import.meta.url);
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
+      const html = readFileSync(new URL(file, dir), "utf8")
+        .replace(/\/\/[^\n]*/g, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/<!--[\s\S]*?-->/g, "");
+      for (const [, literal] of html.matchAll(/"((?:[^"\\\n]|\\.){12,})"/g))
+        assert.doesNotMatch(
+          literal,
+          /\b(incentiv\w*|rewards?|gift\w*|coupon\w*|discount\w*|free month|stars?|rate us)\b/i,
+          name + "/" + file + ": " + literal,
+        );
+    }
+  }
+  // The prompt is Shopify's modal, called with no arguments and no wrapper.
+  const panel = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  assert.match(panel, /window\.shopify\.reviews\.request\(\)/);
+  assert.equal(panel.match(/reviews\.request\(/g).length, 1);
+  assert.doesNotMatch(panel, /<button|onclick|addEventListener/);
+});
