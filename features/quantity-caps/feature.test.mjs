@@ -182,16 +182,10 @@ test("signed order webhooks move the count and the guard; unsigned ones do nothi
   await hook("orders/cancelled", fake.cancel(first.order)).expect(200);
   await settled();
   assert.equal(sold(d, shop, rule(d)), 1);
-  fake.orders.get(last.order).lines[0].quantity = 0;
-  await hook("refunds/create", { id: 1, order_id: Number(last.order) }).expect(
-    200,
-  );
+  await hook("refunds/create", fake.refund(last.order, "11", 1)).expect(200);
   await settled();
   assert.equal(sold(d, shop, rule(d)), 0);
-  fake.orders.get(last.order).lines[0].quantity = 1;
-  await hook("orders/edited", {
-    order_edit: { id: 1, order_id: Number(last.order) },
-  }).expect(200);
+  await hook("orders/edited", fake.edit(last.order, "11", 1)).expect(200);
   await settled();
   assert.equal(sold(d, shop, rule(d)), 1);
 });
@@ -339,4 +333,75 @@ test("a failing sweep fails one worker pass, not every pass", async (t) => {
     fake.log.filter((name) => name === "QuantityCapsSweep").length,
     1,
   );
+});
+
+test("with the flag off nothing listens, counts, asks Shopify or sends mail", async (t) => {
+  const f = fixture(t, { flag: "0", mail: true });
+  const { d, fake, hook } = f;
+  seedItem(d, "11", fake, { plan: "700" });
+  // Rows left behind by an earlier run with the flag on.
+  d.run(
+    "INSERT INTO quantity_caps_rules(shop,id,cap,started,updated) VALUES(?,'11',1,0,0)",
+    shop,
+  );
+  d.run(
+    "INSERT INTO quantity_caps_pauses(shop,id,plan,groupid,reason,state,created,updated) VALUES(?,'11','700','g','cap','done',1,1)",
+    shop,
+  );
+  const placed = fake.place([{ variant: "11", quantity: 5, plan: "700" }]);
+  // Topics no enabled feature handles are refused, as before the feature.
+  for (const [topic, payload] of [
+    ["orders/create", placed.payload],
+    ["orders/edited", fake.edit(placed.order, "11", 6)],
+    ["refunds/create", fake.refund(placed.order, "11", 1)],
+  ])
+    await hook(topic, payload).expect(400);
+  await hook("orders/cancelled", fake.cancel(placed.order));
+  await settled();
+  // The cancellation event reaches no one.
+  assert.equal(
+    f.emit("preorder.cancelled", {
+      orderId: placed.order,
+      whole: true,
+      units: 5,
+      source: "buyer",
+      request: 1,
+    }),
+    0,
+  );
+  fake.log.length = 0;
+  await f.work();
+  assert.equal(d.one("SELECT count(*) n FROM quantity_caps_orders").n, 0);
+  assert.equal(
+    fake.log.filter((name) => name.startsWith("QuantityCaps")).length,
+    0,
+  );
+  assert.notEqual(fake.offerFor("11"), undefined);
+  assert.equal(fake.variants.get("11").metafield, null);
+  assert.equal(f.mails.length, 0);
+  assert.equal(f.events.length, 0);
+  assert.equal(d.one("SELECT count(*) n FROM quantity_caps_sweeps").n, 0);
+  for (const action of [
+    "quantityCapsRestart",
+    "quantityCapsClear",
+    "quantityCapsOver",
+  ])
+    await f.admin({ action, id: "11" }).expect(400);
+  await f.admin({ action: "quantityCapsRecount" }).expect(400);
+});
+
+test("lowering a limit below what is already sold pauses the offer on that save", async (t) => {
+  const { d, admin, hook, fake } = fixture(t);
+  seedItem(d, "11", fake, { plan: "700" });
+  await admin(saving({ cap: 10, perOrder: null })).expect(200);
+  await hook("orders/create", fake.checkout("11", 4).payload).expect(200);
+  await settled();
+  assert.notEqual(fake.offerFor("11"), undefined);
+  const { body } = await admin(saving({ cap: 3, perOrder: null })).expect(200);
+  assert.equal(body.ok, true);
+  assert.equal(fake.offerFor("11"), undefined);
+  assert.equal(body.rule.over, 1);
+  assert.equal(body.rule.left, 0);
+  assert.equal(body.rule.live, false);
+  assert.equal(fake.log.filter((name) => name === "Remove").length, 1);
 });

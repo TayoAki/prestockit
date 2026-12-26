@@ -8,15 +8,19 @@ import request from "supertest";
 import { build } from "../../server.js";
 import { vault } from "../../db.js";
 import { loadFeatures } from "../../registry.js";
+import { sendMail } from "../../feature-kit.js";
 import { checkGroup, planContents, remove } from "../../shop.js";
 import { cartValidationsGenerateRun } from "../../extensions/prestockit-cap-guard/src/cart_validations_generate_run.js";
-import { queries } from "./engine.js";
+import { functionHandle, queries } from "./engine.js";
 
 export const shop = "caps.myshopify.com";
 const variantGid = "gid://shopify/ProductVariant/";
 const planGid = "gid://shopify/SellingPlan/";
 const orderGid = "gid://shopify/Order/";
 export const eta = "2099-05-01";
+// The store contact address Shopify reports, and the only inbox mail may
+// reach outside production.
+export const contact = "merchant@example.test";
 
 // The requested cost of a query as Shopify's Admin API calculates it before
 // running it: an object costs 1, a scalar 0, a connection 2 plus its page
@@ -79,6 +83,7 @@ export function fakeShopify({ guard = true } = {}) {
   const orders = new Map();
   const log = [];
   let nextOrder = 5000;
+  let nextLine = 900000;
   // Orders are stamped just ahead of the test's own clock, so an order placed
   // "after" a rule was saved is never dated before it.
   let clock = Date.now() + 60000;
@@ -90,11 +95,19 @@ export function fakeShopify({ guard = true } = {}) {
     guard,
     // Requests refused for their cost, by name.
     refused: [],
+    // The shop's checkout validations, as the `validations` query lists
+    // them: { handle, enabled, blockOnFailure }. null models an app without
+    // the read_validations scope: Shopify refuses the query.
+    validations: null,
+    activate(enabled = true, blockOnFailure = false) {
+      self.validations = [{ handle: functionHandle, enabled, blockOnFailure }];
+    },
+    email: contact,
     // fault(name, variables) may return "refuse" (fails before anything is
     // applied) or "lost" (applied, then the answer never arrives).
     fault: null,
-    addVariant(id, { stock = 0, policy = "CONTINUE" } = {}) {
-      variants.set(id, { id, stock, policy, metafield: null });
+    addVariant(id, { stock = 0, policy = "CONTINUE", tracked = true } = {}) {
+      variants.set(id, { id, stock, policy, tracked, metafield: null });
     },
     addOffer(id, plan, reserve = "ON_FULFILLMENT") {
       const gid = "gid://shopify/SellingPlanGroup/" + plan;
@@ -104,12 +117,18 @@ export function fakeShopify({ guard = true } = {}) {
     offerFor(id) {
       return [...groups.values()].find((group) => group.variant === id);
     },
-    unitsSold(id) {
+    // Units Shopify counts as sold: currentQuantity of every line of an
+    // order that is not cancelled. With plan, only lines bought with it.
+    unitsSold(id, plan = undefined) {
       let units = 0;
       for (const order of orders.values())
         if (!order.cancelledAt)
           for (const line of order.lines)
-            if (line.variant === id) units += line.quantity;
+            if (
+              line.variant === id &&
+              (plan === undefined || line.plan === plan)
+            )
+              units += line.current;
       return units;
     },
     // One buyer finishing checkout. Synchronous, as Shopify's own final
@@ -146,7 +165,12 @@ export function fakeShopify({ guard = true } = {}) {
           return { ok: false, reason: "guard" };
       }
       if (offer.reserve === "ON_SALE") {
-        if (variant.policy === "DENY" && variant.stock < quantity)
+        // Shopify refuses only for a tracked variant that denies oversells.
+        if (
+          variant.tracked &&
+          variant.policy === "DENY" &&
+          variant.stock < quantity
+        )
           return { ok: false, reason: "stock" };
         variant.stock -= quantity;
       }
@@ -157,7 +181,16 @@ export function fakeShopify({ guard = true } = {}) {
         createdAt: at,
         updatedAt: at,
         cancelledAt: null,
-        lines: [{ variant: id, plan: offer.plan, quantity }],
+        lines: [
+          {
+            id: String(nextLine++),
+            variant: id,
+            plan: offer.plan,
+            quantity,
+            current: quantity,
+            reserved: offer.reserve === "ON_SALE",
+          },
+        ],
       });
       return { ok: true, order, payload: self.payload(order) };
     },
@@ -174,27 +207,112 @@ export function fakeShopify({ guard = true } = {}) {
         updatedAt: at,
         cancelledAt: null,
         lines: lines.map(({ variant, quantity, plan = null }) => ({
+          id: String(nextLine++),
           variant,
           plan,
           quantity,
+          current: quantity,
+          reserved: false,
         })),
       });
       return { order, payload: self.payload(order) };
     },
+    // Cancelling restocks what the order had reserved. Returns the
+    // orders/cancelled payload. Cancelling twice changes nothing.
     cancel(order) {
       const row = orders.get(order);
-      row.cancelledAt = row.updatedAt = new Date((clock += 1)).toISOString();
+      if (!row.cancelledAt) {
+        for (const line of row.lines)
+          if (line.reserved && variants.has(line.variant))
+            variants.get(line.variant).stock += line.current;
+        row.cancelledAt = row.updatedAt = new Date((clock += 1)).toISOString();
+      }
       return self.payload(order);
+    },
+    // An order edit in the Shopify admin. Shopify does not run checkout
+    // validation on an edit, and this fake does not either. `set` is the new
+    // quantity of the order's line for the variant (0 removes it); a variant
+    // the order does not hold yet is added as a new line, with `plan` if
+    // given. Returns the orders/edited payload, which names lines by ID and
+    // carries no variant and no absolute quantity.
+    edit(order, variant, set, plan = null) {
+      const row = orders.get(order);
+      let line = row.lines.find((entry) => entry.variant === variant);
+      const additions = [];
+      const removals = [];
+      if (!line) {
+        line = {
+          id: String(nextLine++),
+          variant,
+          plan,
+          quantity: 0,
+          current: 0,
+          reserved: false,
+        };
+        row.lines.push(line);
+      }
+      const delta = set - line.current;
+      if (delta > 0) {
+        line.quantity += delta;
+        additions.push({ id: Number(line.id), delta });
+      } else if (delta < 0)
+        removals.push({ id: Number(line.id), delta: -delta });
+      if (line.reserved && variants.has(variant))
+        variants.get(variant).stock -= delta;
+      line.current = set;
+      row.updatedAt = new Date((clock += 1)).toISOString();
+      return {
+        order_edit: {
+          id: nextLine++,
+          order_id: Number(order),
+          line_items: { additions, removals },
+        },
+      };
+    },
+    // A refund of `quantity` units of the order's line for the variant.
+    // Either way the units leave currentQuantity ("the number of units
+    // ordered, excluding refunded and removed units"). restock decides only
+    // whether reserved inventory returns. A refund of money alone
+    // (quantity 0) changes no line. Returns the refunds/create payload.
+    refund(order, variant, quantity, restock = true) {
+      const row = orders.get(order);
+      const line = row.lines.find((entry) => entry.variant === variant);
+      const units = Math.min(quantity, line.current);
+      line.current -= units;
+      if (restock && line.reserved && variants.has(variant))
+        variants.get(variant).stock += units;
+      row.updatedAt = new Date((clock += 1)).toISOString();
+      return {
+        id: nextLine++,
+        order_id: Number(order),
+        restock,
+        refund_line_items: units
+          ? [
+              {
+                id: nextLine++,
+                quantity: units,
+                line_item_id: Number(line.id),
+                restock_type: restock ? "cancel" : "no_restock",
+              },
+            ]
+          : [],
+      };
     },
     payload(order) {
       const row = orders.get(order);
       return {
         id: Number(order),
+        admin_graphql_api_id: orderGid + order,
         created_at: row.createdAt,
+        updated_at: row.updatedAt,
         cancelled_at: row.cancelledAt,
+        // As in Shopify's order payloads: quantity is what was ordered,
+        // current_quantity what is left after edits and refunds.
         line_items: row.lines.map((line) => ({
+          id: Number(line.id),
           variant_id: Number(line.variant),
           quantity: line.quantity,
+          current_quantity: line.current,
         })),
       };
     },
@@ -207,7 +325,7 @@ export function fakeShopify({ guard = true } = {}) {
         lineItems: {
           pageInfo: { hasNextPage: row.lines.length > first, endCursor: null },
           nodes: row.lines.slice(0, first).map((line) => ({
-            currentQuantity: line.quantity,
+            currentQuantity: line.current,
             variant: { id: variantGid + line.variant },
             sellingPlan: line.plan
               ? { sellingPlanId: planGid + line.plan }
@@ -264,6 +382,22 @@ export function fakeShopify({ guard = true } = {}) {
           },
         };
       }
+      if (query === queries.validations) {
+        if (self.validations === null)
+          throw Error("Access denied for validations field");
+        return {
+          validations: {
+            pageInfo: { hasNextPage: false },
+            nodes: self.validations.map((row, index) => ({
+              id: "gid://shopify/Validation/" + (index + 1),
+              enabled: row.enabled,
+              blockOnFailure: row.blockOnFailure,
+              shopifyFunction: { handle: row.handle },
+            })),
+          },
+        };
+      }
+      if (query === queries.contact) return { shop: { email: self.email } };
       if (query === queries.guard) {
         const variant = variants.get(variables.id.slice(variantGid.length));
         return {
@@ -271,6 +405,7 @@ export function fakeShopify({ guard = true } = {}) {
             ? {
                 id: variables.id,
                 inventoryPolicy: variant.policy,
+                inventoryItem: { tracked: variant.tracked },
                 metafield:
                   variant.metafield == null
                     ? null
@@ -395,7 +530,13 @@ const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
 
 // A built server with the feature loaded and Shopify replaced by the fake.
 // Tokens: "owner" (everything), "viewer" (cannot edit or report).
-export function fixture(t, { flag = "1", fake = fakeShopify() } = {}) {
+// With mail: true the mail provider is replaced by a recorder: f.mails holds
+// every request the server would have sent, and f.mailFault may return an
+// HTTP status to answer with, or "lost" for a request that never answers.
+export function fixture(
+  t,
+  { flag = "1", fake = fakeShopify(), mail = false, env: extra = {} } = {},
+) {
   const env = {
     DB_PATH: ":memory:",
     DATA_KEY: randomBytes(32).toString("base64"),
@@ -403,6 +544,25 @@ export function fixture(t, { flag = "1", fake = fakeShopify() } = {}) {
     SHOPIFY_API_KEY: "fixture",
     SHOPIFY_API_SECRET: "fixture",
     ...(flag === null ? {} : { FEATURE_QUANTITY_CAPS: flag }),
+    ...(mail
+      ? {
+          // Not a provider key: fixed words joined at run time.
+          RESEND_API_KEY: ["fixture", "mail", "key"].join("-"),
+          MAIL_FROM: "PreStockIt <app@example.test>",
+          QA_INBOX: contact,
+        }
+      : {}),
+    ...extra,
+  };
+  const mails = [];
+  const state = { mailFault: null };
+  const deliver = async (url, init) => {
+    const body = JSON.parse(init.body);
+    mails.push({ url, key: init.headers["Idempotency-Key"], ...body });
+    const fault = state.mailFault?.(body);
+    if (fault === "lost") throw Error("Response lost");
+    if (fault) return new Response("{}", { status: fault });
+    return Response.json({ id: "message-" + mails.length });
   };
   const v = vault(Buffer.from(env.DATA_KEY, "base64"));
   const api = {
@@ -458,7 +618,29 @@ export function fixture(t, { flag = "1", fake = fakeShopify() } = {}) {
       return new Response("", { status: 500 });
     }
   };
-  const { app, d, work } = build(env, () => api, { features });
+  // A second, flagless feature that only listens and speaks on the registry's
+  // event bus, so tests see what the other features would be told
+  // (f.events) and can announce what another feature would announce
+  // (f.emit), both through the real registry.
+  const events = [];
+  let bus;
+  const probe = {
+    name: "probe",
+    feature: {
+      name: "probe",
+      routes(_router, context) {
+        bus = context.emit;
+      },
+      events: {
+        "cap.reached": (context, payload) =>
+          events.push({ shop: context.shop, topic: "cap.reached", payload }),
+      },
+    },
+  };
+  const { app, d, work } = build(env, () => api, {
+    features: [...features, probe],
+    deliver,
+  });
   d.run(
     "insert into stores(shop,token,dirty) values(?,?,0)",
     shop,
@@ -485,6 +667,8 @@ export function fixture(t, { flag = "1", fake = fakeShopify() } = {}) {
       .set("Content-Type", "application/json")
       .send(JSON.stringify(payload));
   // The context a worker pass hands to the feature, with the fake as reader.
+  // emit records what the other features would be told. mail.send is the
+  // real sender from feature-kit.js with the recorder as its transport.
   const ctx = (now = Date.now()) => ({
     d,
     v,
@@ -495,6 +679,29 @@ export function fixture(t, { flag = "1", fake = fakeShopify() } = {}) {
     accepted: () => true,
     serial: async (_shop, fn) => fn(),
     offline: async () => fake.g,
+    emit: (to, topic, payload) => events.push({ shop: to, topic, payload }),
+    mail: {
+      send: (to, message) =>
+        sendMail(d, env, to, "quantity-caps", message, deliver),
+    },
   });
-  return { app, d, v, env, work, admin, hook, ctx, fake };
+  return {
+    app,
+    d,
+    v,
+    env,
+    work,
+    admin,
+    hook,
+    ctx,
+    fake,
+    events,
+    // Announce an event as another feature would, for example
+    // emit("preorder.cancelled", { orderId, whole: true, units, source, request }).
+    emit: (topic, payload) => bus(shop, topic, payload),
+    mails,
+    set mailFault(value) {
+      state.mailFault = value;
+    },
+  };
 }

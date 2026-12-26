@@ -149,13 +149,26 @@ test("parallel webhooks: exact count, one pause, nothing sold after sales were s
   };
   const accepted = [];
   const deliveries = [];
+  // What the Function was reading at each accepted checkout, and how far
+  // behind Shopify's own sales that was. This is the window DESIGN.md names:
+  // units sold that the guard does not know about yet.
+  let window = 0;
+  const guardLeft = () => {
+    const value = JSON.parse(fake.variants.get("11").metafield);
+    return value.plan === "700" ? value.left : null;
+  };
   await Promise.all(
     Array.from({ length: 150 }, async () => {
       await wait(Math.floor(next() * 2500));
       const quantity = 1 + Math.floor(next() * perOrder);
+      const before = fake.unitsSold("11");
+      const left = guardLeft();
       const result = fake.checkout("11", quantity);
       const at = ++sequence;
       if (!result.ok) return;
+      // No buyer was let through for more than the guard showed.
+      assert.ok(left !== null && quantity <= left, `checkout ${at}`);
+      window = Math.max(window, before - (cap - left));
       accepted.push({ at, quantity });
       const fate = next();
       if (fate < 0.1) return; // lost
@@ -182,11 +195,24 @@ test("parallel webhooks: exact count, one pause, nothing sold after sales were s
   assert.ok(accepted.every(({ quantity }) => quantity <= perOrder));
   assert.notEqual(closed, null);
   assert.ok(accepted.every(({ at }) => at <= closed));
+  // The bound, whatever the timing was: the overshoot is never more than
+  // the units the guard had not been told about at some checkout.
+  assert.ok(units - cap <= window, `${units - cap} > ${window}`);
+  // And every unit past the cap is reported, order by order.
   assert.equal(
     feature.load({ ...f.ctx(), staff: {} }).rules[0].over,
     units - cap,
   );
-  t.diagnostic(`cap ${cap}, sold ${units} under real concurrency`);
+  assert.equal(
+    overOrders(f.ctx(), rule(d), 1000).reduce((sum, row) => sum + row.over, 0),
+    units - cap,
+  );
+  // One pause decision, announced once.
+  assert.equal(d.one("SELECT count(*) n FROM quantity_caps_pauses").n, 1);
+  assert.equal(f.events.length, 1);
+  t.diagnostic(
+    `cap ${cap}, sold ${units} under real concurrency, widest window ${window} units`,
+  );
 });
 
 test("when each order is counted before the next checkout the cap is exact", async (t) => {
@@ -248,9 +274,123 @@ test("presale from stock is a hard limit even with no webhooks and no Function",
   assert.ok(fake.unitsSold("11") <= 40);
   assert.ok(fake.unitsSold("11") >= 38);
   assert.ok(fake.variants.get("11").stock >= 0);
+  // Every unit is either sold or still in stock.
+  assert.equal(fake.unitsSold("11") + fake.variants.get("11").stock, 40);
   // The sweep still brings the count in line with Shopify.
   await reconcile(f);
   assert.equal(sold(d, shop, rule(d)), fake.unitsSold("11"));
+  // Nothing was paused: running out of stock is Shopify's limit, not ours.
+  assert.notEqual(fake.offerFor("11"), undefined);
+});
+
+test("presale from stock never oversells while orders are cancelled, refunded and edited between checkouts", async (t) => {
+  const f = fixture(t, { fake: fakeShopify({ guard: false }) });
+  const { d, fake } = f;
+  const stock = 25;
+  seedItem(d, "11", fake, { plan: "700", stock, source: "stock" });
+  d.run(
+    "INSERT INTO quantity_caps_rules(shop,id,source,started,updated) VALUES(?,?,'stock',0,0)",
+    shop,
+    "11",
+  );
+  const next = random(77);
+  const open = [];
+  let refused = 0;
+  for (let step = 0; step < 400; step++) {
+    const roll = next();
+    if (roll < 0.7) {
+      const result = fake.checkout("11", 1 + Math.floor(next() * 3));
+      if (result.ok) open.push(result.order);
+      else {
+        assert.equal(result.reason, "stock");
+        refused++;
+      }
+    } else if (open.length) {
+      const at = Math.floor(next() * open.length);
+      if (roll < 0.8) fake.cancel(open.splice(at, 1)[0]);
+      else if (roll < 0.9) fake.refund(open[at], "11", 1, true);
+      // Edited down by one unit (never up: an edit is not a checkout).
+      else
+        fake.edit(
+          open[at],
+          "11",
+          Math.max(0, fake.orders.get(open[at]).lines[0].current - 1),
+        );
+    }
+    // The invariant of the exact mode, after every single step.
+    assert.ok(fake.variants.get("11").stock >= 0, `step ${step}`);
+    assert.ok(fake.unitsSold("11") <= stock, `step ${step}`);
+    assert.equal(fake.unitsSold("11") + fake.variants.get("11").stock, stock);
+  }
+  assert.ok(refused > 0, "the stock ran out at least once");
+  // No webhook was delivered at all. The sweep alone brings the count to
+  // exactly what Shopify holds, released units included.
+  await reconcile(f);
+  assert.equal(sold(d, shop, rule(d)), fake.unitsSold("11"));
+  assert.notEqual(fake.offerFor("11"), undefined);
+});
+
+// The disclosed worst case of a backorder cap, in numbers. Buyers who all
+// finish checkout before the first of their orders is reported are each
+// checked against the same `left`.
+test("buyers who check out at the same instant pass together: the overshoot is exactly their units past the cap", async (t) => {
+  const f = fixture(t);
+  const { d, fake, hook } = f;
+  seedItem(d, "11", fake, { plan: "700" });
+  await limit(f, { cap: 10, perOrder: 3 });
+  // Six buyers, three units each, nothing reported in between.
+  const orders = Array.from({ length: 6 }, () => fake.checkout("11", 3));
+  assert.ok(orders.every((result) => result.ok));
+  assert.equal(fake.unitsSold("11"), 18);
+  // The first report closes the offer for everyone after it.
+  await hook("orders/create", orders[0].payload).expect(200);
+  await settled();
+  assert.equal(JSON.parse(fake.variants.get("11").metafield).left, 7);
+  for (const { payload } of orders.slice(1, 4))
+    await hook("orders/create", payload).expect(200);
+  await settled();
+  assert.equal(fake.offerFor("11"), undefined);
+  assert.equal(fake.checkout("11", 1).ok, false);
+  for (const { payload } of orders.slice(4))
+    await hook("orders/create", payload).expect(200);
+  await settled();
+  await reconcile(f);
+  const view = feature.load({ ...f.ctx(), staff: {} }).rules[0];
+  assert.equal(view.sold, 18);
+  // 18 - 10: never more than (buyers in the window - 1) x the per-order
+  // limit, here 5 x 3 = 15.
+  assert.equal(view.over, 8);
+  assert.equal(view.left, 0);
+  assert.deepEqual(
+    overOrders(f.ctx(), rule(d)).map((row) => row.over),
+    [2, 3, 3],
+  );
+  assert.equal(fake.log.filter((name) => name === "Remove").length, 1);
+  assert.equal(f.events.length, 1);
+  assert.deepEqual(f.events[0].payload, {
+    variantId: "11",
+    cap: 10,
+    units: 12,
+  });
+});
+
+test("without the Function one order can take any quantity; the pause and the overage report still hold", async (t) => {
+  const f = fixture(t, { fake: fakeShopify({ guard: false }) });
+  const { d, fake, hook } = f;
+  seedItem(d, "11", fake, { plan: "700" });
+  await limit(f, { cap: 10, perOrder: 2 });
+  // Nothing in Shopify refuses fifty units in one order.
+  const big = fake.checkout("11", 50);
+  assert.equal(big.ok, true);
+  await hook("orders/create", big.payload).expect(200);
+  await settled();
+  assert.equal(fake.offerFor("11"), undefined);
+  const view = feature.load({ ...f.ctx(), staff: {} }).rules[0];
+  assert.equal(view.over, 40);
+  assert.deepEqual(overOrders(f.ctx(), rule(d)), [
+    { order: big.order, units: 50, over: 40 },
+  ]);
+  assert.equal(fake.log.filter((name) => name === "Remove").length, 1);
 });
 
 test("a lower cap on a presale from stock stops early and can never pass the stock", async (t) => {

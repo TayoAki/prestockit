@@ -110,6 +110,7 @@ test("saving posts the typed limit once, reloads, and explains a refusal", async
       cap: 25,
       perOrder: null,
       holdBack: 0,
+      language: "en",
     },
   ]);
   assert.equal(reloads(), 1);
@@ -154,5 +155,75 @@ test("the panel says in three languages that the checkout rule is not active yet
     }
     draw({ canEdit: true, canReport: true, checkout: "active", rules: [] });
     assert.equal(note.hidden, true);
+  }
+});
+
+test("the panel says where to switch the checkout rule on when this store has not, and explains the declared-variant limit", async () => {
+  for (const [language, expected, limit] of [
+    [
+      "en",
+      "is not switched on in this store",
+      "largest supported number of variants",
+    ],
+    [
+      "fr",
+      "n’est pas activée dans cette boutique",
+      "le plus grand nombre de variantes",
+    ],
+    ["es", "no está activada en esta tienda", "el mayor número de variantes"],
+  ]) {
+    const { draw, window, text } = open(language);
+    const note = window.document.getElementById("quantity-caps-checkout");
+    draw({
+      canEdit: true,
+      canReport: true,
+      checkout: "inactive",
+      checkoutReason: "missing",
+      checkoutDetected: "inactive",
+      rules: [rule],
+    });
+    assert.equal(note.hidden, false);
+    assert.ok(note.textContent.includes(expected), language);
+    // Not declared by the owner: the general text, not the instruction.
+    draw({
+      canEdit: true,
+      canReport: true,
+      checkout: "inactive",
+      checkoutReason: "undeclared",
+      checkoutDetected: "active",
+      rules: [rule],
+    });
+    assert.equal(note.textContent.includes(expected), false, language);
+    draw(
+      { canEdit: true, canReport: true, checkout: "active", rules: [] },
+      { ok: false, reason: "too_many_stock" },
+    );
+    assert.equal(note.hidden, true);
+    window.document
+      .getElementById("quantity-caps-form")
+      .dispatchEvent(
+        new window.Event("submit", { cancelable: true, bubbles: true }),
+      );
+    await flush();
+    assert.ok(text().includes(limit), language);
+  }
+});
+
+test("the panel sends the language it is shown in with a saved limit", async () => {
+  for (const [language, sent] of [
+    ["fr", "fr"],
+    ["es", "es"],
+    ["de", "en"],
+  ]) {
+    const { draw, window, calls } = open(language);
+    draw({ canEdit: true, canReport: true, rules: [] });
+    window.document.getElementById("quantity-caps-cap").value = "3";
+    window.document
+      .getElementById("quantity-caps-form")
+      .dispatchEvent(
+        new window.Event("submit", { cancelable: true, bubbles: true }),
+      );
+    await flush();
+    assert.equal(calls[0].language, sent);
   }
 });

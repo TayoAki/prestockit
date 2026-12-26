@@ -3,17 +3,22 @@
 import { z } from "zod";
 import { registerStockSources } from "../../shop.js";
 import {
+  checkoutState,
   confirmOrders,
+  detectCheckout,
   enforce,
   eraseOrder,
   expire,
   left,
+  maxStockSources,
   migrate,
+  notify,
   overOrders,
   recordCancelled,
   recordCreated,
   recordTouched,
   requestSweep,
+  setLanguage,
   sold,
   sweep,
 } from "./engine.js";
@@ -27,6 +32,9 @@ const save = z.strictObject({
   perOrder: amount.nullable(),
   holdBack: z.int().min(0).max(1000000).default(0),
   source: z.enum(["backorder", "stock"]),
+  // The language the merchant reads the panel in. Kept for the email that
+  // tells them an offer paused itself.
+  language: z.enum(["en", "fr", "es"]).optional(),
 });
 const target = (action) =>
   z.strictObject({ action: z.literal(action), id: variant });
@@ -173,11 +181,16 @@ export default {
           shop,
           id,
         ) !== undefined,
+      // publicPlans binds this list three times in one statement. The save
+      // action refuses more than maxStockSources, and the limit here keeps
+      // that statement valid whatever the table holds: a variant beyond it
+      // is treated as undeclared, so it is not offered. It is never oversold.
       ids: (shop) =>
         d
           .all(
-            "SELECT id FROM quantity_caps_rules WHERE shop=? AND source='stock' ORDER BY id",
+            "SELECT id FROM quantity_caps_rules WHERE shop=? AND source='stock' ORDER BY id LIMIT ?",
             shop,
+            maxStockSources,
           )
           .map((row) => row.id),
     });
@@ -206,6 +219,15 @@ export default {
           return { ok: false, reason: "nothing_to_limit" };
         if (input.cap != null && input.holdBack >= input.cap)
           return { ok: false, reason: "hold_back" };
+        if (
+          input.source === "stock" &&
+          existing?.source !== "stock" &&
+          d.one(
+            "SELECT count(*) n FROM quantity_caps_rules WHERE shop=? AND source='stock'",
+            shop,
+          ).n >= maxStockSources
+        )
+          return { ok: false, reason: "too_many_stock" };
         d.atomic(() => {
           d.run(
             `INSERT INTO quantity_caps_rules(shop,id,cap,per_order,hold_back,source,started,updated)
@@ -231,6 +253,7 @@ export default {
             input.id,
           );
         });
+        if (input.language) setLanguage(d, shop, now, input.language);
         const synced = await apply(ctx);
         return {
           ok: true,
@@ -298,16 +321,30 @@ export default {
   },
 
   load(ctx) {
+    // The checkout validation Function (extensions/prestockit-cap-guard) is
+    // built and deployed by the owner and switched on per store. Two things
+    // must hold before the panel stops warning that the per-order limit and
+    // a single order's overshoot are not enforced:
+    // - the owner declared, with QUANTITY_CAPS_CHECKOUT_RULE=1, that the
+    //   Function is deployed and was seen refusing a preorder checkout;
+    // - this store's own validation is not known to be missing or off
+    //   (detectCheckout, which needs the read_validations scope; without it
+    //   the state is "unknown" and the declaration stands alone).
+    const detected = checkoutState(ctx.d, ctx.shop);
+    const declared = ctx.env.QUANTITY_CAPS_CHECKOUT_RULE === "1";
     return {
       canEdit: ctx.staff.canEdit === true,
       canReport: ctx.staff.canReport === true,
-      // The checkout validation Function (extensions/prestockit-cap-guard) is
-      // built, deployed and activated by the owner, outside this server.
-      // Until the owner declares it active with QUANTITY_CAPS_CHECKOUT_RULE=1
-      // the panel says that the per-order limit and a single order's
-      // overshoot are not enforced.
       checkout:
-        ctx.env.QUANTITY_CAPS_CHECKOUT_RULE === "1" ? "active" : "inactive",
+        declared && detected.state !== "inactive" ? "active" : "inactive",
+      // "missing": declared for the deployment, but this store has not
+      // switched the rule on. The panel then says where to do that.
+      checkoutReason: !declared
+        ? "undeclared"
+        : detected.state === "inactive"
+          ? "missing"
+          : null,
+      checkoutDetected: detected.state,
       rules: views(ctx.d, ctx.shop),
     };
   },
@@ -353,6 +390,9 @@ export default {
       () => confirmOrders(ctx, 10),
       () => sweep(ctx),
       () => enforce(ctx),
+      () => detectCheckout(ctx),
+      // After enforce, so a pause that just took effect is announced now.
+      () => notify(ctx),
     ])
       try {
         await step();
