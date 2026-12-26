@@ -3,7 +3,7 @@
 Code: `features/fulfillment/`. Offline tests: `node --test "features/fulfillment/*.test.mjs"`
 (the directory form `node --test features/fulfillment/` does not pick up the test file).
 
-[Staging has verified merchant-managed fulfillment grants](blue-activation.md). The production reader returned complete results for closed test orders #1009 and #1010. Neither offered an eligible action. No fulfillment was changed. The request and
+[Staging has verified merchant-managed fulfillment grants](blue-activation.md). The production reader returned complete results for closed test orders #1009 and #1010. Neither offered an eligible action. The [mixed-order test](blue-activation.md#mixed-order-fulfillment) on #1011 exposed an automatic merge while opening a scheduled group to hold it. The [retest](blue-activation.md#fulfillment-retest-after-the-guard) confirmed that both risky actions were refused without a write on #1012 and a single preorder could be held and released on #1013. Before opening, the engine must verify all unfulfilled units and check for an open group, even one outside the selected variant. When a hold is removed but the line remains scheduled, the dashboard must say so. The request and
 payload shapes were re-checked against the public Admin GraphQL **2026-10**
 reference on 2026-12-26 (section 3). Everything the reference does not say is
 listed below as a tester step, most important first. Keep the flag off for merchants until
@@ -97,7 +97,8 @@ Record which of these is true, because the engine behaves differently:
 - `HOLD` **is listed** on the scheduled fulfillment order: "Hold preorder items"
   sends one `fulfillmentOrderHold` and never opens anything. This is the safe
   path.
-- `HOLD` **is not listed**, `MARK_AS_OPEN` is: "Hold" first sends
+- If the scheduled group can only be opened and opening risks merging shipments, both hold and release must stop with `open_merge_risk` and no write. Recheck this after any change in other unfulfilled quantities.
+- When `HOLD` is absent and the group can safely use `MARK_AS_OPEN`, "Hold" first sends
   `fulfillmentOrderOpen` (the item becomes ready to fulfill) and then
   `fulfillmentOrderHold`. If the second step fails the order is reported as
   `Failed. The items were taken off their schedule but the hold could not be placed`
@@ -124,10 +125,14 @@ Record which of these is true, because the engine behaves differently:
    release it from the app.
    Expected: `status: OPEN` after the release. **Record the status**: if it is
    `SCHEDULED` instead, the app sends one more `fulfillmentOrderOpen` and the
-   end state must still be `OPEN`.
+   end state must still be `OPEN` for this isolated order. If a new merge risk appears after removal, expect `hold_removed_scheduled` and verify the date instead.
 6. Repeat "Release" on A. Expected: `Already as requested`, nothing changes.
 
-### Step 3. Mixed order: preorder held, the rest ships now
+### Step 3. Mixed order safety
+
+Check the groups first. If the scheduled preorder needs to be opened and another group is open, expect both hold and release to refuse the change. Compare both IDs, dates, quantities and statuses. Stop there for this fixture. A separate group at checkout does not test the split mutation.
+
+Only use the following steps on a separate authorized fixture where Shopify supports a direct hold and a test fulfillment is permitted.
 
 1. Select B, "Hold preorder items", Confirm.
 2. Run `Check`.

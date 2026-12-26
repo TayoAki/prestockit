@@ -11,6 +11,8 @@ nothing to apply to. The test fake refuses anything that is not a query.
 
 ## 1. Tester steps (most important first)
 
+For a transient gap in product search, run `node --test catalog-sibling-repair.test.mjs`. The separate synchronization query inspected both live QA Duo variants in one read. The deliberately incomplete search response is tested with fixtures. Recheck on another new publication before claiming that all indexing races have been exercised.
+
 Use a development store with at least 30 products of one vendor, the app
 installed, the product sync finished, and `FEATURE_CATALOG_RULES=1`,
 `CAMPAIGN_TOOLS=1`. "GraphiQL" below is the Shopify GraphiQL app or any

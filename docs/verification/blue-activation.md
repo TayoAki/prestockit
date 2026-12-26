@@ -6,9 +6,9 @@ The original inventory listed 43 features as Off and 12 as Enabled. This record 
 
 | Result | Rows | What the evidence establishes |
 |---|---:|---|
-| Verified | 13 | The named buyer or operator path passed against the restricted staging app. Each row states the boundary. |
+| Verified | 15 | The named buyer or operator path passed against the restricted staging app. Each row states the boundary. |
 | Partial | 26 | A component was deployed, a provider responded or a store-backed check passed. The listed end-to-end check remains open. |
-| Local | 4 | Tests or schema checks passed without a live transaction for this path. |
+| Local | 2 | Tests or schema checks passed without a live transaction for this path. |
 | Gated | 7 | A platform limitation, missing approval or provider configuration blocks the feature. |
 | Deferred | 5 | The owner postponed these external provider tests. |
 
@@ -24,7 +24,7 @@ These are evidence levels. A successful test of an optional setting does not lea
 ## Five checks to prioritize
 
 1. **Checkout safety.** Shopify marks preorders unsupported for [Cart and Checkout Validation](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces). The two dashboards display this limit in English, French and Spanish. Both Functions passed 25 ordinary runner cases combined. Separate stress cases exceeded the [11 million instruction limit at 200 lines](https://shopify.dev/docs/api/functions/latest#dynamic-limits), at roughly 19.77 million for distinct caps and 53.16 million for the irregular market rule. Keep both rules inactive. Releasing a Function cannot justify a hard availability claim.
-2. **Order and pricing tests.** Use new payment-authorized test fixtures for discounted checkout, balances and fulfillment actions. Do not edit existing orders. Keep paid subscription changes separate from purchase-option tests.
+2. **Order and pricing tests.** Use new authorized test payments for discounted checkout, balances, a shared-group split and interrupted fulfillment batches. Do not edit existing orders. Keep paid subscription changes separate from purchase-option tests.
 3. **Buyer surfaces.** Verify quick cart lines on a second theme, the embedded download on a supported desktop browser, restricted staff and a native POS register. The signed-in order status block remains a separate release check.
 4. **Workflow and delivery.** Use a dedicated delivery workflow to verify fallback and no duplicate email. Verify an actual scheduled boundary, opt-out and inventory suppression before recurring sends.
 5. **External setup.** Keep paid tiers, event billing, merchant-owned sender domains, SMS and external marketing off until each provider can be checked with the necessary account, authorization and test recipients.
@@ -55,6 +55,38 @@ Shopify returned a product count of zero while the product and variant connectio
 
 Protection and restoration now check the product connection in addition to the count and variant data before changing product-wide checkout behavior. A new or unreadable sibling group stops the operation. This was checked against the 2026-10 schema, synthetic conflicting responses and live, read-only QA product queries. No existing product was changed.
 
+### First publication and any-option delivery
+
+Both signups used the real Waitlist signup block in unsaved Dawn previews. The temporary product started in draft with two tracked, sold-out variants. Confirmation was set to all shoppers during the rehearsal. The first signup stayed pending through the link GET. An explicit confirmation showed one waiting buyer in the dashboard. Publishing to Online Store with one Sky unit sent one publication email. The second signup recorded the already available Sky option and waited while Ocean had no stock. Adding one Ocean unit triggered one availability email with the correct Ocean link.
+
+Resend reported all four messages delivered to the approved inbox. Each of the two confirmation messages and two alerts had one provider attempt. Both alert records cleared the email and sealed messages after acceptance. Signed removal links deleted the two requests. The launch and any-option setting were disabled, regional confirmation restored, no reminders or marketing enabled, and the product deleted. Shopify confirmed absence and the next sync removed both active URLs. Both editors showed Save and Undo disabled after reverting changes.
+
+Two problems appeared in this rehearsal.
+
+- The initial catalog refresh showed Sky alone. A manual sync showed both variants. The new scanner counts distinct siblings across pages, including untracked variants, and makes at most one direct lookup per scan for an incomplete product with up to 100 variants. A count smaller than the observed family cannot qualify a product for single-variant protection. The direct query returned both QA Duo variants on ThemeLizard. Tests cover simulated indexing lag and incomplete responses.
+- The confirmation instructions incorrectly implied that opening the link alone sufficed. The any-option confirmation named the already available Sky variant. The new English, French and Spanish instructions require the confirmation button, distinguish publication from an option returning and avoid arbitrary variant names. The notification itself identified Ocean correctly. Automated tests passed and the staging service rendered the revised confirmation in all three languages. No fifth waitlist email was sent.
+
+### Mixed-order fulfillment
+
+The Dawn product page and [Shopify test gateway](https://help.shopify.com/en/manual/checkout-settings/test-orders/payments-test-mode) produced **#1011** with one Amber preorder at USD 12 and one ordinary Standard unit at USD 2. Shopify marked the order as a test. Its subtotal was USD 14, tax USD 1.25 and simulated total USD 15.25. Shopify had already separated the lines. The split operation returned “already” with zero mutations. This does not prove a split mutation on a shared fulfillment order.
+
+The deployed fulfillment engine used an isolated job journal and the actual store API. It moved Amber from January 5 to January 7 at noon UTC. The standard item initially stayed open and unchanged. The rescheduled webhook was processed. Resend reported delivery of the original confirmation and date-change notice to the QA inbox. Both contained management links. The second email included both dates.
+
+**Safety finding.** Shopify offered only [mark as open](https://shopify.dev/docs/api/admin-graphql/latest/mutations/fulfillmentOrderOpen) for the scheduled group. Opening it closed the ordinary group. A [line-specific hold](https://shopify.dev/docs/api/admin-graphql/latest/mutations/fulfillmentOrderHold) created a replacement open group for Standard with Amber’s January 7 timestamp. The QA comparison caught the change. A [targeted release](https://shopify.dev/docs/api/admin-graphql/latest/mutations/fulfillmentOrderReleaseHold) removed the app’s hold and returned Amber to scheduled. The QA harness prevented a second open from reaching Shopify. No shipment was created.
+
+Shopify Admin canceled only #1011, restocked both items and refunded the full test payment to the original test method. The Admin API confirmed a successful test refund, zero net payment, no shipments and all three fulfillment groups closed with zero remaining units. The new guard checks all outstanding lines before allowing a scheduled group to open.
+
+### Fulfillment retest after the guard
+
+The retest used two new test-gateway checkouts through the unpublished Dawn theme. The deployed engine ran against ThemeLizard with an isolated job journal. These checks exercise the engine and Shopify API. They do not establish that staff can complete every dashboard step.
+
+- **#1012, mixed, USD 15.25.** Shopify assigned Standard to an open group and Amber to a separate group scheduled for January 5. The engine refused both hold and release with `open_merge_risk`. A separate test safeguard would have stopped an unexpected write. There was no mutation attempt or job step. Both fulfillment IDs, dates, quantities and statuses stayed unchanged. Split already had the requested result.
+- **#1013, Amber only, USD 13.07.** The scheduled group opened and moved to `ON_HOLD` with one app-owned hold. Targeted release removed that hold. Shopify returned the group to scheduled, then the app safely opened it. A fresh read showed `OPEN`, zero holds and no shipment.
+
+Resend confirmed both preorder emails. Shopify Admin canceled the two test orders with restocking and refunds to the original test method. The Admin API confirmed successful test refunds, USD 0 net, no shipments, all three groups closed and zero units remaining across these two orders. Amber and Slate were back at zero tracked units. Standard remained untracked with its original counter. All three confirmation jobs, including #1011, cleared their order references and messages. There were no pending plans or usage charges.
+
+The staging deployment matched the tested build on all 190 runtime files. Only ThemeLizard was present. Production reported closed merchant access and anonymous requests to the protected staging endpoints returned 401.
+
 ## Evidence by original row
 
 | Row | Feature | Result | Observed result and next check |
@@ -64,7 +96,7 @@ Protection and restoration now check the product connection in addition to the c
 | 13 | Preorder discounts | Verified | The production pricing engine created a pay-in-full plan with 15% off $50. Dawn displayed $42.50 USD, the no-plan request failed and the exact plan survived a $42.50 cart. No payment, admin launch, fixed-amount sale or live deposit was tested. |
 | 16 | Balance collection | Gated | Collection and retry tests passed locally. Deferred payments need payment permissions and an eligible test gateway. Prove settlement and recovery before enabling. |
 | 18 | Quantity caps | Gated | Counting and reconciliation are available. The dashboard warns that validation cannot guarantee a hard limit on preorders. Keep finite runs out of the pilot. |
-| 21 | Separate or hold shipments | Partial | The real fulfillment reader inspected closed test orders #1009 and #1010. Neither exposed an eligible operation. Hold, split and release still need a new open test fulfillment. |
+| 21 | Separate or hold shipments | Partial | Rescheduling and notification passed on #1011. The new guard refused both risky operations on #1012. Hold and release passed on #1013. Shopify had already separated the mixed orders. A real split of a shared group remains unverified. |
 | 22 | Bulk fulfillment actions | Partial | The controls are available. Test a dedicated batch, interruption and resume. Jobs still rely on the staff browser. |
 | 23 | Target by market | Partial | Imported two active markets into memory with 236 regions and one region respectively. Widget filtering is separate from checkout. Shopify does not support this validation target on preorders. |
 | 30 | Vendor, type and tag targeting | Verified | The small and bulk targeting engines each selected the sole matching variant by vendor, product type and tag using live Shopify responses. The isolated drafts and stale-review checks passed. Large-catalog performance remains separate. |
@@ -93,9 +125,9 @@ Protection and restoration now check the product connection in addition to the c
 | 76 | Shopify Flow delivery | Partial | The separate signup trigger passed. Alert delivery stayed on email. Verify the delivery handoff and failure fallback with no duplicate email before routing notifications through Flow. |
 | 78 | HTML email editor | Partial | The sanitized French HTML template rendered and reached the approved inbox. Verify saved editor changes and rendering across email clients. |
 | 79 | Custom domains in SMS links | Deferred | SMS domain testing is postponed with Twilio. Verify domain ownership, redirects and opt-out links before enabling. |
-| 80 | First publication alerts | Local | Publication transition and duplicate-suppression tests passed. Verify first publication of a dedicated unpublished product and exactly one delivery. |
+| 80 | First publication alerts | Verified | A confirmed signup in a Dawn homepage draft triggered one delivered alert on first Online Store publication. Buyer removal and cleanup passed. Scheduled publication and republication remain separate cases. |
 | 81 | Alert batches | Partial | An isolated stock transition released the oldest subscriber with a one-per-15-minute rule. Check the next real interval and stock depletion before sending a second batch. |
-| 82 | Any variant returns | Local | Any-variant registration, delivery and counting are covered by tests. Exercise the separate signup block through a sibling variant restock and withdrawal on a real theme. |
+| 82 | Any variant returns | Verified | The product-page signup ignored in-stock Sky. A single Ocean restock triggered one delivered email linked to Ocean. Removal passed. The revised confirmation passed automated checks and rendered on staging in English, French and Spanish without another send. |
 | 84 | POS waitlist | Partial | The staging POS extension bundles four targets. A real POS device still needs to add the tile, test identity and confirm a signup. No register changed. |
 | 85 | Headless signups | Verified | The headless SDK created one live Cedar request and the buyer confirmed it. Eight isolated Hydrogen checks passed. A deployed Hydrogen storefront remains a separate compatibility check. |
 | 87 | Collection and homepage signup | Verified | Dawn submitted confirmed Cedar signups from a collection card and a standalone homepage product. Both supported withdrawal. Neither preview was saved. Other themes still need their own compatibility checks. |

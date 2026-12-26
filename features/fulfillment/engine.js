@@ -232,6 +232,7 @@ async function readPages(ctx, id, location) {
 // Part of the order could not be read within the limits above.
 export const incomplete = (order) =>
   Boolean(
+    order.lineItems?.pageInfo?.hasNextPage ||
     order.fulfillmentOrders?.pageInfo?.hasNextPage ||
     (order.fulfillmentOrders?.nodes ?? []).some(
       (node) => node.lineItems?.pageInfo?.hasNextPage,
@@ -291,10 +292,61 @@ function view(node, owned, job) {
   };
 }
 
+// Shopify can merge an unrelated OPEN shipment into a SCHEDULED one when
+// we mark the latter open. Even splitting the lines again can change the
+// other shipment's date. Check the entire order BEFORE filtering by variant,
+// ownership or date, and repeat after every write. An app's grant may hide
+// a fulfillment order, so account for every outstanding order-line unit too.
+function canOpenSeparately(order) {
+  const complete = (page) =>
+    Array.isArray(page?.nodes) && page.pageInfo?.hasNextPage === false;
+  if (!complete(order.lineItems) || !complete(order.fulfillmentOrders))
+    return false;
+  const units = new Map();
+  for (const line of order.lineItems.nodes) {
+    if (
+      !line?.id ||
+      units.has(line.id) ||
+      !Number.isSafeInteger(line.currentQuantity) ||
+      !Number.isSafeInteger(line.unfulfilledQuantity) ||
+      line.unfulfilledQuantity < 0 ||
+      line.unfulfilledQuantity > line.currentQuantity
+    )
+      return false;
+    units.set(line.id, line.unfulfilledQuantity);
+  }
+  for (const group of order.fulfillmentOrders.nodes) {
+    if (!group?.id || !complete(group.lineItems)) return false;
+    if (finished.has(group.status)) continue;
+    if (
+      !["SCHEDULED", "ON_HOLD"].includes(group.status) ||
+      !Array.isArray(group.fulfillmentHolds) ||
+      (group.status === "ON_HOLD") !== Boolean(group.fulfillmentHolds.length) ||
+      (group.status === "SCHEDULED" &&
+        !Number.isFinite(Date.parse(group.fulfillAt)))
+    )
+      return false;
+    for (const line of group.lineItems.nodes) {
+      const id = line?.lineItem?.id;
+      const qty = line?.remainingQuantity;
+      if (
+        !Number.isSafeInteger(qty) ||
+        qty < 0 ||
+        !units.has(id) ||
+        units.get(id) < qty
+      )
+        return false;
+      units.set(id, units.get(id) - qty);
+    }
+  }
+  return [...units.values()].every((count) => count === 0);
+}
+
 export function relevant(order, owned, job) {
+  const canOpen = canOpenSeparately(order);
   return (order.fulfillmentOrders?.nodes ?? [])
     .filter((node) => !finished.has(node.status))
-    .map((node) => view(node, owned, job))
+    .map((node) => ({ ...view(node, owned, job), canOpen }))
     .filter(
       (fo) =>
         fo.selected.length > 0 &&
@@ -400,6 +452,7 @@ export function decide(job, fo, now = Date.now()) {
       };
     }
     if (fo.status !== "SCHEDULED") return { already: true };
+    if (!fo.canOpen) return { refuse: "open_merge_risk" };
     if (!fo.actions.has("MARK_AS_OPEN")) return { refuse: "not_supported" };
     if (fo.others.length) return apart(fo, base);
     return {
@@ -417,6 +470,7 @@ export function decide(job, fo, now = Date.now()) {
       // off its schedule first. The hold is the next recorded step, decided
       // from the read that confirms this one.
       if (!fo.actions.has("MARK_AS_OPEN")) return { refuse: "scheduled" };
+      if (!fo.canOpen) return { refuse: "open_merge_risk" };
       if (fo.others.length) return apart(fo, base);
       return {
         op: "open",
@@ -505,19 +559,29 @@ export function verify(op, record, order) {
         remaining(node).some((line) => !wanted.has(line.lineItem?.id)),
     );
   if (op === "releaseHold") {
-    if (!same) return null;
-    return !(same.fulfillmentHolds ?? []).some((hold) =>
+    if (!Array.isArray(same?.fulfillmentHolds)) return null;
+    return !same.fulfillmentHolds.some((hold) =>
       record.holds.includes(hold.id),
     );
   }
-  // open
-  if (same) return same.status !== "SCHEDULED";
-  return !nodes.some(
-    (node) =>
-      node.status === "SCHEDULED" &&
-      has(node) &&
-      Date.parse(node.fulfillAt) === record.was,
+  // An Open can race another change. A missing group, a closed old ID
+  // or a newly merged unrelated line is not proof that the selection
+  // opened on its own. Stop before a follow-up hold can split it again.
+  const containing = nodes.filter(
+    (node) => !finished.has(node.status) && has(node),
   );
+  if (!containing.length) return null;
+  if (containing.some((node) => node.status === "SCHEDULED")) return false;
+  const found = new Set();
+  for (const node of containing) {
+    if (node.status !== "OPEN") return null;
+    for (const line of remaining(node)) {
+      const id = line.lineItem?.id;
+      if (!wanted.has(id)) return null;
+      found.add(id);
+    }
+  }
+  return found.size === wanted.size ? true : null;
 }
 
 // Only these failures prove that Shopify did not run the mutation.
@@ -711,6 +775,30 @@ export async function reconcile(ctx, tag, memo = {}) {
   return settled;
 }
 
+// Removing our hold can return the item to SCHEDULED. A confirmed removal
+// is a change, but it is not proof that those lines are ready to ship. Bind
+// this warning to this job's actual released lines, including after recovery.
+function releaseStillScheduled(ctx, target, job, order) {
+  if (job.kind !== "release") return false;
+  const scheduled = new Set();
+  for (const fo of order.fulfillmentOrders?.nodes ?? [])
+    if (fo.status === "SCHEDULED")
+      for (const line of fo.lineItems?.nodes ?? [])
+        if (line.remainingQuantity > 0) scheduled.add(line.lineItem?.id);
+  if (!scheduled.size) return false;
+  return ctx.d
+    .all(
+      `SELECT payload FROM fulfillment_writes WHERE shop=? AND job=? AND seq=?
+     AND op='releaseHold' AND state='confirmed'`,
+      ctx.shop,
+      target.job,
+      target.seq,
+    )
+    .some((row) =>
+      ctx.v.open(ctx.shop, row.payload).lines.some((id) => scheduled.has(id)),
+    );
+}
+
 // After a confirmed write found by the worker, finish the target when a
 // read shows nothing else is needed, so a closed browser tab does not leave
 // a completed job looking unfinished. Reads only.
@@ -721,7 +809,15 @@ export async function closeIfComplete(ctx, target, memo = {}) {
   if (!read.order || read.order.cancelledAt) return;
   if (incomplete(read.order)) return;
   const groups = relevant(read.order, ownedPlans(ctx), job);
-  if (groups.every((fo) => decide(job, fo).already))
+  const choices = groups.map((fo) => decide(job, fo));
+  if (
+    choices.every(
+      (choice) => choice.already || choice.refuse === "open_merge_risk",
+    ) &&
+    releaseStillScheduled(ctx, target, job, read.order)
+  )
+    setTarget(ctx, target, "done", "hold_removed_scheduled");
+  else if (groups.length && choices.every((choice) => choice.already))
     setTarget(ctx, target, "done");
 }
 
@@ -780,6 +876,8 @@ export async function processTarget(ctx, job, target, memo = {}) {
   const owned = ownedPlans(ctx);
   const first = relevant(order, owned, job);
   if (!first.length) {
+    if (current.applied && releaseStillScheduled(ctx, target, job, order))
+      return setTarget(ctx, target, "done", "hold_removed_scheduled");
     if (current.applied) return setTarget(ctx, target, "done");
     return setTarget(
       ctx,
@@ -863,6 +961,8 @@ export async function processTarget(ctx, job, target, memo = {}) {
     }
   }
   if (opened) refused = "opened_not_held";
+  if (releaseStillScheduled(ctx, target, job, order))
+    refused = "hold_removed_scheduled";
   const total =
     applied +
     ctx.d.one(

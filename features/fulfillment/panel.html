@@ -81,9 +81,9 @@
         confirm: "Confirm",
         cancel: "Cancel",
         helpRelease:
-          "Preorder items become ready to fulfill in Shopify. Holds placed by this app are removed. Holds placed by anyone else stay. Orders that are not fully paid are not released.",
+          "Only fully paid orders qualify. PreStockIt removes its own holds. Other holds stay in place. Preorders stay scheduled if opening them could merge shipments.",
         helpHold:
-          "Preorder items are put on hold until you release them. Items scheduled for a date are taken off that schedule first, so they no longer become ready on their own. In a mixed order the other items are separated and can ship now.",
+          "PreStockIt puts preorder items on hold when Shopify allows it. If a hold requires opening a shipment that could merge with other items, the preorder stays scheduled.",
         helpSplit:
           "Preorder items move to their own fulfillment order so the rest of the order can ship now.",
         helpReschedule:
@@ -133,6 +133,10 @@
           "Shopify does not allow this in the current fulfillment state.",
         r_scheduled:
           "Still scheduled, and Shopify does not allow holding it now. It becomes ready on its date. Change the ship date to keep it longer.",
+        r_open_merge_risk:
+          "The preorder stays scheduled. Shopify could combine it with other items and change their ship date. Review the shipments in Shopify.",
+        r_hold_removed_scheduled:
+          "PreStockIt removed its hold, but the preorder is still scheduled. Check the ship date in Shopify before preparing the items.",
         r_mixed_fulfillment_order:
           "These items share a fulfillment order with items outside this selection, and Shopify does not allow separating them now. Nothing was changed. Select the whole order from the order list, or change it in Shopify.",
         r_not_visible:
@@ -198,9 +202,9 @@
         confirm: "Confirmer",
         cancel: "Annuler",
         helpRelease:
-          "Les articles en précommande deviennent prêts à traiter dans Shopify. Les retenues posées par cette application sont levées. Celles posées par d’autres restent. Les commandes qui ne sont pas entièrement payées ne sont pas libérées.",
+          "Seules les commandes entièrement payées sont admissibles. PreStockIt lève ses propres retenues. Les autres sont maintenues. La précommande reste planifiée si son ouverture risque de regrouper des envois.",
         helpHold:
-          "Les articles en précommande sont retenus jusqu’à ce que vous les libériez. Les articles planifiés à une date sont d’abord retirés de cette planification : ils ne deviennent plus prêts d’eux-mêmes. Dans une commande mixte, les autres articles sont séparés et peuvent partir maintenant.",
+          "PreStockIt retient les articles en précommande si Shopify le permet. Si la retenue nécessite une ouverture qui risque de regrouper des envois, la précommande reste planifiée.",
         helpSplit:
           "Les articles en précommande passent dans leur propre ordre de traitement afin que le reste de la commande puisse partir maintenant.",
         helpReschedule:
@@ -251,6 +255,10 @@
           "Shopify ne le permet pas dans l’état de traitement actuel.",
         r_scheduled:
           "Encore planifiée, et Shopify ne permet pas de la retenir pour le moment. Elle deviendra prête à sa date. Modifiez la date d’expédition pour la garder plus longtemps.",
+        r_open_merge_risk:
+          "La précommande reste planifiée. Shopify pourrait la regrouper avec d’autres articles et modifier leur date d’expédition. Vérifiez les envois dans Shopify.",
+        r_hold_removed_scheduled:
+          "PreStockIt a levé sa retenue, mais la précommande reste planifiée. Vérifiez la date d’expédition dans Shopify avant de préparer les articles.",
         r_mixed_fulfillment_order:
           "Ces articles partagent un ordre de traitement avec des articles hors de cette sélection, et Shopify ne permet pas de les séparer pour le moment. Rien n’a changé. Sélectionnez la commande entière dans la liste des commandes, ou modifiez-la dans Shopify.",
         r_not_visible:
@@ -316,9 +324,9 @@
         confirm: "Confirmar",
         cancel: "Cancelar",
         helpRelease:
-          "Los artículos en preventa quedan listos para preparar en Shopify. Se quitan las retenciones puestas por esta aplicación. Las de otros se mantienen. Los pedidos que no están totalmente pagados no se liberan.",
+          "Solo se pueden liberar pedidos pagados por completo. PreStockIt quita sus propias retenciones. Las demás se mantienen. La preventa sigue programada si abrirla puede combinar envíos.",
         helpHold:
-          "Los artículos en preventa quedan retenidos hasta que los liberes. Los artículos programados para una fecha se quitan primero de esa programación, así que ya no quedan listos por sí solos. En un pedido mixto, los demás artículos se separan y pueden enviarse ya.",
+          "PreStockIt retiene los artículos en preventa cuando Shopify lo permite. Si la retención exige abrir un envío que podría combinarse con otros, la preventa sigue programada.",
         helpSplit:
           "Los artículos en preventa pasan a su propia orden de preparación para que el resto del pedido pueda enviarse ya.",
         helpReschedule:
@@ -369,6 +377,10 @@
           "Shopify no lo permite en el estado de preparación actual.",
         r_scheduled:
           "Sigue programado, y Shopify no permite retenerlo ahora. Quedará listo en su fecha. Cambia la fecha de envío para retenerlo más tiempo.",
+        r_open_merge_risk:
+          "La preventa sigue programada. Shopify podría combinarla con otros artículos y cambiar su fecha de envío. Revisa los envíos en Shopify.",
+        r_hold_removed_scheduled:
+          "PreStockIt quitó su retención, pero la preventa sigue programada. Comprueba la fecha de envío en Shopify antes de preparar los artículos.",
         r_mixed_fulfillment_order:
           "Estos artículos comparten una orden de preparación con artículos fuera de esta selección, y Shopify no permite separarlos ahora. No se cambió nada. Selecciona el pedido completo en la lista de pedidos, o cámbialo en Shopify.",
         r_not_visible:
@@ -507,6 +519,11 @@
               }),
             );
             if (group.thirdParty) add(item, "p", t("r_third_party"));
+            if (
+              group.can.hold === "open_merge_risk" ||
+              group.can.release === "open_merge_risk"
+            )
+              add(item, "p", t("r_open_merge_risk"));
             for (const kind of ["release", "hold", "split", "reschedule"]) {
               if (group.can[kind] !== "ok") continue;
               const act = add(item, "button", t(kind));

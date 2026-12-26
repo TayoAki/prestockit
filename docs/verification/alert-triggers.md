@@ -1,7 +1,7 @@
 # Alert triggers: what still needs a real store or the owner
 
 Area: `features/alert-triggers/`. Flag: `FEATURE_ALERT_TRIGGERS`.
-See [the staging checks](blue-activation.md) for live location reads and isolated eligibility and batching. The steps below require additional store and provider checks.
+The [ThemeLizard rehearsal](blue-activation.md#first-publication-and-any-option-delivery) verified double opt-in, first publication, a returning variant, signed removal and four provider deliveries. Automated checks passed and staging rendered the updated buyer confirmation in English, French and Spanish without a further send. Use the steps below for edge cases, timing, location restrictions and follow-ups. Do not resend the one-time messages.
 
 ## Tester steps on a development store
 

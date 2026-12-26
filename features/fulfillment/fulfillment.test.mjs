@@ -14,6 +14,7 @@ import {
   limits,
   ownHolds,
   queries,
+  relevant,
   settleWindow,
   unsafe,
   verify,
@@ -679,6 +680,7 @@ test("every reason the engine can report is explained in three languages", () =>
     "shopify_unavailable",
     "scope",
     "opened_not_held",
+    "hold_removed_scheduled",
   ]);
   for (const expected of [
     "held_together",
@@ -1016,6 +1018,7 @@ test("a variant batch never changes other lines of a shared fulfillment order", 
     id: "fo1",
     status: "SCHEDULED",
     at: noon(soon),
+    canOpen: true,
     actions: new Set(["MARK_AS_OPEN"]),
     holds: [],
     selected: [{ id: "a", remainingQuantity: 1, lineItem: { id: "L11" } }],
@@ -1053,6 +1056,162 @@ test("a variant batch never changes other lines of a shared fulfillment order", 
         fulfillmentOrderLineItems: [{ id: "a", quantity: 1 }],
       },
     ]);
+  }
+});
+
+test("a separate open shipment blocks implicit opening on hold and release", async (t) => {
+  const { perform, admin, store } = fixture(t);
+  const group = () =>
+    store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: soon + "T12:00:00Z",
+    });
+  // ThemeLizard #1011: Shopify merged a ready-to-ship line into the
+  // scheduled group on Open. A later partial hold changed the regular date.
+  const regular = store.group("OPEN", [store.line(20, 1, false)], {
+    fulfillAt: "2026-12-26T19:00:00Z",
+  });
+  const mixed = store.order(1, [group(), regular]);
+  const before = structuredClone(regular);
+  assert.deepEqual(outcome(await perform("reschedule", [1], { date: later })), [
+    "done",
+  ]);
+  const inspect = await admin({ action: "fulfillmentOrder", order: "1" });
+  assert.equal(inspect.body.groups[0].can.hold, "open_merge_risk");
+  assert.equal(inspect.body.groups[0].can.release, "open_merge_risk");
+  // Another preorder outside the batch is also unrelated. Filtering it
+  // out before checking the order could make it look safe to open.
+  store.order(2, [group(), store.group("OPEN", [store.line(11, 1)])]);
+  store.order(3, [
+    group(),
+    store.group("OPEN", [store.line(20, 1, false)], { visible: false }),
+  ]);
+  store.order(4, [group(), store.group("UNKNOWN", [store.line(20, 1, false)])]);
+  for (const kind of ["hold", "release"])
+    assert.deepEqual(
+      outcome(await perform(kind, [1, 2, 3, 4], { variant: "10" })),
+      Array(4).fill("refused:open_merge_risk"),
+    );
+  assert.deepEqual(store.sent, ["FulfillmentReschedule"]);
+  assert.deepEqual(regular, before);
+  assert.equal(mixed.groups[0].status, "SCHEDULED");
+  assert.equal(Date.parse(mixed.groups[0].fulfillAt), noon(later));
+});
+
+test("direct hold and release stay available but a resumed mixed preorder stays scheduled, including after a lost response", async (t) => {
+  const { perform, start, runJob, work, store } = fixture(t);
+  for (const id of [1, 2]) {
+    const preorder = store.group("SCHEDULED", [store.line(10, 1)], {
+      fulfillAt: soon + "T12:00:00Z",
+      actions: ["HOLD", "MARK_AS_OPEN"],
+      resume: "SCHEDULED",
+    });
+    const regular = store.group("OPEN", [store.line(20, 1, false)]);
+    const before = structuredClone(regular);
+    store.order(id, [preorder, regular]);
+    store.sent.length = 0;
+    assert.deepEqual(outcome(await perform("hold", [id])), ["done"]);
+    delete preorder.actions;
+    if (id === 2)
+      store.faults.push({ write: "lost", name: "FulfillmentReleaseHold" });
+    const begun = await start("release", [id]).expect(200);
+    let report = (await runJob(begun.body.job)).body;
+    if (id === 2) {
+      assert.deepEqual(outcome(report), ["uncertain:awaiting_confirmation"]);
+      await work();
+      report = (await runJob(begun.body.job)).body;
+    }
+    assert.deepEqual(outcome(report), ["done:hold_removed_scheduled"]);
+    assert.equal(report.results[0].applied, 1);
+    assert.equal(preorder.holds.length, 0);
+    assert.equal(preorder.status, "SCHEDULED");
+    assert.deepEqual(outcome(await perform("release", [id])), [
+      "refused:open_merge_risk",
+    ]);
+    assert.deepEqual(store.sent, ["FulfillmentHold", "FulfillmentReleaseHold"]);
+    assert.deepEqual(regular, before);
+  }
+});
+
+test("a retry checks for new open siblings and never follows a raced merge with a hold", async (t) => {
+  const { start, runJob, work, store } = fixture(t);
+  const make = (id) =>
+    store.order(id, [
+      store.group("SCHEDULED", [store.line(10, 1)], { fulfillAt: soon }),
+    ]);
+  const first = make(1);
+  store.faults.push({ name: "FulfillmentOpen", write: "throttled" });
+  const a = (await start("hold", [1])).body.job;
+  assert.equal((await runJob(a)).body.stalled, "throttled");
+  first.groups.push(store.group("OPEN", [store.line(20, 1, false)]));
+  assert.deepEqual(outcome((await runJob(a)).body), [
+    "refused:open_merge_risk",
+  ]);
+  assert.equal(first.groups[0].status, "SCHEDULED");
+
+  // If a concurrent change happens after the safety read, Shopify can
+  // already have pulled the regular line into this group on Open.
+  const second = make(2);
+  store.faults.push({
+    name: "FulfillmentOpen",
+    write: "change",
+    change() {
+      second.groups[0].lines.push(store.line(20, 1, false));
+    },
+  });
+  const b = (await start("hold", [2])).body.job;
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(outcome((await runJob(b)).body), [
+      "uncertain:awaiting_confirmation",
+    ]);
+    await work();
+  }
+  assert.deepEqual(store.sent, ["FulfillmentOpen", "FulfillmentOpen"]);
+  assert.equal(second.groups[0].holds.length, 0);
+});
+
+test("an implicit open needs complete evidence for every outstanding unit", () => {
+  const page = (...nodes) => ({ nodes, pageInfo: { hasNextPage: false } });
+  const line = {
+    id: "L",
+    variant: { id: "V" },
+    sellingPlan: { sellingPlanId: plan },
+  };
+  const base = {
+    lineItems: page({ ...line, currentQuantity: 1, unfulfilledQuantity: 1 }),
+    fulfillmentOrders: page({
+      id: "fo",
+      status: "SCHEDULED",
+      fulfillAt: soon,
+      supportedActions: [{ action: "MARK_AS_OPEN" }],
+      fulfillmentHolds: [],
+      lineItems: page({ id: "fo-line", lineItem: line, remainingQuantity: 1 }),
+    }),
+  };
+  const group = (o) => relevant(o, new Set([plan]), {})[0];
+  for (const kind of ["hold", "release"]) {
+    assert.equal(decide({ kind }, group(base)).op, "open");
+    for (const corrupt of [
+      (o) => delete o.lineItems,
+      (o) => delete o.lineItems.pageInfo,
+      (o) => (o.lineItems.pageInfo.hasNextPage = true),
+      (o) => (o.fulfillmentOrders.pageInfo.hasNextPage = true),
+      (o) => delete o.fulfillmentOrders.nodes[0].lineItems.pageInfo,
+      (o) => delete o.lineItems.nodes[0].unfulfilledQuantity,
+      (o) => (o.lineItems.nodes[0].unfulfilledQuantity = 2),
+      (o) => o.lineItems.nodes.push({ ...o.lineItems.nodes[0], id: "hidden" }),
+      (o) =>
+        o.fulfillmentOrders.nodes.push({
+          id: "other",
+          status: "OPEN",
+          lineItems: page(),
+        }),
+    ]) {
+      const o = structuredClone(base);
+      corrupt(o);
+      assert.deepEqual(decide({ kind }, group(o)), {
+        refuse: "open_merge_risk",
+      });
+    }
   }
 });
 
@@ -1508,7 +1667,12 @@ test("verify only accepts proof from the order that was read", () => {
     verify("open", record, order(node("A", { status: "OPEN" }))),
     true,
   );
-  // Merged away: proven only when no scheduled group still carries the line.
+  assert.equal(verify("open", record, order()), null);
+  assert.equal(
+    verify("open", record, order(node("A", { status: "CLOSED" }))),
+    null,
+  );
+  // A replacement ID is safe only if the selected lines are open alone.
   assert.equal(
     verify("open", record, order(node("B", { status: "OPEN" }))),
     true,
@@ -1522,6 +1686,10 @@ test("verify only accepts proof from the order that was read", () => {
     false,
   );
   assert.equal(verify("releaseHold", record, order(node("B"))), null);
+  assert.equal(
+    verify("releaseHold", record, order(node("A", { fulfillmentHolds: null }))),
+    null,
+  );
   assert.equal(
     verify(
       "releaseHold",
@@ -1719,8 +1887,17 @@ test("large orders are read page by page, and a read that changed midway is not 
   );
   assert.ok(store.reads.includes("FulfillmentStatePage"));
   assert.ok(store.reads.includes("FulfillmentStateLines"));
-  // Hold: every preorder unit of the large fulfillment order is named, so
-  // the 30 in-stock units are left ready to ship.
+  // The open group on the second page blocks an implicit open on page one.
+  assert.ok(
+    inspect.body.groups
+      .slice(0, 9)
+      .every((fo) => fo.can.hold === "open_merge_risk"),
+  );
+  // When Shopify permits a direct hold, all ten can still be held. Every
+  // preorder unit of the large fulfillment order is named, so the 30
+  // in-stock units are left ready to ship.
+  for (const fo of wide.groups.slice(0, 9))
+    fo.actions = ["HOLD", "MARK_AS_OPEN"];
   assert.deepEqual(outcome(await perform("hold", [1])), ["done"]);
   const holdCalls = store.calls.filter(
     (call) => call.name === "FulfillmentHold",
@@ -1739,6 +1916,8 @@ test("large orders are read page by page, and a read that changed midway is not 
     ["OPEN", 30, 0],
   );
   assert.equal(wide.groups.filter((fo) => fo.status === "ON_HOLD").length, 10);
+  assert.ok(!store.sent.includes("FulfillmentOpen"));
+  for (const fo of wide.groups.slice(0, 9)) delete fo.actions;
   // Release finds all ten again and nothing is sent twice.
   store.sent.length = 0;
   assert.deepEqual(outcome(await perform("release", [1])), ["done"]);
@@ -2403,10 +2582,10 @@ test("Shopify's own duplicate-hold refusal counts as proof, and its limits are r
 
 test("the panel drives a job with a stable request key, in three languages", async () => {
   const html = readFileSync(new URL("panel.html", import.meta.url), "utf8");
-  for (const [language, title, changed] of [
-    ["en-US", "Preorder fulfillment", "Changed"],
-    ["fr-CA", "Traitement des précommandes", "Modifiée"],
-    ["es-MX", "Preparación de preventas", "Modificado"],
+  for (const [language, title, changed, scheduled] of [
+    ["en-US", "Preorder fulfillment", "Changed", "still scheduled"],
+    ["fr-CA", "Traitement des précommandes", "Modifiée", "reste planifiée"],
+    ["es-MX", "Preparación de preventas", "Modificado", "sigue programada"],
   ]) {
     const dom = new JSDOM("<main id=wrap></main>" + html, {
       runScripts: "dangerously",
@@ -2433,7 +2612,7 @@ test("the panel drives a job with a stable request key, in three languages", asy
           label: "#5",
           adminUrl: "https://admin.shopify.com/store/demo/orders/5",
           state,
-          reason: null,
+          reason: state === "done" ? "hold_removed_scheduled" : null,
         },
       ],
     });
@@ -2498,6 +2677,7 @@ test("the panel drives a job with a stable request key, in three languages", asy
       Array(2).fill({ action: "fulfillmentRun", job: begun.request }),
     );
     assert.match(el("fulfillmentResults").textContent, new RegExp(changed));
+    assert.match(el("fulfillmentResults").textContent, new RegExp(scheduled));
     // An unfinished job from an earlier visit can be continued.
     draw({
       canAct: true,

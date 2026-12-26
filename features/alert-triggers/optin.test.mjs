@@ -16,6 +16,7 @@ import {
 import { confirmAvailability } from "../../alerts.js";
 import { migrateSignup } from "../signup/core.js";
 import feature, { confirmLifetime, join, productState } from "./index.js";
+import { locales } from "./text.js";
 
 const shop = "demo.myshopify.com";
 const day = 86400000;
@@ -125,6 +126,113 @@ function world(extra = {}) {
   return { env, d, v, sent, ctx, app, signup, tick, row, link };
 }
 
+test("each waitlist translation explains the second step on the confirmation page", async () => {
+  const steps = {
+    en: [
+      "Open the confirmation link",
+      "select “Confirm request”",
+      "Open confirmation page",
+      "Confirm request",
+    ],
+    fr: [
+      "Ouvrez le lien de confirmation",
+      "sélectionnez « Confirmer la demande »",
+      "Ouvrir la page de confirmation",
+      "Confirmer la demande",
+    ],
+    es: [
+      "Abre el enlace de confirmación",
+      "pulsa «Confirmar solicitud»",
+      "Abrir la página de confirmación",
+      "Confirmar solicitud",
+    ],
+  };
+  for (const locale of locales) {
+    const [open, select, link, button] = steps[locale];
+    const w = world();
+    const { body } = w.signup({ locale });
+    await w.tick();
+    assert.equal(w.sent.length, 1);
+    const [email] = w.sent;
+    for (const notice of [body.check, email.text, email.html]) {
+      assert.ok(notice.includes(open), locale);
+      assert.ok(notice.indexOf(select) > notice.indexOf(open), locale);
+    }
+    assert.ok(email.html.includes(">" + link + "</a>"), locale);
+    const page = await request(w.app)
+      .get(w.link())
+      .set("Accept-Language", locale)
+      .expect(200);
+    assert.ok(
+      page.text.includes(
+        '<form method="post"><button type="submit">' + button + "</button>",
+      ),
+      locale,
+    );
+    assert.equal(w.row().pending, 1);
+    await request(w.app).post(w.link()).expect(200);
+    assert.equal(w.row().pending, 0);
+  }
+});
+
+test("any-option confirmation never promises an already stocked sibling, even without a product title", async () => {
+  const option = {
+    en: /sold-out option/,
+    fr: /option en rupture de stock/,
+    es: /opción agotada/,
+  };
+  for (const locale of locales) {
+    for (const parentKnown of [true, false]) {
+      const w = world();
+      if (!parentKnown)
+        w.d.run("delete from alert_triggers_products where shop=?", shop);
+      w.d.run(
+        "insert into alert_triggers_shop(shop,any_option,updated) values(?,1,0)",
+        shop,
+      );
+      for (const [id, title, stock] of [
+        ["1", "New lamp - Sky", 1],
+        ["2", "New lamp - Moss", 0],
+      ])
+        w.d.run(
+          `insert into items(shop,id,title,stock,url,product_gid)
+          values(?,?,?,?,'https://demo.example/products/lamp','gid://shopify/Product/700')`,
+          shop,
+          id,
+          title,
+          stock,
+        );
+      assert.equal(w.signup({ kind: "any", locale }).body.confirm, true);
+      await w.tick();
+      assert.equal(w.sent.length, 1);
+      for (const part of [w.sent[0].text, w.sent[0].html]) {
+        assert.doesNotMatch(part, /New lamp - (?:Sky|Moss)|products\/lamp/);
+        assert.match(part, option[locale]);
+        assert.equal(part.includes("New lamp"), parentKnown);
+      }
+      const page = await request(w.app)
+        .get(w.link())
+        .set("Accept-Language", locale)
+        .expect(200);
+      assert.match(page.text, option[locale]);
+      assert.equal(w.row().pending, 1);
+      const done = await request(w.app)
+        .post(w.link())
+        .set("Accept-Language", locale)
+        .expect(200);
+      assert.match(done.text, option[locale]);
+      await w.tick();
+      assert.equal(w.sent.length, 1);
+      w.d.run("update items set stock=1 where shop=? and id='2'", shop);
+      await w.tick();
+      assert.equal(w.sent.length, 2);
+      assert.match(w.sent[1].text, /New lamp - Moss/);
+      assert.match(w.sent[1].text, /products\/lamp\?variant=2/);
+      assert.doesNotMatch(w.sent[1].text, /New lamp - Sky/);
+    }
+  }
+});
+
 test("a waitlist signup is held until the buyer confirms, and only the confirmation is mailed", async () => {
   const w = world();
   const result = w.signup({ locale: "fr" });
@@ -138,6 +246,8 @@ test("a waitlist signup is held until the buyer confirms, and only the confirmat
   assert.equal(w.sent.length, 1, "one confirmation, no alert, no repeat");
   assert.deepEqual(w.sent[0].to, [buyer]);
   assert.match(w.sent[0].subject, /Confirmez/);
+  assert.match(w.sent[0].text, /New lamp/);
+  assert.doesNotMatch(w.sent[0].text, /option en rupture de stock/);
   assert.doesNotMatch(w.sent[0].text, /products\/lamp/);
   assert.equal(w.row().sent, null);
 

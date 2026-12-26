@@ -2,6 +2,9 @@
 
 ## December 26, 2026 · Staging version 32
 
+- Block scheduled fulfillment opening when Shopify could merge it with an open group. Check all unfulfilled quantities on each read. Explain when a removed hold leaves a preorder scheduled.
+- Fix waitlist confirmations in English, French and Spanish. The request starts after an explicit confirmation. Buyers asking for any returning option no longer see an arbitrary variant name.
+- Check one incomplete product directly after catalog pagination and guard against conflicting sibling counts.
 - Released Flow, two inactive validation Functions and the POS tile. Fixed owner controls, storefront confirmation, subscriber imports, rejoin withdrawal, reporting and the standalone Dawn action.
 - Hardened API pagination and key scope checks, trigger delivery, translation publishing, metafield cleanup and initial waitlist usage accounting.
 - Added a [row-by-row status report](docs/verification/blue-activation.md). The earlier release evidence below remains specific to version 28.

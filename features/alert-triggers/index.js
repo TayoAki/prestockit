@@ -919,10 +919,10 @@ async function waitlistStep(ctx, cache, sources, published) {
 // else is ever sent to an address that has not confirmed.
 export async function sendConfirmation(ctx, shop, seq) {
   const { d, v, env } = ctx;
+  // Only the launch registry stores Shopify's product title. items.title
+  // names a variant, which may already be in stock when the buyer joins.
   const row = d.one(
-    `select w.seq,w.kind,w.product,w.code,w.locale,w.email,w.created,w.confirm_message,p.title launch_title,
-       (select i.title from items i where i.shop=w.shop
-          and i.product_gid='gid://shopify/Product/'||w.product order by i.id limit 1) item_title
+    `select w.seq,w.kind,w.code,w.locale,w.email,w.confirm_message,p.title product_title
      from alert_triggers_waitlist w
      left join alert_triggers_products p on p.shop=w.shop and p.product=w.product
      where w.shop=? and w.seq=? and w.pending=1 and w.sent is null and w.created>?`,
@@ -939,8 +939,8 @@ export async function sendConfirmation(ctx, shop, seq) {
       key: "wc." + row.seq,
       to: v.open(shop, row.email),
       ...confirmation(pickLocale(row.locale), {
-        title:
-          (row.kind === "launch" ? row.launch_title : row.item_title) ?? "",
+        kind: row.kind,
+        title: row.product_title,
         link:
           env.APP_URL +
           "/f/alert-triggers/confirm/" +
@@ -1231,7 +1231,7 @@ function unconfirmed(ctx, token) {
   if (!match) return;
   const [, code, signature] = match;
   const row = ctx.d.one(
-    "select shop,seq,created from alert_triggers_waitlist where code=? and pending=1 and sent is null",
+    "select shop,seq,kind,created from alert_triggers_waitlist where code=? and pending=1 and sent is null",
     code,
   );
   if (
@@ -1374,13 +1374,16 @@ function routes(router, ctx) {
     urlencoded({ extended: false, limit: "2kb", parameterLimit: 1 }),
     reminders,
   );
-  const answer = (req, res, state) =>
+  const answer = (req, res, state, kind) =>
     res
       .type("html")
-      .send(confirmPage(pickLocale(req.get("Accept-Language") ?? ""), state));
-  router.get("/confirm/:token", guard, confirmLimit, (req, res) =>
-    answer(req, res, unconfirmed(ctx, req.params.token) ? "ask" : "expired"),
-  );
+      .send(
+        confirmPage(pickLocale(req.get("Accept-Language") ?? ""), state, kind),
+      );
+  router.get("/confirm/:token", guard, confirmLimit, (req, res) => {
+    const row = unconfirmed(ctx, req.params.token);
+    answer(req, res, row ? "ask" : "expired", row?.kind);
+  });
   router.post("/confirm/:token", guard, confirmLimit, (req, res) => {
     const row = unconfirmed(ctx, req.params.token);
     if (!row) return answer(req, res, "expired");
@@ -1392,7 +1395,7 @@ function routes(router, ctx) {
       row.shop,
       row.seq,
     );
-    answer(req, res, "done");
+    answer(req, res, "done", row.kind);
   });
 }
 

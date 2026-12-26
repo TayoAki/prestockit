@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import "@shopify/shopify-api/adapters/node";
 import { shopifyApi, RequestedTokenType } from "@shopify/shopify-api";
 export const version = "2026-10";
@@ -126,7 +127,16 @@ export function graphql(
     }
   };
 }
-export const catalog = `query Catalog($after:String){ shop{currencyCode} productVariants(first:100,after:$after,query:"product_status:active"){pageInfo{hasNextPage endCursor} nodes{id sellingPlanGroups(first:2){nodes{id}} displayName sku price selectedOptions{name value} sellableOnlineQuantity inventoryPolicy inventoryItem{tracked} product{id variantsCount{count} requiresSellingPlan onlineStoreUrl publishedAt handle templateSuffix}}}}`;
+const catalogVariantFields = `id sellingPlanGroups(first:2){nodes{id}} displayName sku price selectedOptions{name value} sellableOnlineQuantity inventoryPolicy inventoryItem{tracked}`;
+const catalogProductFields = `id variantsCount{count} requiresSellingPlan onlineStoreUrl publishedAt handle templateSuffix`;
+export const catalog = `query Catalog($after:String){ shop{currencyCode} productVariants(first:100,after:$after,query:"product_status:active"){pageInfo{hasNextPage endCursor} nodes{${catalogVariantFields} product{${catalogProductFields}}}}}`;
+export const catalogFamily = `query CatalogFamily($id:ID!,$first:Int!){
+  shop{currencyCode}
+  product(id:$id){
+    ${catalogProductFields} status
+    variants(first:$first){pageInfo{hasNextPage} nodes{${catalogVariantFields} product{id}}}
+  }
+}`;
 export const create = `mutation Create($input:SellingPlanGroupInput!,$resources:SellingPlanGroupResourceInput!){sellingPlanGroupCreate(input:$input,resources:$resources){userErrors{message} sellingPlanGroup{id sellingPlans(first:1){nodes{id}}}}}`;
 export const remove = `mutation Remove($id:ID!){sellingPlanGroupDelete(id:$id){deletedSellingPlanGroupId userErrors{message}}}`;
 export async function sync(d, shop, g) {
@@ -163,9 +173,98 @@ export async function sync(d, shop, g) {
   }
 }
 
+// Product search can lag behind a publication webhook. Use the direct
+// product connection once per sync, bounded to one catalog page, before
+// writing any rows. Never splice data from two versions of a family.
+const repairRow = z.object({
+  id: z.string().regex(/^gid:\/\/shopify\/ProductVariant\/[1-9]\d*$/),
+  product: z.object({ id: z.string() }),
+  displayName: z.string(),
+  sku: z.string().nullable(),
+  price: z.string().min(1),
+  selectedOptions: z.array(z.object({ name: z.string(), value: z.string() })),
+  sellableOnlineQuantity: z.int(),
+  inventoryPolicy: z.enum(["DENY", "CONTINUE"]),
+  inventoryItem: z.object({ tracked: z.boolean() }),
+  sellingPlanGroups: z.object({
+    nodes: z.array(z.object({ id: z.string().min(1) })).max(2),
+  }),
+});
+const repairProduct = z.object({
+  id: z.string(),
+  status: z.literal("ACTIVE"),
+  variantsCount: z.object({ count: z.int() }),
+  requiresSellingPlan: z.boolean(),
+  onlineStoreUrl: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  handle: z.string().min(1),
+  templateSuffix: z.string().nullable(),
+  variants: z.object({
+    pageInfo: z.object({ hasNextPage: z.literal(false) }),
+    nodes: z.array(repairRow).max(100),
+  }),
+});
+async function repairFamily(g, items, owners, counts, currency) {
+  const candidate = items.find(({ product: p }) => {
+    const expected = p.variantsCount?.count;
+    return (
+      Number.isSafeInteger(expected) &&
+      expected > 1 &&
+      expected <= 100 &&
+      counts.get(p.id) < expected &&
+      /^gid:\/\/shopify\/Product\/[1-9]\d*$/.test(p.id)
+    );
+  });
+  if (!candidate || !currency) return items;
+  const {
+    id,
+    variantsCount: { count: first },
+  } = candidate.product;
+  let data;
+  try {
+    data = await g(catalogFamily, { id, first });
+  } catch {
+    // A failed optional read must not keep the worker dirty indefinitely.
+    // The original variant_count still prevents launching this family.
+    return items;
+  }
+  if (data?.shop?.currencyCode !== currency) return items;
+  const parsed = repairProduct.safeParse(data?.product);
+  if (!parsed.success) return items;
+  const { variants, ...product } = parsed.data;
+  if (
+    product.id !== id ||
+    !(product.onlineStoreUrl || product.publishedAt) ||
+    product.variantsCount.count !== first ||
+    variants.nodes.length !== first
+  )
+    return items;
+  const ids = new Set();
+  for (const node of variants.nodes) {
+    if (
+      node.product.id !== id ||
+      ids.has(node.id) ||
+      (owners.has(node.id) && owners.get(node.id) !== id)
+    )
+      return items;
+    ids.add(node.id);
+  }
+  for (const [variant, owner] of owners)
+    if (owner === id && !ids.has(variant)) return items;
+  return items
+    .filter((n) => n.product.id !== id)
+    .concat(
+      variants.nodes
+        .filter((n) => n.inventoryItem.tracked)
+        .map((n) => ({ ...n, product })),
+    );
+}
+
 async function syncSnapshot(d, shop, g, retry, scan) {
   let after = null;
-  const items = [];
+  let items = [];
+  const owners = new Map(),
+    counts = new Map();
   let currency = null;
   const cursors = new Set();
   do {
@@ -176,13 +275,18 @@ async function syncSnapshot(d, shop, g, retry, scan) {
     if (currency && currency !== info?.currencyCode)
       throw Error("Currency changed mid-sync");
     currency = info?.currencyCode ?? null;
-    items.push(
-      ...nodes.filter(
-        (n) =>
-          (n.product.onlineStoreUrl || n.product.publishedAt) &&
-          n.inventoryItem.tracked,
-      ),
-    );
+    for (const n of nodes) {
+      // variantsCount includes untracked siblings, including on other pages.
+      if (!owners.has(n.id)) {
+        owners.set(n.id, n.product.id);
+        counts.set(n.product.id, (counts.get(n.product.id) ?? 0) + 1);
+      }
+      if (
+        (n.product.onlineStoreUrl || n.product.publishedAt) &&
+        n.inventoryItem.tracked
+      )
+        items.push(n);
+    }
     after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
     if (pageInfo.hasNextPage && (!after || cursors.has(after))) {
       // Shopify search can temporarily lose a cursor during bulk deletion.
@@ -192,6 +296,7 @@ async function syncSnapshot(d, shop, g, retry, scan) {
     }
     cursors.add(after);
   } while (after);
+  items = await repairFamily(g, items, owners, counts, currency);
   d.atomic(() => {
     if (
       !d.one(
@@ -216,7 +321,12 @@ async function syncSnapshot(d, shop, g, retry, scan) {
         n.sellableOnlineQuantity,
         n.inventoryPolicy,
         Number(n.product.requiresSellingPlan === true),
-        n.product.variantsCount?.count ?? null,
+        // During publication, an earlier page can still describe an only
+        // child. An impossible count must never allow a single-variant launch.
+        n.product.id &&
+          n.product.variantsCount?.count < counts.get(n.product.id)
+          ? null
+          : (n.product.variantsCount?.count ?? null),
         n.product.id ?? null,
         n.sellingPlanGroups
           ? Number(n.sellingPlanGroups.nodes.length > 0)

@@ -8,6 +8,11 @@
 - [x] Exercise one log-only Shopify Flow workflow from collection signup through withdrawal and uninstall.
 - [x] Test temporary product targeting, discount-only pricing, the no-plan rejection and the unpaid Dawn cart. Restore all fixtures.
 - [x] Require a live product group connection before changing product-wide checkout and verify both read shapes.
+- [x] Verify first-publication and any-option email delivery, remove both requests, restore both Dawn previews and delete the temporary product.
+- [x] Reproduce incomplete catalog reads and verify the bounded direct query for QA Duo.
+- [x] Reconcile the #1011 reschedule, hold, release, date-change notification, refund and inventory restoration.
+- [x] Verify the #1012 mixed-order refusals and #1013 preorder hold and release. Confirm test refunds, zero net payments, closed groups, stock restoration and no shipments.
+- [ ] Verify a real split on a shared fulfillment order, multi-order batches, interrupted work and restricted staff separately.
 - [ ] Close the individual gaps in the [55-row verification record](docs/verification/blue-activation.md). Preserve the distinction between a local test, a provider response and a full store workflow.
 - [ ] Keep checkout validation inactive. A finite inventory promise needs a supported Shopify mechanism and a successful contention test.
 

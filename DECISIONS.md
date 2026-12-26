@@ -2,6 +2,9 @@
 
 ## December 26, 2026 · Restricted activation
 
+- Shopify can merge shipments when a scheduled group opens. A line filter by itself does not protect other lines. Require complete order and group reads, matching outstanding units and no other open group before opening. If the result contains unrelated lines, stop before another write.
+- Waitlist confirmation requires an explicit button press. Do not infer a parent title from a variant display name. Use a verified product title or a localized generic description and identify the exact option on actual restock.
+- Limit catalog repair to one additional direct lookup per pass, up to 100 variants. Leave larger gaps to regular synchronization. Never use a conflicting count to authorize single-variant selling.
 - Keep Flow workflows, paid meters and automatic balance collection off until their own prerequisites pass. Keep dedicated API keys revocable and short-lived in QA.
 - [Shopify excludes preorders from Cart and Checkout Validation](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces). The dashboards must warn even when a Function is installed. Do not admit finite-stock launches on that basis.
 - Validate translations with reversible source-field probes before enabling a second locale. Avoid catalog-wide writes during installation.

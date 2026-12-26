@@ -2,11 +2,17 @@
 
 ## Version 32 · December 26, 2026
 
-The final Node 24.22.3 run with locked dependencies, Liquid rendering and the private external rehearsal fixture passed 2,192 tests with no failures, cancellations or skips. Run `PS_THEME_RENDER=1 node --test`, then `node extensions/storefront-source/build.mjs --check` and `git diff --check`. The quick asset is 9,908 bytes raw and 3,926 compressed. The stock asset is 9,941 raw.
+The final Node 24.22.3 run with locked dependencies, Liquid rendering and the private external rehearsal fixture passed 2,205 tests with no failures, cancellations or skips. Run `PS_THEME_RENDER=1 node --test`, then `node extensions/storefront-source/build.mjs --check` and `git diff --check`. The quick asset is 9,908 bytes raw and 3,926 compressed. The stock asset is 9,941 raw.
 
 Shopify CLI validated and built the staging release. Separately, 25 ordinary compiled Function cases passed and two extreme cases exceeded the execution budget. The suite total excludes these separate stress probes. Read the [activation record](docs/verification/blue-activation.md) for the live tests, isolated checks, limitations and cleanup. Both services answered health checks and production reported closed merchant access. Unauthenticated staging requests to admin, webhooks and both account cancellation endpoints returned 401. An invalid buyer link returned 404.
 
 The live follow-up exercised the collection signup, one Shopify Flow trigger, 11 targeting checks and the 15% pay-in-full discount through an unpaid Dawn cart. The first full run exposed a privacy test that mistook digits in a timestamp for a readable order number. The updated test deliberately recreates the overlap and checks the complete stored row and keyed identifiers. All 15 attribution tests passed. The deployment replaced only `shop.js`. A health request during the staging restart returned 502. After Railway reported success, both health endpoints and the access checks passed. All 190 runtime files matched.
+
+The subsequent waitlist and fulfillment checks ran on Shopify version 32. The final suite includes 44 alert-trigger tests, seven sibling reconciliation tests and 33 fulfillment tests. An earlier suite stalled reading the private PDF while it was offloaded to iCloud. After downloading the existing file, all 13 agreement checks passed separately and the clean full run finished with all 2,205 passing. Keep that private fixture outside the application package and Git.
+
+Resend reported four delivered waitlist messages. Both signed removal links cleared the test records. The second confirmation named the wrong variant. Revised buyer instructions and the option-aware email path were tested without extra deliveries. The live stock notification selected the correct variant. See [the buyer and fulfillment checks](docs/verification/blue-activation.md#first-publication-and-any-option-delivery), including the date change observed on the unrelated regular line during the first hold test. The QA harness issued no second open on that order.
+
+The [fulfillment retest](docs/verification/blue-activation.md#fulfillment-retest-after-the-guard) ran after the guard deployment. All 190 runtime files matched the tested build. Neither unsafe action attempted a write on #1012. The app held and released #1013. Fresh Shopify reads confirmed both test refunds, zero net payments, closed groups, original inventory levels and no shipments. Anonymous access checks passed and production remained closed.
 
 ## Version 28 · Ten review findings
 
