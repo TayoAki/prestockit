@@ -13,13 +13,13 @@
     "checking": "Sprawdzanie dostępności przedsprzedaży…",
     "retry": "Sprawdź dostępność ponownie",
     "noscript": "Włącz JavaScript, aby sprawdzić dostępność przedsprzedaży.",
-    "help": "Jak poprosić o anulowanie",
-    "step": "Przed wysyłką otwórz zamówienie z e-maila z potwierdzeniem",
-    "or": "lub",
+    "help": "Jak anulować zamówienie przedsprzedażowe",
+    "step": "E-mail z potwierdzeniem zamówienia przedsprzedażowego oraz strona statusu zamówienia zawierają link „Zarządzaj zamówieniem z przedsprzedaży lub je anuluj”.",
+    "account_intro": "Stronę statusu zamówienia możesz też otworzyć przez",
     "account": "swoje konto",
-    "cancel": "Jeśli dostępna jest opcja Anuluj produkty, zaloguj się, wybierz tylko produkty z przedsprzedaży i ilości, które chcesz anulować, i wyślij prośbę. W przeciwnym razie skorzystaj z danych kontaktowych sklepu podanych w potwierdzeniu lub na stronie i podaj numer zamówienia.",
-    "contact": "Skontaktuj się ze sklepem",
-    "review": "Sklep rozpatruje prośby. Zamówienie pozostaje aktywne do czasu potwierdzenia anulowania. Ewentualny zwrot środków sprawdź osobno.",
+    "cancel": "Dzięki niemu samodzielnie anulujesz tylko produkty z przedsprzedaży, w dowolnym momencie, zanim sklep zacznie wysyłać dany produkt. Zgoda sklepu nie jest potrzebna.",
+    "contact": "Masz inne pytania? Skontaktuj się ze sklepem",
+    "review": "Zwrot środków trafi na pierwotną metodę płatności. Pozostałe produkty z tego samego zamówienia pozostają aktywne.",
     "refund": "Zasady zwrotu środków",
     "wait": "Wolisz poczekać na dostawę?",
     "units": "Ile sztuk chcesz? Opcjonalnie, tylko do planowania popytu.",
@@ -43,7 +43,7 @@
     "cart": "Sprawdź koszyk, zanim spróbujesz ponownie.",
     "unsaved": "Nie udało się zapisać tego powiadomienia. Spróbuj ponownie.",
     "line_payment": "Pełna płatność przy składaniu zamówienia. Data wysyłki jest szacunkowa.",
-    "line_cancellation": "O anulowanie poproś przed wysyłką. Sklep rozpatruje każdą prośbę."
+    "line_cancellation": "To zamówienie przedsprzedażowe możesz samodzielnie anulować przed wysyłką, korzystając z linku w e-mailu z potwierdzeniem."
   },
   "cart_review": {
     "label": "Sprawdź warunki przedsprzedaży",

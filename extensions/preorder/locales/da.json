@@ -13,13 +13,13 @@
     "checking": "Tjekker om varen kan forudbestilles…",
     "retry": "Tjek tilgængelighed igen",
     "noscript": "Slå JavaScript til for at tjekke, om varen kan forudbestilles.",
-    "help": "Sådan anmoder du om annullering",
-    "step": "Åbn din ordre fra bekræftelsesmailen inden afsendelse",
-    "or": "eller",
+    "help": "Sådan annullerer du en forudbestilling",
+    "step": "Både bekræftelsesmailen for din forudbestilling og din ordrestatusside indeholder linket “Administrer eller annuller din forudbestilling”.",
+    "account_intro": "Du kan også åbne din ordrestatusside fra",
     "account": "din konto",
-    "cancel": "Hvis Annuller varer er tilgængelig, skal du logge ind, vælge kun de forudbestilte varer og antal, du vil annullere, og sende din anmodning. Ellers kan du bruge butikkens kontaktoplysninger i din bekræftelse eller på hjemmesiden og oplyse dit ordrenummer.",
-    "contact": "Kontakt butikken",
-    "review": "Butikken gennemgår anmodninger. Din ordre er aktiv, indtil annulleringen er bekræftet. Tjek en eventuel refusion særskilt.",
+    "cancel": "Brug det til selv at annullere kun de forudbestilte varer, når som helst inden butikken begynder at sende den pågældende vare. Butikken skal ikke godkende det.",
+    "contact": "Andre spørgsmål? Kontakt butikken",
+    "review": "Din refusion går tilbage til din oprindelige betalingsmetode. Andre varer i samme ordre forbliver aktive.",
     "refund": "Refusionspolitik",
     "wait": "Vil du hellere vente på lagervarer?",
     "units": "Hvor mange vil du have? Valgfrit, kun til planlægning af efterspørgsel.",
@@ -43,7 +43,7 @@
     "cart": "Tjek din kurv, før du prøver igen.",
     "unsaved": "Denne besked kunne ikke gemmes. Prøv igen.",
     "line_payment": "Fuld betaling ved kassen. Afsendelsesdatoen er et skøn.",
-    "line_cancellation": "Anmod om annullering inden afsendelse. Butikken gennemgår hver anmodning."
+    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail."
   },
   "cart_review": {
     "label": "Gennemgå vilkår for forudbestilling",

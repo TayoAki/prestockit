@@ -13,13 +13,13 @@
     "checking": "Ön sipariş uygunluğu kontrol ediliyor…",
     "retry": "Uygunluğu yeniden kontrol et",
     "noscript": "Ön sipariş uygunluğunu kontrol etmek için JavaScript’i etkinleştirin.",
-    "help": "İptal talebi nasıl oluşturulur",
-    "step": "Gönderimden önce siparişinizi onay e-postasından açın",
-    "or": "veya",
+    "help": "Ön sipariş nasıl iptal edilir",
+    "step": "Ön sipariş onay e-postanızda ve sipariş durumu sayfanızda “Ön siparişinizi yönetin veya iptal edin” bağlantısı bulunur.",
+    "account_intro": "Sipariş durumu sayfanızı şuradan da açabilirsiniz:",
     "account": "hesabınız",
-    "cancel": "Ürünleri iptal et seçeneği varsa oturum açın, yalnızca iptal etmek istediğiniz ön sipariş ürünlerini ve adetlerini seçin ve talebinizi gönderin. Yoksa onay e-postanızdaki veya mağazanın web sitesindeki iletişim bilgilerini kullanın ve sipariş numaranızı belirtin.",
-    "contact": "Mağazayla iletişime geç",
-    "review": "Mağaza talepleri inceler. İptal onaylanana kadar siparişiniz etkin kalır. Olası para iadesini ayrıca kontrol edin.",
+    "cancel": "Bu bağlantıyla, mağaza ilgili ürünü göndermeye başlamadan önce istediğiniz zaman yalnızca ön sipariş ürünlerini kendiniz iptal edebilirsiniz. Mağazanın onayı gerekmez.",
+    "contact": "Başka sorularınız mı var? Mağazayla iletişime geçin",
+    "review": "İadeniz ilk ödeme yönteminize yapılır. Aynı siparişteki diğer ürünler geçerli kalır.",
     "refund": "İade politikası",
     "wait": "Stok gelmesini beklemeyi mi tercih edersiniz?",
     "units": "Kaç adet istersiniz? İsteğe bağlıdır, yalnızca talep planlaması içindir.",
@@ -43,7 +43,7 @@
     "cart": "Yeniden denemeden önce sepetinizi kontrol edin.",
     "unsaved": "Bu bildirim kaydedilemedi. Lütfen yeniden deneyin.",
     "line_payment": "Ödemenin tamamı ödeme adımında alınır. Gönderim tarihi tahminidir.",
-    "line_cancellation": "İptal taleplerini gönderimden önce iletin. Mağaza her talebi inceler."
+    "line_cancellation": "Bu ön siparişi, onay e-postanızdaki bağlantıyı kullanarak gönderilmeden önce kendiniz iptal edebilirsiniz."
   },
   "cart_review": {
     "label": "Ön sipariş koşullarını incele",

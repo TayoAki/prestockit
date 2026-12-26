@@ -13,13 +13,13 @@
     "checking": "Ověřujeme dostupnost předobjednávky…",
     "retry": "Ověřit dostupnost znovu",
     "noscript": "Pro ověření dostupnosti předobjednávky zapněte JavaScript.",
-    "help": "Jak požádat o zrušení",
-    "step": "Před odesláním otevřete objednávku z potvrzovacího e-mailu",
-    "or": "nebo",
+    "help": "Jak zrušit předobjednávku",
+    "step": "Potvrzovací e-mail k předobjednávce i stránka stavu objednávky obsahují odkaz „Spravovat nebo zrušit předobjednávku“.",
+    "account_intro": "Stránku stavu objednávky můžete otevřít také přes",
     "account": "svůj účet",
-    "cancel": "Pokud je k dispozici možnost Zrušit položky, přihlaste se, vyberte pouze předobjednané položky a množství, které chcete zrušit, a odešlete žádost. Jinak použijte kontaktní údaje obchodu z potvrzení nebo z jeho webu a uveďte číslo objednávky.",
-    "contact": "Kontaktovat obchod",
-    "review": "Obchod žádosti posuzuje. Objednávka zůstává aktivní, dokud není zrušení potvrzeno. Případné vrácení peněz si ověřte zvlášť.",
+    "cancel": "Pomocí něj můžete sami zrušit pouze předobjednané položky, a to kdykoli předtím, než obchod začne danou položku odesílat. Obchod zrušení nemusí schvalovat.",
+    "contact": "Máte další dotazy? Kontaktujte obchod",
+    "review": "Peníze se vrátí na původní platební metodu. Ostatní položky ve stejné objednávce zůstávají aktivní.",
     "refund": "Zásady vrácení peněz",
     "wait": "Počkáte raději na naskladnění?",
     "units": "Kolik kusů byste chtěli? Nepovinné, pouze pro plánování poptávky.",
@@ -43,7 +43,7 @@
     "cart": "Než to zkusíte znovu, zkontrolujte košík.",
     "unsaved": "Upozornění se nepodařilo uložit. Zkuste to prosím znovu.",
     "line_payment": "Platba celé částky u pokladny. Datum odeslání je odhad.",
-    "line_cancellation": "O zrušení požádejte před odesláním. Obchod posuzuje každou žádost."
+    "line_cancellation": "Tuto předobjednávku můžete před odesláním sami zrušit pomocí odkazu v potvrzovacím e-mailu."
   },
   "cart_review": {
     "label": "Zkontrolovat podmínky předobjednávky",

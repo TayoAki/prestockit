@@ -13,13 +13,13 @@
     "checking": "Kontrollerar om varan kan förbeställas…",
     "retry": "Kontrollera tillgängligheten igen",
     "noscript": "Aktivera JavaScript för att kontrollera om varan kan förbeställas.",
-    "help": "Så begär du en avbokning",
-    "step": "Öppna din order från bekräftelsemejlet före leverans",
-    "or": "eller",
+    "help": "Så avbokar du en förbeställning",
+    "step": "Både bekräftelsemejlet för din förbeställning och din orderstatussida innehåller länken ”Hantera eller avboka din förbeställning”.",
+    "account_intro": "Du kan också öppna din orderstatussida från",
     "account": "ditt konto",
-    "cancel": "Om Avboka artiklar är tillgängligt loggar du in, väljer bara de förbeställda artiklar och antal du vill avboka och skickar din begäran. Använd annars butikens kontaktuppgifter i bekräftelsen eller på webbplatsen och ange ditt ordernummer.",
-    "contact": "Kontakta butiken",
-    "review": "Butiken granskar varje begäran. Din order är aktiv tills avbokningen har bekräftats. Kontrollera en eventuell återbetalning separat.",
+    "cancel": "Använd den för att själv avboka enbart de förbeställda varorna, när som helst innan butiken börjar skicka varan. Butiken behöver inte godkänna det.",
+    "contact": "Andra frågor? Kontakta butiken",
+    "review": "Återbetalningen går till din ursprungliga betalningsmetod. Övriga varor i samma order förblir aktiva.",
     "refund": "Återbetalningspolicy",
     "wait": "Vill du hellre vänta på lagervaror?",
     "units": "Hur många vill du ha? Valfritt, endast för efterfrågeplanering.",
@@ -43,7 +43,7 @@
     "cart": "Kontrollera din varukorg innan du försöker igen.",
     "unsaved": "Det gick inte att spara aviseringen. Försök igen.",
     "line_payment": "Full betalning i kassan. Leveransdatumet är en uppskattning.",
-    "line_cancellation": "Begär avbokning före leverans. Butiken granskar varje begäran."
+    "line_cancellation": "Du kan själv avboka den här förbeställningen innan den skickas, via länken i ditt bekräftelsemejl."
   },
   "cart_review": {
     "label": "Granska villkoren för förbeställning",

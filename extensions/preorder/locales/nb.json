@@ -13,13 +13,13 @@
     "checking": "Sjekker om varen kan forhåndsbestilles…",
     "retry": "Sjekk tilgjengelighet på nytt",
     "noscript": "Slå på JavaScript for å sjekke om varen kan forhåndsbestilles.",
-    "help": "Slik ber du om kansellering",
-    "step": "Åpne bestillingen fra bekreftelses-e-posten før sending",
-    "or": "eller",
+    "help": "Slik kansellerer du en forhåndsbestilling",
+    "step": "Både bekreftelses-e-posten for forhåndsbestillingen og ordrestatussiden din inneholder lenken «Administrer eller kanseller forhåndsbestillingen».",
+    "account_intro": "Du kan også åpne ordrestatussiden fra",
     "account": "kontoen din",
-    "cancel": "Hvis Kanseller varer er tilgjengelig, logger du inn, velger bare de forhåndsbestilte varene og antallet du vil kansellere, og sender forespørselen. Hvis ikke, bruker du butikkens kontaktopplysninger i bekreftelsen eller på nettstedet og oppgir bestillingsnummeret.",
-    "contact": "Kontakt butikken",
-    "review": "Butikken vurderer forespørsler. Bestillingen er aktiv til kanselleringen er bekreftet. Sjekk en eventuell refusjon separat.",
+    "cancel": "Bruk den til å kansellere bare de forhåndsbestilte varene selv, når som helst før butikken begynner å sende den aktuelle varen. Butikken trenger ikke å godkjenne det.",
+    "contact": "Andre spørsmål? Kontakt butikken",
+    "review": "Refusjonen går tilbake til den opprinnelige betalingsmåten din. Andre varer i samme ordre forblir aktive.",
     "refund": "Refusjonsvilkår",
     "wait": "Vil du heller vente på lagervare?",
     "units": "Hvor mange ønsker du? Valgfritt, kun for planlegging av etterspørsel.",
@@ -43,7 +43,7 @@
     "cart": "Sjekk handlekurven før du prøver på nytt.",
     "unsaved": "Kunne ikke lagre dette varselet. Prøv på nytt.",
     "line_payment": "Full betaling i kassen. Sendingsdatoen er et anslag.",
-    "line_cancellation": "Be om kansellering før sending. Butikken vurderer hver forespørsel."
+    "line_cancellation": "Du kan selv kansellere denne forhåndsbestillingen før den sendes, via lenken i bekreftelses-e-posten."
   },
   "cart_review": {
     "label": "Gå gjennom vilkårene for forhåndsbestilling",

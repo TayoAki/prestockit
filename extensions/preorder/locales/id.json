@@ -13,13 +13,13 @@
     "checking": "Memeriksa ketersediaan pre-order…",
     "retry": "Periksa ketersediaan lagi",
     "noscript": "Aktifkan JavaScript untuk memeriksa ketersediaan pre-order.",
-    "help": "Cara mengajukan pembatalan",
-    "step": "Sebelum pengiriman, buka pesanan Anda dari email konfirmasi",
-    "or": "atau",
+    "help": "Cara membatalkan pre-order",
+    "step": "Email konfirmasi pre-order dan halaman status pesanan Anda sama-sama memuat tautan “Kelola atau batalkan pre-order Anda”.",
+    "account_intro": "Anda juga dapat membuka halaman status pesanan dari",
     "account": "akun Anda",
-    "cancel": "Jika Batalkan item tersedia, masuk, pilih hanya item pre-order dan jumlah yang ingin Anda batalkan, lalu kirim permintaan Anda. Jika tidak, gunakan detail kontak toko di konfirmasi Anda atau di situs webnya dan sertakan nomor pesanan Anda.",
-    "contact": "Hubungi toko",
-    "review": "Toko meninjau setiap permintaan. Pesanan Anda tetap aktif sampai pembatalan dikonfirmasi. Periksa pengembalian dana secara terpisah.",
+    "cancel": "Gunakan tautan itu untuk membatalkan sendiri hanya item pre-order, kapan saja sebelum toko mulai mengirim item tersebut. Toko tidak perlu menyetujuinya.",
+    "contact": "Ada pertanyaan lain? Hubungi toko",
+    "review": "Dana dikembalikan ke metode pembayaran awal Anda. Item lain dalam pesanan yang sama tetap aktif.",
     "refund": "Kebijakan pengembalian dana",
     "wait": "Lebih suka menunggu stok?",
     "units": "Berapa banyak yang Anda inginkan? Opsional, hanya untuk perencanaan permintaan.",
@@ -43,7 +43,7 @@
     "cart": "Periksa keranjang Anda sebelum mencoba lagi.",
     "unsaved": "Pemberitahuan ini tidak dapat disimpan. Silakan coba lagi.",
     "line_payment": "Pembayaran penuh saat checkout. Tanggal pengiriman hanyalah perkiraan.",
-    "line_cancellation": "Ajukan pembatalan sebelum pengiriman. Toko meninjau setiap permintaan."
+    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi."
   },
   "cart_review": {
     "label": "Tinjau ketentuan pre-order",

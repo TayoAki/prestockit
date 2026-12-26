@@ -13,13 +13,13 @@
     "checking": "Se verifică disponibilitatea la precomandă…",
     "retry": "Verifică din nou disponibilitatea",
     "noscript": "Activează JavaScript pentru a verifica disponibilitatea la precomandă.",
-    "help": "Cum soliciți o anulare",
-    "step": "Înainte de expediere, deschide comanda din e-mailul de confirmare",
-    "or": "sau",
+    "help": "Cum anulezi o precomandă",
+    "step": "Atât e-mailul de confirmare a precomenzii, cât și pagina de stare a comenzii includ linkul „Gestionează sau anulează precomanda”.",
+    "account_intro": "Poți deschide pagina de stare a comenzii și din",
     "account": "contul tău",
-    "cancel": "Dacă opțiunea Anulează articole este disponibilă, autentifică-te, alege doar articolele precomandate și cantitățile pe care vrei să le anulezi și trimite solicitarea. În caz contrar, folosește datele de contact ale magazinului din confirmare sau de pe site și menționează numărul comenzii.",
-    "contact": "Contactează magazinul",
-    "review": "Magazinul analizează solicitările. Comanda rămâne activă până la confirmarea anulării. Verifică separat eventuala rambursare.",
+    "cancel": "Folosește-l pentru a anula chiar tu doar articolele precomandate, oricând înainte ca magazinul să înceapă expedierea articolului respectiv. Nu este nevoie de aprobarea magazinului.",
+    "contact": "Alte întrebări? Contactează magazinul",
+    "review": "Rambursarea se face prin metoda de plată inițială. Celelalte articole din aceeași comandă rămân active.",
     "refund": "Politica de rambursare",
     "wait": "Preferi să aștepți stocul?",
     "units": "Câte bucăți ai dori? Opțional, doar pentru planificarea cererii.",
@@ -43,7 +43,7 @@
     "cart": "Verifică-ți coșul înainte de a încerca din nou.",
     "unsaved": "Această alertă nu a putut fi salvată. Te rugăm să încerci din nou.",
     "line_payment": "Plată integrală la finalizarea comenzii. Data expedierii este o estimare.",
-    "line_cancellation": "Solicită anularea înainte de expediere. Magazinul analizează fiecare solicitare."
+    "line_cancellation": "Poți anula chiar tu această precomandă înainte de expediere, folosind linkul din e-mailul de confirmare."
   },
   "cart_review": {
     "label": "Verifică termenii precomenzii",

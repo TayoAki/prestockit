@@ -13,13 +13,13 @@
     "checking": "Verificando a disponibilidade da pré-venda…",
     "retry": "Verificar a disponibilidade novamente",
     "noscript": "Ative o JavaScript para verificar a disponibilidade da pré-venda.",
-    "help": "Como solicitar um cancelamento",
-    "step": "Antes do envio, abra seu pedido pelo e-mail de confirmação",
-    "or": "ou",
+    "help": "Como cancelar um pedido de pré-venda",
+    "step": "O e-mail de confirmação da pré-venda e a página de status do pedido incluem o link “Gerenciar ou cancelar sua pré-venda”.",
+    "account_intro": "Você também pode abrir a página de status do pedido em",
     "account": "sua conta",
-    "cancel": "Se a opção Cancelar itens estiver disponível, faça login, escolha apenas os itens em pré-venda e as quantidades que deseja cancelar e envie a solicitação. Caso contrário, use os dados de contato da loja na confirmação ou no site e informe o número do pedido.",
-    "contact": "Falar com a loja",
-    "review": "A loja analisa as solicitações. Seu pedido continua ativo até que o cancelamento seja confirmado. Verifique separadamente qualquer reembolso.",
+    "cancel": "Use esse link para cancelar por conta própria apenas os itens da pré-venda, a qualquer momento antes de a loja começar a enviar o item. A loja não precisa aprovar.",
+    "contact": "Outras dúvidas? Fale com a loja",
+    "review": "O reembolso volta para a forma de pagamento original. Os outros itens do mesmo pedido continuam ativos.",
     "refund": "Política de reembolso",
     "wait": "Prefere esperar a reposição?",
     "units": "Quantas unidades você gostaria? Opcional, apenas para planejar a demanda.",
@@ -43,7 +43,7 @@
     "cart": "Confira seu carrinho antes de tentar novamente.",
     "unsaved": "Não foi possível salvar este aviso. Tente novamente.",
     "line_payment": "Pagamento integral na finalização da compra. A data de envio é uma estimativa.",
-    "line_cancellation": "Solicite cancelamentos antes do envio. A loja analisa cada solicitação."
+    "line_cancellation": "Você pode cancelar este pedido de pré-venda por conta própria antes do envio, pelo link no e-mail de confirmação."
   },
   "cart_review": {
     "label": "Revisar os termos da pré-venda",

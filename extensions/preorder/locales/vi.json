@@ -13,13 +13,13 @@
     "checking": "Đang kiểm tra khả năng đặt trước…",
     "retry": "Kiểm tra lại",
     "noscript": "Hãy bật JavaScript để kiểm tra khả năng đặt trước.",
-    "help": "Cách yêu cầu hủy",
-    "step": "Trước khi hàng được gửi, hãy mở đơn hàng từ email xác nhận",
-    "or": "hoặc",
+    "help": "Cách hủy đơn đặt trước",
+    "step": "Email xác nhận đặt trước và trang trạng thái đơn hàng của bạn đều có liên kết “Quản lý hoặc hủy đơn đặt trước”.",
+    "account_intro": "Bạn cũng có thể mở trang trạng thái đơn hàng từ",
     "account": "tài khoản của bạn",
-    "cancel": "Nếu có mục Hủy mặt hàng, hãy đăng nhập, chỉ chọn các mặt hàng đặt trước và số lượng bạn muốn hủy rồi gửi yêu cầu. Nếu không, hãy dùng thông tin liên hệ của cửa hàng trong email xác nhận hoặc trên trang web và cung cấp mã đơn hàng.",
-    "contact": "Liên hệ cửa hàng",
-    "review": "Cửa hàng sẽ xem xét yêu cầu. Đơn hàng vẫn có hiệu lực cho đến khi việc hủy được xác nhận. Hãy kiểm tra riêng việc hoàn tiền.",
+    "cancel": "Dùng liên kết này để tự hủy riêng các mặt hàng đặt trước, bất cứ lúc nào trước khi cửa hàng bắt đầu gửi mặt hàng đó. Không cần cửa hàng phê duyệt.",
+    "contact": "Có câu hỏi khác? Liên hệ cửa hàng",
+    "review": "Tiền hoàn sẽ được trả về phương thức thanh toán ban đầu của bạn. Các mặt hàng khác trong cùng đơn hàng vẫn có hiệu lực.",
     "refund": "Chính sách hoàn tiền",
     "wait": "Bạn muốn chờ có hàng?",
     "units": "Bạn muốn bao nhiêu sản phẩm? Không bắt buộc, chỉ dùng để dự báo nhu cầu.",
@@ -43,7 +43,7 @@
     "cart": "Hãy kiểm tra giỏ hàng trước khi thử lại.",
     "unsaved": "Không thể lưu thông báo này. Vui lòng thử lại.",
     "line_payment": "Thanh toán toàn bộ khi thanh toán đơn hàng. Ngày giao hàng chỉ là ước tính.",
-    "line_cancellation": "Hãy yêu cầu hủy trước khi hàng được gửi. Cửa hàng xem xét từng yêu cầu."
+    "line_cancellation": "Bạn có thể tự hủy đơn đặt trước này trước khi hàng được gửi, bằng liên kết trong email xác nhận."
   },
   "cart_review": {
     "label": "Xem lại điều khoản đặt trước",

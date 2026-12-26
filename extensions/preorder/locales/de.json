@@ -13,13 +13,13 @@
     "checking": "Vorbestellbarkeit wird geprüft…",
     "retry": "Verfügbarkeit erneut prüfen",
     "noscript": "Aktiviere JavaScript, um die Vorbestellbarkeit zu prüfen.",
-    "help": "So beantragst du eine Stornierung",
-    "step": "Öffne vor dem Versand deine Bestellung über die Bestätigungs-E-Mail",
-    "or": "oder",
+    "help": "So stornierst du eine Vorbestellung",
+    "step": "Sowohl die Bestätigungs-E-Mail zu deiner Vorbestellung als auch deine Bestellstatusseite enthalten den Link „Vorbestellung verwalten oder stornieren“.",
+    "account_intro": "Du kannst deine Bestellstatusseite auch öffnen über",
     "account": "dein Konto",
-    "cancel": "Wenn „Artikel stornieren“ verfügbar ist, melde dich an, wähle nur die vorbestellten Artikel und Mengen aus, die du stornieren möchtest, und sende deine Anfrage ab. Andernfalls nutze die Kontaktdaten des Shops aus deiner Bestätigung oder von der Website und gib deine Bestellnummer an.",
-    "contact": "Shop kontaktieren",
-    "review": "Der Shop prüft Anfragen. Deine Bestellung bleibt aktiv, bis die Stornierung bestätigt ist. Prüfe eine mögliche Erstattung separat.",
+    "cancel": "Damit kannst du nur die vorbestellten Artikel selbst stornieren, jederzeit bevor der Shop mit dem Versand des jeweiligen Artikels beginnt. Der Shop muss nicht zustimmen.",
+    "contact": "Weitere Fragen? Shop kontaktieren",
+    "review": "Die Erstattung erfolgt auf deine ursprüngliche Zahlungsmethode. Andere Artikel derselben Bestellung bleiben aktiv.",
     "refund": "Erstattungsrichtlinie",
     "wait": "Lieber auf Lagerware warten?",
     "units": "Wie viele möchtest du? Optional, nur zur Bedarfsplanung.",
@@ -43,7 +43,7 @@
     "cart": "Prüfe deinen Warenkorb, bevor du es erneut versuchst.",
     "unsaved": "Diese Benachrichtigung konnte nicht gespeichert werden. Bitte versuche es erneut.",
     "line_payment": "Vollständige Zahlung an der Kasse. Das Versanddatum ist eine Schätzung.",
-    "line_cancellation": "Beantrage Stornierungen vor dem Versand. Der Shop prüft jede Anfrage."
+    "line_cancellation": "Du kannst diese Vorbestellung vor dem Versand selbst stornieren, über den Link in deiner Bestätigungs-E-Mail."
   },
   "cart_review": {
     "label": "Vorbestellbedingungen prüfen",

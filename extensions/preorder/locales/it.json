@@ -13,13 +13,13 @@
     "checking": "Verifica della disponibilità in preordine…",
     "retry": "Verifica di nuovo la disponibilità",
     "noscript": "Attiva JavaScript per verificare la disponibilità in preordine.",
-    "help": "Come richiedere un annullamento",
-    "step": "Prima della spedizione, apri l’ordine dall’email di conferma",
-    "or": "oppure",
+    "help": "Come annullare un preordine",
+    "step": "L’email di conferma del preordine e la pagina di stato dell’ordine includono entrambe il link “Gestisci o annulla il preordine”.",
+    "account_intro": "Puoi aprire la pagina di stato dell’ordine anche tramite",
     "account": "il tuo account",
-    "cancel": "Se è disponibile Annulla articoli, accedi, scegli solo gli articoli in preordine e le quantità da annullare e invia la richiesta. Altrimenti usa i contatti del negozio indicati nella conferma o sul sito e indica il numero d’ordine.",
-    "contact": "Contatta il negozio",
-    "review": "Il negozio esamina le richieste. L’ordine resta attivo finché l’annullamento non è confermato. Verifica separatamente l’eventuale rimborso.",
+    "cancel": "Usalo per annullare in autonomia solo gli articoli in preordine, in qualsiasi momento prima che il negozio inizi a spedire l’articolo. Non serve l’approvazione del negozio.",
+    "contact": "Altre domande? Contatta il negozio",
+    "review": "Il rimborso viene accreditato sul metodo di pagamento originale. Gli altri articoli dello stesso ordine restano attivi.",
     "refund": "Politica di rimborso",
     "wait": "Preferisci aspettare il riassortimento?",
     "units": "Quanti ne vorresti? Facoltativo, solo per stimare la domanda.",
@@ -43,7 +43,7 @@
     "cart": "Controlla il carrello prima di riprovare.",
     "unsaved": "Impossibile salvare questo avviso. Riprova.",
     "line_payment": "Pagamento completo al checkout. La data di spedizione è una stima.",
-    "line_cancellation": "Richiedi l’annullamento prima della spedizione. Il negozio esamina ogni richiesta."
+    "line_cancellation": "Puoi annullare tu stesso questo preordine prima della spedizione, tramite il link nell’email di conferma."
   },
   "cart_review": {
     "label": "Controlla le condizioni del preordine",

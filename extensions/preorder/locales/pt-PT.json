@@ -13,13 +13,13 @@
     "checking": "A verificar a disponibilidade para pré-encomenda…",
     "retry": "Verificar novamente a disponibilidade",
     "noscript": "Ative o JavaScript para verificar a disponibilidade para pré-encomenda.",
-    "help": "Como pedir um cancelamento",
-    "step": "Antes do envio, abra a sua encomenda a partir do e-mail de confirmação",
-    "or": "ou",
+    "help": "Como cancelar uma pré-encomenda",
+    "step": "O e-mail de confirmação da pré-encomenda e a página de estado da encomenda incluem a ligação “Gerir ou cancelar a sua pré-encomenda”.",
+    "account_intro": "Para abrir a página de estado da encomenda, pode também usar",
     "account": "a sua conta",
-    "cancel": "Se a opção Cancelar artigos estiver disponível, inicie sessão, escolha apenas os artigos em pré-encomenda e as quantidades que pretende cancelar e envie o pedido. Caso contrário, utilize os contactos da loja indicados na confirmação ou no site e indique o número da encomenda.",
-    "contact": "Contactar a loja",
-    "review": "A loja analisa os pedidos. A sua encomenda mantém-se ativa até o cancelamento ser confirmado. Verifique separadamente qualquer reembolso.",
+    "cancel": "Utilize-a para cancelar por si próprio apenas os artigos em pré-encomenda, em qualquer momento antes de a loja começar a enviar o artigo. A loja não precisa de aprovar.",
+    "contact": "Outras questões? Contactar a loja",
+    "review": "O reembolso é devolvido ao método de pagamento original. Os restantes artigos da mesma encomenda mantêm-se ativos.",
     "refund": "Política de reembolso",
     "wait": "Prefere esperar pela reposição?",
     "units": "Quantas unidades gostaria? Opcional, apenas para planear a procura.",
@@ -43,7 +43,7 @@
     "cart": "Verifique o carrinho antes de tentar novamente.",
     "unsaved": "Não foi possível guardar este aviso. Tente novamente.",
     "line_payment": "Pagamento integral no checkout. A data de envio é uma estimativa.",
-    "line_cancellation": "Peça cancelamentos antes do envio. A loja analisa cada pedido."
+    "line_cancellation": "Pode cancelar esta pré-encomenda por si próprio antes do envio, através da ligação no e-mail de confirmação."
   },
   "cart_review": {
     "label": "Rever os termos da pré-encomenda",
