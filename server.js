@@ -250,12 +250,29 @@ export function build(env, createClient = client, options = {}) {
   const api = createClient(env),
     access = sessionManager(api, d, v),
     alerts = notifications(d, v, env);
-  const paidOrderTags = paidTags(d, v, env, signing);
-  // A theme can offer this optional field only on the designated QA shop.
+  // Timed launches and order tags bind every record to the merchant terms
+  // that were current when it was made, so a new revision invalidates them.
+  // A deployment with no agreement gate has no revision. It binds to one
+  // fixed marker instead, and adding a gate later invalidates those records
+  // the same way a new revision does. Production always has a gate
+  // (signingGate throws without one). The delivery rehearsal never runs them.
+  const ungated = deliveryTest ? undefined : "no-agreement-gate";
+  const termsOf = (contract) => (signing ? contract?.revision : ungated);
+  const paidOrderTags = paidTags(
+    d,
+    v,
+    env,
+    signing ??
+      (ungated
+        ? { accepted: () => true, forShop: () => ({ revision: ungated }) }
+        : null),
+  );
+  // The merchant asks for this optional field in the theme block. The server
+  // accepts it for every shop with REQUESTED_UNITS=1, or for one named shop
+  // with REQUESTED_UNITS_SHOP, in any environment.
   const allowUnits = (shop) =>
-    ["test", "staging"].includes(env.NODE_ENV) &&
     Boolean(shop) &&
-    env.REQUESTED_UNITS_SHOP === shop;
+    (env.REQUESTED_UNITS === "1" || env.REQUESTED_UNITS_SHOP === shop);
   const mailFor = (shop) =>
     Boolean(
       (env.localInbox && shop === "themelizard.myshopify.com") ||
@@ -699,12 +716,7 @@ export function build(env, createClient = client, options = {}) {
         return res.json({ catalogExport: true, proof });
       }
       if (action === "orderTags") {
-        if (
-          context ||
-          env.ORDER_TAGS !== "1" ||
-          !signing ||
-          !contract?.revision
-        )
+        if (context || env.ORDER_TAGS !== "1" || !termsOf(contract))
           return res.sendStatus(404);
         if (!staff.owner || !staff.canReport)
           return res.status(403).json({ error: "staff_access" });
@@ -728,7 +740,7 @@ export function build(env, createClient = client, options = {}) {
           String(claims.sub),
           env,
           req.body,
-          contract.revision,
+          termsOf(contract),
         );
         const queue = d.one(
           "select count(payload) as waiting,count(*)-count(payload) as failed from order_tag_inbox where shop=?",
@@ -801,8 +813,7 @@ export function build(env, createClient = client, options = {}) {
           context ||
           !staff.owner ||
           env.LAUNCH_SCHEDULER !== "1" ||
-          !signing ||
-          !contract?.revision
+          !termsOf(contract)
         )
           return res.sendStatus(404);
         return res.json(
@@ -810,7 +821,7 @@ export function build(env, createClient = client, options = {}) {
             d,
             shop,
             claims.sub,
-            contract.revision,
+            termsOf(contract),
             env,
             graphql(shop, staff.token),
             req.body,
@@ -1076,8 +1087,7 @@ export function build(env, createClient = client, options = {}) {
             : undefined,
         orderTags:
           env.ORDER_TAGS === "1" &&
-          signing &&
-          contract?.revision &&
+          termsOf(contract) &&
           staff.owner &&
           staff.canReport &&
           (tagSettings(d, shop, env).enabled ||
@@ -1126,8 +1136,7 @@ export function build(env, createClient = client, options = {}) {
           staff.owner &&
           staff.canEdit &&
           env.LAUNCH_SCHEDULER === "1" &&
-          signing &&
-          contract?.revision
+          termsOf(contract)
             ? scheduled(d, shop)
             : undefined,
         inboundPlanning: Boolean(
@@ -1521,7 +1530,7 @@ export function build(env, createClient = client, options = {}) {
               await runLaunches(
                 d,
                 shop,
-                signing?.forShop(shop)?.revision,
+                termsOf(signing?.forShop(shop)),
                 env,
                 g,
               );
