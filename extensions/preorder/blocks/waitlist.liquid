@@ -49,7 +49,7 @@
   assign ps_show = false
   if ps_mode == 'launch' and ps_product != blank
     assign ps_show = true
-  elsif ps_mode == 'any' and product and product.variants.size > 1 and product.available
+  elsif ps_mode == 'any' and product and product.variants.size > 1
     for variant in product.variants
       unless variant.available
         assign ps_show = true
@@ -59,7 +59,7 @@
   endif
 %}
 {% if request.design_mode and ps_show == false %}
-  <p>Waitlist signup: in “any option” mode this appears on a product with several options when at least one is sold out. In “coming soon” mode enter the product ID that you added under Alert triggers in the app.</p>
+  <p>Waitlist signup: in “any option” mode this appears on a product with several options when at least one is sold out, including when all of them are. In “coming soon” mode enter the product ID that you added under Alert triggers in the app.</p>
 {% endif %}
 {% if ps_show %}
   <form class="prestockit-waitlist" novalidate data-proxy="{{ block.settings.proxy | escape }}" data-kind="{{ ps_mode | escape }}" data-product="{{ ps_product | escape }}" data-locale="{{ request.locale.iso_code | escape }}" data-error="{{ ps_error | escape }}" data-invalid="{{ ps_invalid | escape }}" data-done="{{ ps_done | escape }}" data-left="{{ ps_left | escape }}" {{ block.shopify_attributes }}>

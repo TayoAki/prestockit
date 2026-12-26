@@ -866,6 +866,73 @@ test("the shop's group size also paces waitlist emails", async () => {
   assert.equal(w.state.sent.length, 3);
 });
 
+test("a paced product does not hold back another product's waitlist emails", async () => {
+  const w = world();
+  w.state.products["800"] = {
+    id: "gid://shopify/Product/800",
+    title: "Coat",
+    handle: "coat",
+    status: "DRAFT",
+    onlineStoreUrl: null,
+    publishedAt: null,
+  };
+  await feature.actions.alertTriggersLaunch.handler(
+    w.ctx({
+      body: { action: "alertTriggersLaunch", product: "800", enabled: true },
+    }),
+  );
+  w.save({ anyOption: true, groupSize: 1, groupMinutes: 600 });
+  // More launch signups than one pass reads, all older than the other one.
+  for (let n = 1; n <= 25; n++)
+    assert.equal(
+      join(w.ctx(), shop, {
+        version: 1,
+        kind: "launch",
+        product: "800",
+        email: `launch${n}@example.test`,
+      }).status,
+      200,
+    );
+  w.d.run("update alert_triggers_waitlist set created=created-?", hour);
+  w.item("1", 0);
+  w.item("2", 0);
+  assert.equal(
+    join(w.ctx(), shop, {
+      version: 1,
+      kind: "any",
+      product: "900",
+      email: "other@example.test",
+    }).status,
+    200,
+  );
+  w.state.products["800"] = {
+    ...w.state.products["800"],
+    status: "ACTIVE",
+    onlineStoreUrl: "https://demo.example/products/coat",
+  };
+  w.d.run("update alert_triggers_products set checked=0");
+  w.item("1", 4);
+  await w.tick();
+  await w.tick();
+  // One email per product: the launch group is full, the other is not.
+  assert.deepEqual(w.state.sent.map((mail) => mail.to[0]).sort(), [
+    "launch1@example.test",
+    "other@example.test",
+  ]);
+  await w.tick();
+  assert.equal(w.state.sent.length, 2);
+  // The next launch group follows once the interval has passed.
+  w.d.run(
+    "update alert_triggers_waitlist set sent=sent-? where sent is not null",
+    601 * 60000,
+  );
+  await w.tick();
+  assert.deepEqual(
+    w.state.sent.map((mail) => mail.to[0]),
+    ["launch1@example.test", "other@example.test", "launch2@example.test"],
+  );
+});
+
 test("a refused waitlist email is closed and its address erased", async () => {
   const w = world();
   w.item("1", 0);

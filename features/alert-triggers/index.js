@@ -581,18 +581,32 @@ async function waitlistStep(ctx, cache, sources) {
     "select group_size,group_minutes,any_option from alert_triggers_shop where shop=?",
     shop,
   );
+  // A product whose group quota is used must not occupy the window: rank the
+  // unprepared rows per (kind, product) and keep only as many as the group
+  // still has room for, so one long list never starves the other products.
   const rows = d.all(
-    `select w.*,p.title launch_title,p.url launch_url from alert_triggers_waitlist w
-     left join alert_triggers_products p on p.shop=w.shop and p.product=w.product
-     where w.shop=? and w.sent is null and w.attempts<7 and w.retry<=? and w.created>? and (
-       w.message is not null
-       or (w.kind='launch' and p.launch=1 and p.published is not null)
-       or (w.kind='any' and ?=1 and ${anyReturned}))
-     order by w.message is null,w.created,w.seq limit 20`,
+    `with due as (
+       select w.*,p.title launch_title,p.url launch_url,
+         row_number() over (partition by w.kind,w.product,w.message is null
+           order by w.created,w.seq) place
+       from alert_triggers_waitlist w
+       left join alert_triggers_products p on p.shop=w.shop and p.product=w.product
+       where w.shop=? and w.sent is null and w.attempts<7 and w.retry<=? and w.created>? and (
+         w.message is not null
+         or (w.kind='launch' and p.launch=1 and p.published is not null)
+         or (w.kind='any' and ?=1 and ${anyReturned})))
+     select * from due where message is not null or ?=0 or place<=?-(
+       select count(*) from alert_triggers_waitlist x
+       where x.shop=due.shop and x.kind=due.kind and x.product=due.product
+         and (x.sent>? or (x.sent is null and x.message is not null)))
+     order by message is null,created,seq limit 20`,
     shop,
     now,
     now - lifetime.launch,
     settings?.any_option ?? 0,
+    settings?.group_size ?? 0,
+    settings?.group_size ?? 0,
+    now - (settings?.group_minutes ?? 0) * 60000,
   );
   const close = (seq, sent, variant) =>
     d.run(
@@ -618,7 +632,8 @@ async function waitlistStep(ctx, cache, sources) {
       shop,
       seq,
     );
-  // The shop's group size also paces these messages, per product.
+  // The shop's group size also paces these messages, per product. The query
+  // above already leaves paced rows out. This guards the pass itself.
   const room = new Map();
   const paced = (row) => {
     if (!settings?.group_size) return false;
