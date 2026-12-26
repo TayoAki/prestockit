@@ -10,6 +10,8 @@ import { build } from "./server.js";
 import { vault } from "./db.js";
 import { signingGate, acceptanceReview } from "./agreement.js";
 import { orderTagQueries } from "./order-tags.js";
+import { readFileSync } from "node:fs";
+import { requireChannelReview } from "./campaigns.js";
 
 // Deliberately not the pilot shop.
 const shop = "any-merchant.myshopify.com",
@@ -380,6 +382,59 @@ test("ENABLE row 9: switching LAUNCH_SCHEDULER off skips queued launches instead
     { ...d.one("select state,reason from launches where run=?", run) },
     { state: "skipped", reason: "disabled" },
   );
+});
+
+// Row 9 is only partly lifted. The flag and agreement limits are gone, but
+// scheduling (and ordinary publishing) still needs a review that only the
+// operator can record in PILOT_CHANNEL_REVIEWS. This test pins that limit and
+// what docs/flags.md says about it. When the review is replaced by a check a
+// merchant can complete (workstream CHN), the first assertion fails: replace
+// this test with one that schedules and publishes a launch in production,
+// and update docs/flags.md.
+test("ENABLE row 9: a timed launch is not self-serve in production, and docs/flags.md says so", () => {
+  const item = { id: "10", product_gid: "gid://shopify/Product/21" };
+  const starts = Date.now() + 3600000;
+  for (const NODE_ENV of ["production", "staging"])
+    for (const reviews of [undefined, "[]"])
+      assert.throws(
+        () =>
+          requireChannelReview(
+            null,
+            shop,
+            item,
+            { NODE_ENV, LAUNCH_SCHEDULER: "1", PILOT_CHANNEL_REVIEWS: reviews },
+            null,
+            starts,
+          ),
+        /channel_review_required/,
+        NODE_ENV + " " + reviews,
+      );
+  // The scheduler really goes through that check before it queues a launch.
+  assert.match(
+    readFileSync(new URL("./launches.js", import.meta.url), "utf8"),
+    /requireChannelReview\(d, shop, r, env, null, x\.start\)/,
+  );
+
+  const docs = readFileSync(
+    new URL("./docs/flags.md", import.meta.url),
+    "utf8",
+  );
+  const cells = docs
+    .split("\n")
+    .find((line) => line.startsWith("| `LAUNCH_SCHEDULER`"))
+    .split("|")
+    .map((cell) => cell.trim());
+  const [, , , , safe, recommended, before] = cells;
+  assert.match(safe, /^Not self-serve/);
+  assert.equal(recommended, "unset");
+  assert.match(before, /Channel reviews replaced/);
+  // Not in the recommended production set either.
+  const block = docs.slice(docs.indexOf("## 6."));
+  assert.doesNotMatch(block, /^LAUNCH_SCHEDULER=1$/m);
+  assert.match(block, /^CAMPAIGN_TOOLS=1$/m);
+  // The section no longer claims every flag works for any production shop.
+  assert.doesNotMatch(docs, /Each one now works for any production shop/);
+  assert.match(docs, /\*\*not self-serve\*\*/);
 });
 
 for (const mode of modes)

@@ -184,7 +184,10 @@ test("tasklist: tasks come out in order of urgency, most blocking first", (t) =>
     billing: { allowed: false, mode: "Free plan required", url: planUrl },
     catalogHealth: { state: "failed", attempted: now, completed: now - day },
     operations: { needsReview: [{ id: "5" }, { id: "6" }] },
-    launches: [{ state: "review" }, { state: "queued" }],
+    launches: [
+      { id: "30", run: "a", state: "review", starts: now - day },
+      { id: "31", run: "b", state: "queued", starts: now + day },
+    ],
     mail: false,
     stats: { failed: 4 },
     notifications: { states: { bounced: 2, uncertain: 1, delivered: 9 } },
@@ -262,6 +265,89 @@ test("tasklist: tasks come out in order of urgency, most blocking first", (t) =>
   assert.deepEqual(
     keys({ ...healthy, stats: { failed: -3 }, notifications: null }),
     [],
+  );
+});
+
+test("tasklist: an interrupted timed launch is listed only while it is unresolved", (t) => {
+  const { keys, all, draw } = page(t);
+  const stuck = { id: "30", run: "a", state: "review", starts: now - day };
+  const product = { id: "30", draft: { name: "Launch", revision: 1 } };
+  const withLaunches = (launches, items = [product]) => ({
+    ...healthy,
+    items,
+    launches,
+  });
+  const open = withLaunches([stuck]);
+  assert.deepEqual(keys(open), ["launchReview", "drafts"]);
+  assert.deepEqual(all(open)[0], {
+    key: "launchReview",
+    level: "now",
+    n: 1,
+    target: "sync",
+  });
+  // The wording matches the launch panel: the write may have reached
+  // Shopify, so check before scheduling again. It never says the launch
+  // did not start.
+  const line = draw(open).querySelector("[data-task=launchReview]").textContent;
+  assert.match(line, /interrupted/);
+  assert.match(line, /not confirmed/);
+  assert.match(line, /Sync, then check the purchase option in Shopify/);
+  assert.doesNotMatch(line, /before it started/);
+  for (const text of Object.values(page(t).render.copy))
+    for (const form of text.launchReview)
+      assert.match(form, /Shopify/, "every language says where to check");
+
+  // Resolved: the product now has a purchase option.
+  assert.deepEqual(
+    keys(withLaunches([stuck], [{ ...healthy.items[0], id: "30" }])),
+    [],
+  );
+  // Resolved: a later launch for the same product, whatever its state.
+  for (const state of ["queued", "published", "cancelled"])
+    assert.deepEqual(
+      keys(
+        withLaunches([{ id: "30", run: "c", state, starts: now + day }, stuck]),
+      ),
+      ["drafts"],
+      state,
+    );
+  // An earlier launch, or one for another product, resolves nothing.
+  assert.deepEqual(
+    keys(
+      withLaunches([
+        stuck,
+        { id: "30", run: "c", state: "skipped", starts: now - 2 * day },
+        { id: "31", run: "d", state: "queued", starts: now + day },
+      ]),
+    ),
+    ["launchReview", "drafts"],
+  );
+  // The server lists it for 30 days. The task leaves after a week.
+  assert.deepEqual(keys(withLaunches([{ ...stuck, starts: now - 6 * day }])), [
+    "launchReview",
+    "drafts",
+  ]);
+  assert.deepEqual(keys(withLaunches([{ ...stuck, starts: now - 8 * day }])), [
+    "drafts",
+  ]);
+  // Two interrupted runs of one product are one thing to check.
+  const twice = withLaunches([
+    stuck,
+    { ...stuck, run: "e", starts: now - 2 * day },
+    { id: "32", run: "f", state: "review", starts: now - day },
+  ]);
+  assert.equal(all(twice)[0].n, 2);
+  // Malformed rows are ignored.
+  assert.deepEqual(
+    keys(
+      withLaunches([
+        null,
+        "x",
+        { state: "review" },
+        { state: "review", id: "30", starts: "soon" },
+      ]),
+    ),
+    ["drafts"],
   );
 });
 

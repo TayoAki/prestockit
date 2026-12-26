@@ -55,6 +55,9 @@
     // Shown at once. The rest is summarised in one line so the list stays short.
     const limit = 5;
     const day = 86400000;
+    // How long an interrupted timed launch stays on the list if nothing
+    // else resolves it.
+    const launchWindow = 7 * day;
     // [singular, plural]. {n} is the count.
     const copy = {
       en: {
@@ -82,8 +85,8 @@
           "{n} offers no longer match their purchase options in Shopify. Open each one and review it.",
         ],
         launchReview: [
-          "{n} scheduled launch stopped before it started. Review it and schedule it again.",
-          "{n} scheduled launches stopped before they started. Review them and schedule them again.",
+          "{n} timed launch was interrupted and its Shopify write was not confirmed. Sync, then check the purchase option in Shopify before scheduling again.",
+          "{n} timed launches were interrupted and their Shopify writes were not confirmed. Sync, then check the purchase options in Shopify before scheduling again.",
         ],
         shipDate: [
           "{n} preorder is past its ship date. Change the date so buyers are told about the delay.",
@@ -148,8 +151,8 @@
           "{n} offres ne correspondent plus à leurs options d’achat dans Shopify. Ouvrez-les et vérifiez-les.",
         ],
         launchReview: [
-          "{n} lancement programmé s’est arrêté avant de commencer. Vérifiez-le et programmez-le de nouveau.",
-          "{n} lancements programmés se sont arrêtés avant de commencer. Vérifiez-les et programmez-les de nouveau.",
+          "{n} lancement programmé a été interrompu et son écriture dans Shopify n’a pas été confirmée. Synchronisez, puis vérifiez l’option d’achat dans Shopify avant de le programmer de nouveau.",
+          "{n} lancements programmés ont été interrompus et leurs écritures dans Shopify n’ont pas été confirmées. Synchronisez, puis vérifiez les options d’achat dans Shopify avant de les programmer de nouveau.",
         ],
         shipDate: [
           "{n} précommande a dépassé sa date d’expédition. Modifiez la date pour que les acheteurs soient informés du retard.",
@@ -214,8 +217,8 @@
           "{n} ofertas ya no coinciden con sus opciones de compra en Shopify. Ábrelas y revísalas.",
         ],
         launchReview: [
-          "{n} lanzamiento programado se detuvo antes de empezar. Revísalo y prográmalo de nuevo.",
-          "{n} lanzamientos programados se detuvieron antes de empezar. Revísalos y prográmalos de nuevo.",
+          "{n} lanzamiento programado se interrumpió y su escritura en Shopify no se confirmó. Sincroniza y comprueba la opción de compra en Shopify antes de programarlo de nuevo.",
+          "{n} lanzamientos programados se interrumpieron y sus escrituras en Shopify no se confirmaron. Sincroniza y comprueba las opciones de compra en Shopify antes de programarlos de nuevo.",
         ],
         shipDate: [
           "{n} preventa ha superado su fecha de envío. Cambia la fecha para que se avise a los compradores del retraso.",
@@ -302,10 +305,33 @@
         add("unconfirmed", "now", { n: unconfirmed, target: "sync" });
       const mismatch = items.filter((i) => i.groupMismatch).length;
       if (mismatch) add("mismatch", "now", { n: mismatch, target: "list" });
-      const stopped = (
+      // A launch in "review" was interrupted around its Shopify write, so
+      // the offer may or may not be live. The server never moves it out of
+      // that state and keeps listing it for 30 days, so decide here whether
+      // it is still open: not once the product has a purchase option (the
+      // write landed, or the merchant published by hand), not once a later
+      // launch exists for the same product, and not after a week.
+      const launches = (
         Array.isArray(data.launches) ? data.launches : []
-      ).filter((launch) => launch.state === "review").length;
-      if (stopped) add("launchReview", "now", { n: stopped, target: "list" });
+      ).filter((launch) => launch && typeof launch === "object");
+      const stopped = new Set(
+        launches
+          .filter(
+            (launch) =>
+              launch.state === "review" &&
+              Number.isFinite(launch.starts) &&
+              launch.starts > now - launchWindow &&
+              !items.some((i) => i.id === launch.id && i.plan) &&
+              !launches.some(
+                (later) =>
+                  later.id === launch.id &&
+                  later.run !== launch.run &&
+                  later.starts > launch.starts,
+              ),
+          )
+          .map((launch) => launch.id),
+      ).size;
+      if (stopped) add("launchReview", "now", { n: stopped, target: "sync" });
       const late = items.filter((i) => open(i) && shipsAt(i) <= now).length;
       if (late) add("shipDate", "now", { n: late, target: "list" });
 
