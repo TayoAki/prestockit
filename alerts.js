@@ -42,7 +42,10 @@ export function recipientDigest(key, shop, email) {
     .update(shop + "|" + email.trim().toLowerCase())
     .digest("hex");
 }
-export function notifications(d, v, env, deliver = fetch) {
+// hooks.channel(shop, "restock") may return another transport for one shop
+// (Klaviyo delivery, features/klaviyo/events.js). It is called like fetch
+// and answers like Resend, or returns null for the normal transport.
+export function notifications(d, v, env, deliver = fetch, hooks = {}) {
   const waitingForCheck = new Map();
   d.run(alertHolds);
   const digest = (shop, email) => recipientDigest(env.DATA_KEY, shop, email);
@@ -770,7 +773,7 @@ export function notifications(d, v, env, deliver = fetch) {
       }
     }
     if (env.localInbox || (env.RESEND_API_KEY && env.MAIL_FROM))
-      await send(shop, deliver, g);
+      await send(shop, hooks.channel?.(shop, "restock") ?? deliver, g);
   }
   return { subscribe, subscribePublic, hook, tick, send };
 }

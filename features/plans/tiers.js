@@ -265,6 +265,27 @@ export const CAPABILITIES = Object.freeze(
       "Consentimiento de marketing y nombres de suscriptores",
     ],
     [
+      "location_alerts",
+      "lite",
+      "Restock alerts limited to chosen inventory locations",
+      "Alertes de réapprovisionnement limitées à certains emplacements de stock",
+      "Alertas de reposición limitadas a ubicaciones de inventario elegidas",
+    ],
+    [
+      "ai_assist",
+      "lite",
+      "AI-assisted drafts of offer wording",
+      "Brouillons de textes d’offre assistés par IA",
+      "Borradores de textos de oferta asistidos por IA",
+    ],
+    [
+      "translate_adapt",
+      "lite",
+      "Email wording in Shopify Translate & Adapt",
+      "Textes des e-mails dans Shopify Translate & Adapt",
+      "Textos de correo en Shopify Translate & Adapt",
+    ],
+    [
       "overage",
       "lite",
       "Optional pay-per-use above the included amounts",

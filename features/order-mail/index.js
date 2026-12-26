@@ -168,7 +168,12 @@ async function deliver(ctx, row) {
     ? v.open(shop, row.message)
     : await prepare(ctx, row);
   if (typeof message === "string") return message;
-  const result = await ctx.mail.send(shop, { key: row.key, ...message });
+  const result = await ctx.mail.send(
+    shop,
+    { key: row.key, ...message },
+    // A shop on Klaviyo delivery (features/klaviyo) hands it to Klaviyo.
+    { kind: "placed" },
+  );
   return (
     {
       accepted: "sent",

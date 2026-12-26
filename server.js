@@ -58,6 +58,9 @@ import {
   locationReport,
 } from "./inventory.js";
 import { entitlement } from "./billing.js";
+import { planGate } from "./features/plans/meter.js";
+import { tierGate } from "./features/plans/gates.js";
+import { klaviyoChannel } from "./features/klaviyo/events.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
@@ -78,6 +81,7 @@ import {
   updateShipDate,
   verifyExclusive,
   pause,
+  fromStock,
 } from "./shop.js";
 import { vault, database, expireRecords } from "./db.js";
 import { featureMigrations, featureRuntime, loadFeatures } from "./registry.js";
@@ -243,13 +247,24 @@ export function build(env, createClient = client, options = {}) {
   const app = express(),
     d = database(env.DB_PATH || "app.db", featureMigrations(loaded)),
     v = vault(Buffer.from(env.DATA_KEY, "base64"));
-  const updates = delays(d, v, env);
+  // The plan limit gate (features/plans). Only the plans feature's own
+  // tables can answer, so a build without it never pauses anything.
+  const planned = loaded.some(({ name }) => name === "plans");
+  const withinPlan = (shop, kind) =>
+    !planned || planGate(d, env, shop, kind).allowed;
+  // Klaviyo delivery (features/klaviyo): for a shop that chose it, buyer
+  // messages are handed to Klaviyo in place of the mail provider. Null for
+  // every other shop, and always without that feature or its two switches.
+  const klaviyo = loaded.some(({ name }) => name === "klaviyo");
+  const channel = (shop, kind) =>
+    klaviyo ? klaviyoChannel({ d, v, env }, shop, kind) : null;
+  const updates = delays(d, v, env, undefined, undefined, { channel });
   const gate = signingGate(env, d, v);
   const deliveryTest = env.SIGNUDOC_MODE === "delivery-test" ? gate : null;
   const signing = deliveryTest ? null : gate;
   const api = createClient(env),
     access = sessionManager(api, d, v),
-    alerts = notifications(d, v, env);
+    alerts = notifications(d, v, env, undefined, { channel });
   // Timed launches and order tags bind every record to the merchant terms
   // that were current when it was made, so a new revision invalidates them.
   // A deployment with no agreement gate has no revision. It binds to one
@@ -303,7 +318,14 @@ export function build(env, createClient = client, options = {}) {
     accepted: (shop) => !signing || Boolean(signing.accepted(shop)),
     permitted,
     deliver: options.deliver,
+    channel,
+    // Tier gates apply only with the plans feature present and switched on.
+    planGate:
+      planned && env.FEATURE_PLANS === "1"
+        ? (feature, body, ctx) => tierGate(feature, body, ctx)
+        : null,
   });
+
   const template = readFileSync(
     new URL("./admin.html", import.meta.url),
     "utf8",
@@ -501,7 +523,16 @@ export function build(env, createClient = client, options = {}) {
     },
   );
   registerMailHooks(app, d, env);
-  app.use(express.json({ limit: "4kb" }));
+  // The raw bytes are kept for feature routes that verify a signature over
+  // the body as it was sent (features/flow, Shopify Flow requests).
+  app.use(
+    express.json({
+      limit: "4kb",
+      verify: (req, _res, buffer) => {
+        req.rawBody = buffer;
+      },
+    }),
+  );
   registerPlacementRelay(app, env);
   // Admin action sandboxes use bearer tokens and may have an opaque origin.
   app.all("/admin/plans", (req, res, next) => {
@@ -1253,10 +1284,13 @@ export function build(env, createClient = client, options = {}) {
         .filter((r) => r.plan && r.product_gid)
         .map((r) => r.product_gid.split("/").pop()),
     );
+    // At a plan limit (FEATURE_PLANS) no NEW preorder is offered.
     const live = new Map(
-      publicPlans(d, shop, [...products], serverNow).map((r) => [r.id, r]),
+      withinPlan(shop, "orders")
+        ? publicPlans(d, shop, [...products], serverNow).map((r) => [r.id, r])
+        : [],
     );
-    const mail = mailFor(shop);
+    const mail = mailFor(shop) && withinPlan(shop, "alerts");
     res.json({
       serverNow,
       variants: variants.map((id) => {
@@ -1310,7 +1344,12 @@ export function build(env, createClient = client, options = {}) {
           req.query.shop,
           req.body.id,
         ));
-    if (item.stock > 0)
+    // A live presale from stock (features/quantity-caps) holds stock by
+    // design. publicPlans below decides. fromStock is false without the flag.
+    if (
+      item.stock > 0 &&
+      !(item.plan && fromStock(d, req.query.shop, req.body.id))
+    )
       return res.json(
         v2
           ? {
@@ -1323,15 +1362,18 @@ export function build(env, createClient = client, options = {}) {
             }
           : {},
       );
+    // At a plan limit (FEATURE_PLANS) no NEW alert signup is offered.
     const mail =
       mailFor(req.query.shop) &&
-      waitlistEnabled(d, req.query.shop, req.body.id);
+      waitlistEnabled(d, req.query.shop, req.body.id) &&
+      withinPlan(req.query.shop, "alerts");
     // The pilot never advertises a paid option on mixed-stock products. This
     // also protects the old proxy contract. It is not a checkout quantity cap.
     const serverNow = Date.now();
     const active = Boolean(
       item.plan &&
       item.product_gid &&
+      withinPlan(req.query.shop, "orders") &&
       publicPlans(
         d,
         req.query.shop,
@@ -1400,6 +1442,9 @@ export function build(env, createClient = client, options = {}) {
       )
         return res.sendStatus(403);
       if (!waitlistEnabled(d, req.query.shop, id)) return res.sendStatus(409);
+      // At a plan limit (FEATURE_PLANS) no NEW signup is accepted. Signups
+      // already stored and alerts already queued are not touched.
+      if (!withinPlan(req.query.shop, "alerts")) return res.sendStatus(409);
       const result = alerts.subscribePublic(
         req.query.shop,
         id,
@@ -1415,6 +1460,9 @@ export function build(env, createClient = client, options = {}) {
           accepted: true,
           receipt: result.receipt,
           receiptCurrent: true,
+          // Double opt-in (features/signup): nothing is stored as an alert
+          // until the buyer opens the link in the confirmation email.
+          ...(result.confirm === true ? { confirm: true } : {}),
         });
       res.sendStatus(202);
     },

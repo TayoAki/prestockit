@@ -387,32 +387,27 @@ test("the lifecycle callback is signed, ordered by timestamp and bound to an ins
   assert.equal(f.d.all("select * from flow_triggers").length, 1);
 });
 
-// Shopify signs the bytes it sends. server.js parses JSON before feature
-// routes run and keeps the raw bytes only for /hooks, so a genuine request
-// that is not byte-identical to JSON.stringify(body) is refused today. This
-// passes once server.js keeps req.rawBody for JSON bodies (integrator).
-test(
-  "a genuine request is accepted whatever its JSON spelling",
-  { todo: "server.js must keep req.rawBody for /f routes" },
-  async (t) => {
-    const f = fixture(t);
-    const send = (path, raw) =>
-      request(f.app)
-        .post("/f/flow/" + path)
-        .set("Content-Type", "application/json")
-        .set("x-shopify-hmac-sha256", f.sign(raw))
-        .send(raw);
-    // Whitespace, and an escaped character in a value.
-    await send(
-      "lifecycle",
-      `{ "flow_trigger_definition_id": "Preorder placed", "has_enabled_flow": true, "shopify_domain": "${shop}", "timestamp": "2026-12-01T10:00:00.000Z" }`,
-    ).expect(204);
-    await send(
-      "action",
-      `{"shopify_domain":"${shop}","action_run_id":"r1","handle":"add-restock-subscriber","properties":{"variant_id":"42","email":"buyer\\u0040example.test"}}`,
-    ).expect(200);
-  },
-);
+// Shopify signs the bytes it sends. server.js keeps them as req.rawBody for
+// JSON bodies, so a genuine request need not be byte-identical to
+// JSON.stringify(body).
+test("a genuine request is accepted whatever its JSON spelling", async (t) => {
+  const f = fixture(t);
+  const send = (path, raw) =>
+    request(f.app)
+      .post("/f/flow/" + path)
+      .set("Content-Type", "application/json")
+      .set("x-shopify-hmac-sha256", f.sign(raw))
+      .send(raw);
+  // Whitespace, and an escaped character in a value.
+  await send(
+    "lifecycle",
+    `{ "flow_trigger_definition_id": "Preorder placed", "has_enabled_flow": true, "shopify_domain": "${shop}", "timestamp": "2026-12-01T10:00:00.000Z" }`,
+  ).expect(204);
+  await send(
+    "action",
+    `{"shopify_domain":"${shop}","action_run_id":"r1","handle":"add-restock-subscriber","properties":{"variant_id":"42","email":"buyer\\u0040example.test"}}`,
+  ).expect(200);
+});
 
 test("signature checks use the raw bytes when the server keeps them", () => {
   const raw = '{ "shopify_domain" : "demo.myshopify.com" }';

@@ -27,7 +27,9 @@ const recipient = `query DelayRecipient($id:ID!){order(id:$id){email cancelledAt
 
 // link resolves the buyer's "Manage or cancel your preorder" URL from the
 // cancellation feature, or null when that feature is absent or switched off.
-export function delays(d, v, env, send = fetch, link = manageLink) {
+// hooks.channel(shop, "delayed") may return another transport for one shop
+// (Klaviyo delivery), called like fetch and answering like Resend.
+export function delays(d, v, env, send = fetch, link = manageLink, hooks = {}) {
   // Use keyed tags for matching only. The order ID for authorized drilldown
   // remains encrypted and is purged with the original event.
   const tag = (kind, value) =>
@@ -304,7 +306,8 @@ export function delays(d, v, env, send = fetch, link = manageLink) {
     );
     let result;
     try {
-      result = await send("https://api.resend.com/emails", {
+      const transport = hooks.channel?.(shop, "delayed") ?? send;
+      result = await transport("https://api.resend.com/emails", {
         method: "POST",
         redirect: "error",
         signal: AbortSignal.timeout(10000),

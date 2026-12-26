@@ -320,26 +320,18 @@ test("the cart check offers a live presale from stock, and stops when the stock 
   assert.notEqual(await mode(), "preorder");
 });
 
-// server.js is a shared file this team may not edit. Its /proxy/status route
-// answers "blocked" for every managed variant with stock before it consults
-// publicPlans, so the product page cannot offer a presale from stock until
-// the integrator applies the change described in DESIGN.md ("Integrator
-// requests"). This test states the required behaviour and is marked todo
-// until then: it runs, and its failure is reported without failing the suite.
-// Remove the todo mark with that change.
-test(
-  "the product status offers a live presale from stock",
-  { todo: "needs the /proxy/status change in server.js (integrator)" },
-  async (t) => {
-    const { app } = await liveStockOffer(t);
-    const { body } = await storefront(app, "status", {
-      id: "21",
-      version: 2,
-    }).expect(200);
-    assert.equal(body.mode, "preorder");
-    assert.equal(body.eta, date);
-  },
-);
+// /proxy/status lets publicPlans decide for a declared stock variant with a
+// live offer, instead of answering "blocked" for every managed variant that
+// has stock (the change described in DESIGN.md, "Integrator requests").
+test("the product status offers a live presale from stock", async (t) => {
+  const { app } = await liveStockOffer(t);
+  const { body } = await storefront(app, "status", {
+    id: "21",
+    version: 2,
+  }).expect(200);
+  assert.equal(body.mode, "preorder");
+  assert.equal(body.eta, date);
+});
 
 test("the product status keeps a stocked variant blocked with the flag off, and once a declared one runs out", async (t) => {
   const off = await liveStockOffer(t, { flag: "0" });
