@@ -1,5 +1,10 @@
 import { remotePlacement } from "./placement-relay.js";
-import { verifyOwnedGroup, verifyPublished } from "./shop.js";
+import {
+  fromStock,
+  stockSourceIds,
+  verifyOwnedGroup,
+  verifyPublished,
+} from "./shop.js";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
 
@@ -446,7 +451,9 @@ function writeFamilyDraft(d, shop, { id, product, name, lines }) {
         s.planonly !== anchor.planonly ||
         s.planonly !== s.owned ||
         !Number.isSafeInteger(s.stock) ||
-        s.stock > 0 ||
+        // A variant presold from stock may hold stock (features/quantity-caps).
+        // fromStock is always false without that feature.
+        (s.stock > 0 && !fromStock(d, shop, s.id)) ||
         !s.price ||
         !s.currency ||
         !s.handle ||
@@ -457,7 +464,7 @@ function writeFamilyDraft(d, shop, { id, product, name, lines }) {
             !s.owned ||
             !s.groupid ||
             s.groupid !== s.group_ref ||
-            s.policy !== "CONTINUE" ||
+            s.policy !== (fromStock(d, shop, s.id) ? "DENY" : "CONTINUE") ||
             !(Date.parse(s.eta + "T12:00Z") > saved))) ||
         (!s.plan && (s.group_ref || s.groupid || s.eta)),
     )
@@ -1001,12 +1008,16 @@ export function checkOffer(d, shop, item, body, launchRun = null) {
     fault("launch_conflict");
   if (action === "publish" && !ownsFamily(d, shop, item.product_gid))
     fault("unowned_protection");
+  // Stock held by a variant is acceptable only where the merchant declared it
+  // as presold from stock (features/quantity-caps, FEATURE_QUANTITY_CAPS=1).
+  // fromStock is always false without that feature.
+  const stocked = fromStock(d, shop, id);
   if (
     family.length !== item.variant_count ||
     family.some(
       (s) =>
         s.stock == null ||
-        s.stock > 0 ||
+        (s.stock > 0 && !fromStock(d, shop, s.id)) ||
         s.has_group == null ||
         (s.has_group && !s.plan) ||
         (s.plan &&
@@ -1015,7 +1026,10 @@ export function checkOffer(d, shop, item, body, launchRun = null) {
         (action === "protect" && (s.policy !== "DENY" || s.plan || s.planonly)),
     ) ||
     item.plan ||
-    (action === "publish" && (!item.planonly || item.policy !== "CONTINUE")) ||
+    (action === "publish" &&
+      (!item.planonly ||
+        item.policy !== (stocked ? "DENY" : "CONTINUE") ||
+        (stocked && !(item.stock > 0)))) ||
     d.one(
       "select 1 from pending_plans p join items i on i.shop=p.shop and i.id=p.id where p.shop=? and i.product_gid=?",
       shop,
@@ -1217,7 +1231,7 @@ export function finishOffer(d, shop, id, body, before) {
       (!actual.plan ||
         actual.eta !== body.date ||
         !(Date.parse(actual.eta + "T12:00Z") > Date.now()) ||
-        actual.policy !== "CONTINUE"))
+        actual.policy !== (fromStock(d, shop, id) ? "DENY" : "CONTINUE")))
   )
     fault("repair_required");
   const prior = before && new Map(before.map((row) => [row.id, row]));
@@ -1237,6 +1251,7 @@ export function finishOffer(d, shop, id, body, before) {
     (prior && prior.size !== family.length) ||
     family.some((row) => {
       const earlier = prior?.get(row.id);
+      const stocked = fromStock(d, shop, row.id);
       return (
         (prior &&
           (!earlier ||
@@ -1251,12 +1266,12 @@ export function finishOffer(d, shop, id, body, before) {
         !["DENY", "CONTINUE"].includes(row.policy) ||
         row.pending ||
         row.stock == null ||
-        row.stock > 0 ||
+        (row.stock > 0 && !stocked) ||
         row.has_group !== Number(Boolean(row.plan)) ||
         (row.plan &&
           (!row.groupid ||
             row.groupid !== row.group_ref ||
-            row.policy !== "CONTINUE")) ||
+            row.policy !== (stocked ? "DENY" : "CONTINUE"))) ||
         (body.action === "protect" && (row.plan || row.policy !== "DENY"))
       );
     })
@@ -1277,6 +1292,11 @@ export function finishOffer(d, shop, id, body, before) {
 // infer ownership from a product's requiresSellingPlan flag or from a date.
 function knownOffer(d, shop, id, revision) {
   const now = Date.now();
+  // A presale from stock (features/quantity-caps) denies overselling and
+  // must still hold stock. fromStock is always false without that feature.
+  const terms = fromStock(d, shop, id)
+    ? "i.policy='DENY' AND i.stock>0"
+    : "i.policy='CONTINUE'";
   const item = d.one(
     `SELECT i.id,i.product_gid,i.url,i.plan,i.groupid,i.eta,o.changed,h.fingerprint,
       h.revision,inst.generation,health.attempted,health.completed,p.checked,p.theme,p.nonce
@@ -1291,7 +1311,7 @@ function knownOffer(d, shop, id, revision) {
      JOIN placement_receipts p USING(shop,id)
      WHERE o.shop=? AND o.id=? AND o.revision=? AND o.operation='publish'
        AND o.phase='pending' AND o.plan=i.plan AND i.groupid=c.group_ref
-       AND i.has_group=1 AND i.eta=h.date AND i.policy='CONTINUE' AND i.planonly=1
+       AND i.has_group=1 AND i.eta=h.date AND ${terms} AND i.planonly=1
        AND s.dirty=0 AND health.state='ready' AND health.attempted>=o.changed
        AND health.completed>=health.attempted AND health.completed BETWEEN ? AND ?
        AND p.surface='live' AND p.outcome='verified' AND p.template=c.template
@@ -1530,7 +1550,7 @@ export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
         item.plan ||
         item.has_group !== 0 ||
         item.stock == null ||
-        item.stock > 0 ||
+        (item.stock > 0 && !fromStock(d, shop, item.id)) ||
         r.sku !== (item.sku || "") ||
         Date.parse(r.date + "T12:00Z") <= now ||
         d.one("select 1 from pending_plans where shop=? and id=?", shop, r.id)
@@ -1545,7 +1565,7 @@ export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
         family.some(
           (x) =>
             x.stock == null ||
-            x.stock > 0 ||
+            (x.stock > 0 && !fromStock(d, shop, x.id)) ||
             x.has_group === null ||
             (x.has_group && !x.plan),
         )
@@ -1683,11 +1703,23 @@ export function scheduleEnd(d, shop, body, now = Date.now()) {
 export function publicPlans(d, shop, productIds, now) {
   const keys = productIds.map((id) => "gid://shopify/Product/" + id);
   if (!keys.length) return [];
+  // Variants presold from stock (features/quantity-caps). The list is empty
+  // unless FEATURE_QUANTITY_CAPS=1, and both predicates are then unchanged.
+  const stocked = stockSourceIds(d, shop).filter((id) =>
+    /^[1-9]\d{0,23}$/.test(id),
+  );
+  const marks = stocked.map(() => "?").join(",");
+  const soldOut = stocked.length
+    ? `(i.stock<=0 OR i.id IN (${marks}))`
+    : "i.stock<=0";
+  const sellable = stocked.length
+    ? `((m.id NOT IN (${marks}) AND m.policy='CONTINUE') OR (m.id IN (${marks}) AND m.policy='DENY' AND m.stock>0))`
+    : "m.policy='CONTINUE'";
   return d
     .all(
       `WITH members AS (
- SELECT i.product_gid,i.id,i.plan,i.eta,i.policy,i.variant_count,e.ends,
- CASE WHEN i.stock<=0 AND i.planonly=1 AND owner.id IS NOT NULL
+ SELECT i.product_gid,i.id,i.plan,i.eta,i.policy,i.variant_count,i.stock,e.ends,
+ CASE WHEN ${soldOut} AND i.planonly=1 AND owner.id IS NOT NULL
  AND ((i.has_group=0 AND i.plan IS NULL) OR
      (i.has_group=1 AND i.plan IS NOT NULL AND i.groupid=c.group_ref))
  AND p.id IS NULL
@@ -1711,11 +1743,14 @@ export function publicPlans(d, shop, productIds, now) {
  HAVING min(ready)=1 AND count(variant_count)=count(*) AND
  min(variant_count)=count(*) AND max(variant_count)=count(*))
  SELECT m.id,m.product_gid,m.variant_count,m.eta,m.ends FROM members m JOIN eligible USING(product_gid)
- WHERE m.plan IS NOT NULL AND m.policy='CONTINUE' AND (m.ends IS NULL OR m.ends>?)`,
+ WHERE m.plan IS NOT NULL AND ${sellable} AND (m.ends IS NULL OR m.ends>?)`,
+      ...stocked,
       shop,
       now - 600000,
       now,
       ...keys,
+      ...stocked,
+      ...stocked,
       now,
     )
     .filter((row) => Date.parse(row.eta + "T12:00Z") > now);

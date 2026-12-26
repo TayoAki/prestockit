@@ -9,7 +9,7 @@ import {
   finishOffer,
 } from "./campaigns.js";
 import { entitlement } from "./billing.js";
-import { family, publish, sync } from "./shop.js";
+import { family, fromStock, publish, sync } from "./shop.js";
 
 const minute = 60000;
 const id = z.string().regex(/^[1-9]\d{0,23}$/);
@@ -81,12 +81,17 @@ function generationOf(d, shop) {
     ?.generation;
 }
 function candidate(d, shop, id) {
+  // A variant presold from stock (features/quantity-caps) denies overselling
+  // and holds stock. fromStock is always false without that feature.
+  const terms = fromStock(d, shop, id)
+    ? "i.policy='DENY' and i.stock>0"
+    : "i.policy='CONTINUE' and i.stock<=0";
   return d.one(
     `select i.*,h.revision,h.date,h.fingerprint,c.price,c.currency from items i
    join draft_history h using(shop,id) join catalog_meta c using(shop,id)
    join protections p using(shop,id)
-   where i.shop=? and i.id=? and i.url is not null and i.policy='CONTINUE' and i.planonly=1
-   and i.plan is null and i.has_group=0 and i.stock<=0 order by h.revision desc limit 1`,
+   where i.shop=? and i.id=? and i.url is not null and ${terms} and i.planonly=1
+   and i.plan is null and i.has_group=0 order by h.revision desc limit 1`,
     shop,
     id,
   );

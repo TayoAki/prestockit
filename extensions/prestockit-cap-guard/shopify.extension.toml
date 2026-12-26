@@ -1,0 +1,24 @@
+# Cart and checkout validation Function for PreStockIt quantity caps.
+# See features/quantity-caps/DESIGN.md. Nothing in the server depends on this
+# extension being deployed, but without it one checkout can still take more
+# units than a cap has left.
+#
+# Not yet deployed or built by anyone. Before `shopify app deploy` the owner
+# must: let the CLI assign `uid`, add the JavaScript Function build dependency
+# (see README.md), and activate the validation on each store.
+api_version = "2026-10"
+
+[[extensions]]
+name = "t:name"
+description = "t:description"
+handle = "prestockit-cap-guard"
+type = "function"
+
+[[extensions.targeting]]
+target = "cart.validations.generate.run"
+input_query = "src/cart_validations_generate_run.graphql"
+export = "cart-validations-generate-run"
+
+[extensions.build]
+command = ""
+path = "dist/function.wasm"

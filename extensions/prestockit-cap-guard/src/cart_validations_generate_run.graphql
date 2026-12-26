@@ -1,0 +1,30 @@
+query CartValidationsGenerateRunInput {
+  localization {
+    language {
+      isoCode
+    }
+  }
+  cart {
+    lines {
+      quantity
+      sellingPlanAllocation {
+        sellingPlan {
+          id
+        }
+      }
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          id
+          title
+          product {
+            title
+          }
+          metafield(namespace: "$app:prestockit", key: "cap") {
+            value
+          }
+        }
+      }
+    }
+  }
+}

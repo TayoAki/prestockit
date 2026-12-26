@@ -1,0 +1,4 @@
+{
+  "name": "Limite de précommande PreStockIt",
+  "description": "Empêche un panier ou un paiement de prendre plus d’unités en précommande qu’il n’en reste dans l’offre."
+}
