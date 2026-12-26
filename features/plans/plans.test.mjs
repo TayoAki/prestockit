@@ -24,6 +24,28 @@ const flat = (handle, amount) => ({
   discount: null,
   usage: null,
 });
+const flatMeter = (handle, perUnit) => ({
+  handle,
+  price: {
+    __typename: "TieredPrice",
+    active: true,
+    currency: "USD",
+    tiersMode: "VOLUME",
+    tiers: [{ upTo: null, amountPerUnit: perUnit, amount: "0" }],
+  },
+  discount: null,
+  usage: null,
+});
+const usageMeters = {
+  lite: [
+    flatMeter("preorder_order_overage", "0.2"),
+    flatMeter("restock_alert_overage", "0.01"),
+  ],
+  pro: [
+    flatMeter("preorder_order_overage", "0.1"),
+    flatMeter("restock_alert_overage", "0.008"),
+  ],
+};
 const subscriptionFor = (handle, amount, extra = {}) => ({
   shop: { id: shopGid, myshopifyDomain: shop },
   billingPeriod: "EVERY_30_DAYS",
@@ -34,7 +56,9 @@ const subscriptionFor = (handle, amount, extra = {}) => ({
     startTime: new Date(Date.now() - 5 * day).toISOString(),
     endTime: new Date(Date.now() + 25 * day).toISOString(),
   },
-  items: [flat(handle, amount)],
+  // A tier that offers overage carries both usage meters at one flat rate.
+  // billing.js offers overage only for a meter the subscription really has.
+  items: [flat(handle, amount), ...(usageMeters[handle] ?? [])],
   ...extra,
 });
 const order = (
@@ -1322,8 +1346,10 @@ test("a charge is sent only after the plan was verified again: a billing outage 
   const dearer = fixture(t);
   await dearer.work();
   await dearer.admin(choose("overage")).expect(200);
-  dearer.world.subscription.items.push(
-    meterItem("preorder_order_overage", "0.50"),
+  dearer.world.subscription.items = dearer.world.subscription.items.map((item) =>
+    item.handle === "preorder_order_overage"
+      ? meterItem("preorder_order_overage", "0.50")
+      : item,
   );
   sell(dearer, 100, 6);
   await dearer.work();
@@ -1342,8 +1368,10 @@ test("a charge is sent only after the plan was verified again: a billing outage 
   const cheaper = fixture(t);
   await cheaper.work();
   await cheaper.admin(choose("overage")).expect(200);
-  cheaper.world.subscription.items.push(
-    meterItem("preorder_order_overage", "0.15"),
+  cheaper.world.subscription.items = cheaper.world.subscription.items.map((item) =>
+    item.handle === "preorder_order_overage"
+      ? meterItem("preorder_order_overage", "0.15")
+      : item,
   );
   sell(cheaper, 100, 6);
   await cheaper.work();

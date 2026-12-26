@@ -177,9 +177,18 @@ test("a trial, a scheduled change and a scheduled cancellation are reported, not
 });
 
 test("overage prices come from the subscription's meters, with billed usage as Shopify reports it", async () => {
+  // Without the meter Shopify bills nothing, so no overage is offered: the
+  // configured price is never shown as if it were charged.
   const plain = await check({ ...base, items: [flat("lite", "10")] });
-  assert.deepEqual(plain.overage, { orders: 0.2, alerts: 0.01 });
+  assert.equal(plain.allowed, true);
+  assert.equal(plain.overage, undefined);
   assert.equal(plain.reported, undefined);
+  // One meter only: overage for that kind only.
+  const half = await check({
+    ...base,
+    items: [flat("lite", "10"), meter("restock_alert_overage", "0.02")],
+  });
+  assert.deepEqual(half.overage, { alerts: 0.02 });
   const metered = await check({
     ...base,
     items: [
@@ -206,6 +215,114 @@ test("overage prices come from the subscription's meters, with billed usage as S
     );
 });
 
+test("overage is offered only for a meter with one flat rate", async () => {
+  const shaped = (tiers) => ({
+    ...meter("preorder_order_overage", "0.25"),
+    price: {
+      __typename: "TieredPrice",
+      active: true,
+      currency: "USD",
+      tiersMode: "GRADUATED",
+      tiers,
+    },
+  });
+  for (const tiers of [
+    // Graduated: two prices.
+    [
+      { upTo: 100, amountPerUnit: "0.25", amount: "0.00" },
+      { upTo: null, amountPerUnit: "0.10", amount: "0.00" },
+    ],
+    // Included units: the first tier is free.
+    [
+      { upTo: 50, amountPerUnit: "0.00", amount: "0.00" },
+      { upTo: null, amountPerUnit: "0.25", amount: "0.00" },
+    ],
+    // A bounded single tier, a fixed amount, a free or malformed unit price.
+    [{ upTo: 100, amountPerUnit: "0.25", amount: "0.00" }],
+    [{ upTo: null, amountPerUnit: "0.25", amount: "5.00" }],
+    [{ upTo: null, amountPerUnit: "0.00", amount: "0.00" }],
+    [{ upTo: null, amountPerUnit: "-1", amount: "0.00" }],
+    [{ amountPerUnit: "0.25", amount: "0.00" }],
+    [],
+    null,
+  ]) {
+    const plan = await check({
+      ...base,
+      items: [
+        flat("lite", "10"),
+        shaped(tiers),
+        meter("restock_alert_overage", "0.02"),
+      ],
+    });
+    // The plan itself still verifies. Only the unprovable kind is left out.
+    assert.equal(plan.allowed, true, JSON.stringify(tiers));
+    assert.deepEqual(plan.overage, { alerts: 0.02 }, JSON.stringify(tiers));
+  }
+});
+
+test("a subscriber still on a plan's earlier price keeps the plan, at the price they pay", async () => {
+  // Partner API, Price.active: "False if the product has been updated to a
+  // different price". The owner raised Lite from 10 to 12; this shop still
+  // pays 10 and must not be told "New preorders are disabled".
+  const old = flat("lite", "10");
+  old.price.active = false;
+  const kept = await check({ ...base, items: [old] });
+  assert.equal(kept.allowed, true);
+  assert.equal(kept.tier, "lite");
+  assert.equal(kept.price, 10);
+  assert.equal(kept.charge.plan, 10);
+  const oldMeter = meter("preorder_order_overage", "0.25");
+  oldMeter.price.active = false;
+  const metered = await check({ ...base, items: [old, oldMeter] });
+  assert.equal(metered.allowed, true);
+  assert.deepEqual(metered.overage, { orders: 0.25 });
+  // Still fail-closed for an answer that does not say, and for a plan that
+  // is wrong in any other way.
+  for (const active of [undefined, null, "true", 1, 0]) {
+    const item = flat("lite", "10");
+    item.price.active = active;
+    assert.equal(
+      (await check({ ...base, items: [item] })).allowed,
+      false,
+      String(active),
+    );
+  }
+  for (const item of [flat("gold", "99"), flat("free", "5")]) {
+    item.price.active = false;
+    assert.equal((await check({ ...base, items: [item] })).allowed, false);
+  }
+  const euro = flat("lite", "10");
+  euro.price.active = false;
+  euro.price.currency = "EUR";
+  assert.equal((await check({ ...base, items: [euro] })).allowed, false);
+});
+
+test("the scheduled plan is read past a usage meter listed first", async () => {
+  const first = await check({
+    ...base,
+    pendingUpdate: {
+      billingPeriod: "EVERY_30_DAYS",
+      items: [{ handle: "preorder_order_overage" }, next("lite", "10")],
+    },
+    items: [flat("pro", "29")],
+  });
+  assert.equal(first.pending, "lite");
+  const none = await check({
+    ...base,
+    pendingUpdate: {
+      billingPeriod: "EVERY_30_DAYS",
+      items: [{ handle: "preorder_order_overage" }],
+    },
+    items: [flat("pro", "29")],
+  });
+  assert.equal(none.pending, "unknown");
+  assert.equal(
+    (await check({ ...base, pendingUpdate: {}, items: [flat("pro", "29")] }))
+      .pending,
+    "unknown",
+  );
+});
+
 test("anything that does not verify is refused without a plan link", async () => {
   const lite = flat("lite", "10");
   for (const sub of [
@@ -216,7 +333,10 @@ test("anything that does not verify is refused without a plan link", async () =>
     { ...base, items: [flat("free", "5")] },
     { ...base, items: [flat("lite", [10])] },
     { ...base, items: [flat("lite", "-1")] },
-    { ...base, items: [{ ...lite, price: { ...lite.price, active: false } }] },
+    {
+      ...base,
+      items: [{ ...lite, price: { ...lite.price, active: undefined } }],
+    },
     {
       ...base,
       items: [{ ...lite, price: { ...lite.price, currency: "EUR" } }],

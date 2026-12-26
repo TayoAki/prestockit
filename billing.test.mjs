@@ -98,3 +98,29 @@ test("PS-15-07 missing billing state is never presented as a new subscription", 
     /Billing configuration/,
   );
 });
+
+test("a free subscriber on a plan's earlier price is still verified, and an answer without the field is not", async () => {
+  // Partner API, Price.active: "False if the product has been updated to a
+  // different price". It describes the price, not the subscription.
+  const priced = (price) => ({
+    ...valid,
+    items: [{ handle: "free", price: { ...valid.items[0].price, ...price } }],
+  });
+  assert.equal((await check(priced({ active: false }))).allowed, true);
+  for (const active of [undefined, null, "true", 1])
+    assert.equal((await check(priced({ active }))).allowed, false);
+  // Every other check still decides: a paid amount or another handle.
+  assert.equal(
+    (await check(priced({ active: false, amount: "5.0" }))).allowed,
+    false,
+  );
+  assert.equal(
+    (
+      await check({
+        ...valid,
+        items: [{ ...valid.items[0], handle: "other" }],
+      })
+    ).allowed,
+    false,
+  );
+});

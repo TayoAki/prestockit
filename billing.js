@@ -17,7 +17,7 @@ export const subscription = `query Subscription($appId:ID!,$shopId:ID!){
 }`;
 // Sent only with FEATURE_PLANS=1, so an unknown field here can never lock out
 // a shop that is still on the single free plan.
-// https://shopify.dev/docs/api/partner/2026-07/active-subscription
+// https://shopify.dev/docs/api/partner/2026-10/active-subscription
 export const tieredSubscription = `query TieredSubscription($appId:ID!,$shopId:ID!){
  activeSubscription(appId:$appId,shopId:$shopId){
  billingPeriod
@@ -213,7 +213,11 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
       bound &&
       sub.items.length === 1 &&
       item?.handle === BETA_PLAN &&
-      item.price?.active === true &&
+      // Price.active is "False if the product has been updated to a different
+      // price": the state of an existing subscriber after a published plan's
+      // price changes. It must be present, but false is not a wrong plan. The
+      // item's own handle, currency and amount below decide.
+      typeof item.price?.active === "boolean" &&
       item.price.currency === "USD" &&
       ["string", "number"].includes(typeof item.price.amount) &&
       /^0(\.0+)?$/.test(item.price.amount),
@@ -272,7 +276,13 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
   const meters = {};
   for (const item of sub.items) {
     const price = item?.price;
-    if (price?.active !== true || price.currency !== "USD") return refused;
+    // Price.active is false for a subscriber who is still on a plan's
+    // earlier price (Partner API: "False if the product has been updated to
+    // a different price"). That merchant is paying and keeps their tier. The
+    // field must still be a boolean, so an answer without it is refused, and
+    // the item's own amount stays the price reported and charged.
+    if (typeof price?.active !== "boolean" || price.currency !== "USD")
+      return refused;
     const kind = meterOf(item.handle);
     if (kind) {
       if (meters[kind] || price.__typename !== "TieredPrice") return refused;
@@ -296,19 +306,38 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
   const ending = sub.cancelAtEndOfCycle === true;
   const trialEnds = Date.parse(sub.trialEndsAt);
   const trial = trialEnds > now ? { ends: trialEnds } : undefined;
-  const pendingHandle = sub.pendingUpdate?.items?.[0]?.handle;
+  // The scheduled plan is the first pending item that is a plan. A pending
+  // update may list a usage meter first (planCharge reads it the same way).
+  const pendingItems = sub.pendingUpdate?.items;
+  const pendingHandle = Array.isArray(pendingItems)
+    ? pendingItems.find((item) => tierOf(item?.handle))?.handle
+    : undefined;
   const pending =
     sub.pendingUpdate == null
       ? undefined
-      : ((pendingHandle && tierOf(pendingHandle)) ?? "unknown");
-  // Per-unit overage price: what the subscription says when it carries the
-  // meter, otherwise the configured price.
+      : pendingHandle
+        ? tierOf(pendingHandle)
+        : "unknown";
+  // Per-unit overage price. Offered for a kind only when the subscription
+  // carries that meter as one flat rate: a single tier with no upper bound,
+  // no fixed amount and a positive price per unit. A graduated meter or one
+  // with included units would make Shopify charge something other than the
+  // unit price the merchant accepted, and without the meter Shopify bills
+  // nothing. In both cases the kind is left out and the limit pauses.
   let overage, reported;
   if (settings.overage) {
-    overage = {};
     for (const kind of ["orders", "alerts"]) {
-      const first = meters[kind]?.price?.tiers?.[0]?.amountPerUnit;
-      overage[kind] = decimal(first) ? Number(first) : settings.overage[kind];
+      const tiers = meters[kind]?.price?.tiers;
+      const only = Array.isArray(tiers) && tiers.length === 1 ? tiers[0] : null;
+      if (
+        only &&
+        only.upTo === null &&
+        decimal(only.amount) &&
+        Number(only.amount) === 0 &&
+        decimal(only.amountPerUnit) &&
+        Number(only.amountPerUnit) > 0
+      )
+        (overage ??= {})[kind] = Number(only.amountPerUnit);
       const usage = meters[kind]?.usage;
       if (
         usage &&
