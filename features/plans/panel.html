@@ -143,6 +143,8 @@
         nextPending: (name) =>
           `A change to the ${name} plan is scheduled for the next period. The plan amount above is the new plan's price.`,
         nextDiscount: "The plan amount above includes your discount.",
+        nextSms: (amount) =>
+          `Extra usage includes ${amount} for text message segments.`,
         nextNoAmount: (date, extra) =>
           `A charge is due on ${date}. The plan amount could not be confirmed here (a discount, a scheduled plan change or a billing period other than 30 days), so no total is shown. Shopify shows the exact amount on the plan page. Extra usage so far: ${extra}.`,
         nextTrialNoAmount: (date) =>
@@ -285,6 +287,8 @@
           `Un passage au forfait ${name} est prévu pour la période suivante. Le montant du forfait ci-dessus est le prix du nouveau forfait.`,
         nextDiscount:
           "Le montant du forfait ci-dessus tient compte de votre remise.",
+        nextSms: (amount) =>
+          `L’usage supplémentaire comprend ${amount} pour les segments de SMS.`,
         nextNoAmount: (date, extra) =>
           `Un prélèvement est prévu le ${date}. Le montant du forfait n’a pas pu être confirmé ici (remise, changement de forfait prévu ou période de facturation autre que 30 jours), aucun total n’est donc affiché. Shopify affiche le montant exact sur la page des forfaits. Utilisation supplémentaire à ce jour : ${extra}.`,
         nextTrialNoAmount: (date) =>
@@ -429,6 +433,8 @@
         nextPending: (name) =>
           `Hay un cambio al plan ${name} programado para el siguiente periodo. El importe del plan indicado es el precio del nuevo plan.`,
         nextDiscount: "El importe del plan indicado incluye su descuento.",
+        nextSms: (amount) =>
+          `El uso adicional incluye ${amount} por segmentos de mensajes de texto.`,
         nextNoAmount: (date, extra) =>
           `Hay un cargo previsto para el ${date}. El importe del plan no se pudo confirmar aquí (un descuento, un cambio de plan programado o un periodo de facturación distinto de 30 días), por lo que no se muestra un total. Shopify muestra el importe exacto en la página de planes. Uso adicional hasta ahora: ${extra}.`,
         nextTrialNoAmount: (date) =>
@@ -797,6 +803,8 @@
               "plansPending";
           if (next?.amount != null && next.discounted)
             add(body, "p", t.nextDiscount).id = "plansDiscount";
+          if (next?.sms)
+            add(body, "p", t.nextSms(money(next.sms))).id = "plansSms";
           if (view.charges?.waiting)
             add(body, "p", t.waiting(view.charges.waiting));
           if (view.charges?.unbilled)

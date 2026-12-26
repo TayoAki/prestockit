@@ -615,7 +615,9 @@ test("the feature writes to its own tables only, and the limit gate is consulted
     ))
       assert.match(
         table,
-        /^(plans_(usage|state|events|charges)|\$\{table\})$/,
+        // plans_charges_next is the copy the migration renames to
+        // plans_charges when it widens that table.
+        /^(plans_(usage|state|events|charges|charges_next)|\$\{table\})$/,
         file + ": " + verb + " " + table,
       );
   }

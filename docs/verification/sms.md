@@ -76,10 +76,66 @@ not settle are steps 2, 4 and 5.
 10. **Budget.** Set the budget to 0.03 USD, cause two texts: the second is
     held and the dashboard shows the limit warning.
 
+## Billing through Shopify (`FEATURE_PLANS=1` as well)
+
+Checked against shopify.dev on 2026-12-26: the App Events API reference
+(2026-10: `attributes.value` "specifies the quantity to apply to the meter",
+one event per request, billing idempotency is permanent, 202 is not a billing
+confirmation) and the Shopify App Pricing page (the Billing API cannot create
+charges for an app on App Pricing, usage is reported with the App Events API,
+"Usage caps aren't currently supported"). So there is no usage record
+mutation and no capped amount to read: the cap is the owner's own budget and
+their usage cap in the plan card, both enforced by the app. Nothing below was
+ever run against Shopify.
+
+Setup: the plans of `verification/plans.md` exist, and the test store's plan
+carries a usage meter `sms_segment`, Fixed, 0 included units, $0.025 per unit.
+The store is past its trial (Shopify bills no usage during one).
+
+11. **The meter is recognised.** Open the dashboard as the owner. The SMS
+    card says the plan bills texts at 0.025 USD per segment and asks to save.
+    If it says nothing about billing, the Partner API returned the meter in a
+    shape `billing.js` does not accept (see plans.md section 2): send the
+    developer the `activeSubscription` items. Save the SMS settings: the
+    card now says texts are billed on the Shopify bill.
+12. **One batch, one event, the right quantity.** Cause three restock texts
+    (one with an emoji in the product title, two segments). Within about
+    fifteen minutes the card shows 4 segments waiting, then billed. In the
+    Dev Dashboard logs for the app, find the usage event with handle
+    `sms_segment`: its value must be 4 and its billing result OK. A
+    `NO_MATCHING_METER` or `PERIOD_CLOSED` result means the app shows
+    "billed" for something Shopify did not bill: tell the developer.
+13. **Does Shopify multiply the quantity?** After step 12 open the plan card
+    and the Partner Dashboard charge overview. Usage on the meter must read 4
+    units and $0.10. The SMS card's "Shopify reports" line shows the same
+    figures after the next plan refresh. If Shopify reports 1 unit for the
+    event, a quantity above 1 is not honoured and batches must become one
+    event per segment: tell the developer before any merchant is billed.
+14. **No double billing.** Restart the app between the text and the batch,
+    and again while the batch is waiting. The Dev Dashboard must show one
+    event per batch key (`ps_...`), and the meter total must not grow.
+15. **The budget stops sending within the cycle.** Set the SMS budget to
+    0.12 USD. With 0.10 USD already billed in this cycle, a new restock text
+    is held and the card says the budget is used up for this billing cycle.
+    Raise the budget: the text goes out within the hour.
+16. **The usage cap stops sending.** In the plan card choose overage with a
+    cap of 0.12 USD. A new text is held and the SMS card names the spending
+    limit. Raise the cap: the text goes out.
+17. **A trial is free.** On a store inside its trial, send a text: the card
+    says texts are not billed during the trial and no event is sent.
+
 ## Owner decisions, not tester steps
 
-- SMS is metered but no Shopify usage charge is created. Billing for texts
-  needs a decision and a billing change.
+- Texts are billed per segment only on a plan that carries the `sms_segment`
+  meter, after the owner saved the SMS settings at that price. Texts sent
+  before that, during a trial, on a plan that could not be verified for a
+  day, or at a table price that differs from the meter's price are sent and
+  never billed.
+- A text that the carrier reports as failed after it was billed stays billed:
+  no negative usage event is ever sent (the plans feature has the same rule).
+  Twilio's record said "sent" when it was billed.
+- A segment both counts toward the plan's alert allowance (and its overage,
+  if chosen) and carries the segment charge. Decide whether that is wanted.
 - Only US and CA have a price (`features/sms/prices.json`), so only those
   can be texted.
 - The signup block ("Restock text alerts") is in the theme extension

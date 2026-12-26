@@ -20,6 +20,7 @@ import {
   restockText,
 } from "./messages.js";
 import { twilio } from "./twilio.js";
+import * as bills from "./usage.js";
 
 const day = 86400000;
 const proxyPath = "/apps/stock-options/f/sms";
@@ -158,6 +159,23 @@ function migrate(db) {
     );
   db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_count
     ON sms_messages(shop,count_at) WHERE charged=1 AND counted=0`);
+  // Billing through Shopify (usage.js). bill is the text's one verdict: the
+  // idempotency key of the usage batch it is in, or '-' and the reason it
+  // is not billed. NULL until its segment count is final.
+  if (!columns.includes("bill"))
+    db.exec("ALTER TABLE sms_messages ADD bill TEXT");
+  db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_bill
+    ON sms_messages(shop,started) WHERE charged=1 AND bill IS NULL`);
+  // The price per segment the owner accepted for billing through Shopify,
+  // in millionths of a dollar, and when. Nothing sent earlier is billed.
+  const settings = db
+    .prepare("PRAGMA table_info(sms_settings)")
+    .all()
+    .map(({ name }) => name);
+  if (!settings.includes("bill_micros"))
+    db.exec("ALTER TABLE sms_settings ADD bill_micros INTEGER");
+  if (!settings.includes("bill_at"))
+    db.exec("ALTER TABLE sms_settings ADD bill_at INTEGER");
 }
 
 // transport replaces fetch for Twilio, clock replaces Date.now and resolve
@@ -233,6 +251,10 @@ export function createSms({
     }
     if (spent(ctx.d, ctx.shop, at) + cost > settings.cap_micros)
       return { wait: at + 3600000, budget: true };
+    // While texts are billed through Shopify: the same budget within the
+    // billing cycle, and the owner's cap on all usage charges.
+    const held = bills.stop(ctx, settings, cost, at);
+    if (held) return { wait: at + 3600000, [held]: true };
     return { ok: true };
   }
 
@@ -839,6 +861,15 @@ export function createSms({
               .slice(0, 30)
               .trim() ||
             ctx.shop.replace(".myshopify.com", "");
+          // Saving with text messages on accepts the price per segment the
+          // plan bills through Shopify, as read now. A plan that could not
+          // be read leaves the earlier acceptance as it is.
+          const offer = input.enabled ? await bills.offered(ctx) : undefined;
+          // Consent is only taken from a session that is still valid.
+          if (offer !== undefined && ctx.expires <= Date.now())
+            ctx.fail("session", 401);
+          const before = settingsOf(ctx.d, ctx.shop);
+          const now = clock();
           ctx.d.run(
             `INSERT INTO sms_settings(shop,enabled,restock,confirm,brand,cap_micros,link_mode,link_host,store_host,updated)
              VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(shop) DO UPDATE SET
@@ -854,8 +885,20 @@ export function createSms({
             input.linkMode,
             linkHost,
             storeHost,
-            clock(),
+            now,
           );
+          if (offer !== undefined)
+            ctx.d.run(
+              "UPDATE sms_settings SET bill_micros=?,bill_at=? WHERE shop=?",
+              offer,
+              // An acceptance that already covers this price keeps its date.
+              offer == null
+                ? null
+                : before?.bill_micros >= offer && before.bill_at != null
+                  ? before.bill_at
+                  : now,
+              ctx.shop,
+            );
           return { ok: true };
         },
       },
@@ -913,6 +956,19 @@ export function createSms({
               ? "near"
               : null,
         providerFault: Boolean(s?.provider_fault),
+        // Billing of segments through Shopify: what is billed, waiting and
+        // not billed in this billing cycle, and whether a limit stopped
+        // sending. null unless plans are on.
+        billing: bills.view(
+          ctx,
+          s,
+          // The cheapest text: below that much room, nothing more is sent.
+          Object.values(priceTable(ctx.env)).reduce(
+            (least, micros) => Math.min(least, micros),
+            Infinity,
+          ),
+          now,
+        ),
         waiting:
           ctx.d.one("SELECT count(*) n FROM sms_subs WHERE shop=?", ctx.shop)
             ?.n ?? 0,
@@ -1244,6 +1300,8 @@ export function createSms({
       await recover(ctx, api, settings);
       await reconcile(ctx, api);
       announce(ctx);
+      // Also for a store that switched SMS off: what was sent is billed.
+      bills.bill(ctx, settingsOf(ctx.d, ctx.shop), clock());
       if (!settings.enabled) return;
       await confirmations(ctx, api, settings);
       if (settings.restock) await restocks(ctx, api, settings);

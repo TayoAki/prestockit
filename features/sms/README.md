@@ -41,6 +41,22 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
   minutes for up to a day (`sms_messages.counted`). Prices are data: `prices.json`, overridable with
   `SMS_PRICES`. The owner sets a monthly budget; nothing is sent beyond it and
   the plan is never changed.
+- **Billing through Shopify.** Only with `FEATURE_PLANS=1` and a flat
+  `sms_segment` usage meter on the merchant's subscription (`usage.js`).
+  The app is on Shopify App Pricing: usage is billed by App Events, and the
+  Billing API's usage records and capped amounts do not exist there, so this
+  reuses the plans feature's charge ledger and transport
+  (`recordBatch` in `../plans/meter.js`, delivered by the plans worker).
+  Saving the settings accepts the meter's price (`sms_settings.bill_micros`,
+  `bill_at`). Once a text's segment count is final it gets one verdict in
+  `sms_messages.bill`: the idempotency key of the batch it is in, or `-` and
+  why it is not billed (`consent`, `period`, `unproven`, `price`, `cap`,
+  `no_meter`, `trial`, `cycle`, `stale`, `unverified`). A verdict never
+  changes. A batch is one usage event whose quantity is its segments, at most
+  one batch per ten minutes and 200 texts. While texts are billed, sending
+  also stops when the budget is reached within the billing cycle or when the
+  owner's usage cap (plan card) would be exceeded, and the panel says which.
+  Without the meter, or with plans off, nothing of this runs.
 - **Links.** One short link per variant (never per buyer), on the app domain,
   the store's own domain (through the app proxy) or a custom domain whose
   CNAME points at the app. `sms_clicks` is a counter per link and day.
