@@ -130,7 +130,7 @@
         mailOff:
           "Email is not configured for this environment, so nothing here sends yet.",
         counts: (w) =>
-          `${w.reminders} reminders scheduled · ${w.anyOption} any-option requests · ${w.heldVariants} variants held by location · ${w.queued} alerts queued in groups`,
+          `${w.reminders} reminders scheduled · ${w.anyOption} any-option requests · ${w.heldVariants} variants held by location · ${w.queued} alerts queued in groups · ${w.unconfirmed ?? 0} waitlist requests awaiting email confirmation`,
         reminders: "Follow-up reminders",
         reminderCount: "Reminders per subscriber (0 turns them off, 3 at most)",
         reminderHours: "Hours between the alert and each reminder",
@@ -196,7 +196,7 @@
         mailOff:
           "L’e-mail n’est pas configuré dans cet environnement : rien n’est encore envoyé d’ici.",
         counts: (w) =>
-          `${w.reminders} rappels planifiés · ${w.anyOption} demandes « toute option » · ${w.heldVariants} variantes retenues par emplacement · ${w.queued} alertes en file par groupes`,
+          `${w.reminders} rappels planifiés · ${w.anyOption} demandes « toute option » · ${w.heldVariants} variantes retenues par emplacement · ${w.queued} alertes en file par groupes · ${w.unconfirmed ?? 0} demandes de liste d’attente en attente de confirmation par e-mail`,
         reminders: "Rappels de suivi",
         reminderCount: "Rappels par abonné (0 les désactive, 3 au maximum)",
         reminderHours: "Heures entre l’alerte et chaque rappel",
@@ -265,7 +265,7 @@
         mailOff:
           "El correo no está configurado en este entorno, así que aquí aún no se envía nada.",
         counts: (w) =>
-          `${w.reminders} recordatorios programados · ${w.anyOption} solicitudes de cualquier opción · ${w.heldVariants} variantes retenidas por ubicación · ${w.queued} avisos en cola por grupos`,
+          `${w.reminders} recordatorios programados · ${w.anyOption} solicitudes de cualquier opción · ${w.heldVariants} variantes retenidas por ubicación · ${w.queued} avisos en cola por grupos · ${w.unconfirmed ?? 0} solicitudes de lista de espera pendientes de confirmación por correo`,
         reminders: "Recordatorios de seguimiento",
         reminderCount:
           "Recordatorios por suscriptor (0 los desactiva, 3 como máximo)",
