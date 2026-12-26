@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import request from "supertest";
+import express from "express";
 import { JSDOM } from "jsdom";
 import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
@@ -728,4 +729,28 @@ test("the headless SDK client subscribes, reads and withdraws against the real A
   );
   await api.withdrawRestock({ receipt });
   assert.equal(d.one("select count(*) n from alerts").n, 0);
+});
+
+test("a key stops working when the shop is not permitted or has not accepted the terms", async () => {
+  const { d, key, env } = fixture();
+  const { key: secret } = await key("read");
+  const gate = { permitted: true, accepted: true };
+  const router = express.Router();
+  features[0].feature.routes(router, {
+    d,
+    env,
+    v: vault(Buffer.from(env.DATA_KEY, "base64")),
+    permitted: () => gate.permitted,
+    accepted: () => gate.accepted,
+  });
+  const app = express().use(router);
+  const call = () =>
+    request(app)
+      .get("/v1")
+      .set("Authorization", "Bearer " + secret);
+  await call().expect(200);
+  gate.accepted = false;
+  await call().expect(403, { error: "agreement_required" });
+  gate.permitted = false;
+  await call().expect(401, { error: "unauthorized" });
 });
