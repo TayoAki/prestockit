@@ -1,0 +1,725 @@
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Deposits and balances",
+        intro:
+          "Take a deposit at checkout and collect the rest later. Shopify does not charge the balance by itself: PreStockIt charges the payment method the buyer saved, on the date shown below.",
+        orders: "Orders with a balance",
+        noOrders: "No order is waiting for a balance payment.",
+        order: "Order",
+        open: "Open in Shopify",
+        paid: "Paid",
+        owed: "Owed",
+        total: "Total",
+        timeline: "Payment timeline",
+        collect: "Collect now",
+        collectAsk:
+          "Charge the remaining balance to the buyer's saved payment method now?",
+        collectSent:
+          "Charge sent. The result appears on the timeline within a few minutes.",
+        collectNo: "This order cannot be charged right now.",
+        working: "Working…",
+        error: "That did not work. Nothing was changed. Try again.",
+        state: {
+          scheduled: "Balance scheduled",
+          charging: "Charge in progress",
+          failed: "Payment failed",
+          action: "Needs your attention",
+          paid: "Paid in full",
+          cancelled: "Cancelled",
+          new: "Reading the order",
+        },
+        next: {
+          grant_scope:
+            "PreStockIt is not yet allowed to charge saved payment methods on this store. The store owner must approve the updated app permissions. No charge was attempted.",
+          reading: "Reading the order from Shopify.",
+          charge_at_shipping:
+            "Will be charged automatically when the order ships, and no later than {date}.",
+          charge_on_date: "Will be charged automatically on {date}.",
+          confirming:
+            "A charge was sent. Waiting for Shopify to show the result. It will not be sent twice.",
+          retry_on_date:
+            "The buyer was told. The same payment method will be tried again on {date}.",
+          send_invoice:
+            "There is no saved payment method to charge. Send the buyer an invoice from the order page in Shopify.",
+          contact_buyer:
+            "Every automatic attempt failed and the buyer was told. Contact the buyer, send an invoice from the order page, or cancel the order.",
+          check_shopify:
+            "The result of the last charge is unclear. Open the order in Shopify and check its payments before collecting again.",
+          none: "Nothing to do.",
+        },
+        entry: {
+          deposit: "Deposit paid at checkout: {amount}",
+          scheduled: "Balance of {owed} scheduled for {due}",
+          attempt: "Charge attempt {attempt} for {owed}",
+          attemptManual:
+            "Charge attempt {attempt} for {owed}, started by staff",
+          failed: "Payment failed ({code}). Next attempt on {retry}",
+          failedFinal: "Payment failed ({code}). No more automatic attempts",
+          paid: "Balance paid. Total received: {amount}",
+          paidOther:
+            "Balance paid outside PreStockIt. Total received: {amount}",
+          cancelled: "Order cancelled. Paid so far: {paid}",
+          moved: "Charge date moved to {due}",
+          no_method: "No saved payment method could be charged",
+          partial: "A payment arrived and {owed} is still owed",
+          unconfirmed: "The result of attempt {attempt} could not be confirmed",
+          notified: "The buyer was emailed",
+          notice_failed: "The buyer email could not be sent",
+          notice_skipped: "The buyer has no email address on this order",
+        },
+        plans: "Preorders with payment terms",
+        noPlans: "No preorder has deposit terms yet.",
+        ended: "No longer on sale. Existing orders are still collected.",
+        pending: "Waiting for Shopify to confirm the change.",
+        mismatch:
+          "The plan in Shopify no longer matches what was set here. Check the purchase option in Shopify.",
+        terms: {
+          full: "Paid in full at checkout",
+          percentage: "{value}% deposit at checkout",
+          fixed: "{value} deposit at checkout",
+          fulfillment: "balance when the order ships (by {date})",
+          date: "balance on {date}",
+          discountPct: "{value}% preorder discount",
+          discountFixed: "{value} preorder discount",
+          estimate: "Today {today}, later {later} per unit",
+        },
+        change: "Change balance date",
+        atShipping: "When the order ships",
+        onDate: "On a date",
+        moveOrders:
+          "Also move unpaid orders (never earlier than the buyer agreed)",
+        save: "Save",
+        add: "Add payment terms to a preorder",
+        noEligible:
+          "Publish a preorder first. Terms can then be added to it here.",
+        product: "Preorder",
+        deposit: "At checkout",
+        depositFull: "Full price",
+        depositPct: "Deposit, percent",
+        depositFixed: "Deposit, fixed amount",
+        value: "Value",
+        balance: "Remaining balance",
+        discount: "Preorder discount",
+        discountNone: "None",
+        discountPctLabel: "Percent off",
+        discountFixedLabel: "Amount off",
+        apply: "Apply terms",
+        applied: "Terms confirmed in Shopify.",
+        reason: {
+          already_applied: "This preorder already has payment terms.",
+          mismatch:
+            "The plan in Shopify no longer matches. Check it in Shopify.",
+          nothing_to_apply: "Choose a deposit or a discount.",
+          balance_required: "Choose when the balance is charged.",
+          balance_without_deposit: "A balance date needs a deposit.",
+          price_unknown: "The price is not known yet. Sync the catalog first.",
+          discount_too_high: "The discount must leave a price above zero.",
+          deposit_too_high: "The deposit must be lower than the price.",
+          deposit_too_small: "The deposit is too small for this price.",
+          balance_date_invalid: "Enter a valid balance date.",
+          balance_date_past: "The balance date must be in the future.",
+          balance_date_far: "The balance date must be within two years.",
+          plan_changed:
+            "The plan in Shopify is not what PreStockIt published. Nothing was changed.",
+          rejected: "Shopify refused these terms. Nothing was changed.",
+          unconfirmed:
+            "Shopify has not confirmed the change yet. It is checked again automatically.",
+          no_deposit: "This preorder has no deposit.",
+          unchanged: "That is already the balance date.",
+        },
+      },
+      fr: {
+        title: "Acomptes et soldes",
+        intro:
+          "Encaissez un acompte à la commande et le reste plus tard. Shopify ne prélève pas le solde automatiquement : PreStockIt débite le moyen de paiement enregistré par l’acheteur, à la date indiquée ci-dessous.",
+        orders: "Commandes avec un solde",
+        noOrders: "Aucune commande n’attend le paiement d’un solde.",
+        order: "Commande",
+        open: "Ouvrir dans Shopify",
+        paid: "Payé",
+        owed: "Dû",
+        total: "Total",
+        timeline: "Historique des paiements",
+        collect: "Encaisser maintenant",
+        collectAsk:
+          "Débiter maintenant le solde restant sur le moyen de paiement enregistré de l’acheteur ?",
+        collectSent:
+          "Prélèvement envoyé. Le résultat apparaît dans l’historique en quelques minutes.",
+        collectNo: "Cette commande ne peut pas être débitée pour le moment.",
+        working: "En cours…",
+        error: "Cela n’a pas fonctionné. Rien n’a été modifié. Réessayez.",
+        state: {
+          scheduled: "Solde planifié",
+          charging: "Prélèvement en cours",
+          failed: "Paiement échoué",
+          action: "Action requise",
+          paid: "Payé en totalité",
+          cancelled: "Annulée",
+          new: "Lecture de la commande",
+        },
+        next: {
+          grant_scope:
+            "PreStockIt n’est pas encore autorisé à débiter les moyens de paiement enregistrés sur cette boutique. Le propriétaire doit approuver les nouvelles autorisations de l’application. Aucun prélèvement n’a été tenté.",
+          reading: "Lecture de la commande dans Shopify.",
+          charge_at_shipping:
+            "Sera débité automatiquement à l’expédition de la commande, au plus tard le {date}.",
+          charge_on_date: "Sera débité automatiquement le {date}.",
+          confirming:
+            "Un prélèvement a été envoyé. En attente du résultat dans Shopify. Il ne sera pas envoyé deux fois.",
+          retry_on_date:
+            "L’acheteur a été prévenu. Le même moyen de paiement sera réessayé le {date}.",
+          send_invoice:
+            "Aucun moyen de paiement enregistré à débiter. Envoyez une facture à l’acheteur depuis la page de la commande dans Shopify.",
+          contact_buyer:
+            "Toutes les tentatives automatiques ont échoué et l’acheteur a été prévenu. Contactez l’acheteur, envoyez une facture depuis la page de la commande ou annulez la commande.",
+          check_shopify:
+            "Le résultat du dernier prélèvement est incertain. Ouvrez la commande dans Shopify et vérifiez ses paiements avant d’encaisser à nouveau.",
+          none: "Rien à faire.",
+        },
+        entry: {
+          deposit: "Acompte payé à la commande : {amount}",
+          scheduled: "Solde de {owed} planifié pour le {due}",
+          attempt: "Tentative de prélèvement {attempt} pour {owed}",
+          attemptManual:
+            "Tentative de prélèvement {attempt} pour {owed}, lancée par l’équipe",
+          failed: "Paiement échoué ({code}). Prochaine tentative le {retry}",
+          failedFinal:
+            "Paiement échoué ({code}). Plus de tentative automatique",
+          paid: "Solde payé. Total reçu : {amount}",
+          paidOther: "Solde payé hors de PreStockIt. Total reçu : {amount}",
+          cancelled: "Commande annulée. Payé à ce jour : {paid}",
+          moved: "Date de prélèvement déplacée au {due}",
+          no_method: "Aucun moyen de paiement enregistré n’a pu être débité",
+          partial: "Un paiement est arrivé et {owed} restent dus",
+          unconfirmed:
+            "Le résultat de la tentative {attempt} n’a pas pu être confirmé",
+          notified: "L’acheteur a reçu un e-mail",
+          notice_failed: "L’e-mail à l’acheteur n’a pas pu être envoyé",
+          notice_skipped: "Cette commande n’a pas d’adresse e-mail d’acheteur",
+        },
+        plans: "Précommandes avec conditions de paiement",
+        noPlans: "Aucune précommande n’a encore de conditions d’acompte.",
+        ended:
+          "N’est plus en vente. Les commandes existantes restent encaissées.",
+        pending: "En attente de la confirmation de Shopify.",
+        mismatch:
+          "L’offre dans Shopify ne correspond plus à ce qui a été défini ici. Vérifiez l’option d’achat dans Shopify.",
+        terms: {
+          full: "Payé en totalité à la commande",
+          percentage: "Acompte de {value} % à la commande",
+          fixed: "Acompte de {value} à la commande",
+          fulfillment: "solde à l’expédition (au plus tard le {date})",
+          date: "solde le {date}",
+          discountPct: "remise précommande de {value} %",
+          discountFixed: "remise précommande de {value}",
+          estimate: "Aujourd’hui {today}, plus tard {later} par unité",
+        },
+        change: "Modifier la date du solde",
+        atShipping: "À l’expédition de la commande",
+        onDate: "À une date",
+        moveOrders:
+          "Déplacer aussi les commandes impayées (jamais avant la date acceptée par l’acheteur)",
+        save: "Enregistrer",
+        add: "Ajouter des conditions de paiement à une précommande",
+        noEligible:
+          "Publiez d’abord une précommande. Vous pourrez ensuite lui ajouter des conditions ici.",
+        product: "Précommande",
+        deposit: "À la commande",
+        depositFull: "Prix complet",
+        depositPct: "Acompte, en pourcentage",
+        depositFixed: "Acompte, montant fixe",
+        value: "Valeur",
+        balance: "Solde restant",
+        discount: "Remise précommande",
+        discountNone: "Aucune",
+        discountPctLabel: "Pourcentage de remise",
+        discountFixedLabel: "Montant de remise",
+        apply: "Appliquer",
+        applied: "Conditions confirmées dans Shopify.",
+        reason: {
+          already_applied:
+            "Cette précommande a déjà des conditions de paiement.",
+          mismatch:
+            "L’offre dans Shopify ne correspond plus. Vérifiez-la dans Shopify.",
+          nothing_to_apply: "Choisissez un acompte ou une remise.",
+          balance_required: "Choisissez quand le solde est prélevé.",
+          balance_without_deposit: "Une date de solde nécessite un acompte.",
+          price_unknown:
+            "Le prix n’est pas encore connu. Synchronisez d’abord le catalogue.",
+          discount_too_high: "La remise doit laisser un prix supérieur à zéro.",
+          deposit_too_high: "L’acompte doit être inférieur au prix.",
+          deposit_too_small: "L’acompte est trop faible pour ce prix.",
+          balance_date_invalid: "Saisissez une date de solde valide.",
+          balance_date_past: "La date du solde doit être dans le futur.",
+          balance_date_far: "La date du solde doit être dans les deux ans.",
+          plan_changed:
+            "L’offre dans Shopify n’est pas celle publiée par PreStockIt. Rien n’a été modifié.",
+          rejected: "Shopify a refusé ces conditions. Rien n’a été modifié.",
+          unconfirmed:
+            "Shopify n’a pas encore confirmé la modification. Elle est vérifiée à nouveau automatiquement.",
+          no_deposit: "Cette précommande n’a pas d’acompte.",
+          unchanged: "C’est déjà la date du solde.",
+        },
+      },
+      es: {
+        title: "Depósitos y saldos",
+        intro:
+          "Cobra un depósito al comprar y el resto más adelante. Shopify no cobra el saldo por sí solo: PreStockIt lo cobra en el método de pago que guardó el comprador, en la fecha indicada abajo.",
+        orders: "Pedidos con saldo",
+        noOrders: "Ningún pedido espera el pago de un saldo.",
+        order: "Pedido",
+        open: "Abrir en Shopify",
+        paid: "Pagado",
+        owed: "Pendiente",
+        total: "Total",
+        timeline: "Historial de pagos",
+        collect: "Cobrar ahora",
+        collectAsk:
+          "¿Cobrar ahora el saldo pendiente en el método de pago guardado del comprador?",
+        collectSent:
+          "Cobro enviado. El resultado aparece en el historial en unos minutos.",
+        collectNo: "Este pedido no se puede cobrar en este momento.",
+        working: "Procesando…",
+        error: "No funcionó. No se cambió nada. Inténtalo de nuevo.",
+        state: {
+          scheduled: "Saldo programado",
+          charging: "Cobro en curso",
+          failed: "Pago fallido",
+          action: "Requiere tu atención",
+          paid: "Pagado por completo",
+          cancelled: "Cancelado",
+          new: "Leyendo el pedido",
+        },
+        next: {
+          grant_scope:
+            "PreStockIt aún no tiene permiso para cobrar métodos de pago guardados en esta tienda. El propietario debe aprobar los permisos actualizados de la aplicación. No se intentó ningún cobro.",
+          reading: "Leyendo el pedido en Shopify.",
+          charge_at_shipping:
+            "Se cobrará automáticamente cuando se envíe el pedido, a más tardar el {date}.",
+          charge_on_date: "Se cobrará automáticamente el {date}.",
+          confirming:
+            "Se envió un cobro. Esperando el resultado en Shopify. No se enviará dos veces.",
+          retry_on_date:
+            "Se avisó al comprador. El mismo método de pago se intentará de nuevo el {date}.",
+          send_invoice:
+            "No hay un método de pago guardado para cobrar. Envía una factura al comprador desde la página del pedido en Shopify.",
+          contact_buyer:
+            "Todos los intentos automáticos fallaron y se avisó al comprador. Contacta al comprador, envía una factura desde la página del pedido o cancela el pedido.",
+          check_shopify:
+            "El resultado del último cobro no está claro. Abre el pedido en Shopify y revisa sus pagos antes de cobrar de nuevo.",
+          none: "Nada que hacer.",
+        },
+        entry: {
+          deposit: "Depósito pagado al comprar: {amount}",
+          scheduled: "Saldo de {owed} programado para el {due}",
+          attempt: "Intento de cobro {attempt} por {owed}",
+          attemptManual:
+            "Intento de cobro {attempt} por {owed}, iniciado por el equipo",
+          failed: "Pago fallido ({code}). Próximo intento el {retry}",
+          failedFinal:
+            "Pago fallido ({code}). No habrá más intentos automáticos",
+          paid: "Saldo pagado. Total recibido: {amount}",
+          paidOther:
+            "Saldo pagado fuera de PreStockIt. Total recibido: {amount}",
+          cancelled: "Pedido cancelado. Pagado hasta ahora: {paid}",
+          moved: "Fecha de cobro movida al {due}",
+          no_method: "No se pudo cobrar ningún método de pago guardado",
+          partial: "Llegó un pago y aún se deben {owed}",
+          unconfirmed:
+            "No se pudo confirmar el resultado del intento {attempt}",
+          notified: "Se envió un correo al comprador",
+          notice_failed: "No se pudo enviar el correo al comprador",
+          notice_skipped: "Este pedido no tiene correo del comprador",
+        },
+        plans: "Pedidos anticipados con condiciones de pago",
+        noPlans:
+          "Ningún pedido anticipado tiene condiciones de depósito todavía.",
+        ended:
+          "Ya no está a la venta. Los pedidos existentes se siguen cobrando.",
+        pending: "Esperando la confirmación de Shopify.",
+        mismatch:
+          "El plan en Shopify ya no coincide con lo definido aquí. Revisa la opción de compra en Shopify.",
+        terms: {
+          full: "Pago completo al comprar",
+          percentage: "Depósito del {value} % al comprar",
+          fixed: "Depósito de {value} al comprar",
+          fulfillment: "saldo al enviar el pedido (a más tardar el {date})",
+          date: "saldo el {date}",
+          discountPct: "descuento de pedido anticipado del {value} %",
+          discountFixed: "descuento de pedido anticipado de {value}",
+          estimate: "Hoy {today}, después {later} por unidad",
+        },
+        change: "Cambiar la fecha del saldo",
+        atShipping: "Cuando se envíe el pedido",
+        onDate: "En una fecha",
+        moveOrders:
+          "Mover también los pedidos sin pagar (nunca antes de lo que aceptó el comprador)",
+        save: "Guardar",
+        add: "Añadir condiciones de pago a un pedido anticipado",
+        noEligible:
+          "Publica primero un pedido anticipado. Después podrás añadirle condiciones aquí.",
+        product: "Pedido anticipado",
+        deposit: "Al comprar",
+        depositFull: "Precio completo",
+        depositPct: "Depósito, porcentaje",
+        depositFixed: "Depósito, importe fijo",
+        value: "Valor",
+        balance: "Saldo restante",
+        discount: "Descuento de pedido anticipado",
+        discountNone: "Ninguno",
+        discountPctLabel: "Porcentaje de descuento",
+        discountFixedLabel: "Importe de descuento",
+        apply: "Aplicar",
+        applied: "Condiciones confirmadas en Shopify.",
+        reason: {
+          already_applied:
+            "Este pedido anticipado ya tiene condiciones de pago.",
+          mismatch: "El plan en Shopify ya no coincide. Revísalo en Shopify.",
+          nothing_to_apply: "Elige un depósito o un descuento.",
+          balance_required: "Elige cuándo se cobra el saldo.",
+          balance_without_deposit: "Una fecha de saldo necesita un depósito.",
+          price_unknown:
+            "Aún no se conoce el precio. Sincroniza primero el catálogo.",
+          discount_too_high:
+            "El descuento debe dejar un precio mayor que cero.",
+          deposit_too_high: "El depósito debe ser menor que el precio.",
+          deposit_too_small: "El depósito es demasiado bajo para este precio.",
+          balance_date_invalid: "Introduce una fecha de saldo válida.",
+          balance_date_past: "La fecha del saldo debe ser futura.",
+          balance_date_far: "La fecha del saldo debe estar dentro de dos años.",
+          plan_changed:
+            "El plan en Shopify no es el que publicó PreStockIt. No se cambió nada.",
+          rejected: "Shopify rechazó estas condiciones. No se cambió nada.",
+          unconfirmed:
+            "Shopify aún no ha confirmado el cambio. Se comprueba de nuevo automáticamente.",
+          no_deposit: "Este pedido anticipado no tiene depósito.",
+          unchanged: "Esa ya es la fecha del saldo.",
+        },
+      },
+    };
+    window.psDepositsCopy = copy;
+    (window.psFeatures ??= {}).deposits = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      if (!view || view === true || view.failed) return;
+      const lang =
+        ["fr", "es"].find((code) =>
+          (document.documentElement.lang || navigator.language || "")
+            .toLowerCase()
+            .startsWith(code),
+        ) || "en";
+      const t = copy[lang];
+      const fill = (text, values = {}) =>
+        text.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? "");
+      const day = (value) =>
+        value == null
+          ? ""
+          : new Intl.DateTimeFormat(lang, {
+              dateStyle: "medium",
+              timeZone: "UTC",
+            }).format(
+              typeof value === "number"
+                ? value
+                : Date.parse(value + "T12:00:00Z"),
+            );
+      const sum = (amount, currency) => {
+        if (amount == null) return "";
+        try {
+          return new Intl.NumberFormat(lang, {
+            style: "currency",
+            currency,
+          }).format(Number(amount));
+        } catch {
+          return String(amount);
+        }
+      };
+      function add(root, name, text, attributes = {}) {
+        const node = document.createElement(name);
+        if (text !== undefined) node.textContent = text;
+        for (const [key, value] of Object.entries(attributes))
+          node.setAttribute(key, value);
+        root.append(node);
+        return node;
+      }
+      const box = add(parent, "details", undefined, { "data-deposits": "" });
+      // The shell redraws often. Keep the section as the merchant left it.
+      box.open = Boolean(window.psDepositsOpen);
+      box.ontoggle = () => (window.psDepositsOpen = box.open);
+      add(box, "summary", t.title);
+      add(box, "p", t.intro);
+      const status = add(box, "p", "", { role: "status" });
+      async function run(body, done) {
+        status.textContent = t.working;
+        try {
+          const result = await request(body);
+          status.textContent = done(result) ?? "";
+          return result;
+        } catch {
+          status.textContent = t.error;
+        }
+      }
+      function button(root, label, action) {
+        const node = add(root, "button", label, { type: "button" });
+        node.onclick = async () => {
+          if (node.disabled) return;
+          node.disabled = true;
+          try {
+            await action();
+          } finally {
+            node.disabled = false;
+          }
+        };
+        return node;
+      }
+      const next = (order) =>
+        fill(t.next[order.next.code] ?? t.next.none, {
+          date: day(order.next.at),
+        });
+
+      // Orders: what was paid, what is owed, when, what failed, what next.
+      if (view.orders) {
+        add(box, "h3", t.orders);
+        if (!view.orders.length) add(box, "p", t.noOrders);
+        const list = add(box, "ul");
+        for (const order of view.orders) {
+          const row = add(list, "li", undefined, { "data-order": order.order });
+          add(
+            row,
+            "strong",
+            t.order + " " + order.order + " · " + t.state[order.state],
+          );
+          add(
+            row,
+            "p",
+            t.paid +
+              " " +
+              sum(order.paid, order.currency) +
+              " · " +
+              t.owed +
+              " " +
+              sum(order.owed, order.currency) +
+              " · " +
+              t.total +
+              " " +
+              sum(order.total, order.currency),
+          );
+          add(row, "p", next(order), { "data-next": order.next.code });
+          add(row, "a", t.open, {
+            href: "https://" + data.shop + "/admin/orders/" + order.order,
+            target: "_blank",
+            rel: "noopener",
+          });
+          const entries = add(row, "ol", undefined, { hidden: "" });
+          button(row, t.timeline, () =>
+            run({ action: "depositsOrder", order: order.order }, (detail) => {
+              entries.replaceChildren();
+              for (const entry of detail.entries) {
+                const key =
+                  entry.kind === "attempt" && entry.manual
+                    ? "attemptManual"
+                    : entry.kind === "failed" && entry.final
+                      ? "failedFinal"
+                      : entry.kind === "paid" && entry.by !== "collected"
+                        ? "paidOther"
+                        : entry.kind;
+                add(
+                  entries,
+                  "li",
+                  day(entry.at) +
+                    ": " +
+                    fill(t.entry[key] ?? entry.kind, {
+                      ...entry,
+                      amount: sum(entry.amount, detail.currency),
+                      owed: sum(entry.owed, detail.currency),
+                      paid: sum(entry.paid, detail.currency),
+                      due: day(entry.due),
+                      retry: day(entry.retry),
+                    }),
+                );
+              }
+              entries.hidden = false;
+            }),
+          );
+          if (view.canEdit && order.collectable)
+            button(row, t.collect, async () => {
+              if (!confirm(t.collectAsk)) return;
+              const result = await run(
+                { action: "depositsCollect", order: order.order },
+                (answer) => (answer.ok ? t.collectSent : t.collectNo),
+              );
+              if (result) await reload();
+            });
+        }
+      }
+
+      const describe = (plan) => {
+        const terms = plan.terms ?? plan.wanted;
+        if (!terms) return "";
+        const parts = [
+          fill(t.terms[terms.deposit.type], {
+            value:
+              terms.deposit.type === "fixed"
+                ? sum(terms.deposit.value, plan.currency)
+                : terms.deposit.value,
+          }),
+        ];
+        if (terms.balance)
+          parts.push(
+            fill(t.terms[terms.balance.mode], { date: day(plan.balanceDay) }),
+          );
+        if (terms.discount)
+          parts.push(
+            terms.discount.type === "percentage"
+              ? fill(t.terms.discountPct, { value: terms.discount.value })
+              : fill(t.terms.discountFixed, {
+                  value: sum(terms.discount.value, plan.currency),
+                }),
+          );
+        return parts.join(", ");
+      };
+      const refused = (answer) =>
+        answer.ok ? t.applied : (t.reason[answer.reason] ?? t.error);
+      function balanceFields(root) {
+        const mode = add(root, "select", undefined, {
+          "aria-label": t.balance,
+        });
+        add(mode, "option", t.atShipping, { value: "fulfillment" });
+        add(mode, "option", t.onDate, { value: "date" });
+        const date = add(root, "input", undefined, {
+          type: "date",
+          "aria-label": t.onDate,
+        });
+        const sync = () => (date.hidden = mode.value !== "date");
+        mode.onchange = sync;
+        sync();
+        return () =>
+          mode.value === "date"
+            ? { mode: "date", date: date.value }
+            : { mode: "fulfillment" };
+      }
+
+      add(box, "h3", t.plans);
+      if (!view.plans.length) add(box, "p", t.noPlans);
+      const plans = add(box, "ul");
+      for (const plan of view.plans) {
+        const row = add(plans, "li", undefined, { "data-plan": plan.plan });
+        add(row, "strong", plan.title ?? plan.id);
+        add(row, "p", describe(plan));
+        if (plan.estimate)
+          add(
+            row,
+            "p",
+            fill(t.terms.estimate, {
+              today: sum(plan.estimate.today, plan.currency),
+              later: sum(plan.estimate.later, plan.currency),
+            }),
+          );
+        if (plan.state === "intended") add(row, "p", t.pending);
+        if (plan.state === "mismatch") add(row, "p", t.mismatch);
+        if (!plan.live) add(row, "p", t.ended);
+        if (
+          view.canEdit &&
+          plan.live &&
+          plan.state === "active" &&
+          plan.terms.deposit.type !== "full"
+        ) {
+          const form = add(row, "fieldset");
+          add(form, "legend", t.change);
+          const balance = balanceFields(form);
+          const label = add(form, "label");
+          const move = add(label, "input", undefined, { type: "checkbox" });
+          move.checked = true;
+          label.append(" " + t.moveOrders);
+          button(form, t.save, async () => {
+            const result = await run(
+              {
+                action: "depositsBalanceDate",
+                id: plan.id,
+                plan: plan.plan,
+                balance: balance(),
+                orders: move.checked,
+              },
+              refused,
+            );
+            if (result?.ok) await reload();
+          });
+        }
+      }
+
+      if (!view.canEdit) return;
+      add(box, "h3", t.add);
+      if (!view.eligible.length) return void add(box, "p", t.noEligible);
+      const form = add(box, "fieldset", undefined, { "data-apply": "" });
+      const pick = add(form, "select", undefined, { "aria-label": t.product });
+      for (const item of view.eligible)
+        add(pick, "option", item.title + " · " + day(item.eta), {
+          value: item.id,
+        });
+      const deposit = add(form, "select", undefined, {
+        "aria-label": t.deposit,
+      });
+      add(deposit, "option", t.depositPct, { value: "percentage" });
+      add(deposit, "option", t.depositFixed, { value: "fixed" });
+      add(deposit, "option", t.depositFull, { value: "full" });
+      const depositValue = add(form, "input", undefined, {
+        inputmode: "decimal",
+        "aria-label": t.value,
+      });
+      const balanceBox = add(form, "span");
+      const balance = balanceFields(balanceBox);
+      const discount = add(form, "select", undefined, {
+        "aria-label": t.discount,
+      });
+      add(discount, "option", t.discount + ": " + t.discountNone, {
+        value: "",
+      });
+      add(discount, "option", t.discountPctLabel, { value: "percentage" });
+      add(discount, "option", t.discountFixedLabel, { value: "fixed" });
+      const discountValue = add(form, "input", undefined, {
+        inputmode: "decimal",
+        "aria-label": t.value,
+        hidden: "",
+      });
+      deposit.onchange = () => {
+        depositValue.hidden = balanceBox.hidden = deposit.value === "full";
+      };
+      discount.onchange = () => (discountValue.hidden = !discount.value);
+      const amount = (kind, input) =>
+        kind === "percentage" ? Number(input.value) : input.value.trim();
+      button(form, t.apply, async () => {
+        const item = view.eligible.find((entry) => entry.id === pick.value);
+        const result = await run(
+          {
+            action: "depositsApply",
+            id: item.id,
+            plan: item.plan,
+            terms: {
+              deposit:
+                deposit.value === "full"
+                  ? { type: "full" }
+                  : {
+                      type: deposit.value,
+                      value: amount(deposit.value, depositValue),
+                    },
+              balance: deposit.value === "full" ? null : balance(),
+              discount: discount.value
+                ? {
+                    type: discount.value,
+                    value: amount(discount.value, discountValue),
+                  }
+                : null,
+            },
+          },
+          refused,
+        );
+        if (result?.ok) await reload();
+      });
+    };
+  })();
+</script>

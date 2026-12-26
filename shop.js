@@ -288,7 +288,14 @@ export async function verifyOwnedGroup(g, groupid, code) {
     (code === undefined || rows[0].merchantCode === code)
   );
 }
-export async function recoverPlan(d, shop, g, pending) {
+// Deposit terms come from features/deposits. Without a registered lookup, or
+// when the lookup has no Shopify-confirmed deposit terms for the exact plan,
+// every path below stays on the pay-in-full default.
+let depositTerms = null;
+export function registerDepositTerms(lookup) {
+  depositTerms = typeof lookup === "function" ? lookup : null;
+}
+export async function recoverPlan(d, shop, g, pending, terms) {
   const { productVariant } = await g(lookupPlans, {
     id: "gid://shopify/ProductVariant/" + pending.id,
   });
@@ -337,7 +344,7 @@ export async function recoverPlan(d, shop, g, pending) {
     pending.eta,
   );
   if (offer)
-    await verifyPublished(g, {
+    await (terms ? terms.verify : verifyPublished)(g, {
       ...pending,
       groupid: groups[0].id,
       plan: plan.id.split("/").pop(),
@@ -359,7 +366,17 @@ export function family(d, shop, item) {
     ? rows
     : [];
 }
-export async function publish(d, shop, g, item, date, verify = false) {
+// terms is optional and comes from the deposit plan builder. Leaving it out
+// sends exactly the pay-in-full request below.
+export async function publish(
+  d,
+  shop,
+  g,
+  item,
+  date,
+  verify = false,
+  terms = null,
+) {
   const eta = new Date(date + "T12:00:00Z");
   const available = item.planonly ? family(d, shop, item) : [];
   if (
@@ -380,7 +397,7 @@ export async function publish(d, shop, g, item, date, verify = false) {
     item.id,
   );
   if (pending) {
-    if (await recoverPlan(d, shop, g, pending)) return;
+    if (await recoverPlan(d, shop, g, pending, terms)) return;
     throw Error("Publication awaiting reconciliation");
   }
   if (item.has_group !== 0)
@@ -395,9 +412,11 @@ export async function publish(d, shop, g, item, date, verify = false) {
     Date.now(),
   );
   const name = "Preorder · ships " + date;
+  // Deposit path only: the builder substitutes its policies in this request.
+  const write = terms ? (query, input) => g(query, terms.shape(input)) : g;
   const {
     sellingPlanGroupCreate: { sellingPlanGroup: group, userErrors },
-  } = await g(create, {
+  } = await write(create, {
     resources: {
       productVariantIds: ["gid://shopify/ProductVariant/" + item.id],
     },
@@ -434,7 +453,7 @@ export async function publish(d, shop, g, item, date, verify = false) {
     d.run("delete from pending_plans where shop=? and id=?", shop, item.id);
   if (userErrors.length || !group) throw Error("Plan rejected");
   if (verify)
-    await verifyPublished(g, {
+    await (terms ? terms.verify : verifyPublished)(g, {
       ...item,
       groupid: group.id,
       plan: group.sellingPlans.nodes[0].id.split("/").pop(),
@@ -747,7 +766,8 @@ export async function updateShipDate(d, shop, g, item, date) {
     Date.parse(item.eta + "T12:00Z") <= Date.now()
   )
     throw Error("Ineligible");
-  await verifyPublished(g, item);
+  const terms = depositTerms?.(d, shop, item) ?? null;
+  await (terms ? terms.verify : verifyPublished)(g, item);
   const name = "Preorder · ships " + date,
     code = "Preorder " + randomUUID(),
     plan = "gid://shopify/SellingPlan/" + item.plan;
@@ -778,6 +798,7 @@ export async function updateShipDate(d, shop, g, item, date) {
               fulfillmentExactTime: new Date(when).toISOString(),
             },
           },
+          ...(terms ? terms.reschedule(date) : {}),
         },
       ],
     },
@@ -794,5 +815,7 @@ export async function updateShipDate(d, shop, g, item, date) {
     ) !== when
   )
     throw Error("Date change not confirmed");
+  // A deposit whose balance follows the ship date moved with it. Read it back.
+  if (terms) await terms.verify(g, { ...item, eta: date });
   recordPlan(d, shop, item, date, group);
 }
