@@ -1,5 +1,6 @@
-// Fulfillment control for preorder lines: hold, release, split and reschedule
-// Shopify fulfillment orders, one order at a time inside a recorded job.
+// Fulfillment control for preorder lines: hold, release, split, reschedule
+// and mark as fulfilled, on Shopify fulfillment orders, one order at a time
+// inside a recorded job.
 //
 // Safety model (features/README.md rule 3, shop.js pending_plans):
 //   1. A fulfillment_writes row is stored before each mutation.
@@ -15,7 +16,9 @@
 //     a hold this feature did not place;
 //   - a split of a fulfillment order that carries a hold;
 //   - an open outside "release" and the documented first step of "hold" on
-//     a scheduled fulfillment order that Shopify does not let us hold.
+//     a scheduled fulfillment order that Shopify does not let us hold;
+//   - a fulfillment without named line items (Shopify would fulfill every
+//     item of the fulfillment order), or of one that is scheduled or on hold.
 import { createHash, randomBytes } from "node:crypto";
 
 const day = 86400000;
@@ -74,6 +77,13 @@ export const queries = {
   releaseHold: `mutation FulfillmentReleaseHold($id:ID!,$holds:[ID!]!){fulfillmentOrderReleaseHold(id:$id,holdIds:$holds){fulfillmentOrder{id status} ${typed}}}`,
   split: `mutation FulfillmentSplit($splits:[FulfillmentOrderSplitInput!]!){fulfillmentOrderSplit(fulfillmentOrderSplits:$splits){fulfillmentOrderSplits{fulfillmentOrder{id} remainingFulfillmentOrder{id} replacementFulfillmentOrder{id}} ${typed}}}`,
   reschedule: `mutation FulfillmentReschedule($id:ID!,$at:DateTime!){fulfillmentOrderReschedule(id:$id,fulfillAt:$at){fulfillmentOrder{id fulfillAt} ${typed}}}`,
+  // fulfillmentCreate(fulfillment: FulfillmentInput!): plain UserError, like
+  // fulfillmentOrderOpen. FulfillmentInput { lineItemsByFulfillmentOrder!
+  // [{ fulfillmentOrderId!, fulfillmentOrderLineItems [{ id!, quantity! }] }],
+  // notifyCustomer (default false), trackingInfo { company number url } }.
+  // Leaving fulfillmentOrderLineItems out fulfills the whole fulfillment
+  // order, so the lines are always named (see unsafe below).
+  fulfill: `mutation FulfillmentCreate($fulfillment:FulfillmentInput!){fulfillmentCreate(fulfillment:$fulfillment){fulfillment{id status} userErrors{field message}}}`,
 };
 const payloadField = {
   open: "fulfillmentOrderOpen",
@@ -81,6 +91,7 @@ const payloadField = {
   releaseHold: "fulfillmentOrderReleaseHold",
   split: "fulfillmentOrderSplit",
   reschedule: "fulfillmentOrderReschedule",
+  fulfill: "fulfillmentCreate",
 };
 // Every hold this feature places carries this handle prefix. Only such
 // holds are ever released here.
@@ -95,16 +106,73 @@ const serviceActions = new Set([
   "EXTERNAL",
 ]);
 
-export function migrate(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS fulfillment_jobs(
+const jobsTable = (name) => `
+    CREATE TABLE IF NOT EXISTS ${name}(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       id TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK(kind IN('hold','release','split','reschedule')),
+      kind TEXT NOT NULL CHECK(kind IN('hold','release','split','reschedule','fulfill')),
       fulfill_at INTEGER,variant TEXT,release TEXT,digest TEXT NOT NULL,
       total INTEGER NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,
-      PRIMARY KEY(shop,id));
+      notify INTEGER NOT NULL DEFAULT 0,tracking TEXT,
+      PRIMARY KEY(shop,id));`;
+const writesTable = (name) => `
+    CREATE TABLE IF NOT EXISTS ${name}(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,job TEXT NOT NULL,seq INTEGER NOT NULL,
+      order_tag TEXT NOT NULL,op TEXT NOT NULL CHECK(op IN
+        ('open','hold','releaseHold','split','reschedule','fulfill')),
+      payload TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN
+        ('sending','confirmed','rejected','uncertain','absent','unknown')),
+      created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,id),
+      FOREIGN KEY(shop,job,seq) REFERENCES fulfillment_targets(shop,job,seq) ON DELETE CASCADE);`;
+const indexes = `
     CREATE INDEX IF NOT EXISTS fulfillment_jobs_age ON fulfillment_jobs(shop,updated);
+    CREATE INDEX IF NOT EXISTS fulfillment_targets_order ON fulfillment_targets(shop,order_tag);
+    CREATE INDEX IF NOT EXISTS fulfillment_writes_open ON fulfillment_writes(shop,state);
+    CREATE INDEX IF NOT EXISTS fulfillment_writes_order ON fulfillment_writes(shop,order_tag);`;
+
+// SQLite cannot alter a CHECK. A table created before "mark as fulfilled"
+// existed is copied once into the current definition, keeping every row.
+// fulfillment_jobs is referred to by fulfillment_targets, and dropping it
+// with foreign keys on would cascade into the rows that refer to it, so
+// they are switched off for the copy (possible because migrations run
+// outside a transaction) and checked before the copy is committed.
+function widen(db, table, definition, word) {
+  const { sql } = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?")
+    .get(table);
+  if (sql.includes(word)) return;
+  const list = db
+    .prepare("SELECT name FROM pragma_table_info(?)")
+    .all(table)
+    .map(({ name }) => name)
+    .join(",");
+  db.exec("PRAGMA foreign_keys=OFF");
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`DROP TABLE IF EXISTS ${table}_copy;
+        ${definition(table + "_copy")}
+        INSERT INTO ${table}_copy(${list}) SELECT ${list} FROM ${table};
+        DROP TABLE ${table};
+        ALTER TABLE ${table}_copy RENAME TO ${table};`);
+      if (db.prepare("PRAGMA foreign_key_check").all().length)
+        throw Error("Fulfillment migration left a broken reference");
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    db.exec("PRAGMA foreign_keys=ON");
+  }
+}
+
+export function migrate(db) {
+  db.exec(`
+    ${jobsTable("fulfillment_jobs")}
     CREATE TABLE IF NOT EXISTS fulfillment_targets(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       job TEXT NOT NULL,seq INTEGER NOT NULL,
@@ -114,21 +182,25 @@ export function migrate(db) {
       reason TEXT,applied INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL,
       PRIMARY KEY(shop,job,seq),
       FOREIGN KEY(shop,job) REFERENCES fulfillment_jobs(shop,id) ON DELETE CASCADE);
-    CREATE INDEX IF NOT EXISTS fulfillment_targets_order ON fulfillment_targets(shop,order_tag);
-    CREATE TABLE IF NOT EXISTS fulfillment_writes(
-      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
-      id TEXT NOT NULL,job TEXT NOT NULL,seq INTEGER NOT NULL,
-      order_tag TEXT NOT NULL,op TEXT NOT NULL CHECK(op IN
-        ('open','hold','releaseHold','split','reschedule')),
-      payload TEXT NOT NULL,
-      state TEXT NOT NULL CHECK(state IN
-        ('sending','confirmed','rejected','uncertain','absent','unknown')),
-      created INTEGER NOT NULL,updated INTEGER NOT NULL,
-      PRIMARY KEY(shop,id),
-      FOREIGN KEY(shop,job,seq) REFERENCES fulfillment_targets(shop,job,seq) ON DELETE CASCADE);
-    CREATE INDEX IF NOT EXISTS fulfillment_writes_open ON fulfillment_writes(shop,state);
-    CREATE INDEX IF NOT EXISTS fulfillment_writes_order ON fulfillment_writes(shop,order_tag);
+    ${writesTable("fulfillment_writes")}
   `);
+  const columns = new Set(
+    db
+      .prepare("SELECT name FROM pragma_table_info('fulfillment_jobs')")
+      .all()
+      .map(({ name }) => name),
+  );
+  for (const [name, type] of [
+    // Mark as fulfilled: whether Shopify notifies the buyer, and the sealed
+    // tracking details of a one-order job.
+    ["notify", "INTEGER NOT NULL DEFAULT 0"],
+    ["tracking", "TEXT"],
+  ])
+    if (!columns.has(name))
+      db.exec(`ALTER TABLE fulfillment_jobs ADD COLUMN ${name} ${type}`);
+  widen(db, "fulfillment_jobs", jobsTable, "'fulfill'");
+  widen(db, "fulfillment_writes", writesTable, "'fulfill'");
+  db.exec(indexes);
 }
 
 // A keyed tag lets erasure and the one-write-at-a-time guard find an order
@@ -454,6 +526,40 @@ export function decide(job, fo, now = Date.now()) {
     if (!fo.actions.has("SPLIT")) return { refuse: "not_supported" };
     return apart(fo, base);
   }
+  if (job.kind === "fulfill") {
+    // Only what is ready to fulfill. Nothing is released or opened for it:
+    // a hold or a schedule is lifted by "release", deliberately.
+    if (fo.status === "ON_HOLD") return { refuse: "on_hold" };
+    if (fo.status === "SCHEDULED") return { refuse: "still_scheduled" };
+    if (!fo.actions.has("CREATE_FULFILLMENT"))
+      return { refuse: "not_supported" };
+    const shipping = job.shipping;
+    return {
+      op: "fulfill",
+      variables: {
+        fulfillment: {
+          // Always named, so other items of the fulfillment order stay.
+          lineItemsByFulfillmentOrder: [
+            {
+              fulfillmentOrderId: fo.id,
+              fulfillmentOrderLineItems: lineInput(fo),
+            },
+          ],
+          notifyCustomer: Boolean(job.notify),
+          ...(shipping?.number
+            ? {
+                trackingInfo: {
+                  number: shipping.number,
+                  ...(shipping.company ? { company: shipping.company } : {}),
+                  ...(shipping.url ? { url: shipping.url } : {}),
+                },
+              }
+            : {}),
+        },
+      },
+      record: base,
+    };
+  }
   if (fo.status !== "SCHEDULED") return { refuse: "not_scheduled" };
   if (fo.at === job.fulfill_at) return { already: true };
   // Shopify only accepts a future time. A job continued after its date has
@@ -504,6 +610,13 @@ export function verify(op, record, order) {
         has(node) &&
         remaining(node).some((line) => !wanted.has(line.lineItem?.id)),
     );
+  if (op === "fulfill") {
+    // Fulfilling keeps the fulfillment order's ID. A cancelled order also
+    // has nothing left to ship, so it proves nothing either way.
+    if (!same || order.cancelledAt) return null;
+    if (same.status === "CANCELLED") return false;
+    return !has(same);
+  }
   if (op === "releaseHold") {
     if (!same) return null;
     return !(same.fulfillmentHolds ?? []).some((hold) =>
@@ -593,6 +706,23 @@ export function unsafe(plan) {
         split.fulfillmentOrderLineItems.some((line) => !(line.quantity > 0)),
     );
   if (plan.op === "hold") return !plan.variables.hold.handle;
+  if (plan.op === "fulfill") {
+    // Without named line items Shopify fulfills the whole fulfillment order.
+    const groups = plan.variables.fulfillment?.lineItemsByFulfillmentOrder;
+    return (
+      !Array.isArray(groups) ||
+      !groups.length ||
+      groups.some(
+        (group) =>
+          !group.fulfillmentOrderId ||
+          !Array.isArray(group.fulfillmentOrderLineItems) ||
+          !group.fulfillmentOrderLineItems.length ||
+          group.fulfillmentOrderLineItems.some(
+            (line) => !line.id || !(line.quantity > 0),
+          ),
+      )
+    );
+  }
   return false;
 }
 
@@ -728,7 +858,11 @@ export async function closeIfComplete(ctx, target, memo = {}) {
 export class Stall extends Error {}
 
 // Work through one order. Every decision comes from a fresh read.
-export async function processTarget(ctx, job, target, memo = {}) {
+export async function processTarget(ctx, stored, target, memo = {}) {
+  // The tracking details of a "mark as fulfilled" job are sealed at rest.
+  const job = stored.tracking
+    ? { ...stored, shipping: ctx.v.open(ctx.shop, stored.tracking) }
+    : stored;
   const { id } = open(ctx, target);
   if (!(await reconcile(ctx, target.order_tag, memo))) {
     const own = ctx.d.one(
@@ -773,7 +907,11 @@ export async function processTarget(ctx, job, target, memo = {}) {
   // The batch worksheet keeps unpaid orders out of batches. Releasing marks
   // items ready to ship, so it has the same rule wherever the order was
   // picked from.
-  if (job.kind === "release" && order.displayFinancialStatus !== "PAID")
+  // Marking as fulfilled ships them, so the rule is the same.
+  if (
+    (job.kind === "release" || job.kind === "fulfill") &&
+    order.displayFinancialStatus !== "PAID"
+  )
     return setTarget(ctx, target, "refused", "payment_pending");
   const tooLarge = incomplete;
   if (tooLarge(order)) return setTarget(ctx, target, "refused", "too_large");
@@ -997,12 +1135,13 @@ export async function inspect(ctx, id) {
       heldByApp: ownHolds(fo.holds).length > 0,
       thirdParty: fo.thirdParty,
       can: Object.fromEntries(
-        ["hold", "release", "split", "reschedule"].map((kind) => {
+        ["hold", "release", "split", "reschedule", "fulfill"].map((kind) => {
           const plan = decide({ kind, fulfill_at: sample }, fo);
           if (!plan.op) return [kind, plan.already ? "already" : plan.refuse];
           return [
             kind,
-            kind === "release" && order.displayFinancialStatus !== "PAID"
+            (kind === "release" || kind === "fulfill") &&
+            order.displayFinancialStatus !== "PAID"
               ? "payment_pending"
               : "ok",
           ];
