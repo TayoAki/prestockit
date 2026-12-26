@@ -18,6 +18,7 @@ const actionPattern = /^[a-z][A-Za-z0-9]{1,63}$/;
 const topicPattern = /^[a-z_]+\/[a-z_]+$/;
 const flagPattern = /^[A-Z][A-Z0-9_]{2,63}$/;
 const panelPattern = /^[a-z0-9][a-z0-9-]*\.html$/;
+const eventPattern = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}$/;
 const fields = new Set([
   "name",
   "flag",
@@ -31,6 +32,7 @@ const fields = new Set([
   "tick",
   "panel",
   "load",
+  "events",
 ]);
 const actionFields = new Set(["owner", "canEdit", "canReport", "handler"]);
 const eraseFields = new Set(["shop", "customer", "order"]);
@@ -95,6 +97,11 @@ export async function loadFeatures(directory) {
     for (const [topic, handler] of Object.entries(feature.webhooks ?? {}))
       if (!topicPattern.test(topic) || typeof handler !== "function")
         throw invalid(name, "invalid webhook " + topic);
+    if (feature.events !== undefined && !plain(feature.events))
+      throw invalid(name, "events must be an object");
+    for (const [topic, handler] of Object.entries(feature.events ?? {}))
+      if (!eventPattern.test(topic) || typeof handler !== "function")
+        throw invalid(name, "invalid event " + topic);
     if (feature.erase !== undefined && !plain(feature.erase))
       throw invalid(name, "erase must be an object");
     for (const [key, handler] of Object.entries(feature.erase ?? {}))
@@ -146,6 +153,8 @@ export function featureRuntime(loaded, host) {
     accepted,
     permitted,
     deliver,
+    planGate,
+    channel,
   } = host;
   const enabled = loaded.filter(
     ({ feature }) => !feature.flag || env[feature.flag] === "1",
@@ -156,6 +165,13 @@ export function featureRuntime(loaded, host) {
         throw invalid(name, "action " + action + " is a built-in action");
   const actions = new Map();
   const topics = new Map();
+  const listeners = new Map();
+  for (const item of enabled)
+    for (const [topic, handler] of Object.entries(item.feature.events ?? {}))
+      listeners.set(topic, [
+        ...(listeners.get(topic) ?? []),
+        { handler, item },
+      ]);
   for (const item of enabled) {
     for (const [action, entry] of Object.entries(item.feature.actions ?? {}))
       actions.set(action, { ...entry, feature: item });
@@ -172,14 +188,51 @@ export function featureRuntime(loaded, host) {
   function report(event, name, error) {
     console.error(event, name, error?.name ?? "Error");
   }
+  // In-process events between features (features/README.md, "events").
+  // Only enabled features listen, so an event for a feature whose flag is
+  // off goes nowhere. A listener never affects the code that emitted: a
+  // throw or a rejected promise is reported by class name and dropped. The
+  // emitting feature does not hear its own event.
+  function emit(source, shop, topic, payload) {
+    let delivered = 0;
+    if (typeof shop !== "string" || !eventPattern.test(String(topic)))
+      return delivered;
+    for (const { handler, item } of listeners.get(topic) ?? []) {
+      if (item.name === source) continue;
+      try {
+        // The real lock, not the "already held" one: work a listener starts
+        // with ctx.serial waits until the emitting code has let go.
+        const result = handler(forShop(item, shop, false), payload);
+        if (typeof result?.then === "function")
+          result.then(undefined, (error) =>
+            report("Feature event failed", item.name, error),
+          );
+        delivered++;
+      } catch (error) {
+        report("Feature event failed", item.name, error);
+      }
+    }
+    return delivered;
+  }
   function base({ name }) {
     return {
       feature: name,
+      emit: (shop, topic, payload) => emit(name, shop, topic, payload),
       d,
       v,
       env,
       mail: {
-        send: (shop, message) => sendMail(d, env, shop, name, message, deliver),
+        // options.kind ("placed", "cancelled", ...) marks a buyer message
+        // that a shop on Klaviyo delivery hands to Klaviyo instead.
+        send: (shop, message, options) =>
+          sendMail(
+            d,
+            env,
+            shop,
+            name,
+            message,
+            (options?.kind && channel?.(shop, options.kind)) || deliver,
+          ),
       },
       token: {
         sign: (parts) => signLink(env, name, parts),
@@ -241,6 +294,8 @@ export function featureRuntime(loaded, host) {
         ? actions.get(name)
         : undefined,
     topics: (topic) => topics.get(topic) ?? [],
+    // For the built-in code in server.js, alerts.js and delays.js.
+    emit: (shop, topic, payload) => emit(null, shop, topic, payload),
 
     // Call only after the session, staff, lock and agreement checks.
     async runAction(entry, request) {
@@ -253,9 +308,16 @@ export function featureRuntime(loaded, host) {
       )
         return res.status(403).json({ error: "staff_access" });
       try {
-        const result = await entry.handler(
-          adminContext(entry.feature, request),
-        );
+        const ctx = adminContext(entry.feature, request);
+        // Plan tiers (features/plans/gates.js). Checked only where a merchant
+        // switches a capability on, and only with FEATURE_PLANS=1. 409, not
+        // 403: a 403 would end the dashboard session.
+        const refusal = planGate
+          ? await planGate(entry.feature.name, request.req.body, ctx)
+          : null;
+        if (refusal)
+          return res.status(409).json({ error: "plan_required", ...refusal });
+        const result = await entry.handler(ctx);
         if (res.headersSent) return;
         if (result === undefined) return res.sendStatus(204);
         return res.json(result);

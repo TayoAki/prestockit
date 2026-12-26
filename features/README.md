@@ -40,6 +40,7 @@ export default {
   tick(ctx) {},
   panel: "panel.html",
   load(ctx) {},
+  events: { "preorder.cancelled"(ctx, payload) {} },
 };
 ```
 
@@ -185,6 +186,58 @@ schedule: use `expire`. A throw is logged by class name, counted as a worker
 failure (three failing passes in a row turn `/health` to 503) and does not
 stop other features. Bound the work per pass and continue on the next one.
 
+### `events` and `ctx.emit`
+
+How one feature tells the others that something happened, without importing
+them. `ctx.emit(shop, topic, payload)` calls the `events[topic]` handler of
+every **other enabled** feature and returns how many it reached. A feature
+whose flag is off, or that is not installed, hears nothing, so the emitter
+needs no flag check and no guard for a missing table. `server.js` has the
+same function for built-in code (`features.emit`).
+
+- Topics match `/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}$/`, for example
+  `preorder.cancelled`.
+- A handler gets a shop context and the payload. It must be synchronous and
+  only record: write rows, mark something for a read, and return. Do the
+  Shopify or mail work in `tick`. It may run inside another feature's
+  transaction-free code path at any moment, so never call `d.atomic` around
+  an `emit`, and never `await` in the emitting code between deciding and
+  emitting.
+- `ctx.serial` in a handler is the real per-shop lock: work started with it
+  waits until the emitting code has released the lock.
+- A handler that throws (or rejects) is logged by class name and dropped. It
+  never affects the emitter or the other listeners.
+- Delivery is in-process and at most once. The emitter makes it exactly once
+  by marking its own row before emitting (see `announce` in
+  `features/cancellation/engine.js`). Handlers must still be idempotent.
+- Payloads carry IDs, counts and times. Never a buyer's address, name or
+  order number.
+
+| Topic                | Emitted by      | Payload                                      | Listeners                                      |
+| -------------------- | --------------- | -------------------------------------------- | ---------------------------------------------- |
+| `preorder.cancelled` | `cancellation`  | `{ orderId, whole, units, source, request }` | `deposits`, `quantity-caps`, `flow`, `klaviyo` |
+| `cap.reached`        | `quantity-caps` | `{ variantId, cap, units }`                  | `flow`                                         |
+| `alert.sent`         | `sms`           | `{ channel, key, variantId, segments, at }`  | `plans`, `flow`                                |
+| `confirmation.sent`  | `sms`           | the same                                     | none yet                                       |
+| `sale.recovered`     | `attribution`   | `{ at }`                                     | `milestones`                                   |
+
+A feature that needs an _answer_ from another one (not a notification)
+imports a small synchronous function from it that is safe when the other
+feature's tables are missing: `cancelling(d, shop, orderId)` in
+`features/cancellation/engine.js`, `collecting(d, shop, orderId)` in
+`features/deposits/collect.js`, `marketingConsent(d, shop, recipient)` in
+`features/_marketing/consent.js`.
+
+### Plan tiers
+
+Which plan a capability needs is declared in one place,
+`features/plans/gates.js` (`FEATURE_TIERS`), not in the feature. Every
+feature directory must have an entry there. With `FEATURE_PLANS=1` the
+registry checks it before an action handler runs and answers
+`409 {"error":"plan_required","tier","capability"}`. Only actions that
+switch a capability on are listed. Nothing that is already running is ever
+gated.
+
 ### `panel` and `load(ctx)`
 
 `panel` is the filename of an HTML fragment in the feature directory
@@ -260,7 +313,8 @@ Rules for an action called through `request`:
 | `d`                                                   | Database wrapper from `db.js`: `run`, `one`, `all`, `atomic`                                    |
 | `v`                                                   | The vault from `db.js`: `seal(shop, data)`, `open(shop, value)`, `audit(shop, purpose, actor)`  |
 | `env`                                                 | Environment                                                                                     |
-| `mail.send(shop, message)`                            | Transactional email, see below                                                                  |
+| `mail.send(shop, message, options?)`                  | Transactional email, see below                                                                  |
+| `emit(shop, topic, payload)`                          | Tell the other enabled features, see `events` above                                             |
 | `token.sign(parts)`, `token.verify(parts, signature)` | HMAC link tokens scoped to this feature                                                         |
 | `fail(code, status)`                                  | Throws a `FeatureError`                                                                         |
 | `serial(shop, fn)`                                    | Run `fn` inside the per-shop lock. Use it around any Shopify write from a proxy or public route |
@@ -317,6 +371,15 @@ unresolved message stays `"uncertain"` for good and is not sent again.
 
 These messages do not appear in the built-in mail log (`mail_jobs`) and do
 not receive Resend delivery callbacks.
+
+The sender (From and Reply-To) is resolved for the shop by
+`resolveSender` in `features/sender/resolve.js`, as on the built-in paths.
+Never set `from` yourself.
+
+`options.kind` (`"placed"`, `"delayed"`, `"cancelled"` or `"restock"`) marks a
+buyer message. For a shop that chose Klaviyo delivery
+(`features/klaviyo`) it is handed to Klaviyo instead of the mail provider,
+with the same result vocabulary. Leave it out for mail to the merchant.
 
 ## Minimal feature
 
