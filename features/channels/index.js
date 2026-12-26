@@ -12,6 +12,7 @@ import {
   reconcileDraft,
 } from "./shopify.js";
 import { language, strings } from "./strings.js";
+import { heldLaunches, notifyHeld } from "./launch.js";
 
 const day = 86400000;
 const denied = (error) => error?.name === "ShopifyScopeDenied";
@@ -118,6 +119,23 @@ export function clearanceState(
 }
 export function clearance(d, shop, variant, now = Date.now(), maxAge = day) {
   return clearanceState(d, shop, variant, now, maxAge).ok;
+}
+
+// For the timed launch worker (launches.js): make the check again right
+// before a scheduled start, and answer like clearanceState. A confirmation
+// is bound to the digest of the warnings it was given for, so it carries
+// over only when Shopify still says exactly the same. Throws when Shopify
+// cannot be read: the caller must treat that as "not cleared".
+export async function recheck(d, shop, g, variant, now = Date.now()) {
+  const row = d.one(
+    "SELECT id,title,plan,eta FROM items WHERE shop=? AND id=? AND url IS NOT NULL",
+    shop,
+    String(variant),
+  );
+  // An older stored result must never clear a variant Shopify has lost.
+  if (!row || !(await check(d, shop, g, row, now)))
+    return { ok: false, reason: "missing" };
+  return clearanceState(d, shop, row.id, now);
 }
 
 function bounded(d, sql, ...values) {
@@ -311,6 +329,8 @@ export default {
   },
   async tick(ctx) {
     const { d, shop, g } = ctx;
+    // 0. Timed launches the re-check held: tell the merchant once.
+    await notifyHeld(ctx);
     // 1. Emailed preorder links that the provider throttled or left open.
     for (const row of d.all(
       "SELECT * FROM channels_handoffs WHERE shop=? AND state='pending' AND payload IS NOT NULL AND updated<=? ORDER BY created LIMIT 10",
@@ -391,6 +411,8 @@ export default {
       canEdit: Boolean(ctx.staff.canEdit),
       mail: mailReady(ctx.env),
       text: strings,
+      // Scheduled starts the launch-time re-check held. Owner and editors.
+      held: ctx.staff.canEdit ? heldLaunches(d, shop) : [],
       offers: d
         .all(
           "SELECT id,title,eta FROM items WHERE shop=? AND plan IS NOT NULL AND url IS NOT NULL ORDER BY title,id LIMIT 50",

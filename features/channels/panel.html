@@ -25,6 +25,11 @@
   #channelsPanel li[data-severity="warning"] {
     color: #6b4100;
   }
+  #channelsPanel .channelsHeld {
+    background: #fff4df;
+    padding: 12px;
+    border-radius: 8px;
+  }
   #channelsPanel .channelsControls {
     display: flex;
     flex-wrap: wrap;
@@ -91,6 +96,31 @@
       el("channelsPos").textContent = t.posHeading + ": " + t.posNote;
       const list = el("channelsList");
       list.replaceChildren();
+      // Scheduled starts that the launch-time re-check held. Nothing was
+      // published, so the merchant has to look before scheduling again.
+      for (const held of Array.isArray(view.held) ? view.held : []) {
+        let time = "";
+        try {
+          time =
+            new Date(held.starts).toLocaleString(code, {
+              timeZone: held.zone,
+            }) +
+            " (" +
+            held.zone +
+            ")";
+        } catch {
+          time = new Date(held.starts).toISOString();
+        }
+        make(
+          list,
+          "p",
+          // One pass, so a title cannot be read as a placeholder.
+          t.launchHold.panel.replace(/\{(title|time)\}/g, (_, key) =>
+            key === "time" ? time : held.title || "#" + held.id,
+          ),
+          { class: "channelsHeld", role: "alert" },
+        );
+      }
       // Live offers, earlier checks, and saved drafts that are not live yet.
       const rows = new Map();
       for (const offer of view.offers ?? [])

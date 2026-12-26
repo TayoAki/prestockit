@@ -14,6 +14,10 @@
       approval_changed: "Approval or timezone changed.",
       draft_conflict: "Draft or product details changed.",
       channel_review_required: "Ask support to verify sales channels and checkout paths through the launch date.",
+      channels_attention:
+        "Held: the channel check made right before the start found a warning you have not confirmed. Nothing was published. Check the product in “Channels, wholesale and bundles”, confirm its warnings, then schedule again.",
+      channels_unavailable:
+        "Held: the channel check could not be completed right before the start. Nothing was published. Check the product in “Channels, wholesale and bundles”, then schedule again.",
       launch_blocked: "Check your billing plan.",
       placement_required: "The live block did not pass inspection.",
       placement_unavailable: "The theme inspector was unavailable.",
@@ -68,6 +72,12 @@
             "p",
             "A timed launch needs review. Inspect purchase options in Shopify and sync before retrying.",
           ).className = "warning";
+        if (r.state === "held")
+          add(
+            wrap,
+            "p",
+            "A scheduled start was held and nothing was published. See “Timed launches” for the reason.",
+          ).className = "warning";
         if (r.state !== "queued") continue;
         const button = add(li, "button", "Cancel scheduled start");
         button.onclick = async () => {
@@ -109,7 +119,8 @@
           !data.launches.some(
             (r) =>
               r.id === x.id &&
-              (r.revision === x.draft.revision || r.state === "queued"),
+              ((r.revision === x.draft.revision && r.state !== "held") ||
+                r.state === "queued"),
           ),
       );
       if (!options.length) {

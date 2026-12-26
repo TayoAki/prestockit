@@ -79,8 +79,10 @@ cancellation has been proven with a real refund.
 
 Each with its reason in `parity-matrix.md` or `docs/verification/open-shared-edits.md`:
 
-- Timed launch and every first publication still need an operator channel review per
-  product (`PILOT_CHANNEL_REVIEWS`). This is the largest gap to self-serve use.
+- Every immediate first publication still needs an operator channel review per product
+  (`PILOT_CHANNEL_REVIEWS`). This is the largest gap to self-serve use. A timed launch
+  no longer does when `FEATURE_CHANNELS` is on: the merchant's own channel check
+  replaces the review there (`flags.md` section 1).
 - Presale from stock has no path through the main dashboard screens (`admin.html`).
 - The dashboard pages were not covered by either shared-edit pass: five small edits wait
   there.
