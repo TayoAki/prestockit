@@ -1,0 +1,415 @@
+<!-- Generated from features/_marketing/panel.template.html by
+     build-panels.mjs. Edit the template, not this file. -->
+<script>
+  (() => {
+    const cfg = {
+      klaviyo: {
+        name: "klaviyo",
+        title: "Klaviyo",
+        list: "select",
+        options: ["events", "scope", "delivery"],
+      },
+      mailchimp: {
+        name: "mailchimp",
+        title: "Mailchimp",
+        list: "select",
+        options: ["doubleOptIn"],
+      },
+      omnisend: {
+        name: "omnisend",
+        title: "Omnisend",
+        list: "tag",
+        options: [],
+      },
+    }["omnisend"];
+    const copy = {
+      en: {
+        ownerOnly: "Only the store owner can manage this connection.",
+        intro:
+          "Connect your account to add shoppers who agreed to marketing when they asked for a restock alert. Shoppers who did not agree are never added.",
+        key: "Private API key",
+        connect: "Connect",
+        connected: "Connected",
+        connectedTo: "Connected to ",
+        notConnected: "Not connected",
+        needsAttention: "Needs attention",
+        list: "List",
+        tag: "Tag added to every synced contact",
+        loadLists: "Load lists",
+        none: "No list (do not sync)",
+        save: "Save",
+        saved: "Saved.",
+        working: "Working…",
+        disconnect: "Disconnect",
+        disconnected: "Disconnected. Queued work was removed.",
+        retry: "Try failed items again",
+        retried: "Failed items are queued again.",
+        queue: (q) =>
+          "Waiting: " +
+          q.pending +
+          " · Synced: " +
+          q.done +
+          " · Failed: " +
+          q.failed,
+        noConsent:
+          "Marketing consent is not being collected on your signup form yet, so nobody is synced to a list.",
+        events:
+          "Send events for flows (Restock Signup, Back In Stock, Preorder Placed, Preorder Delayed, Preorder Cancelled)",
+        scope: "Send events for",
+        scope_consented: "Shoppers who agreed to marketing only",
+        scope_all: "All shoppers (for transactional flows)",
+        delivery: "Who sends restock alerts and preorder messages",
+        delivery_app: "PreStockIt",
+        delivery_klaviyo: "Klaviyo (email and SMS, from your flows)",
+        deliveryOff:
+          "Sending through Klaviyo is not available on this installation yet.",
+        deliveryHelp:
+          "With Klaviyo selected, PreStockIt sends no message itself. Build a flow for each metric, filtered on SendMessage is true, or shoppers receive nothing.",
+        doubleOptIn: "Ask new contacts to confirm by email (double opt-in)",
+        failed: "Something went wrong. Try again.",
+        reason: {
+          invalid_key: "That key was not accepted. Check it and try again.",
+          provider_unavailable:
+            "The service did not answer. Nothing was changed. Try again shortly.",
+          not_connected: "Connect an account first.",
+          list_missing: "That list no longer exists. Load the lists again.",
+          delivery_unavailable:
+            "Sending through Klaviyo is not available on this installation yet.",
+        },
+        error: {
+          auth: "The API key was rejected. Syncing is paused. Connect again with a valid key.",
+          network: "The service could not be reached. We will keep trying.",
+          http_429: "The service is limiting requests. We will keep trying.",
+          other: (code) =>
+            "The service refused a request (" +
+            code +
+            "). Failed items stay here for 30 days.",
+        },
+      },
+      fr: {
+        ownerOnly:
+          "Seul le propriétaire de la boutique peut gérer cette connexion.",
+        intro:
+          "Connectez votre compte pour ajouter les clients qui ont accepté le marketing en demandant une alerte de réassort. Les clients qui n’ont pas accepté ne sont jamais ajoutés.",
+        key: "Clé API privée",
+        connect: "Connecter",
+        connected: "Connecté",
+        connectedTo: "Connecté à ",
+        notConnected: "Non connecté",
+        needsAttention: "Action requise",
+        list: "Liste",
+        tag: "Étiquette ajoutée à chaque contact synchronisé",
+        loadLists: "Charger les listes",
+        none: "Aucune liste (ne pas synchroniser)",
+        save: "Enregistrer",
+        saved: "Enregistré.",
+        working: "En cours…",
+        disconnect: "Déconnecter",
+        disconnected: "Déconnecté. Les envois en attente ont été supprimés.",
+        retry: "Réessayer les éléments en échec",
+        retried: "Les éléments en échec sont de nouveau en file d’attente.",
+        queue: (q) =>
+          "En attente : " +
+          q.pending +
+          " · Synchronisés : " +
+          q.done +
+          " · En échec : " +
+          q.failed,
+        noConsent:
+          "Le consentement marketing n’est pas encore recueilli sur votre formulaire, donc personne n’est synchronisé vers une liste.",
+        events:
+          "Envoyer des événements pour les flux (Restock Signup, Back In Stock, Preorder Placed, Preorder Delayed, Preorder Cancelled)",
+        scope: "Envoyer les événements pour",
+        scope_consented: "Uniquement les clients ayant accepté le marketing",
+        scope_all: "Tous les clients (pour les flux transactionnels)",
+        delivery:
+          "Qui envoie les alertes de réassort et les messages de précommande",
+        delivery_app: "PreStockIt",
+        delivery_klaviyo: "Klaviyo (e-mail et SMS, depuis vos flux)",
+        deliveryOff:
+          "L’envoi via Klaviyo n’est pas encore disponible sur cette installation.",
+        deliveryHelp:
+          "Avec Klaviyo, PreStockIt n’envoie aucun message. Créez un flux par indicateur, filtré sur SendMessage égal à true, sinon les clients ne reçoivent rien.",
+        doubleOptIn:
+          "Demander aux nouveaux contacts de confirmer par e-mail (double opt-in)",
+        failed: "Une erreur s’est produite. Réessayez.",
+        reason: {
+          invalid_key:
+            "Cette clé n’a pas été acceptée. Vérifiez-la et réessayez.",
+          provider_unavailable:
+            "Le service n’a pas répondu. Rien n’a été modifié. Réessayez dans un instant.",
+          not_connected: "Connectez d’abord un compte.",
+          list_missing: "Cette liste n’existe plus. Rechargez les listes.",
+          delivery_unavailable:
+            "L’envoi via Klaviyo n’est pas encore disponible sur cette installation.",
+        },
+        error: {
+          auth: "La clé API a été refusée. La synchronisation est en pause. Reconnectez-vous avec une clé valide.",
+          network: "Le service est injoignable. Nous continuons d’essayer.",
+          http_429:
+            "Le service limite les requêtes. Nous continuons d’essayer.",
+          other: (code) =>
+            "Le service a refusé une requête (" +
+            code +
+            "). Les éléments en échec restent ici 30 jours.",
+        },
+      },
+      es: {
+        ownerOnly:
+          "Solo el propietario de la tienda puede gestionar esta conexión.",
+        intro:
+          "Conecta tu cuenta para añadir a los compradores que aceptaron recibir marketing al pedir un aviso de reposición. Quienes no aceptaron nunca se añaden.",
+        key: "Clave de API privada",
+        connect: "Conectar",
+        connected: "Conectado",
+        connectedTo: "Conectado a ",
+        notConnected: "Sin conectar",
+        needsAttention: "Requiere atención",
+        list: "Lista",
+        tag: "Etiqueta añadida a cada contacto sincronizado",
+        loadLists: "Cargar listas",
+        none: "Ninguna lista (no sincronizar)",
+        save: "Guardar",
+        saved: "Guardado.",
+        working: "En curso…",
+        disconnect: "Desconectar",
+        disconnected: "Desconectado. Se eliminó el trabajo en cola.",
+        retry: "Reintentar los elementos fallidos",
+        retried: "Los elementos fallidos están de nuevo en cola.",
+        queue: (q) =>
+          "En espera: " +
+          q.pending +
+          " · Sincronizados: " +
+          q.done +
+          " · Fallidos: " +
+          q.failed,
+        noConsent:
+          "Tu formulario aún no recoge el consentimiento de marketing, así que nadie se sincroniza con una lista.",
+        events:
+          "Enviar eventos para flujos (Restock Signup, Back In Stock, Preorder Placed, Preorder Delayed, Preorder Cancelled)",
+        scope: "Enviar eventos de",
+        scope_consented: "Solo compradores que aceptaron marketing",
+        scope_all: "Todos los compradores (para flujos transaccionales)",
+        delivery:
+          "Quién envía los avisos de reposición y los mensajes de preventa",
+        delivery_app: "PreStockIt",
+        delivery_klaviyo: "Klaviyo (correo y SMS, desde tus flujos)",
+        deliveryOff:
+          "El envío mediante Klaviyo aún no está disponible en esta instalación.",
+        deliveryHelp:
+          "Con Klaviyo, PreStockIt no envía ningún mensaje. Crea un flujo por métrica, filtrado por SendMessage igual a true, o los compradores no recibirán nada.",
+        doubleOptIn:
+          "Pedir a los contactos nuevos que confirmen por correo (doble opt-in)",
+        failed: "Algo salió mal. Inténtalo de nuevo.",
+        reason: {
+          invalid_key:
+            "Esa clave no fue aceptada. Revísala e inténtalo de nuevo.",
+          provider_unavailable:
+            "El servicio no respondió. No se cambió nada. Inténtalo en un momento.",
+          not_connected: "Conecta primero una cuenta.",
+          list_missing: "Esa lista ya no existe. Vuelve a cargar las listas.",
+          delivery_unavailable:
+            "El envío mediante Klaviyo aún no está disponible en esta instalación.",
+        },
+        error: {
+          auth: "La clave de API fue rechazada. La sincronización está en pausa. Conecta de nuevo con una clave válida.",
+          network:
+            "No se pudo contactar con el servicio. Seguimos intentándolo.",
+          http_429:
+            "El servicio está limitando las solicitudes. Seguimos intentándolo.",
+          other: (code) =>
+            "El servicio rechazó una solicitud (" +
+            code +
+            "). Los elementos fallidos permanecen aquí 30 días.",
+        },
+      },
+    };
+    const language = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const t = copy[language] || copy.en;
+    // Survives the shell's redraws, which rebuild the card each time.
+    let open = false;
+    let note = "";
+    let lists = null;
+    (window.psFeatures ??= {})[cfg.name] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      if (!view || view.failed || typeof view !== "object") return;
+      const add = (root, name, text) => {
+        const e = document.createElement(name);
+        if (text !== undefined) e.textContent = text;
+        root.append(e);
+        return e;
+      };
+      const box = add(parent, "details");
+      box.open = open;
+      box.ontoggle = () => (open = box.open);
+      const attention = view.status === "error" || view.queue?.failed > 0;
+      add(
+        box,
+        "summary",
+        cfg.title +
+          " · " +
+          (!view.connected
+            ? t.notConnected
+            : attention
+              ? t.needsAttention
+              : t.connected),
+      );
+      const status = add(box, "p", note);
+      status.setAttribute("role", "status");
+      if (!view.owner) {
+        add(box, "p", t.ownerOnly);
+        return;
+      }
+      const run = async (body, done) => {
+        status.textContent = t.working;
+        try {
+          const result = await request({
+            ...body,
+            action: cfg.name + body.action,
+          });
+          if (result?.ok === false) {
+            note = t.reason[result.reason] || t.failed;
+            status.textContent = note;
+            return;
+          }
+          note = done ? done(result) || "" : "";
+          await reload();
+        } catch {
+          note = t.failed;
+          status.textContent = note;
+        }
+      };
+      const field = (label, control) => {
+        const wrap = add(box, "p");
+        const l = add(wrap, "label", label + " ");
+        l.append(control);
+        return control;
+      };
+      const button = (label, fn) => {
+        const b = add(box, "button", label);
+        b.type = "button";
+        b.onclick = fn;
+        return b;
+      };
+      if (!view.connected) {
+        add(box, "p", t.intro);
+        const key = document.createElement("input");
+        key.type = "password";
+        key.autocomplete = "off";
+        key.maxLength = 220;
+        field(t.key, key);
+        button(t.connect, () =>
+          run({ action: "Connect", apiKey: key.value.trim() }, () => {
+            lists = null;
+          }),
+        );
+        return;
+      }
+      add(box, "p", view.label ? t.connectedTo + view.label : t.connected);
+      if (view.error) {
+        const alert = add(
+          box,
+          "p",
+          typeof t.error[view.error] === "string"
+            ? t.error[view.error]
+            : t.error.other(view.error),
+        );
+        alert.setAttribute("role", "alert");
+      }
+      if (!view.consentReady) add(box, "p", t.noConsent);
+      let list;
+      if (cfg.list === "tag") {
+        list = document.createElement("input");
+        list.maxLength = 63;
+        list.value = view.list?.id || "";
+        field(t.tag, list);
+      } else {
+        list = document.createElement("select");
+        const option = (value, label) => {
+          const o = add(list, "option", label);
+          o.value = value;
+          return o;
+        };
+        option("", t.none);
+        const known = lists || (view.list ? [view.list] : []);
+        for (const l of known) option(l.id, l.name);
+        if (view.list && !known.some((l) => l.id === view.list.id))
+          option(view.list.id, view.list.name);
+        list.value = view.list?.id || "";
+        field(t.list, list);
+        button(t.loadLists, async () => {
+          status.textContent = t.working;
+          try {
+            const result = await request({ action: cfg.name + "Lists" });
+            if (result?.ok === false) {
+              status.textContent = t.reason[result.reason] || t.failed;
+              return;
+            }
+            lists = result.lists;
+            note = "";
+            await reload();
+          } catch {
+            status.textContent = t.failed;
+          }
+        });
+      }
+      const controls = {};
+      for (const name of cfg.options) {
+        if (name === "events" || name === "doubleOptIn") {
+          const c = document.createElement("input");
+          c.type = "checkbox";
+          c.checked = Boolean(view.settings?.[name]);
+          const wrap = add(box, "p");
+          const l = add(wrap, "label");
+          l.append(c, " " + t[name]);
+          controls[name] = () => c.checked;
+        } else {
+          const c = document.createElement("select");
+          for (const value of name === "scope"
+            ? ["consented", "all"]
+            : ["app", "klaviyo"]) {
+            const o = add(c, "option", t[name + "_" + value]);
+            o.value = value;
+            if (
+              name === "delivery" &&
+              value === "klaviyo" &&
+              !view.deliveryAvailable
+            )
+              o.disabled = true;
+          }
+          c.value = view.settings?.[name] || c.options[0].value;
+          field(t[name], c);
+          controls[name] = () => c.value;
+          if (name === "delivery")
+            add(
+              box,
+              "p",
+              view.deliveryAvailable ? t.deliveryHelp : t.deliveryOff,
+            );
+        }
+      }
+      button(t.save, () => {
+        const body = { action: "Save", listId: list.value.trim() || null };
+        for (const [name, read] of Object.entries(controls))
+          body[name] = read();
+        return run(body, () => t.saved);
+      });
+      if (view.queue) {
+        add(box, "p", t.queue(view.queue));
+        if (view.queue.failed > 0)
+          button(t.retry, () => run({ action: "Retry" }, () => t.retried));
+      }
+      button(t.disconnect, () =>
+        run({ action: "Disconnect" }, () => {
+          lists = null;
+          return t.disconnected;
+        }),
+      );
+    };
+  })();
+</script>
