@@ -33,6 +33,7 @@ const usage = (used, limit, extra = {}) => ({
           : "ok",
   mode: "pause",
   paused: limit != null && used >= limit,
+  atLimit: limit != null && used >= limit,
   extra: limit == null ? 0 : Math.max(0, used - limit),
   billedUnits: 0,
   billed: 0,
@@ -45,6 +46,8 @@ const view = (patch = {}) => ({
   verified: true,
   tier: "lite",
   price: 10,
+  monthly: true,
+  enforced: true,
   ending: false,
   period: { start, end: start + 30 * day, cycle: true },
   usage: { orders: usage(40, 100), alerts: usage(10, 1000, { unit: 0.01 }) },
@@ -202,6 +205,7 @@ test("warnings appear at 80% and 100% and say exactly what pauses or what is bil
         orders: usage(103, 100, {
           mode: "overage",
           paused: false,
+          atLimit: false,
           billedUnits: 3,
           billed: 0.6,
         }),
@@ -291,7 +295,10 @@ test("next charge wording covers free, trial, ending, scheduled change and unkno
       },
     }),
   );
-  assert.match(p.text(), /A plan change is scheduled/);
+  assert.equal(
+    p.el("plansPending").textContent,
+    "A change to the Free plan is scheduled for the next period. The plan amount above is the new plan's price.",
+  );
   p.draw(view({ next: null }));
   assert.match(p.el("plansNext").textContent, /not reported a billing period/);
   p.draw(
@@ -495,4 +502,123 @@ test("all three languages define the same strings", () => {
   assert.deepEqual(Object.keys(copy), ["en", "fr", "es"]);
   assert.deepEqual(shape(copy.fr), shape(copy.en));
   assert.deepEqual(shape(copy.es), shape(copy.en));
+});
+
+test("no amount is shown when the next charge is not proven, and a discount or yearly plan is said so", (t) => {
+  const p = panel(t);
+  const date = start + 30 * day;
+  // A discounted plan: the discounted amount, and a line that says so.
+  p.draw(
+    view({
+      next: { amount: 8.4, date, plan: 8, overage: 0.4, discounted: true },
+    }),
+  );
+  assert.equal(
+    p.el("plansNext").textContent,
+    "$8.40 on 2027-03-03 (plan $8.00 + extra usage $0.40).",
+  );
+  assert.equal(
+    p.el("plansDiscount").textContent,
+    "The plan amount above includes your discount.",
+  );
+  // Unproven: no dollar amount for the plan or the total, only the overage.
+  for (const unknown of ["period", "pending", "discount", "unverified"]) {
+    p.draw(
+      view({
+        next: {
+          amount: null,
+          date,
+          plan: null,
+          overage: 0.4,
+          unknown,
+          pending: "pro",
+        },
+      }),
+    );
+    const line = p.el("plansNext").textContent;
+    assert.match(line, /^A charge is due on 2027-03-03\. The plan amount /);
+    assert.match(line, /no total is shown/);
+    assert.deepEqual(line.match(/\$[\d.]+/g), ["$0.40."]);
+    assert.doesNotMatch(line, /null|NaN|undefined/);
+    assert.equal(p.el("plansPending"), null);
+    assert.equal(p.el("plansDiscount"), null);
+  }
+  p.draw(
+    view({
+      trial: { ends: start + 14 * day },
+      next: {
+        amount: null,
+        date: start + 14 * day,
+        plan: null,
+        overage: 0,
+        trial: true,
+        unknown: "discount",
+      },
+    }),
+  );
+  assert.match(
+    p.el("plansNext").textContent,
+    /^The first charge is due on 2027-02-15, when the trial ends\. The amount could not be confirmed here/,
+  );
+  assert.doesNotMatch(p.el("plansNext").textContent, /\$|null|NaN/);
+  // A plan that is not billed every 30 days is not described as monthly.
+  p.draw(
+    view({
+      price: 100,
+      monthly: false,
+      next: { amount: null, date, plan: null, overage: 0, unknown: "period" },
+    }),
+  );
+  assert.equal(
+    p.el("plansPlan").textContent,
+    "Lite plan, $100.00 per billing period",
+  );
+});
+
+test("nothing is called paused while the storefront does not consult the limit gate", (t) => {
+  const p = panel(t);
+  const open = (used, limit, extra) =>
+    usage(used, limit, { paused: false, ...extra });
+  p.draw(
+    view({
+      enforced: false,
+      usage: { orders: open(80, 100), alerts: open(1000, 1000) },
+    }),
+  );
+  assert.deepEqual(p.notes(), [
+    ["orders", "near", undefined],
+    ["alerts", "limit", "false"],
+  ]);
+  assert.match(p.el("plansOpen").textContent, /not switched on yet/);
+  assert.match(
+    p.text(),
+    /so new preorders continue past the limit at no extra cost/,
+  );
+  assert.match(
+    p.text(),
+    /Limit reached\. Pausing at the limit is not switched on yet, so new alert signups continue and the extra alerts are not billed/,
+  );
+  const warnings = [...p.el("plansPanel").querySelectorAll("[data-level]")]
+    .map((note) => note.textContent)
+    .join(" ");
+  assert.doesNotMatch(warnings, /are paused|pause until/);
+  // Chosen overage is still described as billed.
+  p.draw(
+    view({
+      enforced: false,
+      usage: {
+        orders: open(103, 100, {
+          mode: "overage",
+          atLimit: false,
+          billedUnits: 3,
+          billed: 0.6,
+        }),
+        alerts: open(1, 1000),
+      },
+    }),
+  );
+  assert.match(p.text(), /each extra unit is billed at \$0\.20/);
+  // Once the routes consult the gate, the notice is gone.
+  p.draw(view());
+  assert.equal(p.el("plansOpen"), null);
 });

@@ -138,8 +138,29 @@
           `${amount} on ${date} (plan ${plan} + extra usage ${extra}).`,
         nextEnding: (amount, date) =>
           `Your plan ends on ${date}. Final charge for extra usage: ${amount}.`,
-        nextPending:
-          "A plan change is scheduled for the next period. The plan amount above is your current plan. Shopify shows the new amount on the plan page.",
+        nextPending: (name) =>
+          `A change to the ${name} plan is scheduled for the next period. The plan amount above is the new plan's price.`,
+        nextDiscount: "The plan amount above includes your discount.",
+        nextNoAmount: (date, extra) =>
+          `A charge is due on ${date}. The plan amount could not be confirmed here (a discount, a scheduled plan change or a billing period other than 30 days), so no total is shown. Shopify shows the exact amount on the plan page. Extra usage so far: ${extra}.`,
+        nextTrialNoAmount: (date) =>
+          `The first charge is due on ${date}, when the trial ends. The amount could not be confirmed here. Shopify shows it on the plan page. Usage above the included amounts is not billed during the trial.`,
+        planPeriod: (name, price) =>
+          `${name} plan, ${price} per billing period`,
+        notEnforced:
+          "Pausing at a limit is not switched on yet. Until it is, new preorders and alert signups continue past a limit, and anything above the included amounts is not billed unless you chose to pay for extra usage.",
+        nearOpen: {
+          orders:
+            "Pausing at the limit is not switched on yet, so new preorders continue past the limit at no extra cost.",
+          alerts:
+            "Pausing at the limit is not switched on yet, so new alert signups continue past the limit at no extra cost.",
+        },
+        limitOpen: {
+          orders:
+            "Limit reached. Pausing at the limit is not switched on yet, so new preorders continue and the extra ones are not billed. Existing orders are not affected.",
+          alerts:
+            "Limit reached. Pausing at the limit is not switched on yet, so new alert signups continue and the extra alerts are not billed. Alerts already queued are still sent.",
+        },
         nextUnknown: "Shopify has not reported a billing period yet.",
         waiting: (n) =>
           `${n} extra-usage charges are still being sent to Shopify. They are included above.`,
@@ -256,8 +277,30 @@
           `${amount} le ${date} (forfait ${plan} + utilisation supplémentaire ${extra}).`,
         nextEnding: (amount, date) =>
           `Votre forfait prend fin le ${date}. Dernier prélèvement pour l’utilisation supplémentaire : ${amount}.`,
-        nextPending:
-          "Un changement de forfait est prévu pour la période suivante. Le montant du forfait ci-dessus est celui de votre forfait actuel. Shopify affiche le nouveau montant sur la page des forfaits.",
+        nextPending: (name) =>
+          `Un passage au forfait ${name} est prévu pour la période suivante. Le montant du forfait ci-dessus est le prix du nouveau forfait.`,
+        nextDiscount:
+          "Le montant du forfait ci-dessus tient compte de votre remise.",
+        nextNoAmount: (date, extra) =>
+          `Un prélèvement est prévu le ${date}. Le montant du forfait n’a pas pu être confirmé ici (remise, changement de forfait prévu ou période de facturation autre que 30 jours), aucun total n’est donc affiché. Shopify affiche le montant exact sur la page des forfaits. Utilisation supplémentaire à ce jour : ${extra}.`,
+        nextTrialNoAmount: (date) =>
+          `Le premier prélèvement est prévu le ${date}, à la fin de l’essai. Le montant n’a pas pu être confirmé ici. Shopify l’affiche sur la page des forfaits. L’utilisation au-delà des quantités incluses n’est pas facturée pendant l’essai.`,
+        planPeriod: (name, price) =>
+          `Forfait ${name}, ${price} par période de facturation`,
+        notEnforced:
+          "La suspension à la limite n’est pas encore activée. D’ici là, les nouvelles précommandes et inscriptions aux alertes continuent au-delà d’une limite, et ce qui dépasse les quantités incluses n’est pas facturé, sauf si vous avez choisi de payer l’utilisation supplémentaire.",
+        nearOpen: {
+          orders:
+            "La suspension à la limite n’est pas encore activée : les nouvelles précommandes continuent donc au-delà de la limite, sans frais supplémentaires.",
+          alerts:
+            "La suspension à la limite n’est pas encore activée : les nouvelles inscriptions aux alertes continuent donc au-delà de la limite, sans frais supplémentaires.",
+        },
+        limitOpen: {
+          orders:
+            "Limite atteinte. La suspension à la limite n’est pas encore activée : les nouvelles précommandes continuent et celles en supplément ne sont pas facturées. Les commandes existantes ne sont pas concernées.",
+          alerts:
+            "Limite atteinte. La suspension à la limite n’est pas encore activée : les nouvelles inscriptions aux alertes continuent et les alertes en supplément ne sont pas facturées. Les alertes déjà en file d’attente sont tout de même envoyées.",
+        },
         nextUnknown:
           "Shopify n’a pas encore indiqué de période de facturation.",
         waiting: (n) =>
@@ -377,8 +420,29 @@
           `${amount} el ${date} (plan ${plan} + uso adicional ${extra}).`,
         nextEnding: (amount, date) =>
           `Su plan termina el ${date}. Cargo final por uso adicional: ${amount}.`,
-        nextPending:
-          "Hay un cambio de plan programado para el siguiente periodo. El importe del plan indicado es el de su plan actual. Shopify muestra el nuevo importe en la página de planes.",
+        nextPending: (name) =>
+          `Hay un cambio al plan ${name} programado para el siguiente periodo. El importe del plan indicado es el precio del nuevo plan.`,
+        nextDiscount: "El importe del plan indicado incluye su descuento.",
+        nextNoAmount: (date, extra) =>
+          `Hay un cargo previsto para el ${date}. El importe del plan no se pudo confirmar aquí (un descuento, un cambio de plan programado o un periodo de facturación distinto de 30 días), por lo que no se muestra un total. Shopify muestra el importe exacto en la página de planes. Uso adicional hasta ahora: ${extra}.`,
+        nextTrialNoAmount: (date) =>
+          `El primer cargo está previsto para el ${date}, al terminar la prueba. El importe no se pudo confirmar aquí. Shopify lo muestra en la página de planes. El uso por encima de las cantidades incluidas no se factura durante la prueba.`,
+        planPeriod: (name, price) =>
+          `Plan ${name}, ${price} por periodo de facturación`,
+        notEnforced:
+          "La pausa al llegar a un límite aún no está activada. Hasta entonces, los nuevos pedidos anticipados y registros de alertas continúan por encima de un límite, y lo que supere las cantidades incluidas no se factura, salvo que haya elegido pagar el uso adicional.",
+        nearOpen: {
+          orders:
+            "La pausa al llegar al límite aún no está activada, por lo que los nuevos pedidos anticipados continúan por encima del límite sin costo adicional.",
+          alerts:
+            "La pausa al llegar al límite aún no está activada, por lo que los nuevos registros de alertas continúan por encima del límite sin costo adicional.",
+        },
+        limitOpen: {
+          orders:
+            "Límite alcanzado. La pausa al llegar al límite aún no está activada, por lo que los nuevos pedidos anticipados continúan y los adicionales no se facturan. Los pedidos existentes no se ven afectados.",
+          alerts:
+            "Límite alcanzado. La pausa al llegar al límite aún no está activada, por lo que los nuevos registros de alertas continúan y las alertas adicionales no se facturan. Las alertas ya en cola se envían igualmente.",
+        },
         nextUnknown:
           "Shopify aún no ha informado de un periodo de facturación.",
         waiting: (n) =>
@@ -622,7 +686,11 @@
         add(
           body,
           "p",
-          view.price ? t.plan(name, money(view.price)) : t.freePlan(name),
+          !view.price
+            ? t.freePlan(name)
+            : view.monthly
+              ? t.plan(name, money(view.price))
+              : t.planPeriod(name, money(view.price)),
         ).id = "plansPlan";
         if (view.trial) add(body, "p", t.trial(date(view.trial.ends)));
         add(
@@ -657,22 +725,26 @@
                 " " +
                 (willBill
                   ? t.nearOverage(money(usage.unit))
-                  : t.nearPause[kind]),
+                  : (view.enforced ? t.nearPause : t.nearOpen)[kind]),
               "plans-warn",
             );
             note.dataset.level = "near";
             note.dataset.kind = kind;
           } else if (usage.level === "limit") {
+            // usage.atLimit: the limit gate is closed. usage.paused: and the
+            // storefront really consults it.
             const text = usage.paused
               ? t.paused[kind] +
                 (usage.mode === "overage" && view.cap != null && !view.trial
                   ? " " + t.capReached
                   : "")
-              : t.over(
-                  money(usage.unit ?? 0),
-                  usage.billedUnits,
-                  money(usage.billed),
-                );
+              : usage.atLimit
+                ? t.limitOpen[kind]
+                : t.over(
+                    money(usage.unit ?? 0),
+                    usage.billedUnits,
+                    money(usage.billed),
+                  );
             const note = add(body, "p", text, "plans-limit");
             note.dataset.level = "limit";
             note.dataset.kind = kind;
@@ -683,6 +755,7 @@
         }
         if (view.ordersUnavailable)
           add(body, "p", t.ordersUnavailable, "plans-warn");
+        if (!view.enforced) add(body, "p", t.notEnforced).id = "plansOpen";
         add(body, "p", t.never).id = "plansNever";
         if (view.owner) {
           add(body, "h3", t.nextTitle);
@@ -693,21 +766,29 @@
             !next
               ? t.nextUnknown
               : next.trial
-                ? t.nextTrial(money(next.amount), date(next.date))
+                ? next.amount == null
+                  ? t.nextTrialNoAmount(date(next.date))
+                  : t.nextTrial(money(next.amount), date(next.date))
                 : next.date == null
                   ? t.nextFree
                   : next.ending
                     ? t.nextEnding(money(next.amount), date(next.date))
-                    : t.next(
-                        money(next.amount),
-                        date(next.date),
-                        money(next.plan),
-                        money(next.overage),
-                      ),
+                    : next.amount == null
+                      ? t.nextNoAmount(date(next.date), money(next.overage))
+                      : t.next(
+                          money(next.amount),
+                          date(next.date),
+                          money(next.plan),
+                          money(next.overage),
+                        ),
             "plans-next",
           );
           line.id = "plansNext";
-          if (next?.pending) add(body, "p", t.nextPending);
+          if (next?.amount != null && t.names[next.pending])
+            add(body, "p", t.nextPending(t.names[next.pending])).id =
+              "plansPending";
+          if (next?.amount != null && next.discounted)
+            add(body, "p", t.nextDiscount).id = "plansDiscount";
           if (view.charges?.waiting)
             add(body, "p", t.waiting(view.charges.waiting));
           if (view.charges?.unbilled)

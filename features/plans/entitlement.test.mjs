@@ -19,10 +19,15 @@ const shop = {
   id: "gid://shopify/Shop/11",
   myshopifyDomain: "qa.myshopify.com",
 };
-const flat = (handle, amount) => ({
+const flat = (handle, amount, discount = null) => ({
   handle,
   price: { __typename: "FlatRatePrice", active: true, currency: "USD", amount },
+  discount,
   usage: null,
+});
+const next = (handle, amount) => ({
+  handle,
+  price: { __typename: "FlatRatePrice", amount },
 });
 const meter = (handle, amountPerUnit, usage = null) => ({
   handle,
@@ -41,6 +46,7 @@ const cycle = {
 };
 const base = {
   shop,
+  billingPeriod: "EVERY_30_DAYS",
   cancelAtEndOfCycle: false,
   trialEndsAt: null,
   pendingUpdate: null,
@@ -137,7 +143,10 @@ test("a trial, a scheduled change and a scheduled cancellation are reported, not
   assert.equal(past.trial, undefined);
   const downgrade = await check({
     ...base,
-    pendingUpdate: { items: [{ handle: "free" }] },
+    pendingUpdate: {
+      billingPeriod: "EVERY_30_DAYS",
+      items: [next("free", "0")],
+    },
     items: [flat("pro", "29")],
   });
   assert.equal(downgrade.tier, "pro");
@@ -322,4 +331,190 @@ test("configured handles, prices and the beta tier are honoured", async () => {
     tier: "unlimited",
     limits: { orders: null, alerts: null },
   });
+});
+
+test("the tiered query asks for everything the next charge depends on", () => {
+  for (const field of [
+    "billingPeriod",
+    "discount{amount percentage originalDiscountCycles remainingDiscountCycles discountEndsAt}",
+    "pendingUpdate{billingPeriod items{handle price{__typename ... on FlatRatePrice{amount}}}}",
+  ])
+    assert.ok(tieredSubscription.includes(field), field);
+});
+
+test("the plan part of the next charge is the list price only when nothing changes it", async () => {
+  const charge = async (patch, item = flat("pro", "29")) =>
+    (await check({ ...base, items: [item], ...patch })).charge;
+  const end = cycle.endTime;
+  assert.deepEqual(await charge({}), { plan: 29 });
+  assert.equal(
+    (await check({ ...base, items: [flat("pro", "29")] })).billingPeriod,
+    "EVERY_30_DAYS",
+  );
+  // The list price stays in `price`: only `charge` carries the discount.
+  const discounted = await check({
+    ...base,
+    items: [
+      flat("pro", "29", {
+        amount: "9.00",
+        percentage: null,
+        originalDiscountCycles: null,
+        remainingDiscountCycles: null,
+        discountEndsAt: null,
+      }),
+    ],
+  });
+  assert.equal(discounted.price, 29);
+  assert.deepEqual(discounted.charge, { plan: 20, discounted: true });
+
+  const off = (patch) =>
+    flat("pro", "29", {
+      amount: null,
+      percentage: null,
+      originalDiscountCycles: 3,
+      remainingDiscountCycles: 3,
+      discountEndsAt: null,
+      ...patch,
+    });
+  const known = [
+    // A percentage, as a fraction or as a percentage.
+    [off({ percentage: 0.2 }), { plan: 23.2, discounted: true }],
+    [off({ percentage: 20 }), { plan: 23.2, discounted: true }],
+    [off({ percentage: 100 }), { plan: 0, discounted: true }],
+    // A fixed amount never makes the charge negative.
+    [off({ amount: "40" }), { plan: 0, discounted: true }],
+    // Used up, or ending before the charge: the list price.
+    [off({ amount: "9", remainingDiscountCycles: 0 }), { plan: 29 }],
+    [
+      off({
+        amount: "9",
+        remainingDiscountCycles: 1,
+        discountEndsAt: "2099-03-30T00:00:00Z",
+      }),
+      { plan: 29 },
+    ],
+    // Ending after the charge: discounted, whatever the cycle count says.
+    [
+      off({
+        amount: "9",
+        remainingDiscountCycles: 1,
+        discountEndsAt: "2099-04-30T12:00:00Z",
+      }),
+      { plan: 20, discounted: true },
+    ],
+  ];
+  for (const [item, expected] of known)
+    assert.deepEqual(await charge({}, item), expected, JSON.stringify(item));
+
+  const unknown = [
+    // One cycle left: the reference does not say if that is this one.
+    off({ amount: "9", remainingDiscountCycles: 1 }),
+    off({ amount: "9", discountEndsAt: end }),
+    off({ amount: "9", remainingDiscountCycles: null }),
+    off({ amount: "9", remainingDiscountCycles: -1 }),
+    off({ amount: "9", discountEndsAt: "soon" }),
+    // Neither or both kinds of discount, or a value of unknown scale.
+    off({}),
+    off({ amount: "9", percentage: 0.2 }),
+    off({ percentage: 1 }),
+    off({ percentage: 150 }),
+    off({ percentage: -5 }),
+    off({ percentage: "20" }),
+    off({ amount: "nine" }),
+    // A fraction of a cent: Shopify's rounding is not documented.
+    off({ percentage: 0.333 }),
+    // The field is missing altogether.
+    { ...flat("pro", "29"), discount: undefined },
+    flat("pro", "29", "half"),
+  ];
+  for (const item of unknown)
+    assert.deepEqual(
+      await charge({}, item),
+      { plan: null, reason: "discount" },
+      JSON.stringify(item),
+    );
+
+  // A scheduled change: the new plan's own price.
+  assert.deepEqual(
+    await charge({
+      pendingUpdate: {
+        billingPeriod: "EVERY_30_DAYS",
+        items: [next("lite", "10"), { handle: "preorder_order_overage" }],
+      },
+    }),
+    { plan: 10, pending: "lite" },
+  );
+  assert.deepEqual(
+    await charge({
+      pendingUpdate: {
+        billingPeriod: "EVERY_30_DAYS",
+        items: [next("free", "0")],
+      },
+    }),
+    { plan: 0, pending: "free" },
+  );
+  for (const pendingUpdate of [
+    { billingPeriod: "EVERY_30_DAYS", items: [{ handle: "lite" }] },
+    { billingPeriod: "EVERY_30_DAYS", items: [next("mystery", "10")] },
+    { billingPeriod: "EVERY_30_DAYS", items: [next("lite", "ten")] },
+    {
+      billingPeriod: "EVERY_30_DAYS",
+      items: [next("lite", "10"), next("pro", "29")],
+    },
+    { billingPeriod: "ANNUAL", items: [next("lite", "100")] },
+    { items: [next("lite", "10")] },
+    { billingPeriod: "EVERY_30_DAYS" },
+  ])
+    assert.deepEqual(
+      await charge({ pendingUpdate }),
+      { plan: null, reason: "pending" },
+      JSON.stringify(pendingUpdate),
+    );
+  // Shopify does not say whether a discount follows a plan change.
+  assert.deepEqual(
+    await charge(
+      {
+        pendingUpdate: {
+          billingPeriod: "EVERY_30_DAYS",
+          items: [next("lite", "10")],
+        },
+      },
+      off({ amount: "9" }),
+    ),
+    { plan: null, reason: "discount" },
+  );
+
+  // A plan not billed every 30 days is not charged at each cycle end.
+  for (const billingPeriod of ["ANNUAL", undefined, null])
+    assert.deepEqual(await charge({ billingPeriod }), {
+      plan: null,
+      reason: "period",
+    });
+  const yearly = await check({
+    ...base,
+    billingPeriod: "ANNUAL",
+    items: [flat("pro", "290")],
+  });
+  assert.equal(yearly.allowed, true);
+  assert.equal(yearly.price, 290);
+  assert.equal(yearly.billingPeriod, "ANNUAL");
+
+  // During a trial the first charge falls at the trial's end, and a discount
+  // with one cycle left covers it.
+  const trial = {
+    currentBillingCycle: null,
+    trialEndsAt: "2099-01-15T00:00:00Z",
+  };
+  assert.deepEqual(await charge(trial), { plan: 29 });
+  assert.deepEqual(
+    await charge(trial, off({ amount: "9", remainingDiscountCycles: 1 })),
+    { plan: 20, discounted: true },
+  );
+  assert.deepEqual(
+    await charge(
+      trial,
+      off({ amount: "9", discountEndsAt: "2099-01-10T00:00:00Z" }),
+    ),
+    { plan: 29 },
+  );
 });

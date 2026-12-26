@@ -42,7 +42,11 @@ const lite = {
   price: 10,
   cycle,
   overage: { orders: 0.2, alerts: 0.01 },
+  billingPeriod: "EVERY_30_DAYS",
+  charge: { plan: 10 },
 };
+// Most tests describe the app with the storefront routes wired to the gate.
+meter.wiring.enforced = true;
 const free = { allowed: true, tier: "free", limits: { orders: 2, alerts: 2 } };
 const gate = (d, kind, at = now, tenant = shop) =>
   meter.planGate(d, on, tenant, kind, at);
@@ -261,6 +265,7 @@ test("summary reports usage, the 80% and 100% levels and the exact next charge",
     level: "limit",
     mode: "overage",
     paused: false,
+    atLimit: false,
     extra: 3,
     billedUnits: 3,
     billed: 0.6,
@@ -294,9 +299,73 @@ test("summary reports usage, the 80% and 100% levels and the exact next charge",
       { ...lite, ending: true },
       { amount: 0, date: cycle.end, plan: 0, overage: 0, ending: true },
     ],
+    // A scheduled change: the new plan's verified price, not the current one.
     [
-      { ...lite, pending: "free" },
-      { amount: 10, date: cycle.end, plan: 10, overage: 0, pending: "free" },
+      { ...lite, pending: "pro", charge: { plan: 29, pending: "pro" } },
+      { amount: 29, date: cycle.end, plan: 29, overage: 0, pending: "pro" },
+    ],
+    // A discount: the discounted amount.
+    [
+      { ...lite, charge: { plan: 8, discounted: true } },
+      { amount: 8, date: cycle.end, plan: 8, overage: 0, discounted: true },
+    ],
+    [
+      {
+        ...lite,
+        cycle: undefined,
+        trial: { ends: now + day },
+        charge: { plan: 5, discounted: true },
+      },
+      {
+        amount: 5,
+        date: now + day,
+        plan: 5,
+        overage: 0,
+        trial: true,
+        discounted: true,
+      },
+    ],
+    // Not proven: no amount, never the list price as a guess.
+    ...["period", "pending", "discount"].map((reason) => [
+      { ...lite, charge: { plan: null, reason } },
+      {
+        amount: null,
+        date: cycle.end,
+        plan: null,
+        overage: 0,
+        unknown: reason,
+      },
+    ]),
+    [
+      { ...lite, charge: undefined },
+      {
+        amount: null,
+        date: cycle.end,
+        plan: null,
+        overage: 0,
+        unknown: "unverified",
+      },
+    ],
+    [
+      {
+        ...lite,
+        cycle: undefined,
+        trial: { ends: now + day },
+        charge: { plan: null, reason: "discount" },
+      },
+      {
+        amount: null,
+        date: now + day,
+        plan: null,
+        overage: 0,
+        trial: true,
+        unknown: "discount",
+      },
+    ],
+    // A paid plan that ends is not charged again, whatever was unknown.
+    [
+      { ...lite, ending: true, charge: { plan: null, reason: "period" } },
+      { amount: 0, date: cycle.end, plan: 0, overage: 0, ending: true },
     ],
     [{ ...lite, cycle: undefined }, null],
   ];
@@ -305,6 +374,44 @@ test("summary reports usage, the 80% and 100% levels and the exact next charge",
   assert.deepEqual(meter.summary(setup().d, on, shop, now), {
     verified: false,
   });
+  // Overage is still added when the plan amount is unknown, but no total.
+  const yearly = setup(
+    {
+      ...lite,
+      limits: { orders: 1, alerts: 5 },
+      billingPeriod: "ANNUAL",
+      charge: { plan: null, reason: "period" },
+    },
+    { orders: "overage" },
+  );
+  yearly.add("orders", 3);
+  view = meter.summary(yearly.d, on, shop, now);
+  assert.equal(view.monthly, false);
+  assert.deepEqual(view.next, {
+    amount: null,
+    date: cycle.end,
+    plan: null,
+    overage: 0.4,
+    unknown: "period",
+  });
+});
+
+test("nothing is reported as paused unless the storefront routes consult the gate", (t) => {
+  t.after(() => (meter.wiring.enforced = true));
+  const { d, add } = setup(lite);
+  add("orders", 3);
+  assert.equal(gate(d, "orders").allowed, false);
+  let view = meter.summary(d, on, shop, now);
+  assert.equal(view.enforced, true);
+  assert.equal(view.usage.orders.paused, true);
+  assert.equal(view.usage.orders.atLimit, true);
+  meter.wiring.enforced = false;
+  view = meter.summary(d, on, shop, now);
+  assert.equal(view.enforced, false);
+  assert.equal(view.usage.orders.paused, false);
+  assert.equal(view.usage.orders.atLimit, true);
+  // The gate's own answer does not depend on who calls it.
+  assert.equal(gate(d, "orders").allowed, false);
 });
 
 test("erasing an order keeps the count and forgets the identifier, and retention deletes old rows", () => {

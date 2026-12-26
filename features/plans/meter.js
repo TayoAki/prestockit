@@ -9,6 +9,7 @@
 //   chose overage, at a unit price no higher than the one they accepted,
 //   inside an active billing cycle and under their own spending cap.
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fromUnits, toUnits } from "./tiers.js";
 
 const day = 86400000;
@@ -17,6 +18,22 @@ export const KINDS = Object.freeze(["orders", "alerts"]);
 export const RETENTION = 90 * day;
 // A snapshot older than this no longer authorizes a charge.
 export const FRESH = day;
+
+// Pausing at a limit only happens where the storefront routes in server.js
+// consult planGate(). This feature may not edit server.js, so it reads once
+// whether those calls exist and words everything accordingly: nothing is
+// called "paused" while nothing can pause. Tests set `enforced` directly.
+export const wiring = {
+  enforced: (() => {
+    try {
+      return /\bplanGate\s*\(/.test(
+        readFileSync(new URL("../../server.js", import.meta.url), "utf8"),
+      );
+    } catch {
+      return false;
+    }
+  })(),
+};
 
 export function migrate(db) {
   db.exec(`
@@ -50,6 +67,14 @@ export function migrate(db) {
     CREATE INDEX IF NOT EXISTS plans_charges_open ON plans_charges(shop,state,created);
     CREATE INDEX IF NOT EXISTS plans_charges_period ON plans_charges(shop,period,kind);
   `);
+  // The start of the last sweep that ran to its end without an error.
+  if (
+    !db
+      .prepare("PRAGMA table_info(plans_state)")
+      .all()
+      .some((column) => column.name === "sweep_done")
+  )
+    db.exec("ALTER TABLE plans_state ADD COLUMN sweep_done INTEGER");
 }
 
 export function state(d, shop) {
@@ -92,6 +117,19 @@ export function saveSnapshot(d, shop, billing, now) {
           pending: billing.pending ?? null,
           overage: billing.overage ?? null,
           reported: billing.reported ?? null,
+          billingPeriod: billing.billingPeriod ?? null,
+          // The plan part of the next charge as billing.js verified it.
+          charge:
+            billing.charge && typeof billing.charge === "object"
+              ? {
+                  plan:
+                    typeof billing.charge.plan === "number"
+                      ? billing.charge.plan
+                      : null,
+                  reason: billing.charge.reason ?? null,
+                  discounted: billing.charge.discounted === true,
+                }
+              : null,
         }
       : null;
   d.run(
@@ -272,7 +310,9 @@ export function summary(d, env, shop, now = Date.now()) {
       limit,
       level: level(count, limit),
       mode: row[kind + "_mode"],
-      paused: !gate.allowed,
+      // "Paused" is only said where the storefront really consults the gate.
+      paused: wiring.enforced && !gate.allowed,
+      atLimit: !gate.allowed,
       // Units above the included amount that were not billed stay free.
       extra: limit == null ? 0 : Math.max(0, count - limit),
       billedUnits: d.one(
@@ -289,31 +329,46 @@ export function summary(d, env, shop, now = Date.now()) {
   }
   // The next charge. Shopify bills the plan in advance and usage in arrears,
   // so the charge at the end of this cycle is the next cycle's plan price
-  // plus this cycle's overage.
-  const base = toUnits(snapshot.price);
+  // (after any discount or scheduled plan change) plus this cycle's overage.
+  // When billing.js could not prove the plan amount, no amount is shown.
+  const charge = snapshot.charge;
+  const known = typeof charge?.plan === "number";
+  const doubt = { unknown: charge?.reason ?? "unverified" };
+  const flags = {
+    ...(known && charge.discounted ? { discounted: true } : {}),
+    ...(snapshot.pending ? { pending: snapshot.pending } : {}),
+  };
   let next;
-  if (snapshot.tier === "free" && !snapshot.price)
+  if (snapshot.tier === "free" && !snapshot.price && !snapshot.pending)
     next = { amount: 0, date: null, plan: 0, overage: 0 };
   else if (snapshot.trial)
     next = {
-      amount: fromUnits(base),
+      amount: known ? charge.plan : null,
       date: snapshot.trial.ends,
-      plan: fromUnits(base),
+      plan: known ? charge.plan : null,
       overage: 0,
       trial: true,
+      ...(known ? {} : doubt),
+      ...flags,
     };
   else if (period.cycle) {
-    const plan = snapshot.ending ? 0 : base;
-    next = {
-      amount: fromUnits(plan + overage),
-      date: period.end,
-      plan: fromUnits(plan),
-      overage: fromUnits(overage),
-      ...(snapshot.ending ? { ending: true } : {}),
-      // A scheduled plan change sets the next plan price. Shopify shows the
-      // new amount on the plan page. We do not guess it.
-      ...(snapshot.pending ? { pending: snapshot.pending } : {}),
-    };
+    if (snapshot.ending)
+      next = {
+        amount: fromUnits(overage),
+        date: period.end,
+        plan: 0,
+        overage: fromUnits(overage),
+        ending: true,
+      };
+    else
+      next = {
+        amount: known ? fromUnits(toUnits(charge.plan) + overage) : null,
+        date: period.end,
+        plan: known ? charge.plan : null,
+        overage: fromUnits(overage),
+        ...(known ? {} : doubt),
+        ...flags,
+      };
   } else next = null;
   const open = d.one(
     `SELECT count(CASE WHEN state IN('pending','sending','retry') THEN 1 END) waiting,
@@ -326,6 +381,8 @@ export function summary(d, env, shop, now = Date.now()) {
     verified: true,
     tier: snapshot.tier,
     price: snapshot.price,
+    monthly: snapshot.billingPeriod === "EVERY_30_DAYS",
+    enforced: wiring.enforced,
     trial: snapshot.trial,
     ending: snapshot.ending,
     pending: snapshot.pending,

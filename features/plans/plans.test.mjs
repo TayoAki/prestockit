@@ -6,6 +6,11 @@ import { build } from "../../server.js";
 import { vault } from "../../db.js";
 import { loadFeatures } from "../../registry.js";
 import * as meter from "./meter.js";
+import { queries } from "./index.js";
+import { warning } from "./copy.js";
+
+// Whether server.js consults the limit gate, as meter.js detected it.
+const wired = meter.wiring.enforced;
 
 const shop = "plans-fixture.myshopify.com";
 const shopGid = "gid://shopify/Shop/11";
@@ -16,10 +21,12 @@ const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
 const flat = (handle, amount) => ({
   handle,
   price: { __typename: "FlatRatePrice", active: true, currency: "USD", amount },
+  discount: null,
   usage: null,
 });
 const subscriptionFor = (handle, amount, extra = {}) => ({
   shop: { id: shopGid, myshopifyDomain: shop },
+  billingPeriod: "EVERY_30_DAYS",
   cancelAtEndOfCycle: false,
   trialEndsAt: null,
   pendingUpdate: null,
@@ -78,6 +85,10 @@ function fixture(t, { flag = "1", plan = ["lite", "10"], extra = {} } = {}) {
     partnerDown: false,
     orders: new Map(),
     sweep: [],
+    sweepReads: [],
+    sweepFail: [],
+    orderReads: [],
+    pageSize: 25,
     ordersDown: false,
     eventStatus: [],
     events: [],
@@ -196,27 +207,61 @@ function fixture(t, { flag = "1", plan = ["lite", "10"], extra = {} } = {}) {
       return Response.json({
         data: { shop: { email: "merchant@example.test" } },
       });
+    // An order with `pages` has more lines than one read returns.
+    const paged = (found, page) =>
+      found?.pages
+        ? {
+            ...found,
+            pages: undefined,
+            lineItems: {
+              nodes: found.pages[page] ?? [],
+              pageInfo: {
+                hasNextPage: page + 1 < found.pages.length,
+                endCursor: String(page + 1),
+              },
+            },
+          }
+        : found;
     if (/PlansOrder/.test(query)) {
+      assert.equal(query, queries.order);
+      world.orderReads.push(variables);
       if (world.ordersDown)
         return Response.json({ errors: [{ message: "Access denied" }] });
       return Response.json({
         data: {
-          order: world.orders.get(variables.id.split("/").pop()) ?? null,
+          order:
+            paged(
+              world.orders.get(variables.id.split("/").pop()),
+              Number(variables.after ?? 0),
+            ) ?? null,
         },
       });
     }
     if (/PlansSweep/.test(query)) {
+      assert.equal(query, queries.sweep);
       if (world.ordersDown)
         return Response.json({ errors: [{ message: "Access denied" }] });
-      assert.match(variables.filter, /^created_at:>='\d{4}-/);
+      // Like Shopify, only orders created at or after the filter time.
+      const since = Date.parse(
+        /^created_at:>='(\d{4}-[^']+)'$/.exec(variables.filter)?.[1],
+      );
+      assert.ok(Number.isSafeInteger(since), variables.filter);
+      world.sweepReads.push({ since, after: variables.after });
+      if (world.sweepFail.shift())
+        return Response.json({ errors: [{ message: "Throttled" }] });
+      const found = world.sweep.filter(
+        (entry) => Date.parse(entry.createdAt) >= since,
+      );
       const start = Number(variables.after ?? 0);
       return Response.json({
         data: {
           orders: {
-            nodes: world.sweep.slice(start, start + 25),
+            nodes: found
+              .slice(start, start + world.pageSize)
+              .map((entry) => paged(entry, 0)),
             pageInfo: {
-              hasNextPage: world.sweep.length > start + 25,
-              endCursor: String(start + 25),
+              hasNextPage: found.length > start + world.pageSize,
+              endCursor: String(start + world.pageSize),
             },
           },
         },
@@ -628,6 +673,8 @@ test("the plan is never changed and a lost plan check keeps the last verified st
 
 test("one warning email is sent at 80% and one at 100%, in the saved language, with no buyer data", async (t) => {
   silence(t);
+  meter.wiring.enforced = true;
+  t.after(() => (meter.wiring.enforced = wired));
   const { work, world, admin, alertSent, d } = fixture(t);
   await work();
   for (let i = 0; i < 3; i++) alertSent();
@@ -758,6 +805,8 @@ test("the dashboard load carries the plans view and never fails the dashboard", 
       price: 10,
       cycle: { start: Date.now() - day, end: Date.now() + day },
       overage: { orders: 0.2, alerts: 0.01 },
+      billingPeriod: "EVERY_30_DAYS",
+      charge: { plan: 10 },
     };
   };
   const owner = await feature.load(ctx({ owner: { id: "1" } }, verified));
@@ -778,4 +827,257 @@ test("the dashboard load carries the plans view and never fails the dashboard", 
   assert.equal(failing.verified, true);
   assert.equal(failing.tier, "lite");
   assert.equal(world.partner, 0);
+});
+
+// Shopify's published cost rules: an object costs 1 point, a connection costs
+// 2 points plus `first` times everything selected for one of its nodes, and
+// scalars are free. One query may never cost more than 1,000 points.
+function queryCost(query) {
+  const tokens = query.match(/[{}()]|[^{}()\s]+/g);
+  let at = tokens.indexOf("{");
+  const selection = () => {
+    // tokens[at] is "{". Returns the cost of the fields inside it.
+    let cost = 0;
+    at++;
+    while (tokens[at] !== "}") {
+      const name = tokens[at++];
+      let first = null;
+      if (tokens[at] === "(") {
+        const from = at;
+        while (tokens[at] !== ")") at++;
+        const size = /first:(\d+)/.exec(tokens.slice(from, ++at).join(""));
+        if (size) first = Number(size[1]);
+      }
+      if (tokens[at] !== "{") continue;
+      if (first == null) {
+        cost += 1 + selection();
+        continue;
+      }
+      // A connection: `nodes` is paid once per returned object.
+      let perNode = 0;
+      let once = 0;
+      at++;
+      while (tokens[at] !== "}") {
+        const child = tokens[at++];
+        if (tokens[at] !== "{") continue;
+        if (child === "nodes" || child === "edges") perNode += 1 + selection();
+        else once += 1 + selection();
+      }
+      at++;
+      cost += 2 + once + first * perNode;
+      void name;
+    }
+    at++;
+    return cost;
+  };
+  return selection();
+}
+
+test("the order queries stay well under Shopify's 1,000-point limit for one query", () => {
+  // The estimator itself, on the query Shopify rejected: 25 orders of 100
+  // lines each.
+  assert.equal(
+    queryCost(
+      "query($a:String){orders(first:25,after:$a){pageInfo{hasNextPage} nodes{id lineItems(first:100){nodes{sellingPlan{sellingPlanId}}}}}}",
+    ),
+    2 + 1 + 25 * (1 + 2 + 100 * 2),
+  );
+  assert.equal(queryCost("query{shop{email}}"), 1);
+  const sizes = (query) =>
+    [...query.matchAll(/first:(\d+)/g)].map((match) => Number(match[1]));
+  assert.deepEqual(sizes(queries.sweep), [25, 12]);
+  assert.deepEqual(sizes(queries.order), [250]);
+  for (const [name, query] of Object.entries(queries)) {
+    const cost = queryCost(query);
+    assert.ok(cost > 0 && cost <= 800, name + " costs " + cost + " points");
+  }
+  // The sweep must report truncated orders, and the single-order query must
+  // be able to page through every line.
+  assert.match(queries.sweep, /lineItems\(first:12\)\{pageInfo\{hasNextPage\}/);
+  assert.match(
+    queries.order,
+    /lineItems\(first:250,after:\$after\)\{pageInfo\{hasNextPage endCursor\}/,
+  );
+});
+
+test("a swept order with more lines than the sweep reads is read on its own, through every page of lines", async (t) => {
+  silence(t);
+  const { work, world, used, d } = fixture(t);
+  const ours = {
+    sellingPlan: { sellingPlanId: "gid://shopify/SellingPlan/900" },
+  };
+  const plain = { sellingPlan: null };
+  const long = (id, pages) => {
+    const { lineItems, ...rest } = order(id);
+    void lineItems;
+    return { ...rest, pages };
+  };
+  // Our plan is on a line the sweep's first 12 do not include.
+  const late = long("901", [[plain], [plain], [plain, ours]]);
+  // Our plan is among the first lines: counted by the sweep itself.
+  const early = long("902", [[ours], [plain]]);
+  // Many lines, none of them ours.
+  const none = long("903", [[plain], [plain]]);
+  for (const entry of [late, early, none]) {
+    world.sweep.push(entry);
+    world.orders.set(entry.id.split("/").pop(), entry);
+  }
+  await work();
+  assert.equal(used("orders"), 1);
+  assert.deepEqual(
+    d
+      .all("select order_id from plans_events order by order_id")
+      .map((r) => r.order_id),
+    ["901", "903"],
+  );
+  assert.equal(world.orderReads.length, 0);
+  await work();
+  assert.equal(used("orders"), 2);
+  assert.deepEqual(
+    d
+      .all("select key from plans_usage where kind='orders' order by key")
+      .map((r) => r.key),
+    ["901", "902"],
+  );
+  assert.equal(d.one("select count(*) n from plans_events").n, 0);
+  assert.deepEqual(
+    world.orderReads.map((read) => [read.id.split("/").pop(), read.after]),
+    [
+      ["901", null],
+      ["901", "1"],
+      ["901", "2"],
+      ["903", null],
+      ["903", "1"],
+    ],
+  );
+});
+
+test("a failed sweep is read again from the last completed one, and a period boundary is not skipped", async (t) => {
+  silence(t);
+  const { work, world, used, d } = fixture(t);
+  const hour = 3600000;
+  const due = () => d.run("update plans_state set swept=swept-?", 2 * hour);
+  const state = () => d.one("select * from plans_state");
+  await work();
+  const first = state();
+  assert.equal(world.sweepReads.length, 1);
+  assert.equal(first.sweep_done, first.sweep_started);
+  // The very first sweep covers the current period.
+  assert.equal(
+    world.sweepReads[0].since,
+    Date.parse(world.subscription.currentBillingCycle.startTime),
+  );
+
+  // An order arrives, its webhook is missed and the next sweep fails.
+  world.sweep.push(order("611"));
+  world.sweepFail.push(true);
+  due();
+  await work();
+  assert.equal(used("orders"), 0);
+  assert.equal(state().sweep_done, first.sweep_done);
+  assert.equal(state().orders_failed, 1);
+  // Not retried on every pass.
+  await work();
+  assert.equal(world.sweepReads.length, 2);
+  // The retry starts from the sweep that completed, not from the failed one.
+  due();
+  // Pretend the failed attempt was long ago, as after hours of outage.
+  d.run("update plans_state set sweep_started=sweep_started+?", 5 * hour);
+  await work();
+  assert.equal(world.sweepReads.length, 3);
+  assert.equal(world.sweepReads[2].since, first.sweep_done - 600000);
+  assert.equal(used("orders"), 1);
+  assert.equal(state().orders_failed, 0);
+  assert.ok(state().sweep_done > first.sweep_done);
+
+  // A sweep that fails on its second page starts over, in full.
+  world.pageSize = 1;
+  world.sweep.push(order("612"), order("613"), order("614"));
+  world.sweepFail.push(false, true);
+  const before = state().sweep_done;
+  due();
+  await work();
+  assert.equal(state().sweep_cursor, null);
+  assert.equal(state().sweep_done, before);
+  due();
+  await work(); // pages 1 and 2
+  assert.notEqual(state().sweep_cursor, null);
+  assert.equal(state().sweep_done, before);
+  await work(); // pages 3 and 4
+  assert.equal(state().sweep_cursor, null);
+  assert.ok(state().sweep_done > before);
+  assert.equal(used("orders"), 4);
+  for (const read of world.sweepReads.slice(3))
+    assert.equal(read.since, before - 600000);
+
+  // An order created after the last sweep of a period, just before the
+  // period ended, is still found by the first sweep of the next period.
+  world.pageSize = 25;
+  const done = state().sweep_done;
+  world.sweep.push(order("615", { at: done + 60000 }));
+  world.subscription.currentBillingCycle = {
+    startTime: new Date(done + 120000).toISOString(),
+    endTime: new Date(done + 30 * day).toISOString(),
+  };
+  d.run("update plans_state set checked=0");
+  due();
+  // The clock of the app is the real one, so move the snapshot instead.
+  const snapshot = JSON.parse(state().snapshot);
+  snapshot.cycle = { start: done + 120000, end: done + 30 * day };
+  d.run(
+    "update plans_state set snapshot=?,checked=?",
+    JSON.stringify(snapshot),
+    Date.now(),
+  );
+  await work();
+  assert.equal(world.sweepReads.at(-1).since, done - 600000);
+  assert.ok(world.sweepReads.at(-1).since < snapshot.cycle.start);
+  assert.equal(used("orders"), 5);
+  // Counted in its own period, never billed.
+  assert.equal(d.one("select count(*) n from plans_charges").n, 0);
+});
+
+test("the warning email never says paused while the storefront does not consult the gate", async (t) => {
+  silence(t);
+  meter.wiring.enforced = false;
+  t.after(() => (meter.wiring.enforced = wired));
+  const { work, world, alertSent } = fixture(t);
+  await work();
+  for (let i = 0; i < 5; i++) alertSent();
+  await work();
+  await work();
+  assert.equal(world.mail.length, 1);
+  assert.match(world.mail[0].subject, /all the restock alerts/);
+  for (const phrase of [
+    /Pausing at the limit is not switched on yet, so new alert signups continue and the extra alerts are not billed/,
+    /La suspension à la limite n’est pas encore activée/,
+    /La pausa al llegar al límite aún no está activada/,
+  ])
+    assert.match(world.mail[0].text, phrase);
+  assert.doesNotMatch(
+    world.mail[0].text,
+    /are paused|sont suspendues|están en pausa/,
+  );
+  // Every language and both thresholds, for both kinds.
+  for (const language of ["en", "fr", "es"])
+    for (const kind of ["orders", "alerts"])
+      for (const reached of [80, 100]) {
+        const details = {
+          kind,
+          reached,
+          used: 4,
+          limit: 5,
+          overage: false,
+          unit: null,
+          shop,
+        };
+        const open = warning(language, { ...details, enforced: false }).text;
+        const closed = warning(language, { ...details, enforced: true }).text;
+        assert.notEqual(open, closed);
+        assert.doesNotMatch(
+          open,
+          /are paused|pause until|sont suspendues|están en pausa|se pausan/,
+        );
+        assert.match(closed, /pause|suspendues|pausa/);
+      }
 });

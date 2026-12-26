@@ -1,4 +1,10 @@
-import { TIERS, TIER_ORDER, tiersFor } from "./features/plans/tiers.js";
+import {
+  TIERS,
+  TIER_ORDER,
+  fromUnits,
+  tiersFor,
+  toUnits,
+} from "./features/plans/tiers.js";
 
 export const identity = "query Store { shop { id } }";
 export const subscription = `query Subscription($appId:ID!,$shopId:ID!){
@@ -14,13 +20,15 @@ export const subscription = `query Subscription($appId:ID!,$shopId:ID!){
 // https://shopify.dev/docs/api/partner/2026-07/active-subscription
 export const tieredSubscription = `query TieredSubscription($appId:ID!,$shopId:ID!){
  activeSubscription(appId:$appId,shopId:$shopId){
+ billingPeriod
  cancelAtEndOfCycle
  trialEndsAt
  currentBillingCycle{startTime endTime}
  shop{id myshopifyDomain}
- pendingUpdate{items{handle}}
+ pendingUpdate{billingPeriod items{handle price{__typename ... on FlatRatePrice{amount}}}}
  items{handle
   price{__typename active currency ... on FlatRatePrice{amount} ... on TieredPrice{tiersMode tiers{upTo amountPerUnit amount}}}
+  discount{amount percentage originalDiscountCycles remainingDiscountCycles discountEndsAt}
   usage{quantity cost{amount currencyCode}}}
  }
 }`;
@@ -31,10 +39,93 @@ const names = {
   pro: "Pro",
   unlimited: "Unlimited",
 };
+const MONTHLY = "EVERY_30_DAYS";
 const limitsOf = (plan) => ({ orders: plan.orders, alerts: plan.alerts });
 const decimal = (value) =>
   ["string", "number"].includes(typeof value) &&
   /^\d+(\.\d+)?$/.test(String(value));
+
+// The plan part of the next charge, or no amount when Shopify's answer does
+// not prove one. `at` is when that charge falls due: the end of the current
+// billing cycle, or the end of the trial. Returns { plan, discounted?,
+// pending?, reason? }. plan is USD, or null with reason "period" (not billed
+// every 30 days, so the plan is not charged at each cycle end), "pending" (a
+// scheduled change whose price is not a verified flat USD amount) or
+// "discount" (a discount whose effect on that charge cannot be proven).
+// A wrong amount is worse than none, so every doubt yields null.
+export function planCharge(sub, plan, tierOf, at) {
+  const unknown = (reason) => ({ plan: null, reason });
+  if (sub.billingPeriod !== MONTHLY) return unknown("period");
+  if (!Number.isFinite(at)) return unknown("period");
+  const discount = plan.discount;
+  if (sub.pendingUpdate != null) {
+    const update = sub.pendingUpdate;
+    if (update.billingPeriod !== MONTHLY || !Array.isArray(update.items))
+      return unknown("pending");
+    const plans = update.items.filter((item) => tierOf(item?.handle));
+    const price = plans[0]?.price;
+    if (
+      plans.length !== 1 ||
+      price?.__typename !== "FlatRatePrice" ||
+      !decimal(price.amount)
+    )
+      return unknown("pending");
+    // Shopify does not say whether a discount follows a plan change.
+    if (discount !== null) return unknown("discount");
+    return { plan: Number(price.amount), pending: tierOf(plans[0].handle) };
+  }
+  const list = Number(plan.price.amount);
+  if (discount === null) return { plan: list };
+  if (typeof discount !== "object") return unknown("discount");
+  const remaining = discount.remainingDiscountCycles;
+  const original = discount.originalDiscountCycles;
+  const ends =
+    discount.discountEndsAt == null
+      ? null
+      : Date.parse(discount.discountEndsAt);
+  if (
+    (remaining != null && !(Number.isInteger(remaining) && remaining >= 0)) ||
+    (original != null && !Number.isInteger(original)) ||
+    Number.isNaN(ends)
+  )
+    return unknown("discount");
+  // Does the discount still apply to the charge at `at`? The reference does
+  // not say whether the remaining cycles include the current one, so exactly
+  // one remaining cycle proves nothing during a cycle.
+  let applies;
+  if (remaining === 0) applies = false;
+  else if (ends != null) {
+    if (ends === at) return unknown("discount");
+    applies = ends > at;
+  } else if (remaining == null) {
+    // Blank cycle counts mean an indefinite discount.
+    if (original != null) return unknown("discount");
+    applies = true;
+  } else if (remaining >= 2 || sub.currentBillingCycle == null) applies = true;
+  else return unknown("discount");
+  if (!applies) return { plan: list };
+  const fixed = discount.amount;
+  const percent = discount.percentage;
+  let units;
+  if (fixed != null && percent == null && decimal(fixed))
+    units = toUnits(list) - toUnits(Number(fixed));
+  else if (fixed == null && typeof percent === "number" && percent > 0) {
+    // A fraction (0.2) or a percentage (20). Exactly 1 could be either.
+    const fraction =
+      percent < 1
+        ? percent
+        : percent > 1 && percent <= 100
+          ? percent / 100
+          : null;
+    if (fraction == null) return unknown("discount");
+    units = toUnits(list) * (1 - fraction);
+    // Shopify's rounding of a fractional cent is not documented.
+    if (Math.abs(units - Math.round(units / 100) * 100) > 1e-6)
+      return unknown("discount");
+    units = Math.round(units);
+  } else return unknown("discount");
+  return { plan: fromUnits(Math.max(0, units)), discounted: true };
+}
 
 // The verified plan of one shop. Fail-closed: a thrown error or
 // allowed:false both mean "do not enable new preorders". It never creates,
@@ -45,8 +136,10 @@ const decimal = (value) =>
 // means no limit), started (cycle start), ends (only when ending).
 // With FEATURE_PLANS=1 also: price (USD per period, as Shopify reports it),
 // cycle { start, end }, trial { ends }, pending (tier scheduled for the next
-// cycle), overage { orders, alerts } (USD per unit) and reported (usage that
-// Shopify has billed in this cycle, per meter).
+// cycle), overage { orders, alerts } (USD per unit), reported (usage that
+// Shopify has billed in this cycle, per meter), billingPeriod (as Shopify
+// names it) and charge (see planCharge: the plan part of the next charge
+// after discounts and scheduled changes, or no amount when unproven).
 export async function entitlement(env, shop, g, fetcher = fetch) {
   if (!env.BETA_PLAN && env.NODE_ENV === "production")
     throw Error("Missing billing plan");
@@ -229,6 +322,12 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
         };
     }
   }
+  const charge = planCharge(
+    sub,
+    plan,
+    tierOf,
+    trial ? trial.ends : cycle ? ends : NaN,
+  );
   const label = names[granted] + " plan";
   return {
     allowed: true,
@@ -242,6 +341,10 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
     ...(pending ? { pending } : {}),
     ...(overage ? { overage } : {}),
     ...(reported ? { reported } : {}),
+    ...(typeof sub.billingPeriod === "string"
+      ? { billingPeriod: sub.billingPeriod }
+      : {}),
+    charge,
     mode: ending
       ? tier === "free"
         ? "Your free plan ends after this billing cycle. Select it again to keep access."

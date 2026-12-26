@@ -12,12 +12,20 @@ import { CAPABILITIES, TIER_ORDER, tiersFor } from "./tiers.js";
 import { warning } from "./copy.js";
 
 const minute = 60000;
-const lines = "lineItems(first:100){nodes{sellingPlan{sellingPlanId}}}";
+// Shopify refuses any single query that costs more than 1,000 points, and a
+// connection costs its `first` times everything under it. The sweep
+// therefore reads only the first 12 lines of each order (about 700 points
+// for 25 orders, as reports.js does) and hands a longer order to the
+// single-order query, which pages through every line (about 500 points).
+// plans.test.mjs computes both costs so they cannot grow past the limit.
+const node = "nodes{sellingPlan{sellingPlanId}}";
 export const queries = {
-  order: `query PlansOrder($id:ID!){order(id:$id){id test createdAt ${lines}}}`,
-  sweep: `query PlansSweep($after:String,$filter:String!){orders(first:25,after:$after,query:$filter,sortKey:CREATED_AT){pageInfo{hasNextPage endCursor} nodes{id test createdAt ${lines}}}}`,
+  order: `query PlansOrder($id:ID!,$after:String){order(id:$id){id test createdAt lineItems(first:250,after:$after){pageInfo{hasNextPage endCursor} ${node}}}}`,
+  sweep: `query PlansSweep($after:String,$filter:String!){orders(first:25,after:$after,query:$filter,sortKey:CREATED_AT){pageInfo{hasNextPage endCursor} nodes{id test createdAt lineItems(first:12){pageInfo{hasNextPage} ${node}}}}}`,
   contact: "query PlansContact{shop{email}}",
 };
+// Line pages read for one order: 250 lines each.
+const LINE_PAGES = 8;
 
 // Failed plan checks are retried at most once every five minutes per shop.
 const attempts = new WeakMap();
@@ -54,17 +62,28 @@ function ownedPlans(ctx) {
 }
 // One preorder order is one real order with at least one line sold through
 // a selling plan this app registered for this shop. Test orders are free.
+// Returns "counted", "none", or "more" when no owned plan was seen and the
+// order has lines that this read did not include.
 function countOrder(ctx, owned, order) {
   const id = /^gid:\/\/shopify\/Order\/(\d+)$/.exec(order?.id ?? "")?.[1];
   const at = Date.parse(order?.createdAt);
-  if (!id || !Number.isSafeInteger(at) || order.test) return;
+  if (!id || !Number.isSafeInteger(at) || order.test) return "none";
   if (
     !order.lineItems?.nodes?.some((line) =>
       owned.has(line?.sellingPlan?.sellingPlanId),
     )
   )
-    return;
+    return order.lineItems?.pageInfo?.hasNextPage ? "more" : "none";
   meter.recordUsage(ctx.d, ctx.shop, "orders", id, at, ctx.now);
+  return "counted";
+}
+function enqueue(ctx, id) {
+  ctx.d.run(
+    "INSERT OR IGNORE INTO plans_events(shop,order_id,received) VALUES(?,?,?)",
+    ctx.shop,
+    id,
+    ctx.now,
+  );
 }
 function ordersFailed(ctx, failed) {
   ctx.d.run(
@@ -93,10 +112,17 @@ async function readQueued(ctx, owned) {
       continue;
     }
     try {
-      const { order } = await ctx.g(queries.order, {
-        id: "gid://shopify/Order/" + id,
-      });
-      countOrder(ctx, owned, order);
+      // Page through the lines until an owned plan is seen or none remain.
+      let after = null;
+      for (let page = 0; page < LINE_PAGES; page++) {
+        const { order } = await ctx.g(queries.order, {
+          id: "gid://shopify/Order/" + id,
+          after,
+        });
+        if (countOrder(ctx, owned, order) !== "more") break;
+        after = order.lineItems.pageInfo.endCursor;
+        if (typeof after !== "string" || !after) break;
+      }
       drop();
       ordersFailed(ctx, false);
     } catch {
@@ -113,20 +139,27 @@ async function readQueued(ctx, owned) {
   }
 }
 
-// An hourly sweep of the current period finds orders whose webhook was
-// missed or never subscribed. Two pages per pass, resumed from a cursor.
+// An hourly sweep finds orders whose webhook was missed or never subscribed.
+// Two pages per pass, resumed from a cursor. The window starts at the start
+// of the last sweep that COMPLETED, less an overlap, so a failed pass is
+// read again in full and nothing between two periods is skipped. A unit from
+// a closed period is counted there and never billed (recordUsage).
 async function sweep(ctx, owned, row) {
   if (!owned.size || !row.snapshot) return;
-  const period = meter.periodOf(row.snapshot, ctx.now);
   let cursor = row.sweep_cursor;
   let since = row.sweep_since;
+  let started = row.sweep_started ?? ctx.now;
   if (cursor == null) {
     if (row.swept != null && ctx.now - row.swept < 60 * minute) return;
-    since = Math.max(period.start, (row.sweep_started ?? 0) - 10 * minute);
+    since =
+      row.sweep_done == null
+        ? meter.periodOf(row.snapshot, ctx.now).start
+        : row.sweep_done - 10 * minute;
+    started = ctx.now;
     ctx.d.run(
       "UPDATE plans_state SET sweep_since=?,sweep_started=? WHERE shop=?",
       since,
-      ctx.now,
+      started,
       ctx.shop,
     );
   }
@@ -136,19 +169,31 @@ async function sweep(ctx, owned, row) {
         after: cursor ?? null,
         filter: "created_at:>='" + new Date(since).toISOString() + "'",
       });
-      for (const order of orders.nodes) countOrder(ctx, owned, order);
+      for (const order of orders.nodes)
+        if (countOrder(ctx, owned, order) === "more")
+          // Too many lines for the sweep: read this one order on its own.
+          enqueue(ctx, order.id.split("/").pop());
       cursor = orders.pageInfo.hasNextPage ? orders.pageInfo.endCursor : null;
-      ctx.d.run(
-        "UPDATE plans_state SET sweep_cursor=?,swept=? WHERE shop=?",
-        cursor,
-        cursor == null ? ctx.now : row.swept,
-        ctx.shop,
-      );
+      if (cursor == null)
+        ctx.d.run(
+          "UPDATE plans_state SET sweep_cursor=NULL,swept=?,sweep_done=? WHERE shop=?",
+          ctx.now,
+          started,
+          ctx.shop,
+        );
+      else
+        ctx.d.run(
+          "UPDATE plans_state SET sweep_cursor=? WHERE shop=?",
+          cursor,
+          ctx.shop,
+        );
       if (cursor == null) break;
     }
     ordersFailed(ctx, false);
   } catch {
-    // Usually a missing read_orders grant. Try again in an hour.
+    // Shopify refused or could not be reached (an outage, a throttle, a
+    // missing read_orders grant). sweep_done is left alone, so the retry in
+    // an hour starts again from the last sweep that completed.
     ctx.d.run(
       "UPDATE plans_state SET sweep_cursor=NULL,swept=? WHERE shop=?",
       ctx.now,
@@ -299,6 +344,7 @@ async function warn(ctx, row) {
               ? gate.reason === "overage"
               : row[kind + "_mode"] === "overage",
           unit: snapshot.overage?.[kind] ?? null,
+          enforced: meter.wiring.enforced,
           shop: ctx.shop,
         }),
       });
@@ -364,12 +410,7 @@ function queue(ctx, payload) {
   const parsed = orderEvent.safeParse(payload);
   // An unreadable event cannot be fixed by a retry.
   if (!parsed.success) return;
-  ctx.d.run(
-    "INSERT OR IGNORE INTO plans_events(shop,order_id,received) VALUES(?,?,?)",
-    ctx.shop,
-    parsed.data.id,
-    ctx.now,
-  );
+  enqueue(ctx, parsed.data.id);
 }
 
 export default {

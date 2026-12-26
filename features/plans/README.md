@@ -26,13 +26,48 @@ minimum plan and monthly cost.
 
 `planGate(d, env, shop, "orders" | "alerts")` from `meter.js` is synchronous
 and local. It answers `{ allowed, reason }` and never blocks without evidence
-(flag off, no verified plan, no limit: allowed). Call it where NEW activity
-starts, and nowhere else:
+(flag off, no verified plan, no limit: allowed). It must be called where NEW
+activity starts, and nowhere else. Orders already placed and alerts already
+queued must not consult it.
 
-- before the storefront offers a new preorder (`/proxy/status` in `server.js`);
-- before a new alert signup is accepted (`/proxy/subscribe` in `server.js`).
+**Nothing pauses until `server.js` calls it.** A feature may not edit
+`server.js`, so the integrator applies `server-gate.patch` from this
+directory (`git apply features/plans/server-gate.patch`) before
+`FEATURE_PLANS` is turned on. It adds the gate to:
 
-Orders already placed and alerts already queued must not consult it.
+- `/proxy/status` and `/proxy/cart`: at the order limit the preorder is not
+  offered (the variant reads as `blocked`); at the alert limit `mail` is
+  false and the variant is not in `alert` mode;
+- `/proxy/subscribe`: at the alert limit a new signup gets 409.
+
+`meter.js` reads once at startup whether `server.js` contains a `planGate(`
+call (`wiring.enforced`). Until it does, the dashboard card, the summary
+(`paused` is false, `atLimit` says the gate is closed) and the warning email
+say that pausing is not switched on and that extra units are not billed.
+They never say "paused". `storefront.test.mjs` drives the three routes at
+the limit in pause mode and in overage mode. Those tests are skipped until
+the patch is applied and run by themselves afterwards.
+
+## Reading orders
+
+Shopify refuses a single query above 1,000 cost points. The hourly sweep
+reads 25 orders with their first 12 lines (about 700 points). An order with
+more lines and no owned plan among the first 12 is queued in `plans_events`
+and read alone, 250 lines per page (about 500 points). `plans.test.mjs`
+computes both costs.
+
+The sweep window starts at the start of the last sweep that completed
+(`plans_state.sweep_done`), less ten minutes. A failed pass does not move
+it, and it is not cut at the period start.
+
+## The next charge
+
+`entitlement()` returns `charge` (`planCharge` in `billing.js`): the plan
+part of the next charge after a discount or a scheduled plan change, or
+`{ plan: null, reason }` when Shopify's answer does not prove an amount
+(`"period"`: not billed every 30 days; `"pending"`: a scheduled change
+without a verified flat USD price; `"discount"`: a discount whose effect on
+that charge cannot be proven). The card then shows no amount and says so.
 
 ## Metering another channel
 
