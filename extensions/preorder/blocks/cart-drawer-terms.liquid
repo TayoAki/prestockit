@@ -1,0 +1,126 @@
+{%- comment -%}
+  Cart drawer terms. An optional app embed: the cart payment breakdown of
+  the "Cart payment terms" block, inside cart drawers, cart notifications
+  and ajax carts. Nothing renders and no script loads until a merchant
+  switches it on under Theme settings, App embeds.
+
+  Script source: extensions/storefront-source/terms.js, built to
+  assets/terms.js, with its own size budget. No block schema loads it: only
+  the script tag below does. It reads Shopify's cart and adds one note under
+  each preorder line. It changes no cart, calls no app route and stores
+  nothing.
+
+  The cart JSON is not documented to carry the amount charged today or the
+  remaining balance, so Liquid prints them here per line, from Shopify's own
+  selling plan allocation. The script reads a line's amounts from this list
+  and never works one out. The balance date is read from the plan
+  description written by the app ("... balance due YYYY-MM-DD").
+  Copy ships in English, French and Spanish, chosen from the storefront
+  locale, with the same wording as cart-terms.liquid.
+{%- endcomment -%}
+{%- liquid
+  assign lang = request.locale.iso_code | slice: 0, 2
+  case lang
+    when 'fr'
+      assign t_title = 'Conditions de paiement de la précommande'
+      assign t_today = 'À payer aujourd’hui'
+      assign t_later = 'Solde restant'
+      assign t_on = 'prélevé le'
+      assign t_ship = 'prélevé à l’expédition de votre commande, au plus tard le'
+      assign t_ships = 'Expédition prévue'
+      assign t_saving = 'Économie précommande'
+      assign t_method = 'Le solde est prélevé sur le moyen de paiement utilisé lors de la commande. Nous vous prévenons par e-mail si le paiement échoue.'
+    when 'es'
+      assign t_title = 'Condiciones de pago del pedido anticipado'
+      assign t_today = 'A pagar hoy'
+      assign t_later = 'Saldo pendiente'
+      assign t_on = 'se cobra el'
+      assign t_ship = 'se cobra cuando se envíe tu pedido, a más tardar el'
+      assign t_ships = 'Envío previsto'
+      assign t_saving = 'Ahorro por pedido anticipado'
+      assign t_method = 'El saldo se cobra en el método de pago que uses al comprar. Te avisamos por correo si el pago falla.'
+    else
+      assign t_title = 'Preorder payment terms'
+      assign t_today = 'Due today'
+      assign t_later = 'Remaining balance'
+      assign t_on = 'charged on'
+      assign t_ship = 'charged when your order ships, no later than'
+      assign t_ships = 'Expected shipment'
+      assign t_saving = 'Preorder saving'
+      assign t_method = 'The balance is charged to the payment method you use at checkout. We email you if the payment fails.'
+  endcase
+-%}
+<prestockit-terms hidden
+  data-root="{{ routes.root_url | escape }}"
+  data-title="{{ t_title | escape }}"
+  data-today="{{ t_today | escape }}"
+  data-later="{{ t_later | escape }}"
+  data-on="{{ t_on | escape }}"
+  data-ship="{{ t_ship | escape }}"
+  data-ships="{{ t_ships | escape }}"
+  data-saving="{{ t_saving | escape }}"
+  data-method="{{ t_method | escape }}"
+  {%- if block.settings.savings %} data-savings{% endif -%}
+  {%- if block.settings.summary %} data-summary{% endif -%}
+  {%- if block.settings.lines != blank %} data-lines="{{ block.settings.lines | escape }}"{% endif -%}
+  {%- if block.settings.scopes != blank %} data-scopes="{{ block.settings.scopes | escape }}"{% endif -%}
+  {%- if block.settings.slot != blank %} data-slot="{{ block.settings.slot | escape }}"{% endif -%}
+  {%- if block.settings.events != blank %} data-events="{{ block.settings.events | escape }}"{% endif %}
+  {{ block.shopify_attributes }}>
+  {%- for item in cart.items -%}
+    {%- assign allocation = item.selling_plan_allocation -%}
+    {%- if allocation != blank -%}
+      <i data-k="{{ item.key | escape }}" data-p="{{ allocation.price | escape }}" data-t="{{ allocation.checkout_charge_amount | escape }}" data-l="{{ allocation.remaining_balance_charge_amount | escape }}"></i>
+    {%- endif -%}
+  {%- endfor -%}
+</prestockit-terms>
+<script src="{{ 'terms.js' | asset_url | escape }}" defer></script>
+{% schema %}
+{
+  "name": "Cart drawer terms",
+  "target": "body",
+  "stylesheet": "terms.css",
+  "settings": [
+    {
+      "type": "paragraph",
+      "content": "Shows what is charged today, the remaining balance and its date, the ship date and the preorder saving under each preorder line in the cart drawer, the cart notification and the cart page. Use the Cart payment terms block on the cart page as well, or instead, for a theme without an ajax cart."
+    },
+    {
+      "type": "checkbox",
+      "id": "savings",
+      "label": "Show preorder savings",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "summary",
+      "label": "Show a summary above the checkout button",
+      "default": true
+    },
+    {
+      "type": "text",
+      "id": "lines",
+      "label": "Cart line selector",
+      "info": "Works with most themes as it is. Change it only if no terms appear: enter the CSS selector of one cart line."
+    },
+    {
+      "type": "text",
+      "id": "scopes",
+      "label": "Cart container selector",
+      "info": "Optional. The CSS selector of the drawer or cart that holds the lines and the checkout button."
+    },
+    {
+      "type": "text",
+      "id": "slot",
+      "label": "Position inside a cart line",
+      "info": "Optional. The CSS selector, inside one cart line, of the element the terms are added to."
+    },
+    {
+      "type": "text",
+      "id": "events",
+      "label": "Cart change events",
+      "info": "Optional. Names of events your theme sends when the cart changes, separated by spaces."
+    }
+  ]
+}
+{% endschema %}

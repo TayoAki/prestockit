@@ -28,6 +28,13 @@ import { gzipSync } from "node:zlib";
 //              variant. Its own asset and budget: no existing per-asset
 //              limit changed for it, and the eager total is unchanged.
 //
+//   terms.js   Optional. The "Cart drawer terms" app embed (cart payment
+//              breakdown in cart drawers and ajax carts). No block schema
+//              loads it: the embed's own script tag does, only on a store
+//              whose merchant switched the embed on. Its own asset and
+//              budget: no existing per-asset limit changed for it, and the
+//              eager total is unchanged.
+//
 // To add a capability: keep stock.js lean, put optional code in its own
 // asset that loads only when its block or setting is used, give it a budget
 // here, and update the totals below. Raising a number needs the same
@@ -41,6 +48,7 @@ export const budget = {
   signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
   quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
   sms: { raw: 2400, gzip: 1130 }, //    2,286 / 1,091
+  terms: { raw: 6100, gzip: 2970 }, //    5,997 / 2,921
 };
 // Scripts a block's schema loads on its own page type. Together they sit at
 // 10,123 gzip bytes, 123 over Shopify's suggested 10 KB: stock.js grew by
@@ -58,8 +66,9 @@ export const budget = {
 export const eager = ["stock", "cards", "review", "quick"];
 export const eagerTotal = 15050;
 // Everything in the assets directory, including on-demand scripts. It grew
-// by exactly the budget of sms.js (1,130): 15,800 to 16,930.
-export const total = 16930;
+// by exactly the budget of sms.js (1,130): 15,800 to 16,930, and then by
+// exactly the budget of terms.js (2,970): 16,930 to 19,900.
+export const total = 19900;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
 }

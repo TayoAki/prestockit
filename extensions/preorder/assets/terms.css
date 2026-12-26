@@ -1,0 +1,18 @@
+prestockit-line-terms {
+  display: block;
+  margin: 0.5rem 0 0;
+  font-size: 0.875em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+}
+prestockit-line-terms span {
+  display: block;
+}
+prestockit-line-terms[data-summary] {
+  margin: 0 0 1rem;
+}
+prestockit-line-terms[data-summary] span:first-child {
+  font-weight: 600;
+}

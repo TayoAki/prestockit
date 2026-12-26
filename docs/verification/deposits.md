@@ -220,8 +220,9 @@ balance date, and confirm on the date that no transaction is created.
    steps under "Owner actions and decisions" below before
    `DEPOSITS_STOREFRONT=1`.
 2. Cart page: the cart terms block (`extensions/preorder/blocks/cart-terms.liquid`)
-   shows deposit, balance and date in the theme language. It cannot appear in
-   cart drawers.
+   shows deposit, balance and date in the theme language. Cart drawers and
+   cart notifications are covered by the "Cart drawer terms" app embed: see
+   [cart-drawer.md](cart-drawer.md).
 
 ## 11. Changing the balance date on orders already placed
 
