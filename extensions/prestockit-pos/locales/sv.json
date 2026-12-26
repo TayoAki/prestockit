@@ -23,7 +23,11 @@
     "send": "Mejla förbeställningslänk",
     "scan": "Eller öppna den här länken på kundens telefon:",
     "done": "Förbeställningslänken har skickats.",
-    "queued": "Länken står i kö och skickas strax."
+    "queued": "Länken står i kö och skickas strax.",
+    "quantity": "Antal",
+    "qr": "Visa QR-kod",
+    "qrHelp": "Kunden skannar den här koden för att slutföra förbeställningen på sin egen telefon. Antalet är redan ifyllt.",
+    "link": "Eller läs upp den här länken:"
   },
   "alert": {
     "intro": "Slutsåld. Registrera kunden för ett mejl när varan finns i lager igen.",
@@ -41,6 +45,7 @@
     "limit": "För många förfrågningar. Försök igen om en minut.",
     "email": "Ange en giltig e-postadress.",
     "consent": "Bekräfta att kunden har bett om det här mejlet.",
-    "generic": "Något gick fel. Inget skickades."
+    "generic": "Något gick fel. Inget skickades.",
+    "quantity": "Ange ett antal från 1 till 99."
   }
 }

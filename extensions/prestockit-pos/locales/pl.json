@@ -23,7 +23,11 @@
     "send": "Wyślij link do przedsprzedaży e-mailem",
     "scan": "Albo otwórz ten link na telefonie klienta:",
     "done": "Link do przedsprzedaży wysłany.",
-    "queued": "Link jest w kolejce i zostanie wkrótce wysłany."
+    "queued": "Link jest w kolejce i zostanie wkrótce wysłany.",
+    "quantity": "Ilość",
+    "qr": "Pokaż kod QR",
+    "qrHelp": "Klient skanuje ten kod, aby dokończyć przedsprzedaż na własnym telefonie. Ilość jest już wpisana.",
+    "link": "Lub odczytaj ten link:"
   },
   "alert": {
     "intro": "Wyprzedane. Zarejestruj klienta, aby otrzymał jedną wiadomość e-mail, gdy produkt znów będzie dostępny.",
@@ -41,6 +45,7 @@
     "limit": "Zbyt wiele żądań. Spróbuj ponownie za minutę.",
     "email": "Podaj prawidłowy adres e-mail.",
     "consent": "Potwierdź, że klient poprosił o tę wiadomość.",
-    "generic": "Coś poszło nie tak. Nic nie zostało wysłane."
+    "generic": "Coś poszło nie tak. Nic nie zostało wysłane.",
+    "quantity": "Wpisz ilość od 1 do 99."
   }
 }

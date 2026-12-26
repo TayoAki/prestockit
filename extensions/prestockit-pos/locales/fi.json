@@ -23,7 +23,11 @@
     "send": "Lähetä ennakkotilauslinkki sähköpostilla",
     "scan": "Tai avaa tämä linkki asiakkaan puhelimessa:",
     "done": "Ennakkotilauslinkki lähetetty.",
-    "queued": "Linkki on jonossa ja lähetetään pian."
+    "queued": "Linkki on jonossa ja lähetetään pian.",
+    "quantity": "Määrä",
+    "qr": "Näytä QR-koodi",
+    "qrHelp": "Asiakas skannaa tämän koodin ja viimeistelee ennakkotilauksen omalla puhelimellaan. Määrä on jo täytetty.",
+    "link": "Tai lue tämä linkki ääneen:"
   },
   "alert": {
     "intro": "Loppuunmyyty. Rekisteröi asiakkaalle yksi sähköposti siitä, kun tuote on taas varastossa.",
@@ -41,6 +45,7 @@
     "limit": "Liian monta pyyntöä. Yritä uudelleen minuutin kuluttua.",
     "email": "Anna kelvollinen sähköpostiosoite.",
     "consent": "Vahvista, että asiakas pyysi tätä sähköpostia.",
-    "generic": "Jokin meni vikaan. Mitään ei lähetetty."
+    "generic": "Jokin meni vikaan. Mitään ei lähetetty.",
+    "quantity": "Anna määrä väliltä 1–99."
   }
 }

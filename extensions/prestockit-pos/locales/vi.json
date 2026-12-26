@@ -23,7 +23,11 @@
     "send": "Gửi liên kết đặt trước qua email",
     "scan": "Hoặc mở liên kết này trên điện thoại của khách:",
     "done": "Đã gửi liên kết đặt trước.",
-    "queued": "Liên kết đang chờ và sẽ được gửi ngay."
+    "queued": "Liên kết đang chờ và sẽ được gửi ngay.",
+    "quantity": "Số lượng",
+    "qr": "Hiển thị mã QR",
+    "qrHelp": "Khách hàng quét mã này để hoàn tất đơn đặt trước trên điện thoại của mình. Số lượng đã được điền sẵn.",
+    "link": "Hoặc đọc liên kết này:"
   },
   "alert": {
     "intro": "Hết hàng. Đăng ký để khách nhận một email khi sản phẩm có hàng trở lại.",
@@ -41,6 +45,7 @@
     "limit": "Quá nhiều yêu cầu. Hãy thử lại sau một phút.",
     "email": "Nhập địa chỉ email hợp lệ.",
     "consent": "Xác nhận rằng khách hàng đã yêu cầu email này.",
-    "generic": "Đã xảy ra lỗi. Không có gì được gửi."
+    "generic": "Đã xảy ra lỗi. Không có gì được gửi.",
+    "quantity": "Nhập số lượng từ 1 đến 99."
   }
 }

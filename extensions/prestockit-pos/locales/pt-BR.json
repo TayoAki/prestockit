@@ -23,7 +23,11 @@
     "send": "Enviar link de pré-venda por e-mail",
     "scan": "Ou abra este link no celular do cliente:",
     "done": "Link de pré-venda enviado.",
-    "queued": "O link está na fila e será enviado em breve."
+    "queued": "O link está na fila e será enviado em breve.",
+    "quantity": "Quantidade",
+    "qr": "Mostrar código QR",
+    "qrHelp": "O cliente escaneia este código para concluir a pré-venda no próprio celular. A quantidade já está preenchida.",
+    "link": "Ou leia este link em voz alta:"
   },
   "alert": {
     "intro": "Esgotado. Registre o cliente para receber um e-mail quando o item voltar ao estoque.",
@@ -41,6 +45,7 @@
     "limit": "Muitas solicitações. Tente novamente em um minuto.",
     "email": "Digite um endereço de e-mail válido.",
     "consent": "Confirme que o cliente pediu este e-mail.",
-    "generic": "Algo deu errado. Nada foi enviado."
+    "generic": "Algo deu errado. Nada foi enviado.",
+    "quantity": "Informe uma quantidade de 1 a 99."
   }
 }

@@ -18,6 +18,7 @@ import { createHmac } from "node:crypto";
 import { recipientDigest } from "../../alerts.js";
 import { vault } from "../../db.js";
 import { signLink } from "../../feature-kit.js";
+import { customerTag } from "../channels/wholesale.js";
 import { signupExport } from "../signup/export.js";
 import { orderTag as capOrderTag } from "../quantity-caps/engine.js";
 import { parsePhone } from "../sms/phone.js";
@@ -38,6 +39,9 @@ export const coverage = Object.freeze({
   alert_triggers_released: "none",
   alert_triggers_products: "none",
   assist_drafts: "none",
+  // Merchant storefront wording and the undo record of an offer draft.
+  assist_applied: "none",
+  assist_wording: "none",
   assist_usage: "none",
   assist_jobs: "none",
   attribution_matches: "attribution",
@@ -52,6 +56,13 @@ export const coverage = Object.freeze({
   catalog_rules_products: "none",
   catalog_rules_rows: "none",
   channels_handoffs: "channels",
+  // A digest of an online order that came from a POS hand-off link, with
+  // units, location and staff IDs. No buyer field.
+  channels_pos_orders: "none",
+  channels_wholesale: "channels",
+  // One row per wholesale notice; the sealed message is reached only
+  // through its channels_wholesale row and is erased with it.
+  channels_wholesale_mail: "channels",
   channels_checks: "none",
   channels_b2b: "none",
   // A draft order intent: variant, quantity and Shopify's draft ID. The
@@ -125,6 +136,8 @@ export const coverage = Object.freeze({
   sender_history: "none",
   sender_domains: "none",
   signup_pending: "signup",
+  // Whether the app holds write_customers, per shop.
+  signup_access: "none",
   signup_profiles: "signup",
   signup_customers: "signup",
   signup_settings: "none",
@@ -840,18 +853,41 @@ export function featureRecords(db, key, shop, subject) {
     },
 
     channels() {
-      if (!recipient || !has("channels_handoffs")) return [];
-      return all(
-        "select id,state,created,updated from channels_handoffs where shop=? and recipient=? order by created",
-        shop,
-        recipient,
-      ).map((row) => ({
-        kind: "preorder_link_sent_from_point_of_sale",
-        variantId: row.id,
-        status: row.state,
-        requestedAtMs: row.created,
-        updatedAtMs: row.updated,
-      }));
+      const found = [];
+      if (recipient && has("channels_handoffs"))
+        for (const row of all(
+          "select id,state,created,updated from channels_handoffs where shop=? and recipient=? order by created",
+          shop,
+          recipient,
+        ))
+          found.push({
+            kind: "preorder_link_sent_from_point_of_sale",
+            variantId: row.id,
+            status: row.state,
+            requestedAtMs: row.created,
+            updatedAtMs: row.updated,
+          });
+      // Wholesale preorders of this customer (features/channels/wholesale.js).
+      const buyer = customerTag(env, shop, subject.customerId);
+      if (buyer && has("channels_wholesale"))
+        for (const row of all(
+          "select id,quantity,eta,state,name,created,updated from channels_wholesale where shop=? and customer_tag=? order by created",
+          shop,
+          buyer,
+        ))
+          found.push(
+            tidy({
+              kind: "wholesale_preorder",
+              variantId: row.id,
+              quantity: row.quantity,
+              shipDate: row.eta,
+              status: row.state,
+              orderName: row.name,
+              requestedAtMs: row.created,
+              updatedAtMs: row.updated,
+            }),
+          );
+      return found;
     },
   };
 

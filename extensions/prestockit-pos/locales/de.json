@@ -23,7 +23,11 @@
     "send": "Vorbestell-Link per E-Mail senden",
     "scan": "Oder öffne diesen Link auf dem Telefon des Kunden:",
     "done": "Vorbestell-Link gesendet.",
-    "queued": "Der Link ist in der Warteschlange und wird in Kürze gesendet."
+    "queued": "Der Link ist in der Warteschlange und wird in Kürze gesendet.",
+    "quantity": "Menge",
+    "qr": "QR-Code anzeigen",
+    "qrHelp": "Der Kunde scannt diesen Code, um die Vorbestellung auf dem eigenen Telefon abzuschließen. Die Menge ist bereits eingetragen.",
+    "link": "Oder lies diesen Link vor:"
   },
   "alert": {
     "intro": "Ausverkauft. Registriere den Kunden für eine E-Mail, sobald der Artikel wieder auf Lager ist.",
@@ -41,6 +45,7 @@
     "limit": "Zu viele Anfragen. Versuche es in einer Minute erneut.",
     "email": "Gib eine gültige E-Mail-Adresse ein.",
     "consent": "Bestätige, dass der Kunde um diese E-Mail gebeten hat.",
-    "generic": "Etwas ist schiefgelaufen. Es wurde nichts gesendet."
+    "generic": "Etwas ist schiefgelaufen. Es wurde nichts gesendet.",
+    "quantity": "Gib eine Menge von 1 bis 99 ein."
   }
 }

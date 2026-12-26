@@ -23,7 +23,11 @@
     "send": "Enviar ligação de pré-encomenda por e-mail",
     "scan": "Ou abra esta ligação no telemóvel do cliente:",
     "done": "Ligação de pré-encomenda enviada.",
-    "queued": "A ligação está em fila e será enviada em breve."
+    "queued": "A ligação está em fila e será enviada em breve.",
+    "quantity": "Quantidade",
+    "qr": "Mostrar código QR",
+    "qrHelp": "O cliente lê este código para concluir a pré-encomenda no seu próprio telemóvel. A quantidade já está preenchida.",
+    "link": "Ou leia esta ligação em voz alta:"
   },
   "alert": {
     "intro": "Esgotado. Registe o cliente para receber um e-mail quando o artigo voltar a estar em stock.",
@@ -41,6 +45,7 @@
     "limit": "Demasiados pedidos. Tente novamente dentro de um minuto.",
     "email": "Introduza um endereço de e-mail válido.",
     "consent": "Confirme que o cliente pediu este e-mail.",
-    "generic": "Ocorreu um erro. Nada foi enviado."
+    "generic": "Ocorreu um erro. Nada foi enviado.",
+    "quantity": "Introduza uma quantidade de 1 a 99."
   }
 }

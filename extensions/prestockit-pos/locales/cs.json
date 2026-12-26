@@ -23,7 +23,11 @@
     "send": "Poslat odkaz na předobjednávku e-mailem",
     "scan": "Nebo otevřete tento odkaz na telefonu zákazníka:",
     "done": "Odkaz na předobjednávku odeslán.",
-    "queued": "Odkaz je ve frontě a bude brzy odeslán."
+    "queued": "Odkaz je ve frontě a bude brzy odeslán.",
+    "quantity": "Množství",
+    "qr": "Zobrazit QR kód",
+    "qrHelp": "Zákazník naskenuje tento kód a dokončí předobjednávku na vlastním telefonu. Množství je již vyplněno.",
+    "link": "Nebo přečtěte tento odkaz:"
   },
   "alert": {
     "intro": "Vyprodáno. Zaregistrujte zákazníka k odběru jednoho e-mailu, až bude zboží znovu skladem.",
@@ -41,6 +45,7 @@
     "limit": "Příliš mnoho požadavků. Zkuste to znovu za minutu.",
     "email": "Zadejte platnou e-mailovou adresu.",
     "consent": "Potvrďte, že zákazník o tento e-mail požádal.",
-    "generic": "Něco se pokazilo. Nic nebylo odesláno."
+    "generic": "Něco se pokazilo. Nic nebylo odesláno.",
+    "quantity": "Zadejte množství od 1 do 99."
   }
 }

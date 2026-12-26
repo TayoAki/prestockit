@@ -254,6 +254,8 @@ function quickBlock(file, settings) {
     liquid
       .slice(start, liquid.indexOf(">", liquid.indexOf("shopify_attributes")))
       .replace(/{% if block\.settings\.offer[\s\S]*?{% endif %}/, "")
+      // "Apply market rules" is off here: no market path.
+      .replace(/{% if block\.settings\.market_rules %}[\s\S]*?{% endif %}/, "")
       .replace("{{ block.shopify_attributes }}", "")
       .replace(/{{ block\.settings\.(\w+)[^}]*}}/g, (_, key) => settings[key])
       .replace("{{ routes.root_url | escape }}", "/")

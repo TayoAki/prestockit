@@ -23,7 +23,11 @@
     "send": "Trimite linkul de precomandă prin e-mail",
     "scan": "Sau deschide acest link pe telefonul clientului:",
     "done": "Linkul de precomandă a fost trimis.",
-    "queued": "Linkul este în așteptare și va fi trimis în scurt timp."
+    "queued": "Linkul este în așteptare și va fi trimis în scurt timp.",
+    "quantity": "Cantitate",
+    "qr": "Afișează codul QR",
+    "qrHelp": "Clientul scanează acest cod pentru a finaliza precomanda pe propriul telefon. Cantitatea este deja completată.",
+    "link": "Sau citește acest link:"
   },
   "alert": {
     "intro": "Stoc epuizat. Înregistrează clientul pentru un e-mail când articolul revine în stoc.",
@@ -41,6 +45,7 @@
     "limit": "Prea multe solicitări. Încearcă din nou peste un minut.",
     "email": "Introdu o adresă de e-mail validă.",
     "consent": "Confirmă că clientul a cerut acest e-mail.",
-    "generic": "A apărut o problemă. Nu s-a trimis nimic."
+    "generic": "A apărut o problemă. Nu s-a trimis nimic.",
+    "quantity": "Introdu o cantitate de la 1 la 99."
   }
 }

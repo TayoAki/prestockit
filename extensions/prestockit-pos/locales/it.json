@@ -23,7 +23,11 @@
     "send": "Invia il link di preordine via email",
     "scan": "Oppure apri questo link sul telefono del cliente:",
     "done": "Link di preordine inviato.",
-    "queued": "Il link è in coda e verrà inviato a breve."
+    "queued": "Il link è in coda e verrà inviato a breve.",
+    "quantity": "Quantità",
+    "qr": "Mostra codice QR",
+    "qrHelp": "Il cliente scansiona questo codice per completare il preordine sul proprio telefono. La quantità è già compilata.",
+    "link": "Oppure leggi questo link:"
   },
   "alert": {
     "intro": "Esaurito. Registra il cliente per ricevere un’email quando l’articolo sarà di nuovo disponibile.",
@@ -41,6 +45,7 @@
     "limit": "Troppe richieste. Riprova tra un minuto.",
     "email": "Inserisci un indirizzo email valido.",
     "consent": "Conferma che il cliente ha chiesto questa email.",
-    "generic": "Qualcosa è andato storto. Non è stato inviato nulla."
+    "generic": "Qualcosa è andato storto. Non è stato inviato nulla.",
+    "quantity": "Inserisci una quantità da 1 a 99."
   }
 }

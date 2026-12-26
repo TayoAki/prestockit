@@ -23,7 +23,11 @@
     "send": "Send forhåndsbestillingslenke på e-post",
     "scan": "Eller åpne denne lenken på kundens telefon:",
     "done": "Forhåndsbestillingslenken er sendt.",
-    "queued": "Lenken står i kø og sendes straks."
+    "queued": "Lenken står i kø og sendes straks.",
+    "quantity": "Antall",
+    "qr": "Vis QR-kode",
+    "qrHelp": "Kunden skanner denne koden for å fullføre forhåndsbestillingen på sin egen telefon. Antallet er allerede fylt ut.",
+    "link": "Eller les opp denne lenken:"
   },
   "alert": {
     "intro": "Utsolgt. Registrer kunden for én e-post når varen er på lager igjen.",
@@ -41,6 +45,7 @@
     "limit": "For mange forespørsler. Prøv på nytt om et minutt.",
     "email": "Skriv inn en gyldig e-postadresse.",
     "consent": "Bekreft at kunden har bedt om denne e-posten.",
-    "generic": "Noe gikk galt. Ingenting ble sendt."
+    "generic": "Noe gikk galt. Ingenting ble sendt.",
+    "quantity": "Angi et antall fra 1 til 99."
   }
 }

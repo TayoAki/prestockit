@@ -23,7 +23,11 @@
     "send": "Ön sipariş bağlantısını e-postayla gönder",
     "scan": "Veya bu bağlantıyı müşterinin telefonunda açın:",
     "done": "Ön sipariş bağlantısı gönderildi.",
-    "queued": "Bağlantı sıraya alındı ve kısa süre içinde gönderilecek."
+    "queued": "Bağlantı sıraya alındı ve kısa süre içinde gönderilecek.",
+    "quantity": "Adet",
+    "qr": "QR kodunu göster",
+    "qrHelp": "Müşteri, ön siparişi kendi telefonunda tamamlamak için bu kodu tarar. Adet zaten girilmiştir.",
+    "link": "Veya bu bağlantıyı okuyun:"
   },
   "alert": {
     "intro": "Tükendi. Ürün yeniden stoka girdiğinde tek bir e-posta alması için müşteriyi kaydedin.",
@@ -41,6 +45,7 @@
     "limit": "Çok fazla istek. Bir dakika sonra yeniden deneyin.",
     "email": "Geçerli bir e-posta adresi girin.",
     "consent": "Müşterinin bu e-postayı istediğini onaylayın.",
-    "generic": "Bir sorun oluştu. Hiçbir şey gönderilmedi."
+    "generic": "Bir sorun oluştu. Hiçbir şey gönderilmedi.",
+    "quantity": "1 ile 99 arasında bir adet girin."
   }
 }
