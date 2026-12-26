@@ -1,10 +1,13 @@
 {% comment %}
   Advanced theme mode. An optional app embed for developers: it adds stable
   data attributes, custom events and CSS custom properties to the existing
-  PreStockIt blocks. It changes no theme file and nothing renders until it is
-  switched on under Theme settings, App embeds. Contract: docs/theme-developer.md.
+  PreStockIt blocks (Preorder, badge and timer, collection and featured
+  badges, quick cards, cart review). It changes no theme file and nothing
+  renders until it is switched on under Theme settings, App embeds.
+  Contract: docs/theme-developer.md.
   The script is inline on purpose, so the shared storefront assets keep their
-  size budget. Keep Liquid delimiters out of it.
+  size budget: it only reads the markup those scripts already produce. Keep
+  Liquid delimiters out of it.
 {% endcomment %}
 <prestockit-developer hidden data-style="{{ block.settings.style | escape }}"{% if block.settings.events %} data-events{% endif %}></prestockit-developer>
 <script>
@@ -21,7 +24,11 @@
     "button-font-weight", "button-padding",
     "badge-border", "badge-radius", "badge-background", "badge-color",
   ];
-  const selector = "stock-options,prestockit-offer,prestockit-cards,[data-prestockit-card]";
+  // Preorder block, product badge, collection and featured badges, quick
+  // buttons and their dialog, the cart review and its buttons.
+  const selector =
+    "stock-options,prestockit-offer,prestockit-cards,[data-prestockit-card]," +
+    "[data-psi-quick],.psi-quick-dialog,prestockit-cart,button[data-psi-review]";
   const tracked = new WeakMap();
   const emit = (el, name, detail) => {
     if (events)
@@ -37,6 +44,16 @@
     const used = properties.filter((name) => style.getPropertyValue("--prestockit-" + name).trim());
     set(el, "props", used.length ? used.join(" ") : null);
   }
+  const shown = (node) => Boolean(node && !node.hidden);
+  // The product handle a storefront link points to, or null.
+  function handleOf(href) {
+    try {
+      const match = /\/products\/([^/]+)\/?$/.exec(new URL(href, location.href).pathname);
+      return match ? decodeURIComponent(match[1]) : null;
+    } catch {
+      return null;
+    }
+  }
   // The public state of one Preorder block. Never an email or a withdrawal code.
   function read(el) {
     const state = el.state;
@@ -50,33 +67,113 @@
       waitlist: state?.mail === true,
     };
   }
+  // A collection or featured badge. Dawn badges are spans the cards script
+  // adds after a product title: the product is read from that title's link.
+  function badge(el) {
+    const own = el.localName === "prestockit-cards";
+    const owner = own ? el : document.querySelector('prestockit-cards[data-layout="dawn"]');
+    const link = own ? null : el.previousElementSibling?.querySelector("a[href]");
+    const productId = own
+      ? el.closest("product-card[data-product-id]")?.dataset.productId || el.parentElement?.dataset.productId
+      : /-(\d+)$/.exec(link?.id || "")?.[1] ||
+        new URLSearchParams(owner?.dataset.legacy || "").get(link?.pathname.split("/").pop());
+    const active = shown(el);
+    return {
+      productId: productId || null,
+      active,
+      partial: active && Boolean(owner) && el.textContent === owner.dataset.partial,
+    };
+  }
+  // The button a quick block adds to a product card or shows for one product.
+  function trigger(el) {
+    const block = el.closest("prestockit-quick");
+    const link = block ? null : el.closest("[data-psi-card]")?.querySelector('a[href*="/products/"]');
+    return {
+      productId: block?.dataset.product || null,
+      handle: handleOf(block ? block.dataset.url : link?.getAttribute("href")),
+      active: shown(el),
+    };
+  }
+  // The quick dialog. The ship date is the one in the terms the buyer reads.
+  function quick(el) {
+    const open = el.hasAttribute("open");
+    const sale = el.querySelector("input[type=checkbox]")?.closest("div");
+    const alert = el.querySelector("input[type=email]")?.closest("div");
+    const mode = !open ? "closed" : shown(sale) ? "preorder" : shown(alert) ? "alert" : "pending";
+    const chosen = mode === "preorder" || mode === "alert";
+    return {
+      open,
+      mode,
+      variantId: (chosen && el.querySelector("select")?.value) || null,
+      shipDate:
+        (mode === "preorder" &&
+          /(\d{4}-\d\d-\d\d)\.$/.exec(el.querySelector("[aria-live]")?.textContent || "")?.[1]) ||
+        null,
+    };
+  }
+  // The cart review. Counts and a status only: no line, price or cart value.
+  function review(el) {
+    const dialog = el.querySelector("dialog");
+    const checking = el.querySelector("[data-refresh]")?.disabled === true;
+    const ready = shown(el.querySelector("[data-continue]"));
+    const said = el.querySelector("[role=status]")?.textContent.trim();
+    // A line that no longer matches its offer shows its remove button.
+    const stale = el.querySelectorAll("li button:not([hidden])").length;
+    return {
+      open: Boolean(dialog?.hasAttribute("open")),
+      status: checking ? "checking" : ready ? "ready" : stale ? "attention" : said ? "done" : "idle",
+      lines: el.querySelector("ol")?.childElementCount ?? 0,
+      stale,
+    };
+  }
+  const kinds = [
+    ["stock-options", "state", read],
+    ["prestockit-offer", "offer", (el) => ({ productId: el.dataset.product || null, active: !el.hidden })],
+    ["prestockit-cards,[data-prestockit-card]", "badge", badge],
+    ["[data-psi-quick]", "trigger", trigger],
+    [".psi-quick-dialog", "quick", quick],
+    ["prestockit-cart", "review", review],
+  ];
+  const kind = (el) => (el instanceof Element && kinds.find(([match]) => el.matches(match))) || null;
   function reflect(el, memory) {
     tokens(el);
-    if (el.localName === "prestockit-offer") {
-      const active = !el.hidden;
-      if (memory.active !== active) {
-        memory.active = active;
-        set(el, "active", active);
-        emit(el, "offer", { productId: el.dataset.product || null, active });
-      }
-      return;
-    }
-    if (el.localName !== "stock-options") return;
-    const detail = read(el);
+    const found = kind(el);
+    if (!found) return;
+    const name = found[1];
+    const detail = found[2](el);
     const key = JSON.stringify(detail);
+    const first = memory.key === undefined;
     if (memory.key !== key) {
       memory.key = key;
-      set(el, "mode", detail.mode);
-      set(el, "variant", detail.variantId);
-      set(el, "ship-date", detail.shipDate);
-      set(el, "waitlist", detail.waitlist);
-      emit(el, "state", detail);
+      if (name === "state") {
+        set(el, "mode", detail.mode);
+        set(el, "variant", detail.variantId);
+        set(el, "ship-date", detail.shipDate);
+        set(el, "waitlist", detail.waitlist);
+      } else if (name === "quick") {
+        set(el, "open", detail.open);
+        set(el, "mode", detail.mode);
+        set(el, "variant", detail.variantId);
+        set(el, "ship-date", detail.shipDate);
+      } else if (name === "review") {
+        set(el, "open", detail.open);
+        set(el, "review", detail.status);
+      } else {
+        set(el, "active", detail.active);
+        if (name === "badge") set(el, "partial", detail.active ? detail.partial : null);
+      }
+      // A page can hold hundreds of cards: a badge or a quick button that
+      // starts out hidden is not news. Everything else reports its first state.
+      if (!first || detail.active || (name !== "badge" && name !== "trigger")) emit(el, name, detail);
     }
-    // The block shows a withdrawal code only after an accepted signup.
-    const code = el.querySelector("[data-receipt]");
-    const shown = Boolean(code && !code.hidden);
-    if (shown && !memory.receipt) emit(el, "signup", { variantId: detail.variantId });
-    memory.receipt = shown;
+    if (name === "offer" || name === "badge" || name === "trigger") return;
+    // A withdrawal code is shown only after an accepted signup. The code
+    // itself is never read here.
+    const code = el.querySelector("[data-receipt]") || el.querySelector("code")?.parentElement;
+    const receipt = shown(code);
+    if (name !== "review" && receipt && !memory.receipt)
+      emit(el, "signup", { variantId: detail.variantId });
+    memory.receipt = receipt;
     for (const region of el.querySelectorAll("[role=status]")) {
       const text = region.hidden ? "" : region.textContent.trim();
       if (memory.text.get(region) !== text) {
@@ -91,7 +188,7 @@
     const observer = new MutationObserver(() => reflect(el, memory));
     observer.observe(el, {
       attributes: true,
-      attributeFilter: ["data-mounted", "hidden", "style", "class"],
+      attributeFilter: ["data-mounted", "hidden", "style", "class", "open", "disabled"],
       childList: true,
       characterData: true,
       subtree: true,
@@ -116,8 +213,22 @@
   // own checks: terms, acknowledgement, a fresh availability read.
   document.addEventListener("prestockit:command", (event) => {
     const target = event.target instanceof Element ? event.target : document.body;
-    const el = target.closest("stock-options") || target.querySelector("stock-options");
     const { action, email } = event.detail || {};
+    if (action === "review") {
+      // Same as the review button the block adds beside the checkout button.
+      const cart = document.querySelector("prestockit-cart");
+      if (typeof cart?.review === "function") cart.review();
+      return;
+    }
+    if (action === "open") {
+      // Same as pressing a quick button. A hidden button has no confirmed offer.
+      const button = target.matches("[data-psi-quick]")
+        ? target
+        : target.closest("[data-psi-card]")?.querySelector("[data-psi-quick]");
+      if (button && !button.hidden) button.click();
+      return;
+    }
+    const el = target.closest("stock-options") || target.querySelector("stock-options");
     if (!el || typeof el.update !== "function") return;
     if (action === "refresh") el.update(true);
     else if (action === "preorder") el.submit(true);
@@ -131,7 +242,7 @@
     version: 1,
     properties: Object.freeze(properties.map((name) => "--prestockit-" + name)),
     blocks: () => [...document.querySelectorAll("stock-options")],
-    state: (el) => (el?.localName === "stock-options" ? read(el) : null),
+    state: (el) => kind(el)?.[2](el) ?? null,
     // Call after changing custom properties from script.
     restyle: () => document.querySelectorAll(selector).forEach(tokens),
   });

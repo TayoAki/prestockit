@@ -2,7 +2,7 @@
 
 The developer embed is tested in a simulated browser against the real block markup and the built storefront script. These checks need a real browser, a real theme and the theme editor. Run on the QA store with the staging app, on the Dawn theme and on one third-party theme the store uses. Most important first. Contract: [../theme-developer.md](../theme-developer.md).
 
-Set up: a product with a live preorder offer (P), a sold-out product with the waitlist on (S), the **Preorder** block on the product template, the **badge and timer** block on the product template, and a collection that lists P with collection badges on.
+Set up: a product with a live preorder offer (P), a sold-out product with the waitlist on (S), the **Preorder** block on the product template, the **badge and timer** block on the product template, and a collection that lists P with collection badges on. Sections 7 to 10 name what else they need.
 
 ## 1. The embed can be switched on in the theme editor
 
@@ -77,10 +77,91 @@ document.dispatchEvent(
 2. On S: `detail: { action: "notify", email: "not-an-address" }`. Expected: the block's own validation message, no request stored.
 3. On S: `detail: { action: "refresh" }`. Expected: one request to `/apps/stock-options/…/status` in the network panel.
 
-## 7. Other blocks
+## 7. Badges
 
-1. On the collection page with the Custom CSS `:root { --prestockit-badge-background: #0a5; --prestockit-badge-color: #fff; }`. Expected: the collection badge of P is green, and the badge on P's product page too.
-2. The cart review block (in the cart): expected no change and no `data-prestockit-…` attribute. That is the documented scope.
+Set up: collection badges on (Dawn layout on Dawn, Horizon layout on Horizon if the store has it), and the featured product badge block on the home page for P.
+
+1. Custom CSS `:root { --prestockit-badge-background: #0a5; --prestockit-badge-color: #fff; }`. Expected: the collection badge of P is green, the badge on P's product page and the featured badge on the home page too.
+2. On the collection page, in the console:
+
+   ```js
+   document.addEventListener("prestockit:badge", (e) =>
+     console.log(e.target, e.detail),
+   );
+   ```
+
+   Scroll P's card out of view and back. Expected: one line with `active: false`, then one with `active: true` and `productId` equal to P's product ID. On Dawn check the ID on a card whose title link has an `id` starting with `CardLink-` and, if the store has an older Dawn, on one without. A `productId` of `null` on a supported theme is a finding: note the card's markup.
+
+3. A product with only some variants on preorder. Expected: its badge has `data-prestockit-partial="true"` and the event says `partial: true`.
+4. Apply a collection filter. Expected: badges return on the new grid with the attributes set, and no script error.
+
+## 8. Quick cards
+
+Set up: the quick cards block on a collection listing P and S (needs `FEATURE_QUICK_CARDS`), and the quick featured product block on the home page for P.
+
+1. Expected without any Custom CSS: no visible difference from the embed being off.
+2. Custom CSS `:root { --prestockit-button-radius: 999px; --prestockit-panel-radius: 0; --prestockit-input-border: 2px solid #0a5; }`. Expected: the quick buttons on cards are fully rounded, and in the dialog the buttons are rounded, the dialog has square corners and the option select, quantity and email fields have a green border. If a property was set on a section instead of `:root`, expected: it does not reach the dialog (documented).
+3. In the console:
+
+   ```js
+   for (const n of ["trigger", "quick", "signup", "message"])
+     document.addEventListener("prestockit:" + n, (e) =>
+       console.log(n, e.detail),
+     );
+   document.querySelector("[data-psi-card]").dispatchEvent(
+     new CustomEvent("prestockit:command", {
+       bubbles: true,
+       detail: { action: "open" },
+     }),
+   );
+   ```
+
+   Expected: the dialog opens for that card exactly as a press on its button does. `quick` lines: `mode: "pending"` then `mode: "preorder"` with the variant ID and `shipDate` equal to the date in the dialog's terms sentence (check a store language other than English: the date must still be read). For S: `mode: "alert"`.
+
+4. Sign up for S in the dialog with the QA inbox address. Expected: one `signup` line with `{ variantId }` only. No address or code in any line.
+5. Dispatch `open` on a card without a quick button. Expected: nothing happens.
+6. Close the dialog with Escape and with a backdrop click. Expected: a `quick` line with `open: false, mode: "closed"` each time.
+7. On the home page: `trigger` for the featured block carries P's `productId`.
+
+## 9. Cart review
+
+Set up: the cart review embed on, a preorder of P in the cart, a theme with a cart drawer (Dawn) and the cart page.
+
+1. Expected without any Custom CSS and with **Standard look**: no visible difference from the embed being off.
+2. Custom CSS `:root { --prestockit-button-background: #0a5; --prestockit-button-color: #fff; --prestockit-panel-border: 3px solid #0a5; }`. Expected: the review button beside the checkout button is green, in the drawer and on the cart page, and stays green after a quantity change redraws the drawer. In the dialog all buttons are green and the dialog has the green border.
+3. In the console on the cart page:
+
+   ```js
+   for (const n of ["review", "message"])
+     document.addEventListener("prestockit:" + n, (e) =>
+       console.log(n, e.detail),
+     );
+   document.dispatchEvent(
+     new CustomEvent("prestockit:command", { detail: { action: "review" } }),
+   );
+   ```
+
+   Expected: the review dialog opens as from its button. `review` lines: `status: "checking"`, then `status: "done"` with `lines: 1, stale: 0`. `data-prestockit-review` on `<prestockit-cart>` follows. Nothing is removed from the cart and the page does not go to checkout.
+
+4. Preorder P from its product page with the cart review on. Expected: the dialog opens with its continue button and `status: "ready"`.
+5. End P's offer in the app while the line is in the cart, then press **Refresh** in the dialog. Expected: `status: "attention"`, `stale: 1`.
+6. Read every logged line. Expected: no product title, no line key, no cart token. `message` lines contain the cart total and discount names only (documented).
+
+## 10. Unstyled on the other blocks
+
+With **Styling** set to **Unstyled**:
+
+1. Collection page: badges are plain text in the card (no pill border, no padding). Quick buttons keep the theme's button look and their 44px height.
+2. Quick dialog: opens centred with the browser's own dialog border and padding, readable text, a visible backdrop, fields and buttons in the browser's or the theme's style. The acknowledgement checkbox is still required before the preorder button works. Tab through it: every control shows a focus outline.
+3. Cart review dialog: same expectations. Hidden controls (the continue button before a check, remove buttons on valid lines) stay hidden.
+4. Add Custom CSS `:root prestockit-cart dialog { border: 4px solid red; } :root .psi-quick-dialog button { border-radius: 999px; }`. Expected: both apply without `!important`. If one does not: note which rule won in the inspector. That is a specificity gap in `developer.css`.
+5. The same rule written without `:root` (`prestockit-cart dialog { border: 4px solid red; }`). Expected: it does not apply (documented: start with `:root` or use a class).
+6. Repeat step 4 of section 4 for the Preorder block with `:root stock-options [data-panel] { border: 4px solid red; }`. Expected: it applies.
+
+## 11. Cost of the embed on a large collection
+
+1. A collection page with 50 products, collection badges and quick cards on, the embed on. Record a performance profile while scrolling the whole grid and while applying a filter.
+2. Expected: no long task attributable to the embed's inline script (it re-reads custom properties for each badge and quick button when that element changes). If there is one, note its duration and the number of cards.
 
 ## Report
 
