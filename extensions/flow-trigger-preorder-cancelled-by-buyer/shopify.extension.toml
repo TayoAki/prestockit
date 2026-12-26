@@ -1,0 +1,22 @@
+# Shopify Flow trigger. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Preorder cancelled by buyer"
+type = "flow_trigger"
+handle = "preorder-cancelled-by-buyer"
+description = "Starts when a buyer cancels preorder items themselves."
+
+[settings]
+
+  [[settings.fields]]
+  type = "order_reference"
+
+  [[settings.fields]]
+  type = "number_decimal"
+  key = "Preorder units cancelled"
+  description = "Preorder units that were cancelled."
+
+  [[settings.fields]]
+  type = "boolean"
+  key = "Whole order cancelled"
+  description = "True when the whole order was cancelled, false when only its preorder items were removed."

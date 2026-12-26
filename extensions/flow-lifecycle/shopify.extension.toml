@@ -1,0 +1,8 @@
+# Shopify calls this URL when a store enables or disables a workflow that
+# starts from one of the PreStockIt triggers. features/flow only queues events
+# for triggers a store actually uses. Resolved against application_url.
+[[extensions]]
+name = "PreStockIt trigger lifecycle"
+type = "flow_trigger_lifecycle_callback"
+handle = "prestockit-flow-lifecycle"
+url = "/f/flow/lifecycle"

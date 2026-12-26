@@ -1,0 +1,27 @@
+# Shopify Flow trigger. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Restock signup created"
+type = "flow_trigger"
+handle = "restock-signup-created"
+description = "Starts when a shopper joins the waiting list for a sold-out variant. Carries no shopper contact details."
+
+[settings]
+
+  [[settings.fields]]
+  type = "product_reference"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Variant ID"
+  description = "The numeric ID of the product variant."
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Variant title"
+  description = "The variant's display name."
+
+  [[settings.fields]]
+  type = "number_decimal"
+  key = "Waiting count"
+  description = "How many shoppers are now waiting for this variant."

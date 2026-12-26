@@ -1,0 +1,233 @@
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Shopify Flow",
+        intro:
+          "Start workflows from PreStockIt events and let workflows act in PreStockIt. Build them in the Shopify Flow app.",
+        delivery: "Who sends restock alerts",
+        email: "PreStockIt, by email",
+        flow: "Shopify Flow, through your workflow",
+        flowHelp:
+          "Each alert is handed to the “Restock alert ready to deliver” trigger with the buyer’s email, the product link and the removal link. Your workflow must send exactly one message and include the removal link. Email pacing and stock-limited sending do not apply to Flow delivery.",
+        fallback:
+          "No active workflow starts from “Restock alert ready to deliver”, so alerts are still sent by email. Turn the workflow on in Shopify Flow.",
+        viaFlow: "Restock alerts are being handed to Shopify Flow.",
+        save: "Save",
+        saved: "Saved.",
+        failed: "Could not save. Try again.",
+        triggers: "Triggers",
+        active: "Used by an active workflow",
+        idle: "Not used by a workflow",
+        week: "Last 7 days",
+        counts: (c) =>
+          `${c.sent} sent, ${c.waiting} waiting, ${c.failed} not sent, ${c.uncertain} unconfirmed`,
+        attention: "Events that need a decision",
+        attentionHelp:
+          "PreStockIt never repeats an event when Shopify’s answer was lost. If you send one again, the workflow may run twice.",
+        again: "Send again",
+        requeued: "Queued. It is sent within a minute.",
+        states: { failed: "Not sent", uncertain: "Unconfirmed" },
+        topics: {
+          restock_signup_created: "Restock signup created",
+          restock_alert_sent: "Restock alert sent",
+          restock_alert_delivery: "Restock alert ready to deliver",
+          preorder_placed: "Preorder placed",
+          preorder_cancelled_by_buyer: "Preorder cancelled by buyer",
+          preorder_ship_date_changed: "Preorder ship date changed",
+          preorder_cap_reached: "Preorder cap reached",
+        },
+      },
+      fr: {
+        title: "Shopify Flow",
+        intro:
+          "Déclenchez des flux de travail à partir des événements PreStockIt et laissez-les agir dans PreStockIt. Créez-les dans l’application Shopify Flow.",
+        delivery: "Qui envoie les alertes de retour en stock",
+        email: "PreStockIt, par e-mail",
+        flow: "Shopify Flow, par votre flux de travail",
+        flowHelp:
+          "Chaque alerte est transmise au déclencheur « Restock alert ready to deliver » avec l’e-mail de l’acheteur, le lien du produit et le lien de suppression. Votre flux doit envoyer un seul message et inclure le lien de suppression. La cadence des e-mails et l’envoi limité au stock ne s’appliquent pas à l’envoi par Flow.",
+        fallback:
+          "Aucun flux actif ne démarre avec « Restock alert ready to deliver » : les alertes sont toujours envoyées par e-mail. Activez le flux dans Shopify Flow.",
+        viaFlow:
+          "Les alertes de retour en stock sont transmises à Shopify Flow.",
+        save: "Enregistrer",
+        saved: "Enregistré.",
+        failed: "Enregistrement impossible. Réessayez.",
+        triggers: "Déclencheurs",
+        active: "Utilisé par un flux actif",
+        idle: "Utilisé par aucun flux",
+        week: "7 derniers jours",
+        counts: (c) =>
+          `${c.sent} envoyés, ${c.waiting} en attente, ${c.failed} non envoyés, ${c.uncertain} non confirmés`,
+        attention: "Événements qui demandent une décision",
+        attentionHelp:
+          "PreStockIt ne répète jamais un événement lorsque la réponse de Shopify a été perdue. Si vous le renvoyez, le flux peut s’exécuter deux fois.",
+        again: "Renvoyer",
+        requeued: "Mis en file. Envoi dans la minute.",
+        states: { failed: "Non envoyé", uncertain: "Non confirmé" },
+        topics: {
+          restock_signup_created: "Inscription à une alerte de stock",
+          restock_alert_sent: "Alerte de retour en stock envoyée",
+          restock_alert_delivery: "Alerte de retour en stock prête à envoyer",
+          preorder_placed: "Précommande passée",
+          preorder_cancelled_by_buyer: "Précommande annulée par l’acheteur",
+          preorder_ship_date_changed:
+            "Date d’expédition de précommande modifiée",
+          preorder_cap_reached: "Plafond de précommandes atteint",
+        },
+      },
+      es: {
+        title: "Shopify Flow",
+        intro:
+          "Inicia flujos de trabajo con los eventos de PreStockIt y deja que actúen en PreStockIt. Créalos en la aplicación Shopify Flow.",
+        delivery: "Quién envía los avisos de reposición",
+        email: "PreStockIt, por correo electrónico",
+        flow: "Shopify Flow, con tu flujo de trabajo",
+        flowHelp:
+          "Cada aviso se entrega al disparador «Restock alert ready to deliver» con el correo del comprador, el enlace del producto y el enlace de eliminación. Tu flujo debe enviar un solo mensaje e incluir el enlace de eliminación. El ritmo de los correos y el envío limitado al stock no se aplican al envío por Flow.",
+        fallback:
+          "Ningún flujo activo comienza con «Restock alert ready to deliver», así que los avisos se siguen enviando por correo. Activa el flujo en Shopify Flow.",
+        viaFlow: "Los avisos de reposición se están entregando a Shopify Flow.",
+        save: "Guardar",
+        saved: "Guardado.",
+        failed: "No se pudo guardar. Inténtalo de nuevo.",
+        triggers: "Disparadores",
+        active: "En uso por un flujo activo",
+        idle: "Ningún flujo lo usa",
+        week: "Últimos 7 días",
+        counts: (c) =>
+          `${c.sent} enviados, ${c.waiting} en espera, ${c.failed} no enviados, ${c.uncertain} sin confirmar`,
+        attention: "Eventos que requieren una decisión",
+        attentionHelp:
+          "PreStockIt nunca repite un evento cuando se perdió la respuesta de Shopify. Si lo envías de nuevo, el flujo puede ejecutarse dos veces.",
+        again: "Enviar de nuevo",
+        requeued: "En cola. Se envía en un minuto.",
+        states: { failed: "No enviado", uncertain: "Sin confirmar" },
+        topics: {
+          restock_signup_created: "Registro de aviso de reposición",
+          restock_alert_sent: "Aviso de reposición enviado",
+          restock_alert_delivery: "Aviso de reposición listo para enviar",
+          preorder_placed: "Preventa realizada",
+          preorder_cancelled_by_buyer: "Preventa cancelada por el comprador",
+          preorder_ship_date_changed: "Fecha de envío de preventa cambiada",
+          preorder_cap_reached: "Límite de preventas alcanzado",
+        },
+      },
+    };
+    let open = false;
+    (window.psFeatures ??= {}).flow = (parent, view, data, request, reload) => {
+      if (!view || view === true || view.failed || !view.triggers) return;
+      const code = String(navigator.language || "en")
+        .toLowerCase()
+        .split("-")[0];
+      const locale = Object.hasOwn(copy, code) ? code : "en";
+      const t = copy[locale];
+      const add = (root, name, text) => {
+        const e = document.createElement(name);
+        if (text !== undefined) e.textContent = text;
+        root.append(e);
+        return e;
+      };
+      const box = add(parent, "details");
+      box.id = "flow-panel";
+      box.lang = locale;
+      box.open = open;
+      box.addEventListener("toggle", () => (open = box.open));
+      add(box, "summary", t.title);
+      add(box, "p", t.intro);
+
+      const form = add(box, "form");
+      const group = add(form, "fieldset");
+      add(group, "legend", t.delivery);
+      const choice = (value, text) => {
+        const label = add(group, "label");
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = "flow-delivery";
+        input.value = value;
+        input.checked = view.delivery === value;
+        input.disabled = !data.canEdit;
+        label.append(input, " " + text);
+        add(group, "br");
+        return input;
+      };
+      choice("email", t.email);
+      const viaFlow = choice("flow", t.flow);
+      add(group, "p", t.flowHelp);
+      const status = add(form, "p");
+      status.setAttribute("role", "status");
+      if (view.delivery === "flow")
+        status.textContent = view.viaFlow ? t.viaFlow : t.fallback;
+      if (data.canEdit) {
+        const button = add(form, "button", t.save);
+        button.type = "submit";
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          button.disabled = true;
+          try {
+            await request({
+              action: "flowSave",
+              delivery: viaFlow.checked ? "flow" : "email",
+              locale,
+            });
+            status.textContent = t.saved;
+            await reload();
+          } catch {
+            status.textContent = t.failed;
+            button.disabled = false;
+          }
+        });
+      }
+
+      add(box, "h3", t.triggers);
+      const list = add(box, "ul");
+      for (const trigger of view.triggers)
+        add(
+          list,
+          "li",
+          (t.topics[trigger.topic] ?? trigger.topic) +
+            ": " +
+            (trigger.active ? t.active : t.idle),
+        );
+      add(box, "p", t.week + ": " + t.counts(view.counts));
+
+      if (view.attention.length) {
+        add(box, "h3", t.attention);
+        add(box, "p", t.attentionHelp);
+        const notice = add(box, "p");
+        notice.setAttribute("role", "status");
+        const rows = add(box, "ul");
+        for (const event of view.attention) {
+          const row = add(
+            rows,
+            "li",
+            (t.topics[event.topic] ?? event.topic) +
+              ", " +
+              new Date(event.created).toLocaleString(locale) +
+              ": " +
+              (t.states[event.state] ?? event.state) +
+              " ",
+          );
+          if (!event.resendable || !data.canEdit) continue;
+          const again = add(row, "button", t.again);
+          again.type = "button";
+          again.addEventListener("click", async () => {
+            again.disabled = true;
+            try {
+              const result = await request({
+                action: "flowResend",
+                id: event.id,
+              });
+              notice.textContent = result.ok ? t.requeued : t.failed;
+              if (result.ok) await reload();
+            } catch {
+              notice.textContent = t.failed;
+              again.disabled = false;
+            }
+          });
+        }
+      }
+    };
+  })();
+</script>
