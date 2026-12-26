@@ -8,7 +8,7 @@ import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
 import { notifications } from "../../alerts.js";
 import { vault } from "../../db.js";
-import { emit, signedBy } from "./index.js";
+import flow, { emit, signedBy } from "./index.js";
 import { messages } from "./definitions.js";
 
 const shop = "demo.myshopify.com";
@@ -387,6 +387,33 @@ test("the lifecycle callback is signed, ordered by timestamp and bound to an ins
   assert.equal(f.d.all("select * from flow_triggers").length, 1);
 });
 
+// Shopify signs the bytes it sends. server.js parses JSON before feature
+// routes run and keeps the raw bytes only for /hooks, so a genuine request
+// that is not byte-identical to JSON.stringify(body) is refused today. This
+// passes once server.js keeps req.rawBody for JSON bodies (integrator).
+test(
+  "a genuine request is accepted whatever its JSON spelling",
+  { todo: "server.js must keep req.rawBody for /f routes" },
+  async (t) => {
+    const f = fixture(t);
+    const send = (path, raw) =>
+      request(f.app)
+        .post("/f/flow/" + path)
+        .set("Content-Type", "application/json")
+        .set("x-shopify-hmac-sha256", f.sign(raw))
+        .send(raw);
+    // Whitespace, and an escaped character in a value.
+    await send(
+      "lifecycle",
+      `{ "flow_trigger_definition_id": "Preorder placed", "has_enabled_flow": true, "shopify_domain": "${shop}", "timestamp": "2026-12-01T10:00:00.000Z" }`,
+    ).expect(204);
+    await send(
+      "action",
+      `{"shopify_domain":"${shop}","action_run_id":"r1","handle":"add-restock-subscriber","properties":{"variant_id":"42","email":"buyer\\u0040example.test"}}`,
+    ).expect(200);
+  },
+);
+
 test("signature checks use the raw bytes when the server keeps them", () => {
   const raw = '{ "shopify_domain" : "demo.myshopify.com" }';
   const header = createHmac("sha256", secret).update(raw).digest("base64");
@@ -654,6 +681,203 @@ test("Flow delivery hands each alert to the workflow instead of mailing it", asy
   assert.equal(f.d.one("select count(*) n from mail_jobs").n, 0);
 });
 
+// Flow delivery is on, one buyer is waiting, the variant is back and
+// Shopify answers the hand-over with `answer`.
+async function handedOver(t, answer) {
+  const f = fixture(t, { mail: true });
+  await f.listen("Restock alert ready to deliver");
+  await f.listen("Restock alert sent");
+  await f.admin({ action: "flowSave", delivery: "flow", locale: "en" });
+  await f.work();
+  await f.signup();
+  await f.work();
+  f.shopify.FlowTrigger = answer;
+  f.restock();
+  for (let pass = 0; pass < 4; pass++) await f.work().catch(() => {});
+  const handles = () => f.sent().map((call) => call.handle);
+  const alert = () => f.d.one("select sent,email,retry from alerts");
+  const view = async () =>
+    (await f.admin({ action: "load" }).expect(200)).body.features.flow;
+  // Let the built-in sender's own waiting time pass.
+  const later = async () => {
+    f.d.run("update alerts set retry=?", Date.now() - 1);
+    for (let pass = 0; pass < 4; pass++) await f.work();
+  };
+  return { ...f, handles, alert, view, later };
+}
+const accepted = () => ({ flowTriggerReceive: { userErrors: [] } });
+
+test("a hand-over Shopify never confirmed keeps the alert open until the merchant decides", async (t) => {
+  const day = 86400000;
+  const f = await handedOver(t, () => new Response("", { status: 502 }));
+  assert.deepEqual(f.handles(), ["restock-alert-delivery"]);
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.reason, r.payload !== ""]),
+    [["uncertain", "no_answer", true]],
+  );
+  // The alert is still open and still has its address.
+  assert.equal(f.alert().sent, null);
+  assert.equal(f.v.open(shop, f.alert().email), buyer);
+  // Neither the worker nor email acts on it by itself, however long it takes.
+  f.shopify.FlowTrigger = accepted;
+  await f.later();
+  assert.deepEqual([f.handles().length, f.mails], [1, []]);
+  // Retention keeps the event and its payload while the alert is open.
+  f.d.run("update flow_outbox set created=created-?", 40 * day);
+  assert.equal(flow.expire({ d: f.d, shop, now: Date.now() }), false);
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.payload !== ""]),
+    [["uncertain", true]],
+  );
+  let view = await f.view();
+  assert.equal(view.undelivered, 1);
+  assert.deepEqual(
+    view.attention.map((e) => [e.topic, e.state, e.resendable]),
+    [["restock_alert_delivery", "uncertain", 1]],
+  );
+  await f.admin({ action: "flowDecide", choice: "sms" }).expect(400);
+  await f
+    .admin({ action: "flowDecide", choice: "flow" })
+    .expect(200, { ok: true, changed: 1 });
+  await f.work();
+  assert.deepEqual(f.handles(), [
+    "restock-alert-delivery",
+    "restock-alert-delivery",
+  ]);
+  // Confirmed: now the alert is closed and the address is gone.
+  assert.ok(f.alert().sent > 0);
+  assert.equal(f.alert().email, "");
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.payload]),
+    [["sent", ""]],
+  );
+  view = await f.view();
+  assert.deepEqual([view.undelivered, view.attention], [0, []]);
+  await f
+    .admin({ action: "flowDecide", choice: "flow" })
+    .expect(200, { ok: true, changed: 0 });
+  // Flow delivered it, so this app's "alert sent" trigger stays quiet.
+  await f.later();
+  assert.equal(f.handles().length, 2);
+  assert.deepEqual(f.mails, []);
+  // With the alert closed the usual retention applies again.
+  flow.expire({ d: f.d, shop, now: Date.now() });
+  assert.equal(f.outbox().length, 0);
+});
+
+test("the merchant can send unconfirmed hand-overs by email instead", async (t) => {
+  const f = await handedOver(t, () =>
+    Promise.reject(new TypeError("fetch failed")),
+  );
+  f.shopify.FlowTrigger = accepted;
+  assert.deepEqual(
+    f.outbox().map((r) => r.state),
+    ["uncertain"],
+  );
+  await f
+    .admin({ action: "flowDecide", choice: "email" })
+    .expect(200, { ok: true, changed: 1 });
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.reason, r.payload]),
+    [["failed", "emailed", ""]],
+  );
+  // It cannot go to Flow as well.
+  const { id } = f.outbox()[0];
+  await f
+    .admin({ action: "flowResend", id })
+    .expect(200, { ok: false, reason: "not_resendable" });
+  await f.later();
+  assert.equal(f.mails.length, 1);
+  assert.ok(f.alert().sent > 0);
+  // Emailed by this app: one delivery attempt, then "alert sent".
+  await f.work();
+  assert.deepEqual(f.handles(), [
+    "restock-alert-delivery",
+    "restock-alert-sent",
+  ]);
+  const view = await f.view();
+  assert.deepEqual([view.undelivered, view.emailed], [0, 1]);
+});
+
+test("a hand-over that provably did not happen goes back to email", async (t) => {
+  const f = await handedOver(t, () => ({
+    flowTriggerReceive: { userErrors: [{ field: ["payload"], message: "no" }] },
+  }));
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.reason, r.payload]),
+    [["failed", "refused", ""]],
+  );
+  assert.equal(f.alert().sent, null);
+  assert.deepEqual(f.mails, []);
+  const view = await f.view();
+  assert.deepEqual(
+    [view.undelivered, view.emailed, view.attention],
+    [0, 1, []],
+  );
+  // Not handed over a second time, and no longer held back from email.
+  f.shopify.FlowTrigger = accepted;
+  await f.later();
+  assert.equal(f.mails.length, 1);
+  assert.ok(f.alert().sent > 0);
+  assert.equal(
+    f.handles().filter((h) => h === "restock-alert-delivery").length,
+    1,
+  );
+});
+
+test("a queued hand-over is dropped when the alert or the workflow is gone", async (t) => {
+  const day = 86400000;
+  const throttled = () =>
+    Response.json({
+      errors: [{ message: "Throttled", extensions: { code: "THROTTLED" } }],
+    });
+  // The workflow is switched off while the event waits for a retry.
+  let f = await handedOver(t, throttled);
+  assert.deepEqual(
+    f.outbox().map((r) => r.state),
+    ["retry"],
+  );
+  assert.equal(f.alert().sent, null);
+  f.shopify.FlowTrigger = accepted;
+  await f.listen("Restock alert ready to deliver", false);
+  f.d.run("update flow_outbox set next_at=0");
+  await f.work();
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.reason, r.payload]),
+    [["failed", "unused", ""]],
+  );
+  await f.later();
+  assert.equal(f.mails.length, 1);
+  // Only the throttled attempt ever reached Shopify.
+  assert.deepEqual(f.handles(), [
+    "restock-alert-delivery",
+    "restock-alert-sent",
+  ]);
+
+  // The buyer removed the signup while the event waited.
+  f = await handedOver(t, throttled);
+  f.shopify.FlowTrigger = accepted;
+  f.d.run("delete from alerts");
+  f.d.run("update flow_outbox set next_at=0");
+  await f.work();
+  assert.deepEqual(
+    f.outbox().map((r) => [r.state, r.reason, r.payload]),
+    [["failed", "superseded", ""]],
+  );
+  assert.deepEqual([f.handles().length, f.mails], [1, []]);
+
+  // A hand-over that never left in a week is withdrawn, not left to rot:
+  // the open alert is handed over again after a fresh stock reading.
+  f = await handedOver(t, throttled);
+  f.d.run("update flow_outbox set created=created-?", 8 * day);
+  flow.expire({ d: f.d, shop, now: Date.now() });
+  assert.equal(f.outbox().length, 0);
+  f.shopify.FlowTrigger = accepted;
+  for (let pass = 0; pass < 2; pass++) await f.work();
+  assert.equal(f.handles().length, 2);
+  assert.ok(f.alert().sent > 0);
+});
+
 test("Flow delivery reads Shopify before handing over and waits for stock", async (t) => {
   const f = fixture(t, { mail: true });
   await f.listen("Restock alert ready to deliver");
@@ -749,6 +973,7 @@ test("order webhooks become preorder triggers after the order is read", async (t
   f.d.run("insert into plans(shop,plan) values(?,'5')", shop);
   const order = {
     id: "gid://shopify/Order/1001",
+    createdAt: new Date().toISOString(),
     cancelledAt: null,
     cancelReason: null,
     lineItems: {
@@ -831,6 +1056,71 @@ test("order webhooks become preorder triggers after the order is read", async (t
       "Whole order cancelled": true,
     },
   });
+});
+
+test("a late orders/paid does not start Preorder placed a second time", async (t) => {
+  const day = 86400000;
+  const f = fixture(t);
+  f.d.run("insert into plans(shop,plan) values(?,'5')", shop);
+  await f.listen("Preorder placed");
+  const order = (id, age) => ({
+    order: {
+      id: "gid://shopify/Order/" + id,
+      createdAt: new Date(Date.now() - age * day).toISOString(),
+      cancelledAt: null,
+      cancelReason: null,
+      lineItems: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            quantity: 1,
+            sellingPlan: { sellingPlanId: "gid://shopify/SellingPlan/5" },
+          },
+        ],
+      },
+    },
+  });
+  // A deposit preorder: orders/create at checkout starts the trigger.
+  f.shopify.FlowOrder = () => order(1001, 0);
+  await f.hook("orders/create", { id: 1001 }).expect(200);
+  await f.work();
+  assert.equal(f.sent().length, 1);
+  // 31 days pass. Retention removes both records that kept it single.
+  f.d.run("update flow_orders set queued=queued-?", 31 * day);
+  f.d.run("update flow_outbox set created=created-?", 31 * day);
+  flow.expire({ d: f.d, shop, now: Date.now() });
+  assert.equal(f.d.one("select count(*) n from flow_orders").n, 0);
+  assert.equal(f.d.one("select count(*) n from flow_outbox").n, 0);
+  // The balance is collected: orders/paid for the same, now old, order.
+  f.shopify.FlowOrder = () => order(1001, 31);
+  await f.hook("orders/paid", { id: 1001 }).expect(200);
+  await f.work();
+  assert.equal(f.calls.filter((c) => c.name === "FlowOrder").length, 2);
+  assert.equal(f.sent().length, 1);
+  assert.ok(f.d.one("select done from flow_orders").done);
+  // Close to the end of the window the first event is still on record.
+  f.shopify.FlowOrder = () => order(1002, 0);
+  await f.hook("orders/create", { id: 1002 }).expect(200);
+  await f.work();
+  assert.equal(f.sent().length, 2);
+  f.d.run(
+    "update flow_orders set queued=queued-? where order_id='1002'",
+    27 * day,
+  );
+  f.d.run("update flow_outbox set created=created-?", 27 * day);
+  flow.expire({ d: f.d, shop, now: Date.now() });
+  f.d.run("delete from flow_orders where order_id='1002'");
+  f.shopify.FlowOrder = () => order(1002, 27);
+  await f.hook("orders/paid", { id: 1002 }).expect(200);
+  await f.work();
+  assert.equal(f.sent().length, 2);
+  // An order whose date cannot be read starts nothing.
+  f.shopify.FlowOrder = () => ({
+    order: { ...order(1003, 0).order, createdAt: null },
+  });
+  await f.hook("orders/paid", { id: 1003 }).expect(200);
+  await f.work();
+  assert.equal(f.sent().length, 2);
 });
 
 test("an order that cannot be read is retried, then given up", async (t) => {
@@ -1125,6 +1415,10 @@ test("dashboard actions need a session and edit access", async (t) => {
   await viewer
     .admin({ action: "flowResend", id: 1 })
     .expect(403, { error: "staff_access" });
+  await viewer
+    .admin({ action: "flowDecide", choice: "email" })
+    .expect(403, { error: "staff_access" });
+  await f.admin({ action: "flowDecide", choice: "email" }, null).expect(401);
   assert.equal(viewer.d.all("select * from flow_settings").length, 0);
 });
 
@@ -1286,6 +1580,8 @@ test("the dashboard panel renders in three languages and saves through the shell
     viaFlow: false,
     triggers: [{ topic: "preorder_placed", active: true }],
     counts: { waiting: 1, sent: 2, failed: 0, uncertain: 1 },
+    undelivered: 3,
+    emailed: 2,
     attention: [
       {
         id: 9,
@@ -1326,6 +1622,12 @@ test("the dashboard panel renders in three languages and saves through the shell
     }
     draw(false);
     assert.equal(parent.querySelector("legend").textContent, title);
+    // Held alerts are shown to everyone, with the panel open.
+    assert.equal(parent.querySelector("details").open, true);
+    assert.match(
+      parent.querySelector("#flow-held [role=alert]").textContent,
+      /\b3\b/,
+    );
     assert.equal(parent.querySelectorAll("button").length, 0);
     assert.ok([...parent.querySelectorAll("input")].every((i) => i.disabled));
     draw(true);
@@ -1336,6 +1638,11 @@ test("the dashboard panel renders in three languages and saves through the shell
       .dispatchEvent(new w.Event("submit", { cancelable: true }));
     parent.querySelector("li button").click();
     await new Promise((done) => setTimeout(done, 10));
+    draw(true);
+    const [again, byEmail] = parent.querySelectorAll("#flow-held button");
+    byEmail.click();
+    assert.equal(again.disabled, true);
+    await new Promise((done) => setTimeout(done, 10));
     assert.deepEqual(JSON.parse(JSON.stringify(sentBodies)), [
       {
         action: "flowSave",
@@ -1343,7 +1650,8 @@ test("the dashboard panel renders in three languages and saves through the shell
         locale: language === "de" ? "en" : language.slice(0, 2),
       },
       { action: "flowResend", id: 9 },
+      { action: "flowDecide", choice: "email" },
     ]);
-    assert.equal(reloads, 2);
+    assert.equal(reloads, 3);
   }
 });

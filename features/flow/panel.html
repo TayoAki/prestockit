@@ -28,6 +28,15 @@
         again: "Send again",
         requeued: "Queued. It is sent within a minute.",
         states: { failed: "Not sent", uncertain: "Unconfirmed" },
+        held: (n) =>
+          `Restock alerts on hold: ${n}. Shopify did not confirm that Flow received them, so these buyers may not have been alerted.`,
+        heldHelp:
+          "Choose one. Sending to Flow again may run your workflow twice for a buyer. Email sends the PreStockIt alert instead.",
+        heldFlow: "Send all to Flow again",
+        heldEmail: "Email them instead",
+        heldEmailDone: "They are emailed within a few minutes.",
+        emailed: (n) =>
+          `Alerts sent by email because Flow did not accept them (last 7 days): ${n}.`,
         topics: {
           restock_signup_created: "Restock signup created",
           restock_alert_sent: "Restock alert sent",
@@ -66,6 +75,15 @@
         again: "Renvoyer",
         requeued: "Mis en file. Envoi dans la minute.",
         states: { failed: "Non envoyé", uncertain: "Non confirmé" },
+        held: (n) =>
+          `Alertes de retour en stock en attente : ${n}. Shopify n’a pas confirmé que Flow les a reçues ; ces acheteurs n’ont peut-être pas été prévenus.`,
+        heldHelp:
+          "Choisissez. Un nouvel envoi à Flow peut exécuter votre flux deux fois pour un acheteur. L’e-mail envoie l’alerte PreStockIt à la place.",
+        heldFlow: "Tout renvoyer à Flow",
+        heldEmail: "Les envoyer par e-mail",
+        heldEmailDone: "Elles sont envoyées par e-mail d’ici quelques minutes.",
+        emailed: (n) =>
+          `Alertes envoyées par e-mail parce que Flow ne les a pas acceptées (7 derniers jours) : ${n}.`,
         topics: {
           restock_signup_created: "Inscription à une alerte de stock",
           restock_alert_sent: "Alerte de retour en stock envoyée",
@@ -104,6 +122,15 @@
         again: "Enviar de nuevo",
         requeued: "En cola. Se envía en un minuto.",
         states: { failed: "No enviado", uncertain: "Sin confirmar" },
+        held: (n) =>
+          `Avisos de reposición en espera: ${n}. Shopify no confirmó que Flow los recibió, así que quizá estos compradores no han sido avisados.`,
+        heldHelp:
+          "Elige una opción. Enviarlos de nuevo a Flow puede ejecutar tu flujo dos veces para un comprador. El correo envía el aviso de PreStockIt en su lugar.",
+        heldFlow: "Enviar todos a Flow de nuevo",
+        heldEmail: "Enviarlos por correo",
+        heldEmailDone: "Se envían por correo en unos minutos.",
+        emailed: (n) =>
+          `Avisos enviados por correo porque Flow no los aceptó (últimos 7 días): ${n}.`,
         topics: {
           restock_signup_created: "Registro de aviso de reposición",
           restock_alert_sent: "Aviso de reposición enviado",
@@ -132,7 +159,8 @@
       const box = add(parent, "details");
       box.id = "flow-panel";
       box.lang = locale;
-      box.open = open;
+      // Buyers waiting on a decision: do not hide that behind a closed panel.
+      box.open = open || view.undelivered > 0;
       box.addEventListener("toggle", () => (open = box.open));
       add(box, "summary", t.title);
       add(box, "p", t.intro);
@@ -191,6 +219,38 @@
             (trigger.active ? t.active : t.idle),
         );
       add(box, "p", t.week + ": " + t.counts(view.counts));
+      if (view.emailed > 0) add(box, "p", t.emailed(view.emailed));
+
+      if (view.undelivered > 0) {
+        const held = add(box, "div");
+        held.id = "flow-held";
+        add(held, "p", t.held(view.undelivered)).setAttribute("role", "alert");
+        if (data.canEdit) {
+          add(held, "p", t.heldHelp);
+          const result = add(held, "p");
+          result.setAttribute("role", "status");
+          const buttons = [];
+          for (const [choice, text, done] of [
+            ["flow", t.heldFlow, t.requeued],
+            ["email", t.heldEmail, t.heldEmailDone],
+          ]) {
+            const button = add(held, "button", text);
+            button.type = "button";
+            buttons.push(button);
+            button.addEventListener("click", async () => {
+              for (const b of buttons) b.disabled = true;
+              try {
+                await request({ action: "flowDecide", choice });
+                result.textContent = done;
+                await reload();
+              } catch {
+                result.textContent = t.failed;
+                for (const b of buttons) b.disabled = false;
+              }
+            });
+          }
+        }
+      }
 
       if (view.attention.length) {
         add(box, "h3", t.attention);

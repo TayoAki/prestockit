@@ -5,6 +5,10 @@
 // tick with flowTriggerReceive, and never sent again automatically when the
 // outcome is unknown: Shopify offers no idempotency key and no way to read a
 // trigger receipt back.
+// A restock alert handed to Flow for delivery stays open, with its address,
+// until Shopify confirms the hand-over. If the hand-over provably did not
+// happen the alert goes back to email. If the outcome is unknown it waits
+// for the merchant's decision and is kept for as long as the alert itself.
 // Actions arrive on POST /f/flow/action, signed by Shopify with the app's
 // client secret, and are idempotent on Flow's action_run_id.
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -40,13 +44,18 @@ const payloadLifetime = 7 * day;
 const rowLifetime = 30 * day;
 const runLifetime = 7 * day;
 const maxAttempts = 8;
+// "Preorder placed" is deduplicated by rows that live for rowLifetime. An
+// order older than this is past that protection (a deposit order's
+// orders/paid can arrive months after checkout), so it no longer starts the
+// trigger. The margin covers a late webhook and clock differences.
+const placedWindow = rowLifetime - 2 * day;
 // How long a held alert stays out of the built-in email sender. Refreshed on
 // every worker pass, so email resumes by itself soon after the mode or the
 // flag is switched off.
 const holdFor = 10 * minute;
 
 export const receive = `mutation FlowTrigger($handle:String,$payload:JSON){flowTriggerReceive(handle:$handle,payload:$payload){userErrors{field message}}}`;
-export const orderLines = `query FlowOrder($id:ID!){order(id:$id){id cancelledAt cancelReason lineItems(first:100){nodes{quantity sellingPlan{sellingPlanId}} pageInfo{hasNextPage}}}}`;
+export const orderLines = `query FlowOrder($id:ID!){order(id:$id){id createdAt cancelledAt cancelReason lineItems(first:100){nodes{quantity sellingPlan{sellingPlanId}} pageInfo{hasNextPage}}}}`;
 const variantProduct = `query FlowVariant($id:ID!){productVariant(id:$id){product{id}}}`;
 
 function migrate(db) {
@@ -67,7 +76,7 @@ function migrate(db) {
       state TEXT NOT NULL CHECK(state IN('queued','sending','retry','sent','failed','uncertain')),
       reason TEXT,attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,
       created INTEGER NOT NULL,updated INTEGER NOT NULL,
-      order_ref TEXT,recipient TEXT,UNIQUE(shop,dedupe));
+      order_ref TEXT,recipient TEXT,alert TEXT,UNIQUE(shop,dedupe));
     CREATE INDEX IF NOT EXISTS flow_outbox_due ON flow_outbox(shop,state,next_at);
     CREATE INDEX IF NOT EXISTS flow_outbox_age ON flow_outbox(shop,created);
     CREATE TABLE IF NOT EXISTS flow_orders(
@@ -91,7 +100,27 @@ function migrate(db) {
       PRIMARY KEY(shop,run_id));
     CREATE INDEX IF NOT EXISTS flow_runs_age ON flow_runs(shop,created);
   `);
+  // The alert a delivery event belongs to (alerts.code, as in mail_jobs).
+  if (
+    !db
+      .prepare("PRAGMA table_info(flow_outbox)")
+      .all()
+      .some((column) => column.name === "alert")
+  )
+    db.exec("ALTER TABLE flow_outbox ADD COLUMN alert TEXT");
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS flow_outbox_alert ON flow_outbox(shop,alert)",
+  );
 }
+
+// The alert behind a delivery event is still waiting to be delivered.
+// Written against the table name, so it works in any statement on
+// flow_outbox without an alias.
+const alertOpen = `EXISTS(SELECT 1 FROM alerts a WHERE a.shop=flow_outbox.shop
+  AND a.code=flow_outbox.alert AND a.sent IS NULL AND a.attempt<7)`;
+// A delivery whose outcome is unknown and whose alert is still open: kept,
+// with its payload, until the merchant decides or the alert itself ends.
+const undecided = `(alert IS NOT NULL AND state IN('uncertain','sending') AND ${alertOpen})`;
 
 // True once Shopify has told us (lifecycle callback) that the store has an
 // enabled workflow starting from this trigger. Until then nothing is queued
@@ -182,11 +211,14 @@ function flowDelivery(d, shop) {
 // mails an alert it has seen on two consecutive passes with a due retry
 // time; this runs between those passes (and when the mode is saved), so a
 // held alert is never a candidate. An alert that email already started on
-// (it has a mail job) is left to email.
+// (it has a mail job) is left to email, and so is one whose hand-over to
+// Flow provably did not happen or that the merchant sent back to email
+// (its delivery event is 'failed').
 function hold(d, shop, now) {
   d.run(
     `UPDATE alerts SET retry=? WHERE shop=? AND sent IS NULL AND attempt<7 AND retry<?
-     AND NOT EXISTS(SELECT 1 FROM mail_jobs j WHERE j.shop=alerts.shop AND j.alert_code=alerts.code)`,
+     AND NOT EXISTS(SELECT 1 FROM mail_jobs j WHERE j.shop=alerts.shop AND j.alert_code=alerts.code)
+     AND NOT EXISTS(SELECT 1 FROM flow_outbox o WHERE o.shop=alerts.shop AND o.alert=alerts.code AND o.state='failed')`,
     now + holdFor,
     shop,
     now + holdFor / 2,
@@ -211,9 +243,10 @@ const titleOf = (row) =>
     .slice(0, 255) || "Variant " + row.id;
 
 // Hand each alert whose variant is back to Flow instead of mailing it. The
-// alert is closed and the event is queued in one transaction, so it is
-// handed over exactly once. Per-variant "alerts on" and the minimum stock
-// threshold apply. Email pacing and stock-limited sending do not.
+// event is queued once per alert (its key is the alert) and the alert stays
+// open and held until the worker knows what became of it: see settle().
+// Per-variant "alerts on" and the minimum stock threshold apply. Email
+// pacing and stock-limited sending do not.
 async function handOff(ctx) {
   const { d, v, env, shop, now } = ctx;
   if (
@@ -235,6 +268,7 @@ async function handOff(ctx) {
        AND i.stock>=coalesce(p.minimum,1) AND i.planonly=0 AND i.url IS NOT NULL
        AND NOT EXISTS(SELECT 1 FROM pending_plans q WHERE q.shop=a.shop AND q.id=a.id)
        AND NOT EXISTS(SELECT 1 FROM mail_jobs j WHERE j.shop=a.shop AND j.alert_code=a.code)
+       AND NOT EXISTS(SELECT 1 FROM flow_outbox o WHERE o.shop=a.shop AND o.alert=a.code)
      ORDER BY a.created,a.code LIMIT 20`,
     shop,
     now - 90 * day,
@@ -289,20 +323,18 @@ async function handOff(ctx) {
       continue;
     }
     d.atomic(() => {
+      const key = "alert:" + row.code;
       if (
-        emit(ctx, shop, "restock_alert_delivery", payload, {
-          key: "alert:" + row.code,
-        }) !== "queued"
+        emit(ctx, shop, "restock_alert_delivery", payload, { key }) !== "queued"
       )
         return;
-      // Same closing write as an accepted email: the address is dropped.
-      const closed = d.run(
-        "UPDATE alerts SET sent=?,email='',delivery=NULL WHERE shop=? AND code=? AND sent IS NULL AND attempt<7",
-        Date.now(),
-        shop,
+      const linked = d.run(
+        "UPDATE flow_outbox SET alert=? WHERE shop=? AND dedupe=?",
         row.code,
+        shop,
+        eventTag(env, shop, "restock_alert_delivery", key),
       );
-      if (closed.changes !== 1) throw Error("Alert changed");
+      if (linked.changes !== 1) throw Error("Event changed");
     });
   }
 }
@@ -337,7 +369,7 @@ function advance(d, shop, name, at, code = "") {
 // strictly older than this pass are read, so a later row can never sort
 // before the cursor.
 async function scanAlerts(ctx, column, topic) {
-  const { d, env, shop, now } = ctx;
+  const { d, shop, now } = ctx;
   const from = cursor(d, shop, topic, now);
   if (!from) return;
   // Nobody is listening: skip ahead, so that enabling a workflow later does
@@ -360,13 +392,14 @@ async function scanAlerts(ctx, column, topic) {
     from.code,
   );
   for (const row of rows) {
-    // An alert handed to Flow for delivery was not "sent" by this app.
+    // An alert Flow delivered was not "sent" by this app. One that went
+    // back to email was.
     const handed =
       column === "sent" &&
       d.one(
-        "SELECT 1 FROM flow_outbox WHERE shop=? AND dedupe=?",
+        "SELECT 1 FROM flow_outbox WHERE shop=? AND alert=? AND state='sent'",
         shop,
-        eventTag(env, shop, "restock_alert_delivery", "alert:" + row.code),
+        row.code,
       );
     const productId = handed ? null : await productOf(ctx, row);
     if (productId)
@@ -494,7 +527,11 @@ async function scanOrders(ctx) {
     }
     const cancelled =
       Boolean(order?.cancelledAt) && order.cancelReason === "CUSTOMER";
-    if (units > 0 && row.kind === "placed" && !order.cancelledAt)
+    // Only a recent order is "placed". Either webhook topic can lead here
+    // and orders/paid may come long after checkout, when the records that
+    // keep this trigger single are gone. An unreadable date counts as old.
+    const recent = now - Date.parse(order?.createdAt) < placedWindow;
+    if (units > 0 && row.kind === "placed" && !order.cancelledAt && recent)
       emit(
         ctx,
         shop,
@@ -540,7 +577,7 @@ async function drain(ctx) {
     now - 2 * minute,
   );
   const rows = d.all(
-    `SELECT id,topic,payload,attempts FROM flow_outbox
+    `SELECT id,topic,payload,attempts,alert FROM flow_outbox
      WHERE shop=? AND state IN('queued','retry') AND next_at<=? ORDER BY id LIMIT 25`,
     shop,
     now,
@@ -557,9 +594,44 @@ async function drain(ctx) {
       shop,
       id,
     );
+  // The final word on a delivery event and its alert, in one transaction.
+  // 'sent': the alert is closed like an accepted email and the address is
+  // dropped. 'failed': the hand-over provably did not happen, so the payload
+  // goes and hold() stops holding the alert: the built-in email takes it.
+  const settle = (row, state, reason) =>
+    d.atomic(() => {
+      close(row.id, state, reason, 0, false);
+      if (state === "sent")
+        d.run(
+          "UPDATE alerts SET sent=?,email='',delivery=NULL WHERE shop=? AND code=? AND sent IS NULL",
+          Date.now(),
+          shop,
+          row.alert,
+        );
+    });
+  const delivers = (row) => row.topic === "restock_alert_delivery";
   for (const row of rows) {
     const definition = triggers[row.topic];
-    if (!definition || !listening(d, shop, row.topic)) {
+    if (delivers(row)) {
+      // Deliver only an alert that is still waiting and still Flow's to
+      // deliver. This also covers "send again" on an old event.
+      const open =
+        row.alert &&
+        d.one(
+          `SELECT 1 FROM alerts a WHERE a.shop=? AND a.code=? AND a.sent IS NULL AND a.attempt<7
+             AND NOT EXISTS(SELECT 1 FROM mail_jobs j WHERE j.shop=a.shop AND j.alert_code=a.code)`,
+          shop,
+          row.alert,
+        );
+      if (!open) {
+        settle(row, "failed", "superseded");
+        continue;
+      }
+      if (!flowDelivery(d, shop)) {
+        settle(row, "failed", "unused");
+        continue;
+      }
+    } else if (!definition || !listening(d, shop, row.topic)) {
       close(row.id, "failed", "unused");
       continue;
     }
@@ -570,7 +642,8 @@ async function drain(ctx) {
         definition.schema.parse(v.open(shop, row.payload)),
       );
     } catch {
-      close(row.id, "failed", "unreadable", 0, false);
+      if (delivers(row)) settle(row, "failed", "unreadable");
+      else close(row.id, "failed", "unreadable", 0, false);
       continue;
     }
     // Intent first. A row that is 'sending' is never picked up again.
@@ -598,11 +671,19 @@ async function drain(ctx) {
     } catch (error) {
       result = outcomeOf(error);
     }
-    if (result === "sent") close(row.id, "sent", null, 0, false);
+    const spent = row.attempts + 1 >= maxAttempts;
+    if (result === "sent" && delivers(row)) settle(row, "sent", null);
+    else if (result === "sent") close(row.id, "sent", null, 0, false);
+    // Refused, or turned away before running on every attempt: Flow does
+    // not have this alert, so email may send it.
+    else if (
+      delivers(row) &&
+      (result === "refused" || (spent && result !== "uncertain"))
+    )
+      settle(row, "failed", result === "refused" ? "refused" : "attempts");
     else if (result === "refused") close(row.id, "failed", "refused");
     else if (result === "uncertain") close(row.id, "uncertain", "no_answer");
-    else if (row.attempts + 1 >= maxAttempts)
-      close(row.id, "failed", "attempts");
+    else if (spent) close(row.id, "failed", "attempts");
     else {
       close(
         row.id,
@@ -692,18 +773,30 @@ function expire(ctx) {
   const { d, shop, now } = ctx;
   let more = false;
   d.atomic(() => {
+    // A delivery that never left in a week is withdrawn. Its alert is still
+    // open, so it is handed over again after a fresh stock reading.
+    const withdrawn = d.run(
+      `DELETE FROM flow_outbox WHERE id IN(SELECT id FROM flow_outbox WHERE shop=? AND created<=?
+         AND alert IS NOT NULL AND state IN('queued','retry') LIMIT 500)`,
+      shop,
+      now - payloadLifetime,
+    );
     // Drop the sealed payload once nobody could reasonably resend it, and
     // stop anything still waiting: a week-old event would mislead a workflow.
+    // An undecided delivery is the exception: it is the only record that a
+    // buyer may not have been alerted, so it lasts as long as the alert.
     const stale = d.run(
       `UPDATE flow_outbox SET payload='',reason=coalesce(reason,'expired'),
          state=CASE WHEN state IN('sent','failed','uncertain') THEN state ELSE 'failed' END
        WHERE id IN(SELECT id FROM flow_outbox WHERE shop=? AND created<=?
-         AND (payload<>'' OR state NOT IN('sent','failed','uncertain')) LIMIT 500)`,
+         AND (payload<>'' OR state NOT IN('sent','failed','uncertain'))
+         AND NOT ${undecided} LIMIT 500)`,
       shop,
       now - payloadLifetime,
     );
     const outbox = d.run(
-      "DELETE FROM flow_outbox WHERE id IN(SELECT id FROM flow_outbox WHERE shop=? AND created<=? LIMIT 500)",
+      `DELETE FROM flow_outbox WHERE id IN(SELECT id FROM flow_outbox WHERE shop=? AND created<=?
+         AND NOT ${undecided} LIMIT 500)`,
       shop,
       now - rowLifetime,
     );
@@ -721,7 +814,9 @@ function expire(ctx) {
       shop,
       now - runLifetime,
     );
-    more = [stale, outbox, orders, runs].some((r) => r.changes === 500);
+    more = [withdrawn, stale, outbox, orders, runs].some(
+      (r) => r.changes === 500,
+    );
   });
   return more;
 }
@@ -992,6 +1087,10 @@ const resend = z.strictObject({
   action: z.literal("flowResend"),
   id: z.int().positive(),
 });
+const decide = z.strictObject({
+  action: z.literal("flowDecide"),
+  choice: z.enum(["flow", "email"]),
+});
 
 function load(ctx) {
   const { d, shop, now } = ctx;
@@ -1021,10 +1120,25 @@ function load(ctx) {
       failed: counts.failed ?? 0,
       uncertain: counts.uncertain ?? 0,
     },
-    // Topic, state and time only. Never the payload.
+    // Restock alerts held because Shopify never confirmed the hand-over.
+    // Nobody is alerted until the merchant decides (flowDecide).
+    undelivered: d.one(
+      `SELECT count(*) n FROM flow_outbox WHERE shop=? AND state='uncertain'
+         AND alert IS NOT NULL AND ${alertOpen}`,
+      shop,
+    ).n,
+    // Alerts email took back in the last 7 days after a failed hand-over.
+    emailed: d.one(
+      "SELECT count(*) n FROM flow_outbox WHERE shop=? AND state='failed' AND alert IS NOT NULL AND updated>?",
+      shop,
+      now - 7 * day,
+    ).n,
+    // Topic, state and time only. Never the payload. A delivery that went
+    // back to email needs no decision and is not listed.
     attention: d.all(
       `SELECT id,topic,state,reason,created,payload<>'' resendable FROM flow_outbox
-       WHERE shop=? AND state IN('failed','uncertain') AND created>?
+       WHERE shop=? AND ((state IN('failed','uncertain') AND created>? AND alert IS NULL)
+         OR (state='uncertain' AND alert IS NOT NULL AND ${alertOpen}))
        ORDER BY id DESC LIMIT 20`,
       shop,
       now - payloadLifetime,
@@ -1042,7 +1156,8 @@ export default {
   load,
   panel: "panel.html",
   webhooks: {
-    // Either topic may announce a new order. The outbox key keeps it single.
+    // Either topic may announce a new order. The outbox key keeps it single
+    // while it is on record, and scanOrders ignores an order older than that.
     "orders/create": orderHook("placed", "preorder_placed"),
     "orders/paid": orderHook("placed", "preorder_placed"),
     "orders/cancelled": orderHook("cancelled", "preorder_cancelled_by_buyer"),
@@ -1079,6 +1194,25 @@ export default {
           id,
         ).changes;
         return queued ? { ok: true } : { ok: false, reason: "not_resendable" };
+      },
+    },
+    // One decision for every restock alert whose hand-over to Flow was never
+    // confirmed: hand them all to Flow again (a workflow may then run twice)
+    // or let the built-in email send them (a buyer may then hear twice).
+    flowDecide: {
+      handler(ctx) {
+        const { choice } = decide.parse(ctx.body);
+        const scope = `shop=? AND state='uncertain' AND alert IS NOT NULL AND ${alertOpen}`;
+        const changed = ctx.d.run(
+          choice === "flow"
+            ? `UPDATE flow_outbox SET state='queued',reason=NULL,attempts=0,next_at=0,updated=?
+               WHERE ${scope} AND payload<>''`
+            : `UPDATE flow_outbox SET state='failed',reason='emailed',payload='',updated=?
+               WHERE ${scope}`,
+          ctx.now,
+          ctx.shop,
+        ).changes;
+        return { ok: true, changed };
       },
     },
   },
