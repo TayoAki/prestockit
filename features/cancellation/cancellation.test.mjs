@@ -466,7 +466,7 @@ test("a lost commit or refund answer is confirmed by reading, and a refund is ne
 });
 
 test("after a dropped refund a partial merchant credit blocks the original amount", async (t) => {
-  for (const status of ["SUCCESS", "PENDING"]) {
+  for (const status of ["SUCCESS", "PENDING", "AWAITING_RESPONSE", "UNKNOWN"]) {
     let credit;
     const mixed = order(1, [preorder(1, { price: "40.00" }), regular(2)]);
     const f = fixture(t, [mixed], {
@@ -496,21 +496,27 @@ test("after a dropped refund a partial merchant credit blocks the original amoun
 });
 
 test("pending credits on commit and after a lost refund wait for settlement", async (t) => {
-  for (const onCommit of [true, false]) {
+  for (const initial of ["PENDING", "AWAITING_RESPONSE", "UNKNOWN", "lost"]) {
+    const onCommit = initial !== "lost";
     for (const status of ["FAILURE", "SUCCESS"]) {
       const mixed = order(1, [preorder(1, { price: "40.00" }), regular(2)]);
       const f = fixture(
         t,
         [mixed],
         onCommit
-          ? { afterCommit: (_, refund) => refund(4000, "PENDING") }
+          ? { afterCommit: (_, refund) => refund(4000, initial) }
           : { pendingRefund: true, faults: { CancellationRefund: "lost" } },
       );
       const link = path(manageLink(f.ctx, shop, "1"));
       await request(f.app).post(link).expect(303);
       f.d.run("UPDATE cancellation_requests SET sent=sent-61000");
       await f.work();
-      assert.equal(f.row(1).refund_state, "pending");
+      assert.equal(
+        f.fake.count("CancellationRefund"),
+        onCommit ? 0 : 1,
+        initial,
+      );
+      assert.equal(f.row(1).refund_state, "pending", initial);
       assert.equal(f.mail.length, 0);
       assert.match((await request(f.app).get(link)).text, /is on its way/);
       mixed.transactions.find((tx) => tx.kind === "REFUND").status = status;
@@ -532,6 +538,39 @@ test("pending credits on commit and after a lost refund wait for settlement", as
       }
       assert.equal(f.fake.count("CancellationRefund"), onCommit ? 0 : 1);
     }
+  }
+});
+
+test("unresolved refunds reduce the quote and reserve the original payment", async (t) => {
+  for (const status of ["AWAITING_RESPONSE", "UNKNOWN"]) {
+    const mixed = order(1, [preorder(1, { price: "40.00" }), regular(2)]);
+    const [first] = mixed.transactions;
+    first.amount = 1000;
+    const second = { ...first, id: first.id + "2", amount: 9000 };
+    mixed.transactions.push(second, {
+      ...first,
+      id: first.id + "3",
+      kind: "REFUND",
+      parent: first.id,
+      status,
+    });
+    const f = fixture(t, [mixed]);
+    const link = path(manageLink(f.ctx, shop, "1"));
+    assert.match((await request(f.app).get(link)).text, /€30\.00/, status);
+    await request(f.app).post(link).expect(303);
+    const sent = f.fake.calls.find(
+      (call) => call.name === "CancellationRefund",
+    );
+    assert.deepEqual(
+      sent.variables.input.transactions.map((tx) => [tx.parentId, tx.amount]),
+      [[second.id, "30.00"]],
+    );
+    assert.equal(f.row(1).refund_state, "pending");
+    mixed.transactions[2].status = "SUCCESS";
+    await f.hook("refunds/create", { order_id: 1 }).expect(200);
+    await f.work();
+    assert.equal(f.row(1).refund_state, "verified");
+    assert.equal(f.fake.net(mixed), f.fake.total(mixed));
   }
 });
 

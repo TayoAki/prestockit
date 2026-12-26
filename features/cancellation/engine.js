@@ -240,11 +240,15 @@ function refunds(order, statuses) {
       sum += amount(tx.amountSet);
   return sum;
 }
-const credited = (order) => refunds(order, ["SUCCESS", "PENDING"]);
+// A gateway may still complete any of these transactions. Reserve the
+// amount against both the order and its original payment until resolved.
+const unsettledRefunds = ["PENDING", "AWAITING_RESPONSE", "UNKNOWN"];
+const reservedRefunds = ["SUCCESS", ...unsettledRefunds];
+const credited = (order) => refunds(order, reservedRefunds);
 // Overpaid and not already on its way back. The net payment is taken to
 // leave out refunds that are still pending (to be proven on a dev store).
 function outstanding(order) {
-  return positive(owed(order) - refunds(order, ["PENDING"]));
+  return positive(owed(order) - refunds(order, unsettledRefunds));
 }
 
 // A pending credit reserves money against another refund. Only successful
@@ -315,7 +319,7 @@ export function assess(d, env, shop, order) {
   const eligible = ours.filter(({ line }) => open(line));
   if (!eligible.length) return no("fulfilled");
   const full = eligible.length === current.length && order.lines.every(open);
-  const waiting = refunds(order, ["PENDING"]);
+  const waiting = refunds(order, unsettledRefunds);
   const net = positive(amount(order.netPaymentSet) - waiting);
   const before = outstanding(order);
   const removed = eligible.reduce(
@@ -529,7 +533,7 @@ function planRefund(order, total) {
   for (const tx of order.transactions ?? [])
     if (
       tx.kind === "REFUND" &&
-      ["SUCCESS", "PENDING"].includes(tx.status) &&
+      reservedRefunds.includes(tx.status) &&
       tx.parentTransaction?.id
     )
       returned.set(
