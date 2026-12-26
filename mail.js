@@ -9,6 +9,14 @@ import {
 } from "node:crypto";
 import express from "express";
 import { z } from "zod";
+import {
+  activeFor,
+  enabled as wideLanguages,
+  legacyLocales,
+  locales,
+  resolveLocale,
+  t,
+} from "./features/i18n/t.js";
 
 const day = 86400000,
   lifetime = 90 * day;
@@ -16,15 +24,58 @@ export const retryWindow = 23 * 3600000;
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const testShop = "themelizard.myshopify.com";
 
-export function migrateMail(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS mail_designs(
+// The language list comes from features/i18n. The database accepts all of
+// them. Which ones a merchant may use is decided per request (languageFor).
+const localeCheck =
+  "CHECK(locale IN (" + locales.map((l) => "'" + l + "'").join(",") + "))";
+const designColumns = `(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK(kind IN ('restock','delay')),
-      locale TEXT NOT NULL CHECK(locale IN ('en','es','fr')),revision INTEGER NOT NULL,
+      locale TEXT NOT NULL ${localeCheck},revision INTEGER NOT NULL,
       draft TEXT,live TEXT,is_default INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(shop,kind,locale))`;
+const fallbackIndex =
+  "CREATE UNIQUE INDEX IF NOT EXISTS mail_fallback ON mail_designs(shop,kind) WHERE is_default=1";
+
+// SQLite cannot alter a CHECK. A table created with an older language list
+// is copied into one with the current list, in one transaction. It runs
+// only when the stored definition differs, so a normal start does nothing.
+function widenDesignLocales(db) {
+  const stored = db
+    .prepare(
+      "select sql from sqlite_master where type='table' and name='mail_designs'",
+    )
+    .get()?.sql;
+  if (!stored || stored.includes(localeCheck)) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      DROP TABLE IF EXISTS mail_designs_wide;
+      CREATE TABLE mail_designs_wide${designColumns};
+      INSERT INTO mail_designs_wide(shop,kind,locale,revision,draft,live,is_default)
+        SELECT shop,kind,locale,revision,draft,live,is_default FROM mail_designs;
+      DROP TABLE mail_designs;
+      ALTER TABLE mail_designs_wide RENAME TO mail_designs;
+      ${fallbackIndex};
+    `);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export function migrateMail(db) {
+  widenDesignLocales(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mail_designs${designColumns};
+    ${fallbackIndex};
+    CREATE TABLE IF NOT EXISTS mail_translations(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('restock','delay')),
+      locale TEXT NOT NULL,source TEXT NOT NULL,
+      subject TEXT NOT NULL,body TEXT NOT NULL,fetched INTEGER NOT NULL,
       PRIMARY KEY(shop,kind,locale));
-    CREATE UNIQUE INDEX IF NOT EXISTS mail_fallback ON mail_designs(shop,kind) WHERE is_default=1;
     CREATE TABLE IF NOT EXISTS mail_languages(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       code TEXT NOT NULL REFERENCES alerts(code) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -875,7 +926,10 @@ function preview(d, shop, kind, env) {
         shop +
         " has been delayed.\nNew expected ship date: 2099-01-08 (UTC).\n\n1 × Example · Medium (originally 2099-01-01)\n\n" +
         cancellationCopy("en", { manage: sampleData("delay").manage }).text;
-  const design = env.MAIL_TEMPLATES === "1" ? published(d, shop, kind) : null;
+  const design =
+    env.MAIL_TEMPLATES === "1"
+      ? published(d, shop, kind, undefined, env)
+      : null;
   let html;
   if (design)
     ({ text, subject, html } = compose(
@@ -1105,57 +1159,33 @@ export async function mailAdmin(
 
 // The editor controls presentation only. Required disclosures and action
 // destinations are generated here, never entered as HTML by the merchant.
-const language = z.enum(["en", "es", "fr"]);
+// English, Spanish and French are always available. The other languages
+// in features/i18n open with FEATURE_I18N=1.
+const language = z.enum(legacyLocales);
+const everyLanguage = z.enum(locales);
+const languageFor = (env) => (wideLanguages(env) ? everyLanguage : language);
 const messageKind = z.enum(["restock", "delay"]);
-const labels = {
-  en: {
-    stock:
-      "is available again. Inventory may change. This does not reserve stock.",
-    one: "You requested this one-time stock alert. Remove your details",
-    product: "View variant",
-    delay: "Your preorder has been delayed.",
-    ship: "New expected ship date",
-    original: "originally",
-    manage: "Manage or cancel your preorder",
-    late: "Your new ship date is more than 30 days after the original date. You can cancel your preorder now for a full refund to your original payment method.",
-    lateManage: "Cancel for a full refund or manage your preorder",
-    help: "For cancellation options before shipping, open your order confirmation and select Cancel items if available, or contact the store with your order number.",
-    restockSubject: "Back in stock",
-    delaySubject: "Updated preorder shipping date",
-  },
-  es: {
-    stock:
-      "vuelve a estar disponible. El inventario puede cambiar. Este aviso no reserva existencias.",
-    one: "Solicitaste este único aviso de disponibilidad. Elimina tus datos",
-    product: "Ver variante",
-    delay: "Tu pedido anticipado se ha retrasado.",
-    ship: "Nueva fecha prevista de envío",
-    original: "fecha inicial",
-    manage: "Gestiona o cancela tu pedido anticipado",
-    late: "La nueva fecha de envío es más de 30 días posterior a la fecha inicial. Puedes cancelar tu pedido anticipado ahora y recibir el reembolso completo en tu método de pago original.",
-    lateManage:
-      "Cancela con reembolso completo o gestiona tu pedido anticipado",
-    help: "Para solicitar la cancelación antes del envío, abre la confirmación del pedido y selecciona Cancelar artículos si está disponible, o contacta con la tienda indicando el número de pedido.",
-    restockSubject: "De nuevo disponible",
-    delaySubject: "Cambio de fecha de envío del pedido anticipado",
-  },
-  fr: {
-    stock:
-      "est de nouveau disponible. Le stock peut changer. Cette alerte ne réserve aucun article.",
-    one: "Vous avez demandé cette alerte unique. Supprimer vos données",
-    product: "Voir la variante",
-    delay: "Votre précommande a été retardée.",
-    ship: "Nouvelle date d’expédition prévue",
-    original: "date initiale",
-    manage: "Gérer ou annuler votre précommande",
-    late: "La nouvelle date d’expédition dépasse de plus de 30 jours la date initiale. Vous pouvez annuler votre précommande dès maintenant et être remboursé intégralement sur votre moyen de paiement d’origine.",
-    lateManage:
-      "Annuler avec remboursement intégral ou gérer votre précommande",
-    help: "Pour demander une annulation avant l’expédition, ouvrez la confirmation de commande et sélectionnez Annuler des articles si cette option est disponible, ou contactez la boutique avec votre numéro de commande.",
-    restockSubject: "De nouveau en stock",
-    delaySubject: "Nouvelle date d’expédition de la précommande",
-  },
-};
+// Required disclosures. The copy lives in features/i18n/strings/.
+const labelKeys = [
+  "stock",
+  "one",
+  "product",
+  "delay",
+  "ship",
+  "original",
+  "help",
+  "manage",
+  "late",
+  "lateManage",
+  "restockSubject",
+  "delaySubject",
+];
+const labels = Object.fromEntries(
+  locales.map((locale) => [
+    locale,
+    Object.fromEntries(labelKeys.map((key) => [key, t(locale, "mail." + key)])),
+  ]),
+);
 // The cancellation block of a delay notice. With a manage link from the
 // cancellation feature the buyer gets that link. Without one (feature absent
 // or off) the earlier instruction remains. A delay of more than 30 days past
@@ -1261,13 +1291,13 @@ function defaults(shop, kind, locale) {
 }
 export function rememberLocale(d, shop, code, locale) {
   if (typeof locale !== "string" || locale.length > 35) return;
-  const parsed = language.safeParse(locale.toLowerCase().split(/[-_]/)[0]);
-  if (parsed.success)
+  const found = resolveLocale(locale, activeFor(d) ? locales : legacyLocales);
+  if (found)
     d.run(
       "insert into mail_languages(shop,code,locale) values(?,?,?)",
       shop,
       code,
-      parsed.data,
+      found,
     );
 }
 function compose(design, kind, locale, context, inert = false) {
@@ -1368,7 +1398,17 @@ function compose(design, kind, locale, context, inert = false) {
     html: html + "</div>",
   };
 }
-function published(d, shop, kind, requested) {
+// The exact merchant copy a translation was made from. A translation is used
+// only while this still matches the published fallback design.
+export const copyTag = (design) =>
+  hash(JSON.stringify(["mail-copy-v1", design.subject, design.body]));
+// The design a buyer receives when their language has no design of its own.
+// features/i18n publishes its subject and body to Translate & Adapt.
+export function fallbackDesign(d, shop, env, kind) {
+  return published(d, shop, kind, undefined, env);
+}
+function published(d, shop, kind, requested, env) {
+  const allowed = languageFor(env);
   const all = d.all(
     "select locale,live,is_default from mail_designs where shop=? and kind=? and live is not null",
     shop,
@@ -1383,12 +1423,39 @@ function published(d, shop, kind, requested) {
     if (!row) continue;
     try {
       const design = designSchema(shop, kind).parse(JSON.parse(row.live));
-      return { design, locale: language.parse(row.locale) };
+      return { design, locale: allowed.parse(row.locale) };
     } catch {
       // Corrupted or partially migrated copy cannot remove a disclosure.
     }
   }
   return null;
+}
+// A merchant who writes one design and translates its subject and body in
+// Shopify Translate & Adapt gets those translations here. The translated
+// copy passes the same schema as the editor, so it cannot drop a required
+// disclosure, and it is ignored once the source design changes.
+function merchantTranslation(d, shop, kind, requested, current) {
+  const wanted = everyLanguage.safeParse(requested);
+  if (!wanted.success) return;
+  const row = d.one(
+    "select subject,body from mail_translations where shop=? and kind=? and locale=? and source=?",
+    shop,
+    kind,
+    wanted.data,
+    copyTag(current.design),
+  );
+  if (!row) return;
+  const design = designSchema(shop, kind).safeParse({
+    ...current.design,
+    subject: row.subject,
+    body: row.body,
+  });
+  if (design.success) return { design: design.data, locale: wanted.data };
+}
+// For features/i18n: would this translated subject and body be accepted?
+export function translatedCopyValid(shop, kind, design, subject, body) {
+  return designSchema(shop, kind).safeParse({ ...design, subject, body })
+    .success;
 }
 export function applyMailDesign(d, shop, env, kind, context, base) {
   // A merchant's raw HTML template (features/html-templates) is applied on
@@ -1405,8 +1472,10 @@ export function applyMailDesign(d, shop, env, kind, context, base) {
           context.code,
         )?.locale
       : undefined;
-  const current = published(d, shop, kind, locale);
+  let current = published(d, shop, kind, locale, env);
   if (!current) return html(base);
+  if (wideLanguages(env) && locale && locale !== current.locale)
+    current = merchantTranslation(d, shop, kind, locale, current) ?? current;
   return html({
     ...base,
     ...compose(current.design, kind, current.locale, context),
@@ -1461,7 +1530,7 @@ function catalogPreview(d, shop, body, env) {
       action: z.literal("mailTemplate"),
       kind: z.literal("restock"),
       mode: z.literal("catalog"),
-      locale: language,
+      locale: languageFor(env),
       revision: z.literal(0),
       id: z.string().regex(/^[1-9]\d{0,22}$/),
       catalog: z.string().regex(/^[0-9a-f]{64}$/),
@@ -1524,7 +1593,7 @@ function templateAction(d, shop, env, body, canReport) {
     .object({
       mode: z.enum(["load", "save", "publish", "reset", "preview"]),
       kind: messageKind,
-      locale: language,
+      locale: languageFor(env),
       revision: z.int().nonnegative().default(0),
     })
     .parse(body);
