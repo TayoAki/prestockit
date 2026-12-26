@@ -159,14 +159,24 @@ function world() {
       code,
       created,
     );
-  // What the built-in send leaves behind once its email is accepted.
-  const delivered = (code, when) =>
+  // Simulate a buyer requesting reminders immediately after delivery.
+  const delivered = (code, when) => {
+    d.run(
+      `update alert_triggers_followups set opted_at=?,opted_max=3,opted_hours=1,
+          email=(select email from alerts where shop=? and code=?) where shop=? and code=?`,
+      when,
+      shop,
+      code,
+      shop,
+      code,
+    );
     d.run(
       "update alerts set sent=?,email='',attempt=1 where shop=? and code=?",
       when,
       shop,
       code,
     );
+  };
   const save = (settings) =>
     feature.actions.alertTriggersSave.handler(
       ctx({
@@ -388,17 +398,16 @@ test("a reminder goes to a subscriber who has not bought while stock remains", a
   assert.equal(w.state.sent.length, 0);
   const row = () =>
     w.d.one("select * from alert_triggers_followups where shop=?", shop);
-  // The address is sealed at rest.
-  assert.equal(row().email.includes("buyer"), false);
-  assert.equal(w.v.open(shop, row().email), "buyer@example.test");
+  assert.equal(row().email, "");
 
   // The built-in alert goes out and erases its copy of the address.
   w.item("1", 4);
   w.delivered(row().code, Date.now() - 23 * hour);
+  assert.equal(w.v.open(shop, row().email), "buyer@example.test");
   await w.tick();
   assert.equal(w.state.sent.length, 0, "not due yet");
   w.d.run(
-    "update alerts set sent=? where shop=?",
+    "update alert_triggers_followups set opted_at=? where shop=?",
     Date.now() - 25 * hour,
     shop,
   );
@@ -1089,4 +1098,187 @@ test("the dashboard view carries counts and settings, never an address", async (
   });
   assert.equal(view.waiting.reminders, 1);
   assert.equal(JSON.stringify(view).includes("secret-buyer"), false);
+});
+
+test("after a restart the first sender pass renews location and batch holds", async () => {
+  for (const settings of [{ locations: ["11"] }, { groupSize: 1 }]) {
+    const w = world();
+    w.env.FEATURE_ALERT_TRIGGERS = "1";
+    w.save(settings);
+    w.item("1", 4);
+    w.alert("1", "first@example.test", "v2-first", Date.now() - 10000);
+    w.alert("1", "second@example.test", "v2-second");
+    w.d.run("delete from alert_holds");
+    const built = notifications(w.d, w.v, w.env, w.deliver);
+    await built.send(shop);
+    await built.send(shop);
+    assert.deepEqual(
+      w.state.sent.map((m) => m.to[0]),
+      settings.locations ? [] : ["first@example.test"],
+    );
+  }
+});
+
+test("one-time alerts remain single unless the buyer confirms a signed reminder offer", async () => {
+  const w = world();
+  w.env.FEATURE_ALERT_TRIGGERS = "1";
+  w.save({ followupMax: 1, followupHours: 6 });
+  w.item("1", 4);
+  w.alert("1", "buyer@example.test", "v2-reminder");
+  await notifications(w.d, w.v, w.env, w.deliver).send(shop);
+  assert.equal(w.state.sent.length, 1);
+  const link = new URL(
+    w.state.sent[0].text.match(
+      /https:\/\/test\.invalid\/f\/alert-triggers\/remind\/\S+/,
+    )[0],
+  );
+  assert.doesNotMatch(link.href, /buyer/);
+  const router = express.Router();
+  feature.routes(router, w.ctx());
+  const app = express().use("/f/alert-triggers", router);
+  const row = () => w.d.one("select * from alert_triggers_followups");
+  const post = (url, email = "buyer@example.test") =>
+    request(app).post(url).type("form").send({ email });
+  await request(app)
+    .get(link.pathname)
+    .expect(200, /Request reminders/);
+  await post(link.pathname + "x").expect(200);
+  await post(link.pathname, "other@example.test").expect(
+    200,
+    /Enter the email address/,
+  );
+  assert.equal(row().opted_at, null);
+  assert.equal(row().email, "");
+  assert.equal(feature.load(w.ctx()).waiting.reminders, 0);
+  w.d.run("update alerts set sent=sent-?", 7 * hour);
+  await w.tick();
+  assert.equal(w.state.sent.length, 1);
+  await post(link.pathname).expect(200, /You requested reminders/);
+  assert.ok(row().opted_at);
+  assert.equal(w.v.open(shop, row().email), "buyer@example.test");
+  assert.equal(feature.load(w.ctx()).waiting.reminders, 1);
+  await post(link.pathname)
+    .expect(200)
+    .expect((res) => assert.doesNotMatch(res.text, /You requested reminders/));
+  // A shop cannot increase the count or accelerate an existing consent.
+  w.save({ followupMax: 3, followupHours: 1 });
+  w.d.run("update alert_triggers_followups set opted_at=opted_at-?", 2 * hour);
+  await w.tick();
+  assert.equal(w.state.sent.length, 1);
+  w.d.run("update alert_triggers_followups set opted_at=opted_at-?", 5 * hour);
+  await w.tick();
+  await w.tick();
+  assert.equal(w.state.sent.length, 2);
+  assert.equal(row(), undefined);
+});
+
+test("a throttled reminder no longer qualifies after an inventory change", async () => {
+  const w = world();
+  w.save({ followupMax: 1, followupHours: 1 });
+  w.item("1", 4);
+  w.alert("1", "buyer@example.test", "v2-retry");
+  await w.tick();
+  w.delivered("v2-retry", Date.now() - 2 * hour);
+  w.state.replies.push(429);
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  w.d.run("update alert_triggers_followups set retry=0");
+  w.state.online["1"] = 0;
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  assert.equal(w.state.sent.length, 0);
+});
+
+test("scheduled publication and a subsequent unpublish block stale launch emails", async () => {
+  const w = world();
+  w.state.products["800"] = {
+    id: "gid://shopify/Product/800",
+    title: "Future coat",
+    handle: "future",
+    status: "ACTIVE",
+    onlineStoreUrl: "https://demo.example/products/future",
+    publishedAt: new Date(Date.now() + day).toISOString(),
+  };
+  const result = await feature.actions.alertTriggersLaunch.handler(
+    w.ctx({
+      body: { action: "alertTriggersLaunch", product: "800", enabled: true },
+    }),
+  );
+  assert.equal(result.ok, true);
+  join(w.ctx(), shop, {
+    version: 1,
+    kind: "launch",
+    product: "800",
+    email: "buyer@example.test",
+  });
+  await w.tick();
+  assert.equal(w.state.keys.length, 0);
+  w.state.products["800"].publishedAt = new Date(
+    Date.now() - 1000,
+  ).toISOString();
+  w.d.run("update alert_triggers_products set checked=0");
+  w.state.replies.push(429);
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  w.state.products["800"].status = "DRAFT";
+  w.d.run("update alert_triggers_waitlist set retry=0");
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  assert.equal(w.state.sent.length, 0);
+});
+
+test("an any-option retry checks the same variant and the merchant switch", async () => {
+  const w = world();
+  w.save({ anyOption: true });
+  w.item("1", 0);
+  w.item("2", 0);
+  join(w.ctx(), shop, {
+    version: 1,
+    kind: "any",
+    product: "900",
+    email: "buyer@example.test",
+  });
+  w.item("1", 1);
+  w.state.replies.push(429);
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  w.item("1", 0);
+  w.item("2", 4);
+  w.d.run("update alert_triggers_waitlist set retry=0");
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  w.item("1", 1);
+  w.save({ anyOption: false });
+  w.d.run("update alert_triggers_waitlist set retry=0");
+  await w.tick();
+  assert.equal(w.state.keys.length, 1);
+  assert.equal(w.state.sent.length, 0);
+});
+
+test("withdrawal and renewal remove reminder consent and sealed retries synchronously, even with the worker off", async () => {
+  const { withdraw } = await import("../../mail.js");
+  const w = world();
+  w.item("1", 5);
+  w.save({ followupMax: 2, followupHours: 1 });
+  for (const name of ["removed", "renewed", "kept"])
+    w.alert("1", name + "@example.test", "v2-" + name);
+  await w.tick();
+  for (const name of ["removed", "renewed", "kept"])
+    w.delivered("v2-" + name, Date.now() - 2 * hour);
+  w.state.replies.push(429, 429, 429);
+  await w.tick();
+  const queued = () =>
+    w.d
+      .all(
+        "select code from alert_triggers_followups where opted_at is not null and message is not null order by code",
+      )
+      .map((r) => r.code);
+  assert.equal(queued().length, 3);
+  w.env.FEATURE_ALERT_TRIGGERS = "0";
+  withdraw(w.d, "v2-removed");
+  w.d.run(
+    "update alerts set code='v2-replacement',sent=null where code='v2-renewed'",
+  );
+  assert.deepEqual(queued(), ["v2-kept"]);
+  assert.equal(w.d.one("select count(*) n from alert_triggers_followups").n, 1);
 });

@@ -48,6 +48,9 @@ export const words = {
       "Confirm that you want one email when this item is back in stock.",
     confirmButton: "Confirm alert",
     confirmed: "Alert confirmed",
+    active: "You’ll get one email when this item is back in stock.",
+    privateLink:
+      "Save this private link to remove your alert later. Anyone with the link can remove it.",
     confirmedText:
       "If the item is still out of stock, you will get one email when it returns. You can close this page.",
     expired: "This link is no longer valid",
@@ -81,6 +84,9 @@ export const words = {
       "Confirmez que vous souhaitez recevoir un e-mail lorsque cet article sera de nouveau en stock.",
     confirmButton: "Confirmer l’alerte",
     confirmed: "Alerte confirmée",
+    active: "Vous recevrez un seul e-mail au retour de cet article en stock.",
+    privateLink:
+      "Gardez ce lien privé pour supprimer votre alerte plus tard. Toute personne qui possède ce lien peut la supprimer.",
     confirmedText:
       "Si l’article est toujours en rupture, vous recevrez un e-mail à son retour. Vous pouvez fermer cette page.",
     expired: "Ce lien n’est plus valable",
@@ -115,6 +121,10 @@ export const words = {
       "Confirma que quieres recibir un correo cuando este artículo vuelva a estar disponible.",
     confirmButton: "Confirmar aviso",
     confirmed: "Aviso confirmado",
+    active:
+      "Recibirás un solo correo cuando este artículo vuelva a estar disponible.",
+    privateLink:
+      "Guarda este enlace privado para eliminar tu aviso más adelante. Cualquier persona con el enlace puede eliminarlo.",
     confirmedText:
       "Si el artículo sigue agotado, recibirás un correo cuando vuelva. Puedes cerrar esta página.",
     expired: "Este enlace ya no es válido",

@@ -141,7 +141,9 @@ curl -H "Authorization: Bearer $PRESTOCKIT_API_KEY" \
 
 ### `GET /v1/products/{productId}`
 
-One product with all its variants (up to 250).
+Returns up to 250 variants per page. The preorder status, earliest ship date, waitlist status and subscriber count cover the entire product on every page. Use those totals once.
+
+Start with `GET /v1/products/77`. If `product.next` contains a cursor, request `GET /v1/products/77?after=<cursor>` to read the next page. Keep the cursor as an opaque string, including when it looks like a number. Stop when `product.next` is `null`. An invalid cursor returns `400 invalid_request`.
 
 ```json
 {
@@ -153,7 +155,8 @@ One product with all its variants (up to 250).
     "earliestShipDate": "2027-03-01",
     "waitlistEnabled": true,
     "waitlistCount": 12,
-    "variants": []
+    "variants": [{ "id": "42", "...": "..." }],
+    "next": null
   }
 }
 ```

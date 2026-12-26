@@ -2100,12 +2100,22 @@
       show();
     }
 
-    function saveFile(box, result) {
-      if (!result.csv || !/^prestockit-[a-z0-9-]+\.csv$/.test(result.file))
+    function csvUrl(result) {
+      if (
+        typeof result.csv !== "string" ||
+        !result.csv ||
+        typeof result.file !== "string" ||
+        !/^prestockit-[a-z0-9-]+\.csv$/.test(result.file)
+      )
         throw Error("Export unavailable");
-      const href = URL.createObjectURL(
+      return URL.createObjectURL(
         new Blob([result.csv], { type: "text/csv;charset=utf-8" }),
       );
+    }
+
+    // Private registration and batch previews are single-use.
+    function saveFile(box, result) {
+      const href = csvUrl(result);
       const a = append(box, "a");
       try {
         a.href = href;
@@ -2117,6 +2127,100 @@
         setTimeout(() => URL.revokeObjectURL(href), 1000);
       }
     }
+
+    // Embedded browsers can silently block clicks after an async request.
+    // Keep just one reviewed report available for a direct user gesture.
+    let currentCsv;
+    function clearCsv(container) {
+      if (currentCsv && (!container || container.contains(currentCsv.box)))
+        currentCsv.stop();
+    }
+    function startCsv(box, feedback, deadline, valid) {
+      clearCsv();
+      const job = { box, stop, publish, active };
+      currentCsv = job;
+      let href, link, timer;
+      // Closing and reopening a details element can coalesce into one
+      // toggle event. Invalidate on the actual close or a removed panel.
+      const observer = new MutationObserver((changes) => {
+        if (
+          !box.isConnected ||
+          changes.some(
+            (change) =>
+              (change.attributeName === "open" && change.oldValue !== null) ||
+              (change.attributeName === "hidden" && change.oldValue === null),
+          )
+        )
+          stop();
+      });
+      for (
+        let node = box;
+        node && node !== root.parentElement;
+        node = node.parentElement
+      )
+        observer.observe(node, {
+          attributeFilter: ["open", "hidden"],
+          attributeOldValue: true,
+          childList: true,
+        });
+      function stop(message = "") {
+        if (currentCsv !== job) return;
+        currentCsv = null;
+        observer.disconnect();
+        clearTimeout(timer);
+        link?.removeAttribute("href");
+        link?.remove();
+        if (href) URL.revokeObjectURL(href);
+        feedback.textContent = message;
+      }
+      function active() {
+        if (currentCsv !== job) return false;
+        if (
+          !box.isConnected ||
+          box.closest("[hidden], details:not([open])") ||
+          !valid() ||
+          performance.now() >= deadline
+        ) {
+          stop("Refresh the report before downloading again.");
+          return false;
+        }
+        return true;
+      }
+      function publish(file, expectedName) {
+        if (!active()) return;
+        if (file.file !== expectedName) throw Error("Unexpected report");
+        href = csvUrl(file);
+        const now = performance.now();
+        deadline = Math.min(deadline, now + 60000);
+        if (now >= deadline) return stop("Refresh the report to download it.");
+        timer = setTimeout(
+          () => stop("Save link expired. Request another download."),
+          deadline - now,
+        );
+        feedback.textContent =
+          "If the download didn’t start, choose Save CSV. The link expires in " +
+          Math.ceil((deadline - now) / 1000) +
+          (deadline - now <= 1000 ? " second." : " seconds.") +
+          " Store your copy securely.";
+        link = append(box, "a", "Save CSV");
+        link.href = href;
+        link.download = file.file;
+        link.rel = "noopener noreferrer";
+        link.setAttribute("aria-describedby", feedback.id);
+        link.onclick = (event) => {
+          if (!active()) event.preventDefault();
+        };
+        try {
+          link.click();
+        } catch {
+          // The visible link still works as a user-initiated download.
+        }
+      }
+      return job;
+    }
+    window.addEventListener("pagehide", () => clearCsv());
+    for (const event of ["input", "change", "reset"])
+      form.addEventListener(event, () => clearCsv(panel));
 
     function priceTable(container, groups, caption, id) {
       if (!groups.some((group) => group.checkout !== undefined)) return false;
@@ -3080,6 +3184,7 @@
       };
     }
     function clearWait(message = "") {
+      clearCsv(waitPanel);
       waitSeq++;
       waitResults.replaceChildren();
       waitStatus.textContent = message;
@@ -3335,13 +3440,18 @@
         download.type = "button";
         const feedback = append(box, "p");
         feedback.setAttribute("role", "status");
+        feedback.id = "ps-wait-csv-status";
         download.onclick = async () => {
           if (
             download.disabled ||
+            !box.open ||
             !box.isConnected ||
             !sameWait(token, filters)
           )
             return;
+          const job = startCsv(box, feedback, waitDeadline, () =>
+            sameWait(token, filters),
+          );
           download.disabled = true;
           feedback.textContent = "Checking access and counts…";
           try {
@@ -3349,12 +3459,15 @@
               ...filters,
               proof: report.proof,
             });
-            if (!box.isConnected || !sameWait(token, filters)) return;
-            saveFile(box, file);
-            feedback.textContent =
-              "Download requested. Store your copy securely.";
+            const prefix = report.watch
+              ? "watch-" + report.watch.by
+              : report.from || "open";
+            job.publish(
+              file,
+              "prestockit-waitlist-" + prefix + "-" + report.to + ".csv",
+            );
           } catch {
-            if (activeWait(token))
+            if (job.active())
               clearWait(
                 "Download unavailable. Refresh the waitlist and check your access.",
               );
@@ -3801,7 +3914,7 @@
           );
       }
     };
-    function downloads(report, params) {
+    function downloads(report, params, deadline) {
       if (!report.exportReports) return;
       if (!report.exportProofs) {
         append(
@@ -3825,6 +3938,7 @@
       const prior = JSON.stringify(filters());
       const feedback = append(box, "p");
       feedback.setAttribute("role", "status");
+      feedback.id = "ps-order-csv-status";
       for (const [kind, name] of [
         ["orders", "Order lines"],
         ["supplier", "Supplier needs"],
@@ -3834,12 +3948,28 @@
         const btn = append(nav, "button", name + " CSV", "secondary");
         btn.type = "button";
         btn.onclick = async () => {
+          if (
+            btn.disabled ||
+            !box.open ||
+            !box.isConnected ||
+            !panel.open ||
+            root.hidden
+          )
+            return;
+          clearCsv(panel);
           if (JSON.stringify(filters()) !== prior) {
             feedback.textContent =
               "Filters changed. Apply filters before downloading.";
             return;
           }
           const expected = seq;
+          const job = startCsv(
+            box,
+            feedback,
+            deadline,
+            () => expected === seq && JSON.stringify(filters()) === prior,
+          );
+          if (!job.active()) return;
           feedback.textContent = "Rechecking permissions and results…";
           controls(true);
           const buttons = [...list.querySelectorAll("button:not(:disabled)")];
@@ -3850,14 +3980,17 @@
               exportKind: kind,
               proof: report.exportProofs[kind],
             });
-            if (expected !== seq || !panel.open || root.hidden) return;
-            saveFile(box, result);
-            feedback.textContent =
-              "Download requested. Store your copy securely.";
+            const { from, to } = report.coverage;
+            const scope = params.tests ? "test" : "live";
+            job.publish(
+              result,
+              "prestockit-" + kind + "-" + scope + "-" + from + "-" + to + ".csv",
+            );
           } catch {
-            if (seq === expected)
-              feedback.textContent =
-                "Download unavailable. Refresh your results and check your access.";
+            if (job.active())
+              job.stop(
+                "Download unavailable. Refresh your results and check your access.",
+              );
           } finally {
             if (seq === expected) {
               controls(false);
@@ -3868,7 +4001,7 @@
       }
     }
 
-    function render(r, filters, trail, previous) {
+    function render(r, filters, trail, previous, deadline) {
       const { coverage: c, totals: t } = r;
       orderWindow = c.complete === true ? c : null;
       for (const k of ["from", "to"]) {
@@ -3986,7 +4119,7 @@
             known(v.due, v.unknown) +
             " due",
         );
-      downloads(r, filters);
+      downloads(r, filters, deadline);
       append(list, "h2", "Orders · page " + trail.length);
       for (const row of r.rows) detail(row, c, filters, trail, previous);
       if (trail.length > 1 || r.next) {
@@ -4222,6 +4355,7 @@
           if (period) clearPeriod();
           else {
             orderPresetPending = true;
+            clearCsv(panel);
             seq++;
             list.replaceChildren();
             status.textContent = "";
@@ -4311,7 +4445,9 @@
     async function load(params = filters(), trail = [null], previous) {
       if (root.hidden || !panel.open) return;
       if (presetStorage) presetPanels[0].update();
-      const request = ++seq;
+      clearCsv(panel);
+      const request = ++seq,
+        deadline = performance.now() + 300000;
       orderPresetPending = false;
       orderWindow = null;
       list.replaceChildren();
@@ -4334,7 +4470,7 @@
       try {
         const r = await window.orderAction({ ...params, after: trail.at(-1) });
         if (seq === request && !root.hidden && panel.open)
-          render(r, params, trail, previous);
+          render(r, params, trail, previous, deadline);
       } catch {
         if (seq !== request) return;
         list.replaceChildren();
@@ -4381,6 +4517,7 @@
       status.focus();
     };
     window.renderOrders = (data) => {
+      clearCsv();
       seq++;
       controls(false);
       list.replaceChildren();

@@ -298,3 +298,66 @@ export function confirmPage(locale, state) {
     ? shell(l, done, "<p>" + escape(doneText) + "</p>")
     : shell(l, expired, "<p>" + escape(expiredText) + "</p>");
 }
+
+const reminders = {
+  en: {
+    offer: "Request optional stock reminders",
+    detail: (n, h) =>
+      `Receive up to ${n} additional emails about this item, at least ${h} hour(s) apart, while stock lasts. Use the removal link in any email to stop.`,
+    address: "Email that received this alert",
+    action: "Request reminders",
+    done: "You requested reminders",
+    mismatch: "Enter the email address that received this alert.",
+  },
+  fr: {
+    offer: "Demander des rappels de stock",
+    detail: (n, h) =>
+      `Recevez jusqu’à ${n} e-mail(s) de rappel pour cet article, espacés d’au moins ${h} h, tant qu’il est en stock. Utilisez le lien de retrait dans chaque e-mail pour arrêter.`,
+    address: "Adresse ayant reçu cette alerte",
+    action: "Demander des rappels",
+    done: "Rappels demandés",
+    mismatch: "Saisissez l’adresse ayant reçu cette alerte.",
+  },
+  es: {
+    offer: "Solicitar recordatorios de disponibilidad",
+    detail: (n, h) =>
+      `Recibe hasta ${n} correos adicionales sobre este artículo, separados por un mínimo de ${h} h, mientras haya existencias. Usa el enlace de baja de cualquier correo para detenerlos.`,
+    address: "Correo que recibió el aviso",
+    action: "Solicitar recordatorios",
+    done: "Recordatorios solicitados",
+    mismatch: "Ingresa la dirección que recibió el aviso.",
+  },
+};
+
+export function appendReminder(mail, locale, link) {
+  const label = reminders[locale].offer;
+  mail.text += "\n\n" + label + "\n" + link;
+  if (mail.html) {
+    const block =
+      '<p><a href="' + escape(link) + '">' + escape(label) + "</a></p>";
+    mail.html = /<\/body>/i.test(mail.html)
+      ? mail.html.replace(/<\/body>/i, block + "</body>")
+      : mail.html + block;
+  }
+}
+
+export function reminderPage(locale, state, row) {
+  if (state === "expired") return confirmPage(locale, state);
+  const t = reminders[locale];
+  if (state === "done") return shell(locale, t.done, "");
+  return shell(
+    locale,
+    t.offer,
+    "<p>" +
+      escape(t.detail(row.maximum, row.hours)) +
+      "</p>" +
+      (state === "mismatch"
+        ? '<p role="alert">' + escape(t.mismatch) + "</p>"
+        : "") +
+      '<form method="post"><label>' +
+      escape(t.address) +
+      '<br><input name="email" type="email" maxlength="254" required autocomplete="email"></label><p><button type="submit">' +
+      escape(t.action) +
+      "</button></p></form>",
+  );
+}

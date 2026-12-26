@@ -557,8 +557,7 @@ export default {
     },
   },
   erase: {
-    // Alert units are keyed by a random mail job ID whose row the built-in
-    // erasure removes, so only order IDs need forgetting here.
+    // Alert units contain opaque IDs only. Order IDs need forgetting here.
     order: (ctx, orderId) => meter.forgetOrder(ctx.d, ctx.shop, orderId),
   },
   expire: (ctx) => meter.expire(ctx.d, ctx.shop, ctx.now),
@@ -566,6 +565,7 @@ export default {
     const read = () => entitlement(ctx.env, ctx.shop, ctx.g, transport.fetch);
     let row = await refresh(ctx, read);
     readAlerts(ctx, row);
+    meter.readWaitlistAlerts(ctx, row);
     const owned = ownedPlans(ctx);
     await readQueued(ctx, owned);
     await sweep(ctx, owned, meter.state(ctx.d, ctx.shop));

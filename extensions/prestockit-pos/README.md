@@ -31,9 +31,30 @@ There is no QR code for the link. In API version 2026-10 Shopify lists no QR
 code component for the home modal or the product-details action modal (the
 installed types have one for receipt targets only), so the link is text.
 
-Before deploying, set `backend` in `src/config.js` to the app URL. The first
-`shopify app dev` or `shopify app deploy` writes a `uid` line into
-`shopify.extension.toml`: commit it. The extension is type-checked by
-`features/channels/pos-extension.test.mjs` but has not been bundled by the
-Shopify CLI or run on a POS device yet: `docs/verification/channels.md`,
-steps 1 and 7.
+## Package for a development store
+
+Copy the POS extension into the isolated app package. From the package root,
+run the following with the Shopify configuration used for this build.
+
+```sh
+node extensions/prestockit-pos/prepare.mjs shopify.app.staging.toml
+shopify app build --config staging --skip-dependencies-installation --no-input
+```
+
+The helper reads the public HTTPS `application_url` and updates only the
+packaged `src/config.js`. It refuses mixed environments. Keep the source
+placeholder in version control. Check the [POS setting](https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration#pos)
+in the app config and enable `FEATURE_CHANNELS=1` on the matching server.
+The first Shopify CLI dev or deploy can assign a UID. Preserve it for
+subsequent releases.
+
+From the source checkout, exercise all four packaged targets with local
+fixtures using
+`node tools/verify-pos-bundle.mjs <bundle-root>/extensions/prestockit-pos`.
+This checks search pagination, consent, duplicate taps and confirmation
+messages without contacting Shopify or a mail provider.
+
+The [device verification guide](../../docs/verification/channels.md)
+covers app access, session tokens, both POS entry points and delivery. A
+double opt-in signup requires the customer to confirm by email before the
+alert becomes active.

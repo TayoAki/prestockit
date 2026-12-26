@@ -1,4 +1,12 @@
-# Evidence for the ten review findings
+# Verification history
+
+## Version 32 · December 26, 2026
+
+The final Node 24.22.3 run with locked dependencies, Liquid rendering and the private external rehearsal fixture passed 2,191 tests with no failures, cancellations or skips. Run `PS_THEME_RENDER=1 node --test`, then `node extensions/storefront-source/build.mjs --check` and `git diff --check`. The quick asset is 9,908 bytes raw and 3,926 compressed. The stock asset is 9,941 raw.
+
+Shopify CLI validated and built the staging release. Separately, 25 ordinary compiled Function cases passed and two extreme cases exceeded the execution budget. The suite total excludes these separate stress probes. Read the [activation record](docs/verification/blue-activation.md) for the live tests, isolated checks, limitations and cleanup. Both services answered health checks and production reported closed merchant access. Unauthenticated staging requests to admin, webhooks and both account cancellation endpoints returned 401. An invalid buyer link returned 404.
+
+## Version 28 · Ten review findings
 
 ## Local checks
 

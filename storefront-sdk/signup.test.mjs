@@ -45,6 +45,7 @@ test("the client refuses a browser, a weak URL and a malformed key", () => {
   bad({ apiUrl: "http://app.example.test/f/public-api/v1", apiKey });
   bad({ apiUrl: "https://app.example.test/", apiKey });
   bad({ apiUrl: apiUrl + "?shop=x", apiKey });
+  bad({ apiUrl: apiUrl.replace("https://", "https://:password@"), apiKey });
   bad({ apiUrl: "nonsense", apiKey });
   bad({ apiUrl, apiKey: "psk_short" });
   bad({ apiUrl, apiKey, extra: 1 });
@@ -231,7 +232,29 @@ test("variantStates returns checked rows in the order asked", async () => {
   for (const variants of [
     [row("44")],
     [row("43", { mode: "preorder" })],
+    [row("43", { mode: "preorder", offer: false })],
     [row("43", { mode: "sale" })],
+    [row("43", { gid: "gid://shopify/ProductVariant/44" })],
+    [row("43", { waitlist: { enabled: false, open: true, count: 0 } })],
+    [row("43", { waitlist: { enabled: true, open: true, count: -1 } })],
+    ...[
+      { sellingPlanId: "gid://shopify/Product/9" },
+      { expectedShipDate: "2099-02-30" },
+      { expectedShipDate: { toString: false } },
+      { endsAt: "expired" },
+      { endsAt: "1970-01-01T00:00:00.000Z" },
+    ].map((extra) => [
+      row("43", {
+        mode: "preorder",
+        offer: {
+          sellingPlanId: "gid://shopify/SellingPlan/9",
+          expectedShipDate: "2099-01-02",
+          endsAt: null,
+          ...extra,
+        },
+      }),
+    ]),
+
     [row("43"), row("42")],
   ])
     await fails(
@@ -305,6 +328,16 @@ test("a redirect is never followed and never read as success", async () => {
     );
     assert.equal(write.calls.length, 2);
   }
+  // A custom fetch adapter must not turn a followed redirect into success.
+  const forwarded = () => ({
+    status: 202,
+    redirected: true,
+    json: async () => ({ accepted: true, receipt: code }),
+  });
+  await fails(
+    workerd(forwarded).api.requestRestock(input),
+    "write_unconfirmed",
+  );
   // What a browser-like fetch returns for redirect: "manual".
   const opaque = () => ({
     status: 0,

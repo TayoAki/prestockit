@@ -308,12 +308,12 @@ test("erasure and retention run with the flag off", async (t) => {
     );
 });
 
-test("the dashboard is told the checkout rule is inactive until the owner declares it active", (t) => {
+test("a declared validation never promises preorder enforcement", (t) => {
   const { ctx } = fixture(t);
   const load = (env) => feature.load({ ...ctx(), env, staff: {} }).checkout;
   assert.equal(load({}), "inactive");
   assert.equal(load({ QUANTITY_CAPS_CHECKOUT_RULE: "0" }), "inactive");
-  assert.equal(load({ QUANTITY_CAPS_CHECKOUT_RULE: "1" }), "active");
+  assert.equal(load({ QUANTITY_CAPS_CHECKOUT_RULE: "1" }), "inactive");
 });
 
 test("a failing sweep fails one worker pass, not every pass", async (t) => {

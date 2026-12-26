@@ -138,39 +138,47 @@ test("orders past the limit are fetched only on request", async () => {
   assert.ok(text().includes("Order 5001: 2 past the limit"));
 });
 
-test("the panel says in three languages that the checkout rule is not active yet", () => {
+test("all three languages warn about unsupported checkout even after a declared or detected activation", () => {
   for (const [language, expected] of [
-    ["en", "The checkout rule for these limits is not active yet"],
-    ["fr", "La règle de paiement pour ces limites n’est pas encore active"],
-    ["es", "La regla de pago para estos límites aún no está activa"],
+    ["en", "Shopify does not support this checkout validation"],
+    ["fr", "Shopify ne prend pas en charge cette validation"],
+    ["es", "Shopify no admite esta validación"],
   ]) {
     const { draw, window } = open(language);
     const note = window.document.getElementById("quantity-caps-checkout");
-    assert.equal(note.hidden, true);
-    // Shown when the server says inactive, and when it says nothing.
-    for (const checkout of ["inactive", undefined]) {
-      draw({ canEdit: true, canReport: true, checkout, rules: [rule] });
-      assert.equal(note.hidden, false);
-      assert.ok(note.textContent.includes(expected), language);
-    }
-    draw({ canEdit: true, canReport: true, checkout: "active", rules: [] });
-    assert.equal(note.hidden, true);
+    for (const checkout of ["inactive", "active", undefined])
+      for (const checkoutDetected of ["unknown", "active", "inactive"]) {
+        draw({
+          canEdit: true,
+          canReport: true,
+          checkout,
+          checkoutDetected,
+          checkoutDeclared: true,
+          rules: [rule],
+        });
+        assert.equal(note.hidden, false);
+        assert.ok(note.textContent.includes(expected), language);
+        assert.doesNotMatch(
+          note.textContent,
+          /activate it|activez-la|actívala/i,
+        );
+      }
   }
 });
 
-test("the panel says where to switch the checkout rule on when this store has not, and explains the declared-variant limit", async () => {
+test("the panel distinguishes missing rules without activation advice and explains the declared-variant limit", async () => {
   for (const [language, expected, limit] of [
     [
       "en",
-      "is not switched on in this store",
+      "did not report an enabled rule",
       "largest supported number of variants",
     ],
     [
       "fr",
-      "n’est pas activée dans cette boutique",
+      "n’a signalé aucune règle active",
       "le plus grand nombre de variantes",
     ],
-    ["es", "no está activada en esta tienda", "el mayor número de variantes"],
+    ["es", "no indicó ninguna regla activa", "el mayor número de variantes"],
   ]) {
     const { draw, window, text } = open(language);
     const note = window.document.getElementById("quantity-caps-checkout");
@@ -198,7 +206,7 @@ test("the panel says where to switch the checkout rule on when this store has no
       { canEdit: true, canReport: true, checkout: "active", rules: [] },
       { ok: false, reason: "too_many_stock" },
     );
-    assert.equal(note.hidden, true);
+    assert.equal(note.hidden, false);
     window.document
       .getElementById("quantity-caps-form")
       .dispatchEvent(

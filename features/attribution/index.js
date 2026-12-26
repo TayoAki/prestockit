@@ -89,7 +89,7 @@ function paid(ctx, payload) {
   const { d, shop, env } = ctx;
   const order = digits(payload?.id);
   // Test orders are not revenue.
-  if (!order || payload.test === true) return;
+  if (!order || payload.test === true || payload.cancelled_at) return;
   const email = [
     payload.email,
     payload.contact_email,
@@ -109,6 +109,30 @@ function paid(ctx, payload) {
   const tag = orderTag(ctx, order);
   let matched = 0;
   d.atomic(() => {
+    // Shopify can deliver a delayed or duplicate paid event after an
+    // order has already been reversed. Never resurrect removed matches.
+    if (reversed(d, shop, tag)) return;
+    const pending = d.all(
+      "SELECT pending FROM attribution_refunds WHERE shop=? AND order_tag=? AND pending IS NOT NULL ORDER BY rowid",
+      shop,
+      tag,
+    );
+    if (pending.length) {
+      for (const event of pending) {
+        for (const refund of ctx.v.open(shop, event.pending)) {
+          const line = lines.get(refund.id);
+          if (!line) continue;
+          const net = remaining(line, refund);
+          if (net.units > 0) lines.set(refund.id, net);
+          else lines.delete(refund.id);
+        }
+      }
+      d.run(
+        "UPDATE attribution_refunds SET pending=null WHERE shop=? AND order_tag=?",
+        shop,
+        tag,
+      );
+    }
     for (const [id, line] of lines) {
       const alert = d.one(
         `SELECT a.code,a.sent FROM alerts a
@@ -148,80 +172,124 @@ function paid(ctx, payload) {
   if (matched) ctx.emit?.(shop, "sale.recovered", { at: ordered });
 }
 
+// A reversal without pending units means the paid event has already
+// been reconciled, or the order was cancelled. Only keyed tags survive.
+function reversed(d, shop, tag) {
+  return d.one(
+    "SELECT 1 FROM attribution_refunds WHERE shop=? AND order_tag=? AND pending IS NULL",
+    shop,
+    tag,
+  );
+}
 function cancelled(ctx, payload) {
   const order = digits(payload?.id);
   if (!order) return;
-  ctx.d.run(
-    "DELETE FROM attribution_matches WHERE shop=? AND order_tag=?",
-    ctx.shop,
-    orderTag(ctx, order),
-  );
+  const { d, shop } = ctx;
+  const tag = orderTag(ctx, order);
+  d.atomic(() => {
+    d.run(
+      "DELETE FROM attribution_matches WHERE shop=? AND order_tag=?",
+      shop,
+      tag,
+    );
+    d.run(
+      "UPDATE attribution_refunds SET pending=null WHERE shop=? AND order_tag=?",
+      shop,
+      tag,
+    );
+    d.run(
+      `INSERT OR IGNORE INTO attribution_refunds(shop,refund_tag,order_tag,created)
+      SELECT shop,?,?,? FROM stores WHERE shop=?`,
+      tag,
+      tag,
+      Date.now(),
+      shop,
+    );
+  });
 }
 
-// A refund takes the returned units and their amount out of the match. The
-// payload is the REST refund (webhook reference, refunds/create): order_id,
-// refund_line_items[].quantity, .subtotal (shop currency) and
-// .line_item.variant_id. Each refund counts once: its ID is kept as a keyed
-// tag. A refund that arrives after the match was folded into the anonymous
-// totals (90 days) no longer changes anything.
+// If Shopify omitted the subtotal, apportion the discounted line by units.
+function remaining(match, refund) {
+  const units = match.units - refund.units;
+  if (units <= 0) return { units: 0, amount: 0 };
+  const back =
+    refund.amount ?? Math.round((match.amount * refund.units) / match.units);
+  return { units, amount: Math.max(0, match.amount - back) };
+}
+
 function refunded(ctx, payload) {
   const { d, shop } = ctx;
   const refund = digits(payload?.id);
   const order = digits(payload?.order_id);
   if (!refund || !order || !Array.isArray(payload.refund_line_items)) return;
   const tag = orderTag(ctx, order);
+  const lines = [];
+  for (const line of payload.refund_line_items.slice(0, 1000)) {
+    const id = digits(line?.line_item?.variant_id);
+    const units = line?.quantity;
+    if (!id || !Number.isSafeInteger(units) || units < 1) continue;
+    lines.push({ id, units, amount: milli(line.subtotal) });
+  }
+  if (!lines.length) return;
   d.atomic(() => {
+    const matched = d.one(
+      "SELECT 1 FROM attribution_matches WHERE shop=? AND order_tag=?",
+      shop,
+      tag,
+    );
+    // Only hold a refund that precedes payment for a variant with an
+    // actual sent alert. Drop its breakdown upon payment or cancellation.
+    let pending = null;
+    if (!matched) {
+      if (reversed(d, shop, tag)) return;
+      const relevant = lines.filter((line) =>
+        d.one(
+          "select 1 from alerts where shop=? and id=? and sent is not null",
+          shop,
+          line.id,
+        ),
+      );
+      if (!relevant.length) return;
+      pending = ctx.v.seal(shop, relevant);
+    }
     if (
-      !d.one(
-        "SELECT 1 FROM attribution_matches WHERE shop=? AND order_tag=?",
-        shop,
-        tag,
-      ) ||
       d.run(
-        `INSERT OR IGNORE INTO attribution_refunds(shop,refund_tag,created)
-         SELECT shop,?,? FROM stores WHERE shop=?`,
+        `INSERT OR IGNORE INTO attribution_refunds(shop,refund_tag,order_tag,created,pending)
+         SELECT shop,?,?,?,? FROM stores WHERE shop=?`,
         ctx.token.sign(["refund", shop, refund]),
+        tag,
         Date.now(),
+        pending,
         shop,
-      ).changes !== 1
+      ).changes !== 1 ||
+      !matched
     )
       return;
-    for (const line of payload.refund_line_items.slice(0, 1000)) {
-      const id = digits(line?.line_item?.variant_id);
-      const units = line?.quantity;
-      if (!id || !Number.isSafeInteger(units) || units < 1) continue;
+    for (const line of lines) {
       const match = d.one(
         "SELECT units,amount FROM attribution_matches WHERE shop=? AND order_tag=? AND id=?",
         shop,
         tag,
-        id,
+        line.id,
       );
       if (!match) continue;
-      const left = match.units - units;
-      if (left <= 0) {
+      const net = remaining(match, line);
+      if (!net.units)
         d.run(
           "DELETE FROM attribution_matches WHERE shop=? AND order_tag=? AND id=?",
           shop,
           tag,
-          id,
+          line.id,
         );
-        continue;
-      }
-      // Without a usable subtotal the refunded share is taken by units.
-      const back =
-        milli(
-          typeof line.subtotal === "number"
-            ? String(line.subtotal)
-            : line.subtotal,
-        ) ?? Math.round((match.amount * units) / match.units);
-      d.run(
-        "UPDATE attribution_matches SET units=?,amount=? WHERE shop=? AND order_tag=? AND id=?",
-        left,
-        Math.max(0, match.amount - back),
-        shop,
-        tag,
-        id,
-      );
+      else
+        d.run(
+          "UPDATE attribution_matches SET units=?,amount=? WHERE shop=? AND order_tag=? AND id=?",
+          net.units,
+          net.amount,
+          shop,
+          tag,
+          line.id,
+        );
     }
   });
 }
@@ -339,6 +407,13 @@ export default {
         orders INTEGER NOT NULL,units INTEGER NOT NULL,amount INTEGER NOT NULL,
         PRIMARY KEY(shop,day,id,currency));
     `);
+    const columns = db.prepare("PRAGMA table_info(attribution_refunds)").all();
+    for (const name of ["order_tag", "pending"])
+      if (!columns.some((c) => c.name === name))
+        db.exec("ALTER TABLE attribution_refunds ADD COLUMN " + name + " TEXT");
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS attribution_reversals ON attribution_refunds(shop,order_tag)",
+    );
   },
   actions: {
     attributionSave: {
@@ -380,6 +455,11 @@ export default {
     },
     order(ctx, id) {
       ctx.d.run(
+        "DELETE FROM attribution_refunds WHERE shop=? AND order_tag=?",
+        ctx.shop,
+        orderTag(ctx, id),
+      );
+      ctx.d.run(
         "DELETE FROM attribution_matches WHERE shop=? AND order_tag=?",
         ctx.shop,
         orderTag(ctx, id),
@@ -396,6 +476,16 @@ export default {
       shop,
       Math.floor(now / day) - totalsKeep,
     ).changes;
+    // An unreconciled line breakdown contains no identities and is sealed.
+    // Drop it when the source alert is no longer retained. Keep only the
+    // keyed reversal marker to prevent crediting a very late paid webhook.
+    const discarded = d.run(
+      `UPDATE attribution_refunds SET pending=null WHERE shop=? AND rowid IN (
+        SELECT rowid FROM attribution_refunds WHERE shop=? AND created<=? AND pending IS NOT NULL LIMIT 500)`,
+      shop,
+      shop,
+      now - 30 * day,
+    ).changes;
     // A refund can only matter while its match is kept.
     const refunds = d.run(
       `DELETE FROM attribution_refunds WHERE shop=? AND rowid IN (
@@ -404,7 +494,7 @@ export default {
       shop,
       now - keep,
     ).changes;
-    return more || old === 500 || refunds === 500;
+    return more || old === 500 || refunds === 500 || discarded === 500;
   },
   load(ctx) {
     const view = {

@@ -1046,9 +1046,13 @@ test("the featured product block shows one button and uses the charge Shopify re
     lang: "es",
     page: (product, id) => productPage(product, id, "77", "35,00 € EUR"),
   });
-  await h.show();
+  // A standalone section can be zero-height until its only button is
+  // revealed. Its first hint must not require an intersection notification.
   const es = words("es");
+  await h.settle(() => h.buttons()[0] === es.quick.preorder);
   assert.deepEqual(h.buttons(), [es.quick.preorder]);
+  await h.show();
+  assert.equal(h.calls.length, 1);
   assert.deepEqual(h.calls[0].body, { version: 1, handles: ["hat"] });
   h.doc.querySelector("[data-psi-quick]").click();
   const sale = () =>

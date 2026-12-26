@@ -507,6 +507,7 @@ test("PS-08-20 downloads require a fresh server check, dirty controls prevent ex
     w.document.querySelector("#ps-order-view").open = true;
     await new Promise((r) => w.setTimeout(r, 10));
     const nav = w.document.querySelector("nav[aria-label='CSV downloads']");
+    nav.closest("details").open = true;
     assert.equal(nav.querySelectorAll("button").length, 3);
     const button = nav.querySelector("button");
     const field = w.document.querySelector("input[type=search]");
@@ -1558,4 +1559,74 @@ test("PS-08-04/PS-05-04 trusted order view exposes currency subtotal without exp
   await tick();
   assert.equal(form.elements.searchBy.value, "number");
   assert.ok(q("#ps-checkout-amounts"));
+});
+
+test("Report CSV keeps one temporary local save link if automatic download fails and revokes it on replacement or stale scope", async (t) => {
+  const { window: w } = new JSDOM(html, {
+    runScripts: "dangerously",
+    url: "https://admin.example.test/",
+  });
+  t.after(() => w.close());
+  const read = fixture([head(1, [line()])], detail([group(3)]));
+  const calls = [],
+    blobs = [],
+    revoked = [];
+  w.orderAction = (filters) => {
+    calls.push(filters);
+    return read(filters, tenant, owner);
+  };
+  w.URL.createObjectURL = (blob) => "blob:report-" + blobs.push(blob);
+  w.URL.revokeObjectURL = (href) => revoked.push(href);
+  w.HTMLAnchorElement.prototype.click = () => {
+    throw new w.DOMException("blocked", "NotAllowedError");
+  };
+  w.renderOrders({ shop: tenant, ordersEnabled: true });
+  const panel = w.document.querySelector("#ps-order-view");
+  panel.open = true;
+  await new Promise((done) => w.setTimeout(done, 18));
+  const nav = panel.querySelector("nav[aria-label='CSV downloads']");
+  const box = nav.closest("details");
+  box.open = true;
+  const buttons = nav.querySelectorAll("button");
+  const link = () => box.querySelector("a[download]");
+  await buttons[0].onclick();
+  const old = link();
+  assert.ok(old);
+  assert.equal(old.textContent, "Save CSV");
+  assert.equal(old.getAttribute("href"), "blob:report-1");
+  assert.match(old.download, /^prestockit-orders-live-/);
+  assert.match(box.querySelector("[role=status]").textContent, /Save CSV/);
+  assert.equal(old.hidden, false);
+  assert.equal(old.tabIndex, 0);
+  assert.equal(blobs[0].type, "text/csv;charset=utf-8");
+  assert.equal(calls.length, 2);
+  assert.equal(w.localStorage.length + w.sessionStorage.length, 0);
+  assert.doesNotMatch(box.innerHTML, /data:text|https?:|gid:|prestockit-.*@/);
+  await buttons[1].onclick();
+  assert.deepEqual(revoked, ["blob:report-1"]);
+  assert.ok(!old.isConnected && !old.hasAttribute("href"));
+  assert.match(link().download, /^prestockit-supplier-live-/);
+  assert.equal(box.querySelectorAll("a[download]").length, 1);
+  const input = panel.querySelector("input[type=search]");
+  input.value = "changed";
+  const stale = link();
+  const click = new w.MouseEvent("click", { bubbles: true, cancelable: true });
+  stale.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true);
+  assert.deepEqual(revoked, ["blob:report-1", "blob:report-2"]);
+  assert.equal(link(), null);
+  input.value = "";
+  await buttons[2].onclick();
+  assert.match(link().download, /^prestockit-analytics-live-/);
+  input.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert.equal(link(), null);
+  await buttons[0].onclick();
+  w.renderOrders({ ordersEnabled: false });
+  assert.equal(link(), null);
+  assert.deepEqual(revoked, [
+    "blob:report-1",
+    "blob:report-2",
+    "blob:report-3",
+    "blob:report-4",
+  ]);
 });

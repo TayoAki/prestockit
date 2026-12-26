@@ -570,3 +570,82 @@ test("a refund takes the returned units out of the recovered revenue, once", asy
   await f.work();
   assert.equal(f.d.one("select count(*) n from attribution_refunds").n, 0);
 });
+
+test("cancelled orders cannot be revived by a paid webhook, in either order", async (t) => {
+  const f = seeded(t);
+  f.alert("101", "a@example.test", { sent: Date.now() - day });
+  for (const id of [9901, 9902]) {
+    const payload = order(id, "a@example.test", [[101, 1, "7.00"]]);
+    if (id === 9902) {
+      await f.hook("orders/paid", payload).expect(200);
+      assert.equal((await f.report()).totals.length, 1);
+    }
+    await f.hook("orders/cancelled", { id }).expect(200);
+    await f.hook("orders/paid", payload).expect(200);
+    assert.deepEqual((await f.report()).totals, []);
+  }
+});
+
+test("a partial refund before payment and full refund after payment both survive redelivery", async (t) => {
+  const f = seeded(t);
+  f.alert("101", "a@example.test", { sent: Date.now() - day });
+  f.alert("102", "a@example.test", { sent: Date.now() - day });
+  const payload = order(9901, "a@example.test", [
+    [101, 2, "9.00"],
+    [102, 1, "30.00"],
+  ]);
+  const refund = {
+    id: 777701,
+    order_id: 9901,
+    refund_line_items: [
+      { line_item: { variant_id: 101 }, quantity: 1, subtotal: "9.00" },
+      { line_item: { variant_id: 102 }, quantity: 1, subtotal: "30.00" },
+    ],
+  };
+  for (let i = 0; i < 2; i++)
+    await f.hook("refunds/create", refund).expect(200);
+  for (let i = 0; i < 2; i++) await f.hook("orders/paid", payload).expect(200);
+  assert.deepEqual((await f.report()).totals, [
+    { currency: "EUR", orders: 1, units: 1, amount: 9 },
+  ]);
+  await f.hook("refunds/create", { ...refund, id: 777702 }).expect(200);
+  await f.hook("orders/paid", payload).expect(200);
+  assert.deepEqual((await f.report()).totals, []);
+  assert.equal(
+    f.d.one(
+      "select count(*) n from attribution_refunds where pending is not null",
+    ).n,
+    0,
+  );
+  await f
+    .hook("customers/redact", {
+      customer: { id: 5, email: "a@example.test" },
+      orders_to_redact: [9901],
+    })
+    .expect(200);
+  assert.equal(f.d.one("select count(*) n from attribution_refunds").n, 0);
+});
+
+test("unmatched refund details are sealed and removed after 30 days even with attribution off", async (t) => {
+  const f = seeded(t);
+  f.alert("101", "buyer@example.test", { sent: Date.now() - day });
+  await f
+    .hook("refunds/create", {
+      id: 12345,
+      order_id: 99812345,
+      refund_line_items: [
+        { line_item: { variant_id: 101 }, quantity: 1, subtotal: "9.00" },
+      ],
+    })
+    .expect(200);
+  const pending = () =>
+    f.d.one("select pending from attribution_refunds").pending;
+  assert.doesNotMatch(pending(), /amount|units|buyer@/);
+  assert.deepEqual(f.v.open(shop, pending()), [
+    { id: "101", units: 1, amount: 9000 },
+  ]);
+  f.d.run("update attribution_refunds set created=created-?", 31 * day);
+  f.env.FEATURE_ATTRIBUTION = "0";
+  await f.work();
+  assert.equal(pending(), null);
+});

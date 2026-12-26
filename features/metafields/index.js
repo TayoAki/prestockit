@@ -153,6 +153,20 @@ function migrate(db) {
   add("metafields_settings", "resolved", "TEXT");
   // paused: no Shopify request for this shop before this time.
   add("metafields_settings", "paused", "INTEGER NOT NULL DEFAULT 0");
+  // The old worker initialized every store as disabled and could mark
+  // definitions "removing" without enrollment. Neither is consent. Recover
+  // unfinished opt-outs only from evidence produced by an enabled pass.
+  if (!columns("metafields_settings").includes("cleanup_pending")) {
+    db.exec(`
+      ALTER TABLE metafields_settings ADD COLUMN cleanup_pending INTEGER NOT NULL DEFAULT 0;
+      UPDATE metafields_settings AS s SET cleanup_pending=1
+       WHERE enabled=0 AND swept=0 AND (
+         checked>0 OR synced>0 OR
+         EXISTS(SELECT 1 FROM metafields_state v WHERE v.shop=s.shop) OR
+         EXISTS(SELECT 1 FROM metafields_definitions m WHERE m.shop=s.shop AND m.state IN ('creating','ready'))
+       );
+    `);
+  }
   // verified: when Shopify was last read for this owner.
   add("metafields_state", "verified", "INTEGER NOT NULL DEFAULT 0");
 }
@@ -211,6 +225,19 @@ function refused(payload, tolerated = []) {
 async function definitionsNow(ctx) {
   const data = await ctx.g(readDefinitions, { namespace });
   const found = slots.map((slot, n) => ({ ...slot, node: data["d" + n] }));
+  // Shopify returns an explicit null for a missing definition. An
+  // incomplete read is never proof we should create or forget one.
+  if (
+    found.some(
+      ({ node }) =>
+        node !== null &&
+        (typeof node?.id !== "string" ||
+          !node.id ||
+          typeof node.namespace !== "string" ||
+          !/^app--\d+--prestockit$/.test(node.namespace)),
+    )
+  )
+    throw Error("Incomplete metafield definitions");
   const resolved = found.find(({ node }) => node?.namespace)?.node.namespace;
   if (typeof resolved === "string" && /^app--\d+--prestockit$/.test(resolved))
     ctx.d.run(
@@ -285,11 +312,8 @@ async function ensureDefinitions(ctx) {
   return ready;
 }
 
-// While the shop is switched off: delete our definitions together with
-// every value, then forget local state. It also runs once for a shop that
-// never switched the feature on, because definitions and values created
-// before an uninstall can survive it. Only the six identifiers in this
-// app's reserved namespace are ever named.
+// Only after an enrolled shop explicitly disables the feature. Remove
+// its six app-owned definitions and values, then forget local state.
 async function removeDefinitions(ctx) {
   const { d, shop, now, g } = ctx;
   const live = async () => (await definitionsNow(ctx)).filter((s) => s.node);
@@ -322,7 +346,7 @@ async function removeDefinitions(ctx) {
   d.atomic(() => {
     d.run("DELETE FROM metafields_state WHERE shop=?", shop);
     d.run(
-      "UPDATE metafields_settings SET checked=0,position='',synced=0,swept=? WHERE shop=?",
+      "UPDATE metafields_settings SET checked=0,position='',synced=0,swept=?,cleanup_pending=0 WHERE shop=?",
       now,
       shop,
     );
@@ -331,8 +355,21 @@ async function removeDefinitions(ctx) {
 
 async function read(ctx, ids) {
   const { nodes } = await ctx.g(readValues, { ids, namespace });
+  if (!Array.isArray(nodes) || nodes.length !== ids.length)
+    throw Error("Incomplete metafield owners");
   return new Map(
-    ids.map((id, n) => [id, nodes[n] ? observed(nodes[n]) : null]),
+    ids.map((id, n) => {
+      const node = nodes[n];
+      if (node === null) return [id, null];
+      if (
+        node?.id !== id ||
+        keys.some(
+          (key) => node[key] !== null && typeof node[key]?.value !== "string",
+        )
+      )
+        throw Error("Incomplete metafield values");
+      return [id, observed(node)];
+    }),
   );
 }
 // Settle owners against what Shopify actually holds. `blamed` are owners a
@@ -619,12 +656,18 @@ export default {
       owner: true,
       handler(ctx) {
         const { enabled } = saveBody.parse(ctx.body);
-        ctx.d.run(
-          `INSERT INTO metafields_settings(shop,enabled) VALUES(?,?)
-           ON CONFLICT(shop) DO UPDATE SET enabled=excluded.enabled,checked=0,swept=0,paused=0`,
-          ctx.shop,
-          enabled ? 1 : 0,
-        );
+        if (enabled)
+          ctx.d.run(
+            `INSERT INTO metafields_settings(shop,enabled) VALUES(?,1)
+             ON CONFLICT(shop) DO UPDATE SET enabled=1,checked=0,swept=0,paused=0,cleanup_pending=0`,
+            ctx.shop,
+          );
+        else
+          ctx.d.run(
+            `UPDATE metafields_settings SET enabled=0,checked=0,swept=0,paused=0,cleanup_pending=1
+             WHERE shop=? AND enabled=1`,
+            ctx.shop,
+          );
         return { ok: true, enabled };
       },
     },
@@ -661,27 +704,15 @@ export default {
       lastSync: enabled && row.synced ? row.synced : null,
       // No pass completed lately: the values in the store may be out of date.
       stale: enabled && (row.synced || 0) < ctx.now - staleAfter,
-      // Switched off, and Shopify still holds definitions to delete.
-      removing:
-        !enabled &&
-        count("SELECT count(*) AS n FROM metafields_definitions WHERE shop=?") >
-          0,
+      removing: !enabled && row?.cleanup_pending === 1,
     };
   },
 
   async tick(ctx) {
     const { d, shop, now } = ctx;
-    let row = settings(d, shop);
-    if (!row) {
-      d.run(
-        "INSERT OR IGNORE INTO metafields_settings(shop,enabled) VALUES(?,0)",
-        shop,
-      );
-      row = settings(d, shop);
-    }
-    // A swept, switched-off shop costs no request. After a failure the
-    // shop rests, so one shop's trouble is not a failing pass every time.
-    if ((!row.enabled && row.swept) || row.paused > now) return;
+    const row = settings(d, shop);
+    if (!row || row.paused > now) return;
+    if (!row.enabled && (!row.cleanup_pending || row.swept)) return;
     try {
       if (!row.enabled) return await removeDefinitions(ctx);
       if (!(await ensureDefinitions(ctx))) return;

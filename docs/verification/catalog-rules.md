@@ -2,10 +2,7 @@
 
 Flag: `FEATURE_CATALOG_RULES` (needs `CAMPAIGN_TOOLS=1`). Parity rows 30 to 33.
 
-What this file is: what was checked against Shopify's documentation on
-2026-12-26, what the tests prove, and the steps a tester with a real store
-still has to run before the flag is switched on. Nothing in this feature was
-run against a real store.
+[The December 26 staging checks](blue-activation.md) read the live catalog and wrote drafts only in memory. The steps below cover publishing, error recovery and large-store checks before wider activation.
 
 The feature sends **queries only**. A draft is a row in the local
 `draft_history` table. No selling plan, metafield or product is written, so

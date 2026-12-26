@@ -304,6 +304,7 @@ test("F14.18 recalling identical filters invalidates late previews and downloads
   const pending = [];
   w.orderAction = (filters) =>
     new Promise((resolve) => pending.push({ filters, resolve }));
+  results.querySelector("button").closest("details").open = true;
   results.querySelector("button").click();
   assert.equal(pending[0].filters.proof, preview.proof);
   recall.click();
@@ -388,6 +389,7 @@ test("F14.18 PS-16-10 revocation, dashboard invalidation and shop switches disca
     new Promise((resolve) => {
       finish = resolve;
     });
+  results.querySelector("button").closest("details").open = true;
   results.querySelector("button").click();
   w.renderOrders({ ...owner, canViewAlerts: false });
   finish({ csv: "fixture", file: "prestockit-waitlist.csv" });

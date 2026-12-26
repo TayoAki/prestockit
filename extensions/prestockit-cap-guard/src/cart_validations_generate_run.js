@@ -53,6 +53,7 @@ const messages = {
 function count(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
+const validPlan = /^[1-9]\d{0,23}$/;
 function readRule(raw) {
   if (typeof raw !== "string" || raw.length > 400) return null;
   let rule;
@@ -66,7 +67,7 @@ function readRule(raw) {
     typeof rule !== "object" ||
     rule.v !== 1 ||
     typeof rule.plan !== "string" ||
-    !/^[1-9]\d{0,23}$/.test(rule.plan)
+    !validPlan.test(rule.plan)
   )
     return null;
   const left = count(rule.left);
@@ -76,39 +77,68 @@ function readRule(raw) {
 }
 
 export function cartValidationsGenerateRun(input) {
-  const language = String(
-    input?.localization?.language?.isoCode ?? "",
-  ).toLowerCase();
-  const text = messages[language.slice(0, 2)] ?? messages.en;
-  const totals = new Map();
-  for (const line of input?.cart?.lines ?? []) {
-    const item = line?.merchandise;
-    if (item?.__typename !== "ProductVariant" || typeof item.id !== "string")
+  const lines = input?.cart?.lines ?? [];
+  // One app metafield per variant applies to every line of that variant.
+  // Parse it once, but count only lines with that exact selling plan.
+  const totals = Object.create(null),
+    violations = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line?.sellingPlanAllocation) continue;
+    const item = line.merchandise;
+    if (!item) continue;
+    let rule = totals[item.id];
+    // A violated stock limit takes precedence over the per-order limit.
+    // Further positive quantities can no longer change this message.
+    if (rule?.item && (rule.left === null || rule.quantity > rule.left))
       continue;
-    const rule = readRule(item.metafield?.value);
-    if (!rule || line.sellingPlanAllocation?.sellingPlan?.id !== rule.plan)
+    const plan = line.sellingPlanAllocation.sellingPlan?.id;
+    if (
+      !plan ||
+      item.__typename !== "ProductVariant" ||
+      typeof item.id !== "string"
+    )
       continue;
-    const entry = totals.get(item.id) ?? {
-      rule,
-      quantity: 0,
-      name:
-        [item.product?.title, item.title]
-          .filter((part) => part && part !== "Default Title")
-          .join(" · ") || "This item",
-    };
-    entry.quantity += Number.isSafeInteger(line.quantity) ? line.quantity : 0;
-    totals.set(item.id, entry);
+    if (!rule) {
+      rule = readRule(item.metafield?.value);
+      if (!rule || rule.plan !== plan) continue;
+      rule.quantity = 0;
+      rule.limit =
+        rule.left === null
+          ? rule.max
+          : rule.max === null
+            ? rule.left
+            : Math.min(rule.left, rule.max);
+      totals[item.id] = rule;
+    } else if (rule.plan !== plan) continue;
+    if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0) continue;
+    rule.quantity += line.quantity;
+    if (rule.quantity > rule.limit && !rule.item) {
+      rule.item = item;
+      violations.push(rule);
+      // The checkout is already refused. Bound both the output size and
+      // the work of formatting product titles in a heavily over-limit cart.
+      if (violations.length === 5) break;
+    }
   }
-  const errors = [];
-  for (const { rule, quantity, name } of totals.values()) {
-    if (quantity <= 0) continue;
-    if (rule.left !== null && quantity > rule.left)
-      errors.push({
-        message: rule.left === 0 ? text.gone(name) : text.left(name, rule.left),
-        target: "$.cart",
-      });
-    else if (rule.max !== null && quantity > rule.max)
-      errors.push({ message: text.max(name, rule.max), target: "$.cart" });
-  }
+  if (!violations.length)
+    return { operations: [{ validationAdd: { errors: [] } }] };
+  const language = String(input?.localization?.language?.isoCode ?? "")
+    .slice(0, 2)
+    .toLowerCase();
+  const text = messages[language] ?? messages.en;
+  const errors = violations.map(({ item, quantity, left, max }) => {
+    const name =
+      [item.product?.title, item.title]
+        .filter((part) => part && part !== "Default Title")
+        .join(" · ") || "This item";
+    const message =
+      left !== null && quantity > left
+        ? left === 0
+          ? text.gone(name)
+          : text.left(name, left)
+        : text.max(name, max);
+    return { target: "$.cart", message };
+  });
   return { operations: [{ validationAdd: { errors } }] };
 }

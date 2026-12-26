@@ -2820,3 +2820,42 @@ test("the panel names the plan for collection and whole-catalog sources where pl
     }
   }
 });
+
+test("CSV retries keep duplicate counts stable and do not accept changed product facts", async (t) => {
+  const { ok, run, drafts } = await fixture(t, { count: 4 });
+  const { job } = await ok("catalogRulesStart", {
+    kind: "csv",
+    name: "Stock launch",
+  });
+  const send = (offset, rows, last = false) =>
+    ok("catalogRulesUpload", { job: job.id, offset, rows, last });
+  const first = ["11", "S-1-1", date],
+    second = ["12", "S-1-2", date];
+  const chunk = [first, first];
+  assert.deepEqual(await send(2, chunk), { ok: true, rows: 1 });
+  assert.deepEqual(await send(2, chunk), { ok: true, rows: 1 });
+  assert.equal(
+    (await send(2, [[first[0], "Different", date], first])).ok,
+    false,
+  );
+  assert.equal((await send(2, [second, first])).ok, false);
+  const last = [second, first];
+  assert.deepEqual(await send(4, last, true), { ok: true, rows: 2 });
+  const reviewed = await run(job.id);
+  assert.equal(reviewed.duplicates, 2);
+  assert.deepEqual(await send(4, last, true), { ok: true, rows: 2 });
+  assert.equal(
+    (await send(4, [[second[0], second[1], "2099-01-02"], first], true)).ok,
+    false,
+  );
+  assert.equal((await send(2, [[first[0], "Changed", date]], true)).ok, false);
+  assert.equal(drafts().length, 0);
+  await ok("catalogRulesConfirm", {
+    job: job.id,
+    stamp: reviewed.stamp,
+    reviewed: true,
+  });
+  const done = await run(job.id);
+  assert.equal(done.saved, 2);
+  assert.equal(drafts().length, 2);
+});

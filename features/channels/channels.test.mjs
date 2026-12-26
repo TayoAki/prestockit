@@ -73,7 +73,13 @@ const company = (title) => ({
 // recorded, and anything unexpected fails the test instead of reaching out.
 function fixture(
   t,
-  { flag = "1", mail = true, role = "owner", extra = {} } = {},
+  {
+    flag = "1",
+    mail = true,
+    role = "owner",
+    extra = {},
+    loaded = features,
+  } = {},
 ) {
   const env = {
     DB_PATH: ":memory:",
@@ -292,7 +298,7 @@ function fixture(
   const sent = [];
   const mailer = { status: 200 };
   const built = build(env, () => api, {
-    features,
+    features: loaded,
     deliver: async (url, options) => {
       assert.equal(url, "https://api.resend.com/emails");
       sent.push(JSON.parse(options.body));
@@ -992,9 +998,102 @@ test("B2B: an unconfirmed draft order write is never repeated", async (t) => {
   assert.equal(writes(), writesBefore);
 });
 
+function publishPosPlans(d) {
+  d.run(
+    `update items set product_gid='gid://shopify/Product/'||id,policy='CONTINUE',planonly=1,
+        variant_count=1,has_group=1,groupid='g'||id where shop=? and plan is not null`,
+    shop,
+  );
+  d.run(
+    `insert or ignore into catalog_meta(shop,id,template,group_ref)
+         select shop,id,'product',groupid from items where shop=? and plan is not null`,
+    shop,
+  );
+  d.run(
+    "insert or ignore into protections select shop,id from items where shop=? and plan is not null",
+    shop,
+  );
+}
+function posFixture(t, options) {
+  const f = fixture(t, options);
+  const now = Date.now();
+  f.d.run("insert into catalog_health values(?,?,?,'ready')", shop, now, now);
+  publishPosPlans(f.d);
+  return f;
+}
+
+test("POS: stale stock and pending plan changes never collect an address", async (t) => {
+  silence(t);
+  const f = posFixture(t);
+  const alert = () =>
+    f.pos("alert", { variant: "11", email: inbox, consent: true });
+  f.d.run("update stores set dirty=1");
+  assert.notEqual(
+    (await f.pos("offer", { variant: "11" })).body.state,
+    "waitlist",
+  );
+  await alert().expect(409);
+  f.d.run("update stores set dirty=0");
+  f.d.run("update items set stock=null where id='11'");
+  await alert().expect(409);
+  f.d.run("update items set stock=0 where id='11'");
+  f.d.run(
+    "insert into pending_plans(shop,id,created) values(?,'11',?)",
+    shop,
+    Date.now(),
+  );
+  await alert().expect(409);
+  f.d.run("delete from pending_plans");
+  f.d.run("update catalog_health set completed=completed-660000");
+  await alert().expect(409);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+});
+
+test("POS: a held signup explicitly requires buyer confirmation", async (t) => {
+  silence(t);
+  const loaded = (await loadFeatures(new URL("..", import.meta.url))).filter(
+    ({ name }) => name === "channels" || name === "signup",
+  );
+  const f = posFixture(t, { loaded, extra: { FEATURE_SIGNUP: "1" } });
+  f.d.run(
+    "insert into signup_settings(shop,confirm,updated) values(?,'eu',1)",
+    shop,
+  );
+  await f
+    .pos("alert", { variant: "11", email: inbox, consent: true })
+    .expect(202, { accepted: true, confirm: true });
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+});
+
+test("POS: expired or unprotected preorders cannot be offered or emailed", async (t) => {
+  silence(t);
+  const f = posFixture(t);
+  const send = () =>
+    f.pos("handoff", {
+      variant: "12",
+      email: inbox,
+      consent: true,
+      key: randomUUID(),
+    });
+  f.d.run(
+    "insert into end_schedule(shop,id,plan,ends) values(?,'12','900',?)",
+    shop,
+    Date.now() - 1000,
+  );
+  await send().expect(409);
+  assert.notEqual(
+    (await f.pos("offer", { variant: "12" })).body.state,
+    "preorder",
+  );
+  f.d.run("delete from end_schedule");
+  f.d.run("delete from protections");
+  await send().expect(409);
+  assert.equal(f.sent.length, 0);
+});
+
 test("POS: the session token is the only authority", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   const body = { variant: "12" };
   await f.pos("offer", body, null).expect(401, { error: "session" });
   await f.pos("offer", body, "not-a-token").expect(401);
@@ -1074,7 +1173,7 @@ test("POS: the session token is the only authority", async (t) => {
 
 test("POS: staff register a customer for a restock alert", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   const alert = (extra = {}) =>
     f.pos("alert", { variant: "11", email: inbox, consent: true, ...extra });
   await alert({ consent: false }).expect(400, { error: "input" });
@@ -1104,7 +1203,7 @@ test("POS: staff register a customer for a restock alert", async (t) => {
 
 test("POS: a preorder is handed off by one emailed link", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   const key = randomUUID();
   const handoff = (extra = {}) =>
     f.pos("handoff", {
@@ -1142,7 +1241,7 @@ test("POS: a preorder is handed off by one emailed link", async (t) => {
 
 test("POS: a throttled link is retried by the worker with the same message", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   f.d.run(
     "insert into items(shop,id,title,url,stock,policy,plan,eta) values(?,?,?,?,?,?,?,?)",
     shop,
@@ -1154,11 +1253,24 @@ test("POS: a throttled link is retried by the worker with the same message", asy
     "901",
     "2027-04-01",
   );
+  publishPosPlans(f.d);
   f.mailer.status = 429;
   const key = randomUUID();
   await f
     .pos("handoff", { variant: "14", email: inbox, consent: true, key })
     .expect(202, { state: "pending" });
+  await f
+    .pos("handoff", {
+      variant: "14",
+      email: inbox,
+      consent: true,
+      key: randomUUID(),
+    })
+    .expect(202, { state: "pending" });
+  await f
+    .pos("handoff", { variant: "12", email: inbox, consent: true, key })
+    .expect(409);
+  assert.equal(f.sent.length, 1);
   const row = () => f.d.one("select * from channels_handoffs where key=?", key);
   // The sealed message waits for the retry, and is not readable at rest.
   assert.ok(row().payload);
@@ -1177,7 +1289,7 @@ test("POS: a throttled link is retried by the worker with the same message", asy
 
 test("POS: without mail configured nothing is promised", async (t) => {
   silence(t);
-  const f = fixture(t, { mail: false });
+  const f = posFixture(t, { mail: false });
   assert.deepEqual((await f.pos("offer", { variant: "11" })).body, {
     state: "none",
     title: "Lamp 11",
@@ -1856,7 +1968,7 @@ test("bundles: the name heuristic can only add a warning", async (t) => {
 
 test("POS: the token checks Shopify lists for an ID token", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   const now = Math.floor(Date.now() / 1000);
   const ok = (claims) => verifySession(f.env, "Bearer " + sessionToken(claims));
   assert.deepEqual(ok({}), { shop, subject: "7" });
@@ -1983,7 +2095,7 @@ test("POS: a shop outside the allowlist, or one that uninstalled, gets nothing",
 
 test("POS: one shop never sees or spends another shop's data", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   const other = "other.myshopify.com";
   f.d.run("insert into stores(shop,dirty) values(?,0)", other);
   f.d.run(
@@ -2054,7 +2166,7 @@ test("POS: one shop never sees or spends another shop's data", async (t) => {
 
 test("POS: requests are rate limited per shop", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   const other = "other.myshopify.com";
   f.d.run("insert into stores(shop,dirty) values(?,0)", other);
   for (let index = 0; index < 60; index++)
@@ -2084,7 +2196,7 @@ test("POS: requests are rate limited per shop", async (t) => {
 
 test("POS: the emailed link cannot be turned into a mail cannon", async (t) => {
   silence(t);
-  const f = fixture(t);
+  const f = posFixture(t);
   for (let id = 100; id < 110; id++)
     f.d.run(
       "insert into items(shop,id,title,url,stock,policy,plan,eta) values(?,?,?,?,?,?,?,?)",
@@ -2097,6 +2209,7 @@ test("POS: the emailed link cannot be turned into a mail cannon", async (t) => {
       "9" + id,
       "2027-05-01",
     );
+  publishPosPlans(f.d);
   const send = (variant, email = inbox, key = randomUUID()) =>
     f.pos("handoff", { variant, email, consent: true, key });
   // Without the customer's request, confirmed by staff, nothing is sent.

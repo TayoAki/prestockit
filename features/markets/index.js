@@ -5,9 +5,9 @@
 // - The storefront passes the buyer's country in the proxy path. The server
 //   resolves the market and decides what the widget may show. The country is
 //   a claim by the browser, so this layer is presentation.
-// - Purchases are enforced at checkout by the validation function in
-//   extensions/prestockit-market-guard, which reads the rules this feature
-//   publishes to a shop metafield (guard.js).
+// - The shop metafield holds the published country rules. Shopify does not
+//   support the validation Function for preorder checkouts, so a confirmed
+//   write cannot establish a purchase restriction.
 import { z } from "zod";
 import { recipientDigest } from "../../alerts.js";
 import {
@@ -625,6 +625,8 @@ export default {
           alerts: settings.unknown_alerts === 1,
         },
       },
+      // A confirmed metafield write is not a checkout capability.
+      preorderValidationSupported: false,
       guard: guard
         ? { state: guard.state, changed: guard.changed }
         : { state: "off" },
@@ -644,7 +646,7 @@ export default {
         })),
       alertRulesApplied,
       canEdit: ctx.staff.canEdit === true,
-      owner: ctx.staff.owner === true,
+      owner: Boolean(ctx.staff.owner),
     };
   },
 

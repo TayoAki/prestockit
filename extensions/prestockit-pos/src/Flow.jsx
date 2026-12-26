@@ -21,11 +21,14 @@ export function Flow({ api, variant }) {
   // One key per customer and variant, kept across retries of the same
   // request so that a second tap can never send a second email.
   const key = useRef({ value: "", for: "" });
+  const sending = useRef(false);
   const locale = api.locale?.current?.value;
 
   useEffect(() => {
     let current = true;
     setOffer(null);
+    setEmail("");
+    setConsent(false);
     setDone("");
     setError("");
     call(api, backend, "offer", { variant: String(variant) }).then((result) => {
@@ -42,10 +45,11 @@ export function Flow({ api, variant }) {
   }, [variant]);
 
   async function submit(path) {
-    if (busy) return;
+    if (busy || sending.current) return;
     const address = email.trim();
     if (!validEmail(address)) return setError(t("error.email"));
     if (!consent) return setError(t("error.consent"));
+    sending.current = true;
     setBusy(true);
     setError("");
     const scope = path + "|" + variant + "|" + address.toLowerCase();
@@ -58,6 +62,7 @@ export function Flow({ api, variant }) {
       ...(locale ? { locale } : {}),
       ...(path === "handoff" ? { key: key.current.value } : {}),
     });
+    sending.current = false;
     setBusy(false);
     if (!result.ok || result.data?.state === "failed")
       return setError(t(failure(result)));
@@ -66,7 +71,9 @@ export function Flow({ api, variant }) {
     setConsent(false);
     const message = t(
       path === "alert"
-        ? "alert.done"
+        ? result.data?.confirm === true
+          ? "alert.confirm"
+          : "alert.done"
         : result.data?.state === "pending"
           ? "preorder.queued"
           : "preorder.done",
@@ -83,10 +90,17 @@ export function Flow({ api, variant }) {
         value={email}
         maxLength={254}
         required
-        onInput={(event) => setEmail(event.currentTarget.value ?? "")}
+        disabled={busy}
+        onInput={(event) => {
+          setEmail(event.currentTarget.value ?? "");
+          setConsent(false);
+          setDone("");
+          setError("");
+        }}
       />
       <s-switch
         label={consentLabel}
+        disabled={busy}
         checked={consent}
         onChange={(event) => setConsent(Boolean(event.currentTarget.checked))}
       />

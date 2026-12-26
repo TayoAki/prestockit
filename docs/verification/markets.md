@@ -4,38 +4,26 @@ Code: `features/markets/`, the "Apply market rules" setting of the Preorder bloc
 "Market notice" block and the checkout Function source in
 `extensions/prestockit-market-guard/`. Design and limits: `features/markets/README.md`.
 
-Nothing here has run on a store, in a theme or through the Shopify CLI. The Liquid changes
-are covered by JSDOM and string tests only. Most important first.
+## 1. Verify the checkout warning and publication status
 
-Setup: a development store with Shopify Markets and at least two markets (for example
-Canada and Germany), the app with `FEATURE_MARKETS=1`, a live preorder on one variant, the
-theme extension deployed, and the Preorder block setting "Apply market rules" on.
+[Shopify lists preorder checkout as unsupported for Cart and Checkout Validation](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces).
+Treat market visibility and signup eligibility separately from checkout.
+An excluded buyer may still place a preorder. Keep the checkout rule disabled.
 
-## 1. Does the market checkout rule run on a preorder checkout?
+1. Run `node --test features/markets/markets.test.mjs`. The panel test renders
+   English, French and Spanish across the publication states. The checkout warning
+   must remain visible after Shopify confirms the country data.
+2. Check that the dashboard payload has `preorderValidationSupported: false`.
+   A confirmed publication refers only to the country rules saved in the shop
+   metafield `$app:markets` / `guard`. The checkbox controls publication.
+3. Run the [offline Wasm checks](../../extensions/prestockit-cap-guard/README.md#reproduce-both-guard-checks-offline).
+   The local run evaluates synthetic carts under the 2026-10 schema. One
+   stress case with irregular plan IDs exceeds Shopify’s instruction budget.
+   These tests do not establish support or invocation on a real store.
 
-This is the same question as step 1 of `quantity-caps.md`: Shopify's reference for the
-Cart and Checkout Validation Function API lists "Pre-order and Try Before You Buy: Not
-supported". Do that step first. If a validation Function does not run on a preorder
-checkout, **nothing enforces a closed market at purchase** and the market rules are
-presentation only.
-
-1. Owner: copy `shopify.extension.toml.example` to `shopify.extension.toml` in
-   `extensions/prestockit-market-guard/`, run `npm install` there, then
-   `shopify app deploy`. Record anything the CLI rejects. The Function has never been
-   built.
-2. In the store: Settings, Checkout, Checkout rules, add "PreStockIt market rule",
-   activate.
-3. In the Markets panel close preorders for Germany and switch on "Publish market rules
-   for checkout". Expect the panel to show the rules as published. In GraphiQL read the
-   shop metafield `$app:markets` / `guard` and confirm it holds the closed country.
-4. With the storefront country set to Germany, put the preorder in the cart by posting to
-   `/cart/add` directly (the block will not offer it). At checkout expect the rule's
-   error. Then choose a Canadian buyer country with a German delivery address: expect the
-   same error.
-5. Switch the option off. Expect an empty document published and the checkout to pass.
-
-Not proven: that a shop metafield in the app namespace needs no extra scope to write and
-that a Function input query can read it; the Function's TOML layout.
+For the remaining development-store checks, use at least two Shopify
+markets, the app with `FEATURE_MARKETS=1`, a QA preorder variant and the
+Preorder block setting “Apply market rules”. Keep merchant access closed.
 
 ## 2. The storefront follows the buyer's country
 
@@ -93,5 +81,4 @@ B2B and retail-location markets are skipped by design.
 - A country in no market follows the three shop-wide defaults.
 - The published checkout rules stop at about 9,500 bytes (roughly 1,300 to 4,500
   restricted plans). Beyond that nothing new is published and the panel says so.
-- No report lists preorders that came from an excluded market on a store that has not
-  activated the checkout rule.
+- The report does not identify purchases from excluded markets. Review the QA order in Shopify when checking the buyer and delivery countries.

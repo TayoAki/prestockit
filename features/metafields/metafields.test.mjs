@@ -386,13 +386,12 @@ function fakeLoad(t) {
 test("nothing is written until the owner switches the shop on", async (t) => {
   fakeLoad(t);
   const { admin, tick, world, start } = fixture();
-  // The first pass only reads: it checks that an earlier install left
-  // nothing behind. After that a switched-off shop costs no request.
+  // Merely activating the feature must never contact Shopify.
   await tick();
-  assert.deepEqual(world.calls, ["PreStockItDefinitions"]);
+  assert.deepEqual(world.calls, []);
   await tick(start + 30000);
   await tick(start + 3 * 86400000);
-  assert.deepEqual(world.calls, ["PreStockItDefinitions"]);
+  assert.deepEqual(world.calls, []);
   assert.deepEqual(world.mutations, []);
   const view = (await admin({ action: "load" }).expect(200)).body.features
     .metafields;
@@ -428,8 +427,8 @@ test("nothing is written until the owner switches the shop on", async (t) => {
   assert.deepEqual(staff.world.mutations, []);
 });
 
-test("definitions and values left by an earlier install are removed, and nothing else", async () => {
-  const { tick, world, d, start } = fixture();
+test("a previous installation is untouched until this installation enrolls and explicitly disables", async () => {
+  const { admin, tick, world, d, start } = fixture();
   // Shopify can keep definitions and values created through the API after
   // an uninstall. The local rows went with the uninstall.
   for (const { owner, key } of slots)
@@ -449,6 +448,15 @@ test("definitions and values left by an earlier install are removed, and nothing
   world.values.set(variant(42) + "|ship_date", "2020-01-01");
   world.foreign.set(product(77) + "|custom.ship_date", "2030-01-01");
   await tick();
+  await admin({ action: "metafieldsSave", enabled: false }).expect(200);
+  await tick();
+  assert.equal(world.calls.length, 0);
+  assert.equal(world.definitions.length, 7);
+  assert.equal(world.values.size, 2);
+  assert.equal(d.one("select count(*) n from metafields_settings").n, 0);
+  await admin({ action: "metafieldsSave", enabled: true }).expect(200);
+  await admin({ action: "metafieldsSave", enabled: false }).expect(200);
+  await tick();
   assert.deepEqual(
     world.definitions.map((def) => def.namespace),
     ["custom"],
@@ -467,6 +475,61 @@ test("definitions and values left by an earlier install are removed, and nothing
   const calls = world.calls.length;
   await tick(start + 30000);
   assert.equal(world.calls.length, calls);
+});
+
+test("legacy cleanup resumes only with opt-in evidence and never repeats a completed sweep", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "prestockit-metafields-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const scenario of [
+    "blank",
+    "removing",
+    "swept",
+    "synced",
+    "ready",
+    "values",
+  ]) {
+    const path = join(dir, scenario + ".sqlite");
+    const { d } = fixture({ path });
+    d.run("alter table metafields_settings drop column cleanup_pending");
+    d.run(
+      "insert into metafields_settings(shop,enabled,synced,swept) values(?,0,?,?)",
+      shop,
+      scenario === "synced" ? 1 : 0,
+      scenario === "swept" ? 1 : 0,
+    );
+    if (scenario === "ready" || scenario === "removing")
+      d.run(
+        "insert into metafields_definitions(shop,owner,key,state,updated) values(?,'PRODUCT','ship_date',?,1)",
+        shop,
+        scenario,
+      );
+    if (scenario === "values")
+      d.run(
+        "insert into metafields_state(shop,owner,written) values(?,?,'[]')",
+        shop,
+        product(77),
+      );
+    const restored = fixture({ path, seed: false });
+    const { world, tick, admin } = restored;
+    world.definitions.push({
+      id: "gid://shopify/MetafieldDefinition/99",
+      namespace: resolved,
+      owner: "PRODUCT",
+      key: "ship_date",
+    });
+    await tick();
+    const authorized = ["synced", "ready", "values"].includes(scenario);
+    assert.equal(
+      world.count("PreStockItUndefine"),
+      authorized ? 1 : 0,
+      scenario,
+    );
+    assert.equal(world.definitions.length, authorized ? 0 : 1, scenario);
+    const calls = world.calls.length;
+    await admin({ action: "metafieldsSave", enabled: false }).expect(200);
+    await tick();
+    assert.equal(world.calls.length, calls, scenario);
+  }
 });
 
 test("definitions are created once, values follow offers, and a quiet pass writes nothing", async (t) => {
@@ -583,6 +646,54 @@ test("a stale catalog or missing mail setup never reports a wrong state", async 
   await planned.admin({ action: "metafieldsSave", enabled: true }).expect(200);
   await planned.tick();
   assert.deepEqual(planned.world.value(variant(42)), ["true", eta, "true"]);
+});
+
+test("missing definition aliases never authorize creation or confirm removal", async () => {
+  const { admin, tick, world, d, start } = fixture();
+  await admin({ action: "metafieldsSave", enabled: true }).expect(200);
+  const read = world.g;
+  world.g = async (...args) => {
+    const data = await read(...args);
+    delete data.d5;
+    return data;
+  };
+  await assert.rejects(tick());
+  assert.equal(world.mutations.length, 0);
+  world.g = read;
+  await tick(start + rested);
+  assert.equal(world.definitions.length, 6);
+  await admin({ action: "metafieldsSave", enabled: false }).expect(200);
+  world.g = async (...args) => {
+    const data = await read(...args);
+    delete data.d5;
+    return data;
+  };
+  await assert.rejects(tick(start + rested + minute));
+  assert.equal(world.definitions.length, 6);
+  assert.equal(d.one("select count(*) n from metafields_definitions").n, 6);
+});
+
+test("a truncated, displaced or incomplete read cannot settle a pending value", async () => {
+  for (const corrupt of [
+    (nodes) => nodes.pop(),
+    (nodes) => nodes.reverse(),
+    (nodes) => delete nodes[0].preorder_active,
+  ]) {
+    const { admin, tick, world, state, start } = fixture();
+    await admin({ action: "metafieldsSave", enabled: true }).expect(200);
+    const read = world.g;
+    world.g = async (...args) => {
+      const data = await read(...args);
+      if (data.nodes) corrupt(data.nodes);
+      return data;
+    };
+    await assert.rejects(tick());
+    assert.equal(Object.values(state()).filter((row) => row.pending).length, 5);
+    world.g = read;
+    await tick(start + rested);
+    assert.equal(world.count("PreStockItSet"), 1);
+    assert.equal(Object.values(state()).filter((row) => row.pending).length, 0);
+  }
 });
 
 test("a lost definition answer is settled by reading, not by creating again", async () => {

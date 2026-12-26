@@ -1,5 +1,7 @@
 # Dev-store verification: index
 
+Start with the [version 32 development-store results](verification/blue-activation.md) for current outcomes and remaining work. The feature runbooks include historical instructions for earlier versions.
+
 Updated 2026-12-26, after all 24 feature teams, the six hardening sessions and the two
 shared-edit passes were merged.
 

@@ -8,6 +8,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
+import { publicPlans } from "../../campaigns.js";
 import { waitlistEnabled } from "../../mail.js";
 import { domain } from "../../shop.js";
 import { fill, language, strings } from "./strings.js";
@@ -86,10 +87,59 @@ export const mailReady = (env) =>
 const testInbox = (env, email) =>
   env.NODE_ENV !== "production" && email !== env.QA_INBOX;
 
+// A plan ID alone can outlive a paused, expired or unprotected offer.
+function item(d, shop, id) {
+  return d.one(
+    `SELECT i.id,i.title,i.url,i.stock,i.plan,i.eta,i.product_gid,p.id AS pending
+     FROM items i LEFT JOIN pending_plans p USING(shop,id)
+     WHERE i.shop=? AND i.id=? AND i.url IS NOT NULL`,
+    shop,
+    id,
+  );
+}
+function activeOffer(ctx, shop, row) {
+  const product = /^gid:\/\/shopify\/Product\/([1-9]\d*)$/.exec(
+    row?.product_gid ?? "",
+  );
+  if (!product || !row.plan || !ctx.withinPlan(shop, "orders")) return false;
+  return publicPlans(ctx.d, shop, [product[1]], Date.now()).some(
+    (line) => line.id === row.id,
+  );
+}
+function fresh(d, shop) {
+  const now = Date.now();
+  return !!d.one(
+    `SELECT 1 FROM catalog_health JOIN stores USING(shop)
+     WHERE shop=? AND state='ready' AND dirty=0 AND completed BETWEEN ? AND ?`,
+    shop,
+    now - 600000,
+    now,
+  );
+}
+function productLink(row) {
+  const url = new URL(row.url);
+  if (url.protocol !== "https:" || url.username || url.password)
+    throw Error("Invalid POS product URL");
+  url.searchParams.set("variant", row.id);
+  return url.href;
+}
+
 // Send (or send again) the stored message of one handoff row. The message
 // is sealed with the row so that a retry carries the identical payload.
 export async function deliverHandoff(ctx, shop, row) {
-  if (row.state !== "pending" || !row.payload) return row.state;
+  if (!row || row.state !== "pending" || !row.payload)
+    return row?.state ?? "failed";
+  if (!fresh(ctx.d, shop)) return "pending";
+  const current = item(ctx.d, shop, row.id);
+  if (!activeOffer(ctx, shop, current)) {
+    ctx.d.run(
+      "UPDATE channels_handoffs SET state='failed',payload=NULL,updated=? WHERE shop=? AND key=? AND state='pending'",
+      Date.now(),
+      shop,
+      row.key,
+    );
+    return "failed";
+  }
   const result = await ctx.mail.send(shop, {
     key: "handoff-" + row.key,
     ...ctx.v.open(shop, row.payload),
@@ -158,16 +208,14 @@ export function posRoutes(router, ctx) {
       keyGenerator: (req) => req.posShop,
     }),
   );
-  const item = (shop, id) =>
-    d.one(
-      "SELECT id,title,url,stock,plan,eta FROM items WHERE shop=? AND id=? AND url IS NOT NULL",
-      shop,
-      id,
-    );
   const waitlist = (shop, row) =>
     Boolean(row) &&
     !row.plan &&
+    !row.pending &&
+    row.stock != null &&
     row.stock <= 0 &&
+    fresh(d, shop) &&
+    ctx.withinPlan(shop, "alerts") &&
     mailReady(env) &&
     waitlistEnabled(d, shop, row.id);
   const guard = (handler) => async (req, res, next) => {
@@ -185,16 +233,17 @@ export function posRoutes(router, ctx) {
     "/pos/offer",
     guard((req, res) => {
       const { variant: id } = offerInput.parse(req.body);
-      const row = item(req.posShop, id);
+      const row = item(d, req.posShop, id);
+      const active = activeOffer(ctx, req.posShop, row);
       res.json({
-        state: row?.plan
+        state: active
           ? "preorder"
           : waitlist(req.posShop, row)
             ? "waitlist"
             : "none",
         title: row?.title ?? null,
-        eta: row?.plan ? row.eta : null,
-        url: row?.plan ? row.url + "?variant=" + row.id : null,
+        eta: active ? row.eta : null,
+        url: active ? productLink(row) : null,
         mail: mailReady(env),
       });
     }),
@@ -209,26 +258,27 @@ export function posRoutes(router, ctx) {
       const shop = req.posShop;
       const input = alertInput.parse(req.body);
       if (!mailReady(env)) return res.status(503).json({ error: "mail" });
-      if (
-        !waitlist(shop, item(shop, input.variant)) ||
-        // New signups pause at the plan limit, as on the storefront.
-        !ctx.withinPlan(shop, "alerts")
-      )
-        return res.status(409).json({ error: "unavailable" });
       if (testInbox(env, input.email))
         return res.status(403).json({ error: "test_inbox" });
-      const result = await ctx.serial(shop, () =>
-        alerts.subscribePublic(
+      const result = await ctx.serial(shop, () => {
+        // Re-read inventory after the worker ahead of this signup has finished.
+        if (!waitlist(shop, item(d, shop, input.variant))) return "unavailable";
+        return alerts.subscribePublic(
           shop,
           input.variant,
           input.email,
           false,
           input.locale,
-        ),
-      );
+        );
+      });
+      if (result === "unavailable")
+        return res.status(409).json({ error: "unavailable" });
       if (result === false) return res.status(429).json({ error: "limit" });
       // The same answer whether or not the address was already registered.
-      res.status(202).json({ accepted: true });
+      res.status(202).json({
+        accepted: true,
+        ...(result?.confirm === true ? { confirm: true } : {}),
+      });
     }),
   );
 
@@ -246,12 +296,19 @@ export function posRoutes(router, ctx) {
           shop,
           input.key,
         );
+      const recipient = recipientDigest(env.DATA_KEY, shop, input.email);
+      const answer = (state) =>
+        res.status(state === "pending" ? 202 : 200).json({ state });
       const prior = find();
       // A repeated key reports the first outcome and sends nothing new.
-      if (prior) return res.json({ state: prior.state });
+      if (prior) {
+        if (prior.recipient !== recipient || prior.id !== input.variant)
+          return res.status(409).json({ error: "unavailable" });
+        return answer(prior.state);
+      }
       if (!mailReady(env)) return res.status(503).json({ error: "mail" });
-      const row = item(shop, input.variant);
-      if (!row?.plan || !row.eta)
+      const row = item(d, shop, input.variant);
+      if (!activeOffer(ctx, shop, row))
         return res.status(409).json({ error: "unavailable" });
       if (testInbox(env, input.email))
         return res.status(403).json({ error: "test_inbox" });
@@ -264,18 +321,15 @@ export function posRoutes(router, ctx) {
         )
       )
         return res.status(429).json({ error: "limit" });
-      const recipient = recipientDigest(env.DATA_KEY, shop, input.email);
       // One link per customer and variant per day is plenty.
-      if (
-        d.one(
-          "SELECT 1 FROM channels_handoffs WHERE shop=? AND recipient=? AND id=? AND created>? AND state IN('pending','sent')",
-          shop,
-          recipient,
-          row.id,
-          day,
-        )
-      )
-        return res.json({ state: "sent" });
+      const existing = d.one(
+        "SELECT state FROM channels_handoffs WHERE shop=? AND recipient=? AND id=? AND created>? AND state IN('pending','sent')",
+        shop,
+        recipient,
+        row.id,
+        day,
+      );
+      if (existing) return answer(existing.state);
       // No address receives more than a handful of links a day from one
       // shop, whatever products they are for.
       if (
@@ -291,7 +345,7 @@ export function posRoutes(router, ctx) {
       const values = {
         title: row.title,
         date: row.eta,
-        url: row.url + "?variant=" + row.id,
+        url: productLink(row),
       };
       const subject = fill(text.subject, values)
         .replace(/[\x00-\x1f\x7f]+/g, " ")
@@ -317,7 +371,7 @@ export function posRoutes(router, ctx) {
         return res.status(403).json({ error: "test_inbox" });
       if (state === "unavailable")
         return res.status(503).json({ error: "mail" });
-      res.status(state === "pending" ? 202 : 200).json({ state });
+      answer(state);
     }),
   );
 }

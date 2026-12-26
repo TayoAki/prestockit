@@ -630,22 +630,28 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
       state.reads.push(query);
       assert.match(
         query,
-        /shop \{ id metafields\(first: 20, namespace: \$namespace\) \{ nodes \{ id key value type translatable \} \} \}/,
+        /metafields\(first: 2, keys: \$keys\) \{ nodes \{ id key value type translatable compareDigest \} \}/,
       );
-      assert.deepEqual(variables, { namespace: "prestockit" });
+      assert.deepEqual(variables.keys, [
+        "prestockit.mail_restock_subject",
+        "prestockit.mail_restock_body",
+      ]);
       return {
         shop: {
           id: "gid://shopify/Shop/1",
           metafields: {
-            nodes: [...state.metafields].map(([key, value]) => ({
-              id: id(key),
-              key,
-              value,
-              type: "single_line_text_field",
-              ...(state.translatable === undefined
-                ? {}
-                : { translatable: state.translatable }),
-            })),
+            nodes: [...state.metafields]
+              .filter(([key]) => variables.keys.includes("prestockit." + key))
+              .map(([key, value]) => ({
+                id: id(key),
+                compareDigest: "seen-" + key,
+                key: "prestockit." + key,
+                value,
+                type: "single_line_text_field",
+                ...(state.translatable === undefined
+                  ? {}
+                  : { translatable: state.translatable }),
+              })),
           },
         },
       };
@@ -668,6 +674,7 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
           "key",
           "type",
           "value",
+          "compareDigest",
         ]);
       if (state.userErrors.length)
         return {
@@ -761,6 +768,7 @@ test("sync records intent, writes once, confirms by reading and is idempotent", 
         ownerId: "gid://shopify/Shop/1",
         namespace: "prestockit",
         key: "mail_restock_subject",
+        compareDigest: null,
         type: "single_line_text_field",
         value: design.subject,
       },
@@ -768,6 +776,7 @@ test("sync records intent, writes once, confirms by reading and is idempotent", 
         ownerId: "gid://shopify/Shop/1",
         namespace: "prestockit",
         key: "mail_restock_body",
+        compareDigest: null,
         type: "multi_line_text_field",
         value: design.body,
       },
@@ -802,6 +811,89 @@ test("sync records intent, writes once, confirms by reading and is idempotent", 
   });
   assert.equal(s.metafields.get("mail_restock_subject"), "It is back");
   assert.equal(s.writes.length, 2);
+});
+
+test("sync rechecks current Shopify copy, uses conditional writes and never claims success offline", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  const s = shopify();
+  for (let i = 0; i < 25; i++) s.metafields.set("other_" + i, "unrelated");
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g), {
+    ok: true,
+    written: 2,
+  });
+  s.offline = true;
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g), {
+    ok: false,
+    reason: "unavailable",
+  });
+  s.offline = false;
+  s.metafields.delete("mail_restock_subject");
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g), {
+    ok: true,
+    written: 1,
+  });
+  assert.equal(s.writes.at(-1)[0].compareDigest, null);
+  s.metafields.set("mail_restock_body", "Changed in Shopify");
+  s.userErrors = [{ code: "STALE_OBJECT" }];
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g), {
+    ok: false,
+    reason: "refused",
+  });
+  assert.equal(s.writes.at(-1)[0].compareDigest, "seen-mail_restock_body");
+  assert.equal(s.metafields.get("mail_restock_body"), "Changed in Shopify");
+  assert.equal(s.writes.length, 3);
+});
+
+test("sync immediately drops cached translations if the Shopify source is no longer translatable or a write races", async () => {
+  for (const reason of ["not_translatable", "refused"]) {
+    const { d, env } = fixture("1");
+    publish(d, "en");
+    const s = shopify();
+    const now = Date.now();
+    await adapt.sync(d, shop, env, s.g, now);
+    s.translations = {
+      [s.id("mail_restock_subject")]: {
+        de: [{ key: "value", value: "Wieder da", outdated: false }],
+      },
+    };
+    assert.equal(await adapt.fetchTranslations(d, shop, env, s.g, now), "done");
+    assert.equal(d.one("select count(*) n from mail_translations").n, 1);
+    if (reason === "not_translatable") s.translatable = false;
+    else {
+      s.metafields.set("mail_restock_subject", "Changed elsewhere");
+      s.userErrors = [{ code: "STALE_OBJECT" }];
+    }
+    assert.deepEqual(await adapt.sync(d, shop, env, s.g, now + 1), {
+      ok: false,
+      reason,
+    });
+    assert.equal(d.one("select count(*) n from mail_translations").n, 0);
+    assert.equal(adapt.status(d, shop, env).fetch, null);
+  }
+});
+
+test("a changed source in Shopify drops old translations without an automatic write", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  const s = shopify();
+  const now = Date.now();
+  await adapt.sync(d, shop, env, s.g, now);
+  s.translations = {
+    [s.id("mail_restock_subject")]: {
+      de: [{ key: "value", value: "Wieder da", outdated: false }],
+    },
+  };
+  assert.equal(await adapt.fetchTranslations(d, shop, env, s.g, now), "done");
+  assert.equal(d.one("select count(*) n from mail_translations").n, 1);
+  s.metafields.set("mail_restock_subject", "Changed elsewhere");
+  assert.equal(
+    await adapt.fetchTranslations(d, shop, env, s.g, now + 3700000),
+    "idle",
+  );
+  assert.equal(d.one("select count(*) n from mail_translations").n, 0);
+  assert.equal(s.writes.length, 1);
+  assert.equal(s.lookups.length, 1);
 });
 
 test("a lost response is reconciled by reading and the write is never repeated blindly", async () => {

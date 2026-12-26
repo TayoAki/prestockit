@@ -159,13 +159,14 @@ function seed(f, who, orderId, phone, { link = true } = {}) {
   );
   // alert-triggers
   run(
-    `INSERT INTO alert_triggers_followups(shop,code,id,recipient,email,created,count)
-     VALUES(?,?,'101',?,?,?,1)`,
+    `INSERT INTO alert_triggers_followups(shop,code,id,recipient,email,created,count,opted_at,opted_max,opted_hours)
+     VALUES(?,?,'101',?,?,?,1,?,2,48)`,
     shop,
     "followup-" + orderId,
     recipient,
     v.seal(shop, who),
     now,
+    now + 1000,
   );
   run(
     `INSERT INTO alert_triggers_waitlist(shop,kind,product,recipient,email,code,created)
@@ -432,6 +433,13 @@ test("the export holds every feature's records for this buyer and nobody else's,
       .filter((section) => section !== "none")
       .sort(),
   );
+  const reminder = report.features.alertTriggers.find(
+    (row) => row.kind === "restock_reminders",
+  );
+  assert.equal(reminder.status, "waiting");
+  assert.equal(reminder.optedInAtMs, reminder.startedAtMs + 1000);
+  assert.equal(reminder.maximumReminders, 2);
+  assert.equal(reminder.minimumHoursBetweenReminders, 48);
   // Content, where it matters.
   // The buyer sees which waitlist request is still unconfirmed, and nothing
   // of the stored confirmation mail.
@@ -593,4 +601,47 @@ test("a data request keeps the customer's phone number only when text message re
   // A build without the feature at all (no sms tables) keeps none.
   const none = wired(t, ["cancellation"], []);
   assert.deepEqual(await stored(none, 44), { id: 7, email: buyer });
+});
+
+test("reminder exports distinguish offers from consent and never invent it for older snapshots", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const key = Buffer.alloc(32, 4).toString("base64");
+  const digest = recipientDigest(key, shop, buyer);
+  db.exec(`create table alert_triggers_followups(shop text,recipient text,code text,id text,
+         created integer,count integer,last integer,state text,email text,message text)`);
+  const insert = db.prepare(`insert into alert_triggers_followups
+      values(?,?,'private-code',?,100,0,null,'waiting','sealed-email','sealed-message')`);
+  insert.run(shop, digest, "101");
+  insert.run(shop, recipientDigest(key, shop, other), "102");
+  insert.run("another.myshopify.com", digest, "103");
+  const records = () => featureRecords(db, key, shop, { email: buyer });
+  const historical = {
+    kind: "restock_reminders",
+    variantId: "101",
+    status: "waiting",
+    remindersSent: 0,
+    startedAtMs: 100,
+  };
+  const expected = (record) => ({
+    records: { alertTriggers: [record] },
+    incomplete: [],
+  });
+  assert.deepEqual(records(), expected(historical));
+  db.exec(`alter table alert_triggers_followups add column opted_at integer;
+           alter table alert_triggers_followups add column opted_hours integer;
+           alter table alert_triggers_followups add column opted_max integer;`);
+  assert.deepEqual(records(), expected({ ...historical, status: "offered" }));
+  db.exec(
+    `update alert_triggers_followups set opted_at=120,opted_hours=6,opted_max=2`,
+  );
+  assert.deepEqual(
+    records(),
+    expected({
+      ...historical,
+      optedInAtMs: 120,
+      maximumReminders: 2,
+      minimumHoursBetweenReminders: 6,
+    }),
+  );
 });

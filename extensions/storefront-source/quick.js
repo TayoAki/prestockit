@@ -179,7 +179,9 @@ if (!customElements.get("prestockit-quick")) {
               if (e.isIntersecting) this._psiwant(cards.get(e.target));
           });
         for (const [card, row] of cards) {
-          if (this._psiview) this._psiview.observe(card);
+          // Cards have visible theme content. The standalone block can be
+          // zero-height until we show its button, so fetch its one hint now.
+          if (row.own && this._psiview) this._psiview.observe(card);
           else this._psiwant(row);
         }
       }

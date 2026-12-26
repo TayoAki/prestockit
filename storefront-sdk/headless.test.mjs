@@ -315,6 +315,12 @@ test("a deposit plan without exact amounts or a readable balance date is not dis
       (x.allocation.sellingPlan.description = [
         "Deposit today, balance later, balance due 2099-10-01",
       ]),
+    (x) =>
+      (x.allocation.sellingPlan.description =
+        "Deposit today, balance later, balance due 2001-10-01"),
+    (x) =>
+      (x.allocation.sellingPlan.description =
+        "Deposit today, balance at shipping, balance due 2099-10-01"),
     // The two amounts must add up to the price exactly, in one currency.
     (x) => (x.allocation.remainingBalanceChargeAmount.amount = "61.69"),
     (x) =>

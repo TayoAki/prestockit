@@ -451,10 +451,12 @@ test("the server finds out whether the checkout rule is switched on in the store
     checkoutReason,
     checkoutDetected,
   });
-  // Never asked yet: only the owner's declaration counts.
+  // Detection cannot establish coverage for the preorder surface.
+  assert.equal(load(true).checkoutDeclared, true);
+  assert.equal(load(true).preorderValidationSupported, false);
   assert.deepEqual(seen(load(true)), {
-    checkout: "active",
-    checkoutReason: null,
+    checkout: "inactive",
+    checkoutReason: "unsupported",
     checkoutDetected: "unknown",
   });
   // The app does not hold read_validations: Shopify refuses the query.
@@ -462,7 +464,7 @@ test("the server finds out whether the checkout rule is switched on in the store
   let now = Date.now();
   await feature.tick(f.ctx(now));
   assert.equal(load(true).checkoutDetected, "unknown");
-  assert.equal(load(true).checkout, "active");
+  assert.equal(load(true).checkout, "inactive");
   assert.equal(load(false).checkout, "inactive");
   assert.equal(load(false).checkoutReason, "undeclared");
 
@@ -484,8 +486,8 @@ test("the server finds out whether the checkout rule is switched on in the store
   f.fake.activate(true, true);
   await detectCheckout(f.ctx((now += 600001)));
   assert.deepEqual(seen(load(true)), {
-    checkout: "active",
-    checkoutReason: null,
+    checkout: "inactive",
+    checkoutReason: "unsupported",
     checkoutDetected: "active",
   });
   assert.equal(
@@ -504,7 +506,7 @@ test("the server finds out whether the checkout rule is switched on in the store
     name === "QuantityCapsValidations" ? "refuse" : null;
   await detectCheckout(f.ctx((now += 600001)));
   assert.equal(load(true).checkoutDetected, "unknown");
-  assert.equal(load(true).checkout, "active");
+  assert.equal(load(true).checkout, "inactive");
 });
 
 test("the worker itself sends the notice, with the registry's own mail sender", async (t) => {

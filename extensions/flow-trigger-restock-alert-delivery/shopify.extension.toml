@@ -4,7 +4,7 @@
 name = "Restock alert ready to deliver"
 type = "flow_trigger"
 handle = "restock-alert-delivery"
-description = "Starts once per waiting shopper when a variant is back and the store uses Shopify Flow to deliver restock alerts. Send exactly one message and include the removal URL."
+description = "Runs once for each waiting shopper when a variant returns. Send one message through Flow and include the removal URL."
 
 [settings]
 

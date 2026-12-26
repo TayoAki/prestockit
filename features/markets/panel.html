@@ -200,9 +200,9 @@
           title: "Markets",
           intro:
             "Decide, for each Shopify market, whether preorders are offered, when they ship, what buyers read, and who can sign up for restock alerts.",
-          limits: "What is enforced",
+          limits: "How market settings work",
           limit_checkout:
-            "Checkout: with the checkout rule switched on and the PreStockIt market rule active in Settings, Checkout, a buyer whose country or delivery country is excluded cannot complete a preorder, whichever way the item reached the cart.",
+            "Shopify does not support this checkout validation for preorders. Buyers from excluded countries or with an excluded delivery address may still complete a preorder, even when Shopify shows an active rule.",
           limit_widget:
             "Storefront: the Preorder block hides the offer and the signup for excluded markets when “Apply market rules” is on in the block. This is presentation. It does not stop a determined buyer on its own.",
           limit_date:
@@ -246,20 +246,20 @@
           offer_closed: "Not offered",
           offer_date: "Ship date for this market (optional)",
           other: "Countries in no market",
-          guard: "Checkout rule",
-          guard_on: "Publish market rules for checkout",
+          guard: "Market data in Shopify",
+          guard_on: "Publish country rules to Shopify",
           guard_help:
-            "PreStockIt publishes the excluded countries to your store. Then activate the PreStockIt market rule in Settings, Checkout, Checkout rules.",
+            "This saves country rules in Shopify. Publication does not prevent a preorder at checkout.",
           guard_publish: "Publish again",
           guard_off: "Not published.",
           guard_pending: "Waiting to publish.",
           guard_sending: "Publishing. Waiting for Shopify to confirm.",
-          guard_confirmed: "Published and confirmed in Shopify.",
+          guard_confirmed: "Shopify confirmed the saved country data only.",
           guard_unconfirmed:
-            "Shopify did not confirm the last publication. Checkout may be using older rules.",
+            "Shopify did not confirm the latest data. A previous version may still be stored.",
           guard_failed: "Shopify refused the publication.",
           guard_oversize:
-            "Too many preorder offers for one checkout rule. The last published rules stay active.",
+            "The country data is too large to publish. The last saved data is unchanged.",
           saved: "Saved.",
           failed: "That did not work. Try again.",
           country_taken: "This country already belongs to another market:",
@@ -273,17 +273,17 @@
             "Shopify Markets could not be read right now. Try again in a moment. You can still add markets by hand.",
           imported: "Markets imported:",
           none: "No markets yet. Every country follows the rules for countries in no market.",
-          closed: "preorders off",
-          open: "preorders on",
+          closed: "preorder display off",
+          open: "preorder display on",
           remove: "Remove",
         },
         fr: {
           title: "Marchés",
           intro:
             "Décidez, pour chaque marché Shopify, si les précommandes sont proposées, quand elles sont expédiées, ce que lisent les acheteurs et qui peut s’inscrire aux alertes de retour en stock.",
-          limits: "Ce qui est appliqué",
+          limits: "Fonctionnement des paramètres de marché",
           limit_checkout:
-            "Paiement : lorsque la règle de paiement est activée et que la règle de marché PreStockIt est active dans Paramètres, Paiement, un acheteur dont le pays ou le pays de livraison est exclu ne peut pas finaliser une précommande, quelle que soit la façon dont l’article est arrivé dans le panier.",
+            "Shopify ne prend pas en charge cette validation du paiement pour les précommandes. Un acheteur dont le pays ou l’adresse de livraison est exclu peut quand même finaliser sa précommande, même si Shopify indique que la règle est active.",
           limit_widget:
             "Boutique : le bloc Précommande masque l’offre et l’inscription pour les marchés exclus lorsque « Appliquer les règles de marché » est activé dans le bloc. Il s’agit d’un affichage. Il ne suffit pas à arrêter un acheteur déterminé.",
           limit_date:
@@ -327,21 +327,22 @@
           offer_closed: "Non proposée",
           offer_date: "Date d’expédition pour ce marché (facultatif)",
           other: "Pays hors marché",
-          guard: "Règle de paiement",
-          guard_on: "Publier les règles de marché pour le paiement",
+          guard: "Données de marché dans Shopify",
+          guard_on: "Publier les règles par pays dans Shopify",
           guard_help:
-            "PreStockIt publie les pays exclus dans votre boutique. Activez ensuite la règle de marché PreStockIt dans Paramètres, Paiement, Règles de paiement.",
+            "Les règles par pays sont enregistrées dans Shopify. Leur publication ne bloque pas une précommande au paiement.",
           guard_publish: "Publier à nouveau",
           guard_off: "Non publié.",
           guard_pending: "En attente de publication.",
           guard_sending:
             "Publication en cours. En attente de la confirmation de Shopify.",
-          guard_confirmed: "Publié et confirmé dans Shopify.",
+          guard_confirmed:
+            "Shopify a confirmé uniquement les données par pays enregistrées.",
           guard_unconfirmed:
-            "Shopify n’a pas confirmé la dernière publication. Le paiement utilise peut-être d’anciennes règles.",
+            "Shopify n’a pas confirmé les dernières données. Une version antérieure peut encore être enregistrée.",
           guard_failed: "Shopify a refusé la publication.",
           guard_oversize:
-            "Trop d’offres de précommande pour une seule règle de paiement. Les dernières règles publiées restent actives.",
+            "Les données par pays sont trop volumineuses pour être publiées. Les dernières données enregistrées restent inchangées.",
           saved: "Enregistré.",
           failed: "Cela n’a pas fonctionné. Réessayez.",
           country_taken: "Ce pays appartient déjà à un autre marché :",
@@ -356,17 +357,17 @@
             "Impossible de lire Shopify Markets pour le moment. Réessayez dans un instant. Vous pouvez ajouter des marchés à la main.",
           imported: "Marchés importés :",
           none: "Aucun marché. Chaque pays suit les règles des pays hors marché.",
-          closed: "précommandes désactivées",
-          open: "précommandes activées",
+          closed: "affichage des précommandes désactivé",
+          open: "affichage des précommandes activé",
           remove: "Retirer",
         },
         es: {
           title: "Mercados",
           intro:
             "Decide, para cada mercado de Shopify, si se ofrecen preventas, cuándo se envían, qué leen los compradores y quién puede suscribirse a los avisos de reposición.",
-          limits: "Qué se aplica",
+          limits: "Cómo funcionan los ajustes de mercado",
           limit_checkout:
-            "Pago: con la regla de pago activada y la regla de mercado de PreStockIt activa en Configuración, Pago, un comprador cuyo país o país de entrega esté excluido no puede completar una preventa, sea cual sea la forma en que el artículo llegó al carrito.",
+            "Shopify no admite esta validación de pago para las preventas. Los compradores de países excluidos o con una dirección de entrega excluida pueden completar una preventa aunque Shopify muestre la regla como activa.",
           limit_widget:
             "Tienda: el bloque de Preventa oculta la oferta y la suscripción en los mercados excluidos cuando «Aplicar reglas de mercado» está activado en el bloque. Es solo presentación. Por sí sola no detiene a un comprador decidido.",
           limit_date:
@@ -410,21 +411,22 @@
           offer_closed: "No ofrecida",
           offer_date: "Fecha de envío para este mercado (opcional)",
           other: "Países sin mercado",
-          guard: "Regla de pago",
-          guard_on: "Publicar las reglas de mercado para el pago",
+          guard: "Datos de mercado en Shopify",
+          guard_on: "Publicar las reglas por país en Shopify",
           guard_help:
-            "PreStockIt publica los países excluidos en tu tienda. Después activa la regla de mercado de PreStockIt en Configuración, Pago, Reglas de pago.",
+            "Las reglas por país se guardan en Shopify. Publicarlas no bloquea una preventa en el pago.",
           guard_publish: "Publicar de nuevo",
           guard_off: "Sin publicar.",
           guard_pending: "Pendiente de publicar.",
           guard_sending:
             "Publicando. A la espera de la confirmación de Shopify.",
-          guard_confirmed: "Publicado y confirmado en Shopify.",
+          guard_confirmed:
+            "Shopify solo confirmó los datos guardados por país.",
           guard_unconfirmed:
-            "Shopify no confirmó la última publicación. Puede que el pago use reglas anteriores.",
+            "Shopify no confirmó los últimos datos. Puede que aún se conserve una versión anterior.",
           guard_failed: "Shopify rechazó la publicación.",
           guard_oversize:
-            "Demasiadas ofertas de preventa para una sola regla de pago. Las últimas reglas publicadas siguen activas.",
+            "Los datos por país son demasiado grandes para publicarlos. Los últimos datos guardados se mantienen sin cambios.",
           saved: "Guardado.",
           failed: "No funcionó. Inténtalo de nuevo.",
           country_taken: "Este país ya pertenece a otro mercado:",
@@ -439,8 +441,8 @@
             "No se pudo leer Shopify Markets en este momento. Inténtalo de nuevo en un momento. Puedes añadir mercados a mano.",
           imported: "Mercados importados:",
           none: "Aún no hay mercados. Cada país sigue las reglas de los países sin mercado.",
-          closed: "preventas desactivadas",
-          open: "preventas activadas",
+          closed: "visualización de preventas desactivada",
+          open: "visualización de preventas activada",
           remove: "Quitar",
         },
       };

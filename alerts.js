@@ -292,6 +292,16 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
       shop,
     )?.dirty;
     if (revision == null) return;
+    // The feature worker runs after the main sender. Refresh the holds first
+    // so a restart, expired lease or new signup cannot bypass a shop's rules.
+    const triggers =
+      env.FEATURE_ALERT_TRIGGERS === "1"
+        ? await import("./features/alert-triggers/index.js")
+        : null;
+    if (triggers) {
+      triggers.applyLocationHolds({ d, shop });
+      triggers.applyGroups({ d, shop });
+    }
     // A process may have disappeared after crossing the provider boundary.
     // After the request timeout, quarantine the lease instead of resubmitting.
     d.run(
@@ -474,6 +484,8 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
           `update alerts set attempt=attempt+1,retry=? where shop=? and code=? and sent is null and attempt=? and retry<=?
           and not exists(select 1 from mail_jobs j where j.shop=alerts.shop and j.alert_code=alerts.code
             and (j.state not in ('retry','queued') or j.provider_tag is not null or j.started<=?))
+          and not exists(select 1 from alert_holds h where h.shop=alerts.shop and h.id=alerts.id
+            and h.code in ('',alerts.code) and h.until_ms>?)
           and not exists(select 1 from alert_pacing h where h.shop=alerts.shop and h.id=alerts.id
             and (h.email_enabled=0 or h.last_claim+h.gap_minutes*60000>?))
           and exists(select 1 from stores s where s.shop=alerts.shop and s.dirty=?)
@@ -488,6 +500,7 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
           attempt,
           Date.now(),
           Date.now() - retryWindow,
+          now,
           now,
           revision,
           Date.now() - pendingLifetime,
@@ -608,6 +621,8 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
               },
             ),
           );
+        if (triggers && !prior)
+          triggers.offerReminders({ d, shop, env }, row, message);
         if (env.localInbox) {
           if (
             shop !== "themelizard.myshopify.com" ||

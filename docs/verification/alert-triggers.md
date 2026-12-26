@@ -1,7 +1,7 @@
 # Alert triggers: what still needs a real store or the owner
 
 Area: `features/alert-triggers/`. Flag: `FEATURE_ALERT_TRIGGERS`.
-All Shopify and mail calls were faked in tests. Most important first.
+See [the staging checks](blue-activation.md) for live location reads and isolated eligibility and batching. The steps below require additional store and provider checks.
 
 ## Tester steps on a development store
 

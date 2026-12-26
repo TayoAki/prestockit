@@ -39,7 +39,7 @@ export const budget = {
   cards: { raw: 10000, gzip: 2400 }, //   5,161 / 2,368
   review: { raw: 10000, gzip: 3850 }, //   8,522 / 3,848
   signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
-  quick: { raw: 10000, gzip: 4850 }, //   9,901 / 3,920
+  quick: { raw: 10000, gzip: 4850 }, //   9,908 / 3,926
   sms: { raw: 2400, gzip: 1130 }, //    2,286 / 1,091
 };
 // Theme Check enforces 10,000 raw bytes per script named in a block
@@ -47,7 +47,7 @@ export const budget = {
 // Liquid template. The stock and quick scripts use a local block reference
 // in long methods so the minifier can shorten repeated element references.
 // The three original block scripts cost 10,148 gzip bytes in total.
-// A collection page with both badges and quick cards loads 6,288 gzip bytes.
+// A collection page with both badges and quick cards loads 6,294 gzip bytes.
 export const eager = ["stock", "cards", "review", "quick"];
 export const eagerTotal = 15050;
 // Everything in the assets directory, including on-demand scripts. It grew

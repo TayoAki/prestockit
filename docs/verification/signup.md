@@ -37,6 +37,6 @@ Everything below was faked in tests. Most important first.
 ## Known limits (decided, not defects)
 
 - The country comes from the storefront and can be changed by the buyer; it can only weaken the buyer's own confirmation step, never one with marketing consent.
-- After double opt-in the buyer has no storefront withdrawal code; withdrawal is through the link in the restock email (the confirmation page could show the same removal link: `open-shared-edits.md`, S3-2).
+- A newly confirmed or renewed alert now includes a private removal link. Verify that a replay never reveals another link, the prior link cannot remove a replacement, and disabling rejoin leaves removal available.
 - A deleted product deletes the consent records tied to its alerts.
 - `signup_customers.customer` holds the Shopify customer GID in the clear for at most 30 days, so that a `customers/redact` that carries only an ID can find the row.

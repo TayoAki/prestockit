@@ -3,7 +3,7 @@
 // reports an offer, not only on the three built-in storefront routes.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import request from "supertest";
 import { createKey } from "../public-api/keys.js";
 import { consentVersion } from "../sms/messages.js";
@@ -84,6 +84,11 @@ function setup(t, features = names, env = {}) {
         .digest("base64url")
     );
   })();
+  const pos = (action, body) =>
+    request(f.app)
+      .post("/f/channels/pos/" + action)
+      .set("Authorization", "Bearer " + jwt)
+      .send(body);
   let run = 0;
   const routes = {
     signup: () =>
@@ -99,11 +104,7 @@ function setup(t, features = names, env = {}) {
         .post("/f/public-api/v1/restock-signups")
         .set("Authorization", "Bearer " + key)
         .send({ variantId: "101", email: buyer, confirmed: true }),
-    pos: () =>
-      request(f.app)
-        .post("/f/channels/pos/alert")
-        .set("Authorization", "Bearer " + jwt)
-        .send({ variant: "101", email: buyer, consent: true }),
+    pos: () => pos("alert", { variant: "101", email: buyer, consent: true }),
     "alert-triggers": () =>
       f.proxy("f/alert-triggers/join", {
         version: 1,
@@ -139,7 +140,7 @@ function setup(t, features = names, env = {}) {
       return { status: res.status, body: { ...row } };
     },
   };
-  const atLimit = (paused = true) => {
+  const atLimit = (paused = true, depleted = ["alerts", "orders"]) => {
     meter.ensure(f.d, shop);
     f.d.run(
       "update plans_state set snapshot=?,checked=? where shop=?",
@@ -152,23 +153,28 @@ function setup(t, features = names, env = {}) {
       Date.now(),
       shop,
     );
-    for (const kind of ["alerts", "orders"])
+    for (const kind of depleted)
       meter.recordUsage(f.d, shop, kind, "unit-" + kind, now, now);
     for (const kind of ["alerts", "orders"])
-      assert.equal(meter.planGate(f.d, f.env, shop, kind).allowed, !paused);
+      assert.equal(
+        meter.planGate(f.d, f.env, shop, kind).allowed,
+        !paused || !depleted.includes(kind),
+      );
   };
   const api = (path) =>
     request(f.app)
       .get("/f/public-api/v1/" + path)
       .set("Authorization", "Bearer " + key);
-  return { ...f, routes, atLimit, api };
+  return { ...f, routes, atLimit, api, pos };
 }
 const accepted = {
   signup: [202, undefined],
   // Past the gate: only the next check (test numbers) answers.
   sms: [403, { error: "test_only" }],
   "public-api": [202, undefined],
-  pos: [202, { accepted: true }],
+  // A POS request has no trusted buyer country. An enabled signup policy
+  // returns the same confirmation instruction as the storefront.
+  pos: [202, { accepted: true, confirm: true }],
   "alert-triggers": [200, undefined],
   flow: [200, { state: "done", outcome: null }],
 };
@@ -192,7 +198,7 @@ const stored = (f) =>
     "alerts",
     "signup_pending",
     "sms_subs",
-    "alert_triggers_waiters",
+    "alert_triggers_waitlist",
     "channels_handoffs",
   ]
     .filter((table) =>
@@ -253,4 +259,54 @@ test("at the order limit the public API reports no live offer and a closed waitl
   assert.notEqual(paused.variants[1].mode, "preorder");
   assert.equal(paused.product.preorderActive, false);
   assert.deepEqual(paused.offers, []);
+});
+
+test("POS order and alert limits are independent and a replay never resends a handoff", async (t) => {
+  const f = setup(t);
+  const status = async (variant) =>
+    (await f.pos("offer", { variant }).expect(200)).body;
+  const requestLink = {
+    variant: "102",
+    email: buyer,
+    consent: true,
+    key: randomUUID(),
+  };
+  f.atLimit(true, ["alerts"]);
+  assert.equal((await status("101")).state, "none");
+  await f.routes.pos().expect(409, { error: "unavailable" });
+  assert.equal((await status("102")).state, "preorder");
+  await f.pos("handoff", requestLink).expect(200, { state: "sent" });
+  assert.equal(f.mail.length, 1);
+  f.atLimit(true, ["alerts", "orders"]);
+  const closed = await status("102");
+  assert.equal(closed.state, "none");
+  assert.equal(closed.eta, null);
+  assert.equal(closed.url, null);
+  await f
+    .pos("handoff", { ...requestLink, key: randomUUID() })
+    .expect(409, { error: "unavailable" });
+  await f.pos("handoff", requestLink).expect(200, { state: "sent" });
+  assert.equal(f.mail.length, 1);
+  assert.equal(f.d.one("select count(*) n from channels_handoffs").n, 1);
+});
+
+test("the POS order limit leaves ineligible preorder links hidden but ordinary signups open", async (t) => {
+  const f = setup(t);
+  f.atLimit(true, ["orders"]);
+  assert.equal(
+    (await f.pos("offer", { variant: "101" }).expect(200)).body.state,
+    "waitlist",
+  );
+  await f.routes.pos().expect(202, { accepted: true, confirm: true });
+  assert.equal(f.d.one("select count(*) n from signup_pending").n, 1);
+  await f
+    .pos("handoff", {
+      variant: "102",
+      email: buyer,
+      consent: true,
+      key: randomUUID(),
+    })
+    .expect(409, { error: "unavailable" });
+  assert.equal(f.d.one("select count(*) n from channels_handoffs").n, 0);
+  assert.equal(f.mail.length, 0);
 });

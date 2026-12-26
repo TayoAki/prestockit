@@ -34,6 +34,13 @@ const found = Object.fromEntries(
     .filter((name) => name.startsWith("flow-"))
     .map((name) => [name, read(name)]),
 );
+test("Flow action and trigger descriptions fit Shopify's release limit", () => {
+  for (const [name, extension] of Object.entries(found)) {
+    if (name === "flow-lifecycle") continue;
+    assert.ok(extension.description?.length <= 140, name);
+  }
+});
+
 const sample = {
   productId: "7",
   variantId: "42",

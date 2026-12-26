@@ -2,7 +2,7 @@
 
 Area: `features/digests/`, `features/attribution/`, `features/waitlist-import/`, `features/subscribers/`.
 Flags: `FEATURE_DIGESTS`, `FEATURE_ATTRIBUTION`, `FEATURE_WAITLIST_IMPORT`, `FEATURE_SUBSCRIBERS`.
-Nothing was run against a real store or mail provider. Most important first.
+See [staging results](blue-activation.md) for the Cedar subscriber, CSV generation, in-memory import and delivered report previews. The scheduled and attribution tests below remain open.
 
 ## Tester steps on a development store
 

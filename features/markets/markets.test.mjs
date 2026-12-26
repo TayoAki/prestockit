@@ -445,11 +445,22 @@ test("merchants save markets from the session only, with roles and validation", 
   }).expect(200, { ok: true });
 
   // What the dashboard's "load" hands the panel.
-  const view = feature.load({ d, shop, staff: { canEdit: true, owner: true } });
+  const view = feature.load({
+    d,
+    shop,
+    staff: { canEdit: true, owner: { id: "1", email: "owner@example.test" } },
+  });
+  assert.equal(view.owner, true);
+  assert.equal(
+    feature.load({ d, shop, staff: { canEdit: true } }).owner,
+    false,
+  );
+  assert.doesNotMatch(JSON.stringify(view), /owner@example/);
   assert.equal(view.markets.length, 1);
   assert.deepEqual(view.markets[0].countries, ["CA"]);
   assert.equal(view.markets[0].preorder, false);
   assert.equal(view.settings.guard, true);
+  assert.equal(view.preorderValidationSupported, false);
   assert.equal(view.settings.unknown.signup, false);
   assert.deepEqual(view.offers, [
     {
@@ -1387,7 +1398,7 @@ test("the admin panel renders markets and saves through the shell's request", as
   // Merchant text is written as text, never as markup.
   assert.match(
     rows[0].textContent,
-    /Canada <b> · CA · précommandes désactivées/,
+    /Canada <b> · CA · affichage des précommandes désactivé/,
   );
   assert.equal(rows[0].querySelector("b"), null);
   assert.match(
@@ -1634,4 +1645,85 @@ test("a shop that has not accepted the agreement: withdraw and status on the mar
       403,
       path,
     );
+});
+
+test("the market panel distinguishes saved country rules from checkout protection in all languages", (t) => {
+  for (const [language, warning, confirmed, help] of [
+    [
+      "en",
+      "Shopify does not support this checkout validation",
+      "saved country data only",
+      "does not prevent a preorder",
+    ],
+    [
+      "fr",
+      "Shopify ne prend pas en charge cette validation",
+      "uniquement les données",
+      "ne bloque pas une précommande",
+    ],
+    [
+      "es",
+      "Shopify no admite esta validación",
+      "solo confirmó los datos",
+      "no bloquea una preventa",
+    ],
+  ]) {
+    const w = new JSDOM(
+      '<!doctype html><html lang="' +
+        language +
+        '"><body><div id="cards"></div>' +
+        panelSource +
+        "</body></html>",
+      { runScripts: "outside-only" },
+    ).window;
+    t.after(() => w.close());
+    const root = w.document.getElementById("markets-panel");
+    w.eval(root.querySelector("script").textContent);
+    for (const state of [
+      "off",
+      "pending",
+      "confirmed",
+      "unconfirmed",
+      "failed",
+      "oversize",
+    ]) {
+      w.psFeatures.markets(
+        w.document.getElementById("cards"),
+        {
+          markets: [],
+          offers: [],
+          settings: {
+            guard: state !== "off",
+            unknown: { preorder: true, signup: true, alerts: true },
+          },
+          guard: { state },
+          owner: true,
+          canEdit: true,
+        },
+        { shop },
+        () => assert.fail(),
+        () => assert.fail(),
+      );
+      assert.equal(root.hidden, false);
+      assert.ok(
+        root
+          .querySelector('[data-m="limit_checkout"]')
+          .textContent.includes(warning),
+        language,
+      );
+      assert.ok(
+        root.querySelector('[data-m="guard_help"]').textContent.includes(help),
+        language,
+      );
+      if (state === "confirmed")
+        assert.ok(
+          root.querySelector("[data-m-guard]").textContent.includes(confirmed),
+          language,
+        );
+      assert.equal(
+        root.querySelector('[name="guard"]').checked,
+        state !== "off",
+      );
+    }
+  }
 });

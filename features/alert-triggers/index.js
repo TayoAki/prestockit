@@ -1,11 +1,13 @@
 // Alert triggers (parity rows 70, 74, 80, 81, 82). Everything here is inert
 // unless FEATURE_ALERT_TRIGGERS is "1", except migrate, erase and expire.
 //
-// The built-in restock path in alerts.js is not changed. This feature steers
-// it through one extension point, the leased alert_holds table, and sends its
-// own messages (reminders, any-option and first-publication alerts) through
-// ctx.mail.send, which records intent before each provider request.
+// The built-in sender renews active holds and may append an invitation to
+// request reminders. Follow-ups require a separate buyer opt-in. Reminders,
+// any-option and first-publication alerts use ctx.mail.send, which records
+// intent before each provider request.
 import { randomBytes, randomUUID } from "node:crypto";
+import { urlencoded } from "express";
+import { signLink } from "../../feature-kit.js";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import {
@@ -22,6 +24,8 @@ import {
   checkText,
   confirmation,
   confirmPage,
+  reminderPage,
+  appendReminder,
   message,
   page,
   pickLocale,
@@ -127,7 +131,33 @@ function migrate(db) {
       UNIQUE(shop,kind,product,recipient));
     CREATE INDEX IF NOT EXISTS alert_triggers_waitlist_person
       ON alert_triggers_waitlist(shop,recipient);
+    -- A withdrawal, erasure or replacement must remove the stored opt-in
+    -- and sealed retry now, even if the feature worker is disabled.
+    CREATE TRIGGER IF NOT EXISTS alert_triggers_withdraw AFTER DELETE ON alerts BEGIN
+      DELETE FROM alert_triggers_followups WHERE shop=OLD.shop AND code=OLD.code;
+      DELETE FROM alert_triggers_released WHERE shop=OLD.shop AND code=OLD.code;
+      DELETE FROM alert_holds WHERE shop=OLD.shop AND id=OLD.id AND code=OLD.code;
+    END;
+    CREATE TRIGGER IF NOT EXISTS alert_triggers_replace AFTER UPDATE OF code,id,recipient ON alerts
+      WHEN OLD.code IS NOT NEW.code OR OLD.id IS NOT NEW.id OR OLD.recipient IS NOT NEW.recipient BEGIN
+      DELETE FROM alert_triggers_followups WHERE shop=OLD.shop AND code=OLD.code;
+      DELETE FROM alert_triggers_released WHERE shop=OLD.shop AND code=OLD.code;
+      DELETE FROM alert_holds WHERE shop=OLD.shop AND id=OLD.id AND code=OLD.code;
+    END;
   `);
+  // Existing single-alert subscriptions never authorize reminders.
+  const followupColumns = db
+    .prepare("PRAGMA table_info(alert_triggers_followups)")
+    .all();
+  for (const name of ["opted_max", "opted_hours", "opted_at"]) {
+    if (!followupColumns.some((column) => column.name === name))
+      db.exec(
+        "ALTER TABLE alert_triggers_followups ADD COLUMN " + name + " INTEGER",
+      );
+  }
+  db.exec(
+    "UPDATE alert_triggers_followups SET email='',message=null WHERE opted_at IS NULL AND (email<>'' OR message IS NOT NULL)",
+  );
   // Double opt-in. pending=1 until the buyer opens the signed link: such a
   // row is never alerted. confirm_message is the sealed confirmation mail
   // (a retry must repeat it exactly) and confirm_state its last outcome.
@@ -397,6 +427,8 @@ async function confirmed(ctx, cache, id, minimum) {
         Number.isSafeInteger(node.sellableOnlineQuantity) &&
         node.product?.status === "ACTIVE" &&
         node.product.requiresSellingPlan === false &&
+        (!node.product.publishedAt ||
+          Date.parse(node.product.publishedAt) <= Date.now()) &&
         Boolean(node.product.onlineStoreUrl || node.product.publishedAt)
         ? node.sellableOnlineQuantity
         : 0,
@@ -413,6 +445,7 @@ async function sourceAllows(ctx, sources, id, basis, minimum) {
 }
 
 function storefrontLink(url, variant) {
+  if (!URL.canParse(url)) return null;
   const link = new URL(url);
   if (link.protocol !== "https:" || link.username || link.password) return null;
   if (variant) link.searchParams.set("variant", variant);
@@ -421,6 +454,69 @@ function storefrontLink(url, variant) {
 
 // ---------------------------------------------------------------------------
 // Row 70: follow-up reminders.
+
+// The initial message is still a single alert. Only a deliberate POST with
+// the same address subscribes the buyer. No address is stored in the URL or
+// kept by this feature until the buyer asks for additional mail.
+export function offerReminders({ d, shop, env }, row, mail) {
+  const settings = d.one(
+    `select ${fmax} maximum,${fhours} hours,
+     (select locale from mail_languages m where m.shop=i.shop and m.code=?) locale
+     from items i ${joins} where i.shop=? and i.id=?`,
+    row.code,
+    shop,
+    row.id,
+  );
+  if (!settings?.maximum) return;
+  d.run(
+    `insert or ignore into alert_triggers_followups(shop,code,id,recipient,email,created)
+    values(?,?,?,?,'',?)`,
+    shop,
+    row.code,
+    row.id,
+    row.recipient,
+    Date.now(),
+  );
+  const key = [row.code, settings.maximum, settings.hours].join(".");
+  const signature = signLink(env, "alert-triggers", ["remind", shop, key]);
+  appendReminder(
+    mail,
+    pickLocale(settings.locale),
+    env.APP_URL + "/f/alert-triggers/remind/" + key + "." + signature,
+  );
+}
+
+function reminderRequest(ctx, token) {
+  const match = /^([\w-]{3,96})\.([1-3])\.([1-9]\d{0,2})\.([\w-]{43})$/.exec(
+    token,
+  );
+  if (!match) return;
+  const [, code, maximum, hours, signature] = match;
+  const row = ctx.d.one(
+    `select f.shop,f.seq,f.recipient,${fmax} maximum,${fhours} hours
+     from alert_triggers_followups f
+     join alerts a on a.shop=f.shop and a.code=f.code and a.recipient=f.recipient
+     join items i on i.shop=f.shop and i.id=f.id ${joins}
+     where f.code=? and f.state='waiting' and f.opted_at is null and a.sent>?
+     and i.url is not null and i.stock>0`,
+    code,
+    Date.now() - confirmLifetime,
+  );
+  if (
+    !row ||
+    row.maximum !== Number(maximum) ||
+    row.hours !== Number(hours) ||
+    !ctx.permitted(row.shop) ||
+    (ctx.accepted && !ctx.accepted(row.shop)) ||
+    !ctx.token.verify(
+      ["remind", row.shop, [code, maximum, hours].join(".")],
+      signature,
+    ) ||
+    suppressed(ctx.d, row.shop, row.recipient)
+  )
+    return;
+  return row;
+}
 
 // Database only. Drop every reminder that may no longer be sent: the request
 // was withdrawn, erased, renewed or expired; the first email failed or
@@ -434,8 +530,8 @@ export function pruneFollowups(ctx) {
       left join alerts a on a.shop=f.shop and a.code=f.code
       left join items i on i.shop=f.shop and i.id=f.id ${joins}
       where f.shop=? and (a.code is null or (a.sent is null and a.attempt>=7)
-        or f.count>=${fmax}
-        or (a.sent is not null and f.message is null and (i.url is null or i.stock<1))
+        or f.count>=${fmax} or f.count>=f.opted_max
+        or (a.sent is not null and (i.url is null or i.stock<1))
         or exists(select 1 from mail_jobs j where j.shop=a.shop and j.alert_code=a.code
           and j.state in ('bounced','complained','suppressed','failed'))))`,
     shop,
@@ -446,10 +542,10 @@ export function pruneFollowups(ctx) {
 async function followupStep(ctx, cache, sources) {
   const { d, v, shop, env } = ctx;
   // The built-in path erases the address the moment its email is accepted.
-  // Keep a sealed copy while the request waits, only where reminders are on.
+  // Reserve only the digest so an intervening purchase can disable the offer.
   d.run(
     `insert or ignore into alert_triggers_followups(shop,code,id,recipient,email,created)
-     select a.shop,a.code,a.id,a.recipient,a.email,? from alerts a
+     select a.shop,a.code,a.id,a.recipient,'',? from alerts a
      join items i on i.shop=a.shop and i.id=a.id ${joins}
      where a.shop=? and a.sent is null and a.attempt<7 and a.email is not null and a.email<>''
        and ${fmax}>0`,
@@ -461,7 +557,7 @@ async function followupStep(ctx, cache, sources) {
   const now = Date.now();
   const due = d.all(
     `select f.seq,f.code,f.id,f.recipient,f.email,f.count,f.message,f.started,
-       i.title,i.url,i.stock,i.planonly,coalesce(p.minimum,1) minimum,coalesce(p.enabled,1) enabled,
+       i.title,i.url,i.stock,i.planonly,coalesce(p.minimum,1) minimum,coalesce(p.enabled,1) and coalesce(ap.email_enabled,1) enabled,
        ${locs} basis,
        (select locale from mail_languages m where m.shop=f.shop and m.code=f.code) locale,
        exists(select 1 from pending_plans pp where pp.shop=f.shop and pp.id=f.id) pending
@@ -469,8 +565,9 @@ async function followupStep(ctx, cache, sources) {
      join alerts a on a.shop=f.shop and a.code=f.code
      join items i on i.shop=f.shop and i.id=f.id ${joins}
      left join alert_preferences p on p.shop=i.shop and p.id=i.id
-     where f.shop=? and f.state='waiting' and a.sent is not null and f.retry<=?
-       and (f.message is not null or coalesce(f.last,a.sent)+${fhours}*3600000<=?)
+     left join alert_pacing ap on ap.shop=i.shop and ap.id=i.id
+     where f.shop=? and f.state='waiting' and f.opted_at is not null and a.sent is not null and f.retry<=?
+       and (f.message is not null or coalesce(f.last,f.opted_at)+max(f.opted_hours,${fhours})*3600000<=?)
      order by f.message is null,coalesce(f.last,a.sent),f.seq limit 10`,
     shop,
     now,
@@ -500,6 +597,24 @@ async function followupStep(ctx, cache, sources) {
     );
   for (const row of due) {
     let mail;
+    if (suppressed(d, shop, row.recipient)) {
+      drop(row.seq);
+      continue;
+    }
+    const link = row.url && storefrontLink(row.url, row.id);
+    if (
+      !link ||
+      row.planonly ||
+      !row.enabled ||
+      row.pending ||
+      row.stock < row.minimum ||
+      !(await sourceAllows(ctx, sources, row.id, row.basis, row.minimum)) ||
+      !(await confirmed(ctx, cache, row.id, row.minimum))
+    ) {
+      defer(row.seq, 600000);
+      continue;
+    }
+    if (!stillWanted(row)) continue;
     if (row.message) {
       // The provider forgets an idempotency key after about a day.
       if (Date.now() - row.started >= retryWindow) {
@@ -508,24 +623,6 @@ async function followupStep(ctx, cache, sources) {
       }
       mail = v.open(shop, row.message);
     } else {
-      if (suppressed(d, shop, row.recipient)) {
-        drop(row.seq);
-        continue;
-      }
-      const link = row.url && storefrontLink(row.url, row.id);
-      if (
-        !link ||
-        row.planonly ||
-        !row.enabled ||
-        row.pending ||
-        row.stock < row.minimum ||
-        !(await sourceAllows(ctx, sources, row.id, row.basis, row.minimum)) ||
-        !(await confirmed(ctx, cache, row.id, row.minimum))
-      ) {
-        defer(row.seq, 600000);
-        continue;
-      }
-      if (!stillWanted(row)) continue;
       v.audit(shop, "followup_delivery");
       mail = {
         key: "fu." + row.seq + "." + (row.count + 1),
@@ -566,7 +663,22 @@ async function followupStep(ctx, cache, sources) {
 // ---------------------------------------------------------------------------
 // Rows 80 and 82: first-publication and any-option waitlists.
 
-async function launchStep(ctx) {
+function publishedLink(node, product, shop, now) {
+  if (
+    node?.id !== productGid(product) ||
+    node.status !== "ACTIVE" ||
+    (node.publishedAt && !(Date.parse(node.publishedAt) <= now))
+  )
+    return null;
+  if (node.onlineStoreUrl) return storefrontLink(node.onlineStoreUrl);
+  if (node.publishedAt && node.handle && typeof node.handle === "string")
+    return storefrontLink(
+      "https://" + shop + "/products/" + encodeURIComponent(node.handle),
+    );
+  return null;
+}
+
+async function launchStep(ctx, published) {
   const { d, shop, g } = ctx;
   const now = Date.now();
   const rows = d.all(
@@ -581,19 +693,8 @@ async function launchStep(ctx) {
   });
   for (const [index, { product }] of rows.entries()) {
     const node = nodes?.[index];
-    const live =
-      node?.id === productGid(product) &&
-      node.status === "ACTIVE" &&
-      (node.onlineStoreUrl || typeof node.handle === "string") &&
-      (node.onlineStoreUrl ||
-        (typeof node.publishedAt === "string" &&
-          Date.parse(node.publishedAt) <= now));
-    const url =
-      live &&
-      storefrontLink(
-        node.onlineStoreUrl ||
-          "https://" + shop + "/products/" + encodeURIComponent(node.handle),
-      );
+    const url = publishedLink(node, product, shop, now);
+    if (url) published.set(product, url);
     // Recorded once. A later unpublish and republish never alerts again.
     d.run(
       `update alert_triggers_products set checked=?,published=?,url=?,title=coalesce(?,title)
@@ -613,7 +714,7 @@ const anyReturned = `exists(select 1 from items i where i.shop=w.shop
   and i.planonly=0 and i.stock>=1
   and not exists(select 1 from json_each(w.seen) s where s.value=i.id))`;
 
-async function waitlistStep(ctx, cache, sources) {
+async function waitlistStep(ctx, cache, sources, published) {
   const { d, v, shop, env } = ctx;
   if (!mailReady(env)) return;
   const now = Date.now();
@@ -632,9 +733,8 @@ async function waitlistStep(ctx, cache, sources) {
        from alert_triggers_waitlist w
        left join alert_triggers_products p on p.shop=w.shop and p.product=w.product
        where w.shop=? and w.sent is null and w.pending=0 and w.attempts<7 and w.retry<=? and w.created>? and (
-         w.message is not null
-         or (w.kind='launch' and p.launch=1 and p.published is not null)
-         or (w.kind='any' and ?=1 and ${anyReturned})))
+         (w.kind='launch' and p.launch=1 and p.published is not null)
+         or (w.kind='any' and w.created>? and ?=1 and ${anyReturned})))
      select * from due where message is not null or ?=0 or place<=?-(
        select count(*) from alert_triggers_waitlist x
        where x.shop=due.shop and x.kind=due.kind and x.product=due.product
@@ -643,11 +743,32 @@ async function waitlistStep(ctx, cache, sources) {
     shop,
     now,
     now - lifetime.launch,
+    now - lifetime.any,
     settings?.any_option ?? 0,
     settings?.group_size ?? 0,
     settings?.group_size ?? 0,
     now - (settings?.group_minutes ?? 0) * 60000,
   );
+  // A paced list or retry may span multiple passes. Confirm publication
+  // again in a single batch so a product taken offline does not trigger mail.
+  const recheck = [
+    ...new Set(
+      rows
+        .filter((r) => r.kind === "launch" && !published.has(r.product))
+        .map((r) => r.product),
+    ),
+  ];
+  if (recheck.length) {
+    const { nodes } = await ctx.g(productState, {
+      ids: recheck.map(productGid),
+    });
+    recheck.forEach((product, index) =>
+      published.set(
+        product,
+        publishedLink(nodes?.[index], product, shop, Date.now()),
+      ),
+    );
+  }
   const close = (seq, sent, variant) =>
     d.run(
       `update alert_triggers_waitlist set sent=?,variant=?,email='',message=null,
@@ -698,59 +819,63 @@ async function waitlistStep(ctx, cache, sources) {
   for (const row of rows) {
     let mail,
       variant = row.variant;
-    if (row.message) {
-      if (Date.now() - row.started >= retryWindow) {
-        close(row.seq, null);
-        continue;
-      }
-      mail = v.open(shop, row.message);
+    if (
+      suppressed(d, shop, row.recipient) ||
+      (row.message && Date.now() - row.started >= retryWindow)
+    ) {
+      close(row.seq, null);
+      continue;
+    }
+    if (!row.message && paced(row)) continue;
+    let title, link;
+    if (row.kind === "launch") {
+      title = row.launch_title;
+      link = published.get(row.product);
+      // Retries use the original sealed payload. Never retry a stale URL.
+      if (row.message && link !== row.launch_url) link = null;
     } else {
-      if (suppressed(d, shop, row.recipient)) {
-        close(row.seq, null);
-        continue;
-      }
-      if (paced(row)) continue;
-      let title, link;
-      if (row.kind === "launch") {
-        title = row.launch_title;
-        link = row.launch_url && storefrontLink(row.launch_url);
-      } else {
-        const options = d.all(
-          `select i.id,i.title,i.url,coalesce(p.minimum,1) minimum,${locs} basis
+      const options = d.all(
+        `select i.id,i.title,i.url,coalesce(p.minimum,1) minimum,${locs} basis
            from items i ${joins}
            left join alert_preferences p on p.shop=i.shop and p.id=i.id
+           left join alert_pacing ap on ap.shop=i.shop and ap.id=i.id
            where i.shop=? and i.product_gid=? and i.url is not null and i.planonly=0
+             and coalesce(ap.email_enabled,1)=1 and (? is null or i.id=?)
              and i.stock>=coalesce(p.minimum,1) and coalesce(p.enabled,1)=1
              and not exists(select 1 from json_each(?) s where s.value=i.id)
              and not exists(select 1 from pending_plans pp where pp.shop=i.shop and pp.id=i.id)
            order by i.stock desc,i.id limit 3`,
-          shop,
-          productGid(row.product),
-          row.seen,
-        );
-        for (const option of options) {
-          if (
-            (await sourceAllows(
-              ctx,
-              sources,
-              option.id,
-              option.basis,
-              option.minimum,
-            )) &&
-            (await confirmed(ctx, cache, option.id, option.minimum))
-          ) {
-            title = option.title;
-            link = storefrontLink(option.url, option.id);
-            variant = option.id;
-            break;
-          }
+        shop,
+        productGid(row.product),
+        variant,
+        variant,
+        row.seen,
+      );
+      for (const option of options) {
+        if (
+          (await sourceAllows(
+            ctx,
+            sources,
+            option.id,
+            option.basis,
+            option.minimum,
+          )) &&
+          (await confirmed(ctx, cache, option.id, option.minimum))
+        ) {
+          title = option.title;
+          link = storefrontLink(option.url, option.id);
+          variant = option.id;
+          break;
         }
       }
-      if (!link) {
-        defer(row.seq);
-        continue;
-      }
-      if (!stillWanted(row.seq)) continue;
+    }
+    if (!link) {
+      defer(row.seq);
+      continue;
+    }
+    if (!stillWanted(row.seq)) continue;
+    if (row.message) mail = v.open(shop, row.message);
+    else {
       v.audit(shop, "waitlist_delivery");
       mail = {
         key: "wl." + row.seq,
@@ -871,6 +996,7 @@ async function tick(ctx) {
   )
     return;
   const cache = new Map(),
+    published = new Map(),
     sources = new Map();
   let failure;
   // The holds come first and one failing step does not skip the others. The
@@ -879,9 +1005,9 @@ async function tick(ctx) {
     () => locationStep(ctx),
     () => applyGroups(ctx),
     () => followupStep(ctx, cache, sources),
-    () => launchStep(ctx),
+    () => launchStep(ctx, published),
     () => confirmStep(ctx),
-    () => waitlistStep(ctx, cache, sources),
+    () => waitlistStep(ctx, cache, sources, published),
   ]) {
     try {
       await step();
@@ -1206,6 +1332,48 @@ function routes(router, ctx) {
     limit: 600,
     keyGenerator: () => "confirm",
   });
+  const reminders = (req, res) => {
+    const row = reminderRequest(ctx, req.params.token);
+    let state = row ? "ask" : "expired";
+    if (row && req.method === "POST") {
+      const address =
+        typeof req.body?.email === "string"
+          ? req.body.email.trim().toLowerCase()
+          : "";
+      if (
+        address.length > 254 ||
+        !address ||
+        recipientDigest(ctx.env.DATA_KEY, row.shop, address) !== row.recipient
+      )
+        state = "mismatch";
+      else {
+        ctx.d.run(
+          `update alert_triggers_followups set opted_max=?,opted_hours=?,opted_at=?,email=?
+          where shop=? and seq=? and opted_at is null and state='waiting'`,
+          row.maximum,
+          row.hours,
+          Date.now(),
+          ctx.v.seal(row.shop, address),
+          row.shop,
+          row.seq,
+        );
+        state = "done";
+      }
+    }
+    return res
+      .type("html")
+      .send(
+        reminderPage(pickLocale(req.get("Accept-Language") ?? ""), state, row),
+      );
+  };
+  router.get("/remind/:token", guard, confirmLimit, reminders);
+  router.post(
+    "/remind/:token",
+    guard,
+    confirmLimit,
+    urlencoded({ extended: false, limit: "2kb", parameterLimit: 1 }),
+    reminders,
+  );
   const answer = (req, res, state) =>
     res
       .type("html")
@@ -1413,12 +1581,7 @@ const actions = {
         ?.nodes?.[0];
       if (node?.id !== productGid(product) || typeof node.title !== "string")
         return { ok: false, reason: "unknown_product" };
-      if (
-        node.status === "ACTIVE" &&
-        (node.onlineStoreUrl ||
-          (typeof node.publishedAt === "string" &&
-            Date.parse(node.publishedAt) <= Date.now()))
-      )
+      if (publishedLink(node, product, shop, Date.now()))
         return { ok: false, reason: "already_published" };
       d.run(
         `insert into alert_triggers_products(shop,product,title,launch,created)
@@ -1494,7 +1657,7 @@ function load(ctx) {
       .map((row) => ({ ...row })),
     waiting: d.one(
       `select
-        (select count(*) from alert_triggers_followups where shop=?1 and state='waiting') reminders,
+        (select count(*) from alert_triggers_followups where shop=?1 and state='waiting' and opted_at is not null) reminders,
         (select count(*) from alert_triggers_waitlist where shop=?1 and kind='any' and sent is null and pending=0 and attempts<7) anyOption,
         (select count(*) from alert_triggers_waitlist where shop=?1 and sent is null and pending=1) unconfirmed,
         (select count(distinct id) from alert_holds where shop=?1 and code='' and until_ms>?2) heldVariants,

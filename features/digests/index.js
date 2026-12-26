@@ -331,8 +331,11 @@ async function tick(ctx) {
   for (const kind of kinds) {
     if (!config[kind]) continue;
     const period = lastPeriod(kind, now);
-    if (now >= period.end + sendWithin || config.enabled_at > period.end)
-      continue;
+    const enabledAt =
+      kind === "monthly"
+        ? (config.monthly_enabled_at ?? config.enabled_at)
+        : config.enabled_at;
+    if (now >= period.end + sendWithin || enabledAt > period.end) continue;
     d.run(
       `INSERT OR IGNORE INTO digests_runs(shop,kind,period,state,attempts,created,updated)
        SELECT shop,?,?,'collecting',0,?,0 FROM stores WHERE shop=?`,
@@ -400,9 +403,35 @@ async function tick(ctx) {
           totals,
         ),
       };
+      if (
+        !d.one(
+          "select 1 from digests_runs where shop=? and kind=? and period=? and state='collecting'",
+          shop,
+          run.kind,
+          run.period,
+        )
+      )
+        continue;
       // Intent: the exact message, sealed, before the first attempt.
       setRun(d, shop, run, "ready", now, v.seal(shop, payload));
     } else if (run.state === "retry" && run.updated > now - 300000) continue;
+    // An owner can change or revoke this schedule while Shopify responds
+    // or between provider retries. Never deliver a previously sealed summary
+    // to a former recipient or revive a cancelled intent.
+    const current = settings(d, shop);
+    if (
+      !current?.[run.kind] ||
+      v.open(shop, current.recipient) !== payload.to ||
+      !d.one(
+        `select 1 from digests_runs where shop=? and kind=? and period=? and state in ('ready','retry')`,
+        shop,
+        run.kind,
+        run.period,
+      )
+    ) {
+      setRun(d, shop, run, "cancelled", Date.now());
+      continue;
+    }
     const result = await ctx.mail.send(shop, {
       key: run.kind + "-" + run.period,
       ...payload,
@@ -457,6 +486,17 @@ export default {
         created INTEGER NOT NULL,updated INTEGER NOT NULL,
         PRIMARY KEY(shop,kind,period));
     `);
+    // Legacy schedules shared a start date. Keep enabled_at for weekly and
+    // use it as the monthly fallback until an owner next saves the schedule.
+    if (
+      !db
+        .prepare("PRAGMA table_info(digests_settings)")
+        .all()
+        .some((c) => c.name === "monthly_enabled_at")
+    )
+      db.exec(
+        "ALTER TABLE digests_settings ADD COLUMN monthly_enabled_at INTEGER",
+      );
   },
   actions: {
     digestsSave: {
@@ -466,22 +506,37 @@ export default {
         const input = saveInput.parse(ctx.body);
         const now = Date.now();
         const prior = settings(ctx.d, ctx.shop);
-        const wasOn = Boolean(prior?.weekly || prior?.monthly);
-        // The recipient is the verified owner of this session. A request
-        // body cannot name another address.
-        ctx.d.run(
-          `INSERT INTO digests_settings(shop,weekly,monthly,locale,recipient,enabled_at,updated)
-           VALUES(?,?,?,?,?,?,?) ON CONFLICT(shop) DO UPDATE SET weekly=excluded.weekly,
-           monthly=excluded.monthly,locale=excluded.locale,recipient=excluded.recipient,
-           enabled_at=excluded.enabled_at,updated=excluded.updated`,
-          ctx.shop,
-          Number(input.weekly),
-          Number(input.monthly),
-          input.locale,
-          ctx.v.seal(ctx.shop, ctx.staff.owner.email),
-          wasOn ? prior.enabled_at : now,
-          now,
-        );
+        // Only the authenticated owner can subscribe their own address.
+        // A new recipient starts both schedules afresh.
+        const email = ctx.staff.owner.email;
+        const same = prior && ctx.v.open(ctx.shop, prior.recipient) === email;
+        ctx.d.atomic(() => {
+          ctx.d.run(
+            `INSERT INTO digests_settings(shop,weekly,monthly,locale,recipient,enabled_at,monthly_enabled_at,updated)
+             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(shop) DO UPDATE SET weekly=excluded.weekly,
+             monthly=excluded.monthly,locale=excluded.locale,recipient=excluded.recipient,
+             enabled_at=excluded.enabled_at,monthly_enabled_at=excluded.monthly_enabled_at,updated=excluded.updated`,
+            ctx.shop,
+            Number(input.weekly),
+            Number(input.monthly),
+            input.locale,
+            ctx.v.seal(ctx.shop, email),
+            same && prior.weekly ? prior.enabled_at : now,
+            same && prior.monthly
+              ? (prior.monthly_enabled_at ?? prior.enabled_at)
+              : now,
+            now,
+          );
+          for (const kind of kinds)
+            if (!same || !input[kind])
+              ctx.d.run(
+                `update digests_runs set state='cancelled',payload=null,updated=?
+              where shop=? and kind=? and state in ('collecting','ready','retry')`,
+                now,
+                ctx.shop,
+                kind,
+              );
+        });
         return { saved: true, ...view(ctx) };
       },
     },

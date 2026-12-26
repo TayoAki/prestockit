@@ -52,19 +52,19 @@
       en: {
         title: "Preorder limits",
         intro:
-          "Set how many units one preorder offer may sell. Every order is counted as Shopify reports it and checked again against Shopify. When the limit is reached the offer pauses by itself. Checkouts that finish in the same few seconds can still pass together: any units past the limit are listed here so you can decide. To make the limit exact, presell from stock on hand: Shopify then refuses the sale itself once the stock is gone.",
+          "Set a sales target for each offer. PreStockIt counts orders reported by Shopify and tries to pause the offer when it reaches the limit. Review any excess units below.",
         variant: "Variant",
         source: "Units come from",
         sourceBackorder: "Incoming stock (the variant is sold out)",
-        sourceStock: "Stock on hand (Shopify stops at zero)",
-        cap: "Most units this offer may sell (empty for no limit)",
-        perOrder: "Most units per order (empty for no limit)",
+        sourceStock: "Tracked stock on hand",
+        cap: "Offer pause threshold in units (optional)",
+        perOrder: "Units per order (optional target only)",
         holdBack: "Units to hold back as a safety margin",
         save: "Save limit",
         none: "No limits yet.",
         sold: (a, b) => (b == null ? a + " sold" : a + " of " + b + " sold"),
         left: (n) => n + " left",
-        each: (n) => "up to " + n + " per order",
+        each: (n) => "target of " + n + " per order",
         fromStock: "from stock on hand",
         fromIncoming: "from incoming stock",
         live: "Offer is live",
@@ -76,12 +76,13 @@
         blocked:
           "Limit reached, but the offer could not be paused. Pause it yourself, then save the limit again",
         over: (n) => n + " units sold past the limit",
-        guardPending: "Checkout limit is being updated",
+        guardPending: "Updating limit data in Shopify",
         driftPolicy:
           "This variant must track inventory and must not continue selling when out of stock. Change it in Shopify",
         driftReserve:
           "The purchase option no longer reserves inventory at sale. Pause and publish again",
-        driftGuard: "Shopify refused the checkout limit. It will be retried",
+        driftGuard:
+          "Shopify could not save the limit data. PreStockIt will retry.",
         edit: "Edit",
         remove: "Remove limit",
         restart: "Start a new count",
@@ -92,8 +93,8 @@
         removed: "Limit removed.",
         restarted: "Counting from now.",
         failed: "That did not work. Try again.",
-        checkoutOff:
-          "The checkout rule for these limits is not active yet. Until it is, the most units per order is not enforced, and a single order can take more units than a limit has left. Orders are still counted and the offer still pauses by itself when the limit is reached.",
+        checkoutWarning:
+          "PreStockIt preorder limit — Shopify does not support this checkout validation for preorders. Even if the rule is active, an order can exceed the per-order limit or the remaining quantity. Simultaneous checkouts can also exceed the limit.",
         offer_live:
           "Pause the offer before changing where its units come from.",
         nothing_to_limit: "Enter a limit, or choose stock on hand.",
@@ -101,25 +102,24 @@
         too_many_stock:
           "This store already presells the largest supported number of variants from stock on hand.",
         checkoutMissing:
-          "The checkout rule for these limits is not switched on in this store. In your Shopify admin, open Settings, Checkout, Checkout rules, add the rule “PreStockIt preorder limit” and activate it. Until then, the most units per order is not enforced, and a single order can take more units than a limit has left. Orders are still counted and the offer still pauses by itself when the limit is reached.",
+          "Shopify did not report an enabled rule for this store.",
       },
       fr: {
         title: "Limites de précommande",
         intro:
-          "Fixez le nombre d’unités qu’une offre de précommande peut vendre. Chaque commande est comptée dès que Shopify la signale, puis vérifiée auprès de Shopify. Quand la limite est atteinte, l’offre se met en pause toute seule. Des paiements terminés dans les mêmes secondes peuvent encore passer ensemble : les unités au-delà de la limite sont listées ici pour que vous décidiez. Pour une limite exacte, vendez depuis le stock disponible : Shopify refuse alors lui-même la vente quand le stock est épuisé.",
+          "Fixez un objectif de vente par offre. PreStockIt compte les commandes signalées par Shopify et tente de suspendre l’offre une fois la limite atteinte. Vérifiez les dépassements ci-dessous.",
         variant: "Variante",
         source: "Les unités viennent",
         sourceBackorder: "Du stock à venir (la variante est épuisée)",
-        sourceStock: "Du stock disponible (Shopify s’arrête à zéro)",
-        cap: "Nombre maximal d’unités pour cette offre (vide pour aucune limite)",
-        perOrder:
-          "Nombre maximal d’unités par commande (vide pour aucune limite)",
+        sourceStock: "Stock disponible suivi",
+        cap: "Seuil de mise en pause de l’offre en unités (facultatif)",
+        perOrder: "Unités par commande (objectif indicatif facultatif)",
         holdBack: "Unités gardées en marge de sécurité",
         save: "Enregistrer la limite",
         none: "Aucune limite pour l’instant.",
         sold: (a, b) => (b == null ? a + " vendues" : a + " vendues sur " + b),
         left: (n) => n + " restantes",
-        each: (n) => "jusqu’à " + n + " par commande",
+        each: (n) => "objectif de " + n + " par commande",
         fromStock: "depuis le stock disponible",
         fromIncoming: "depuis le stock à venir",
         live: "L’offre est en ligne",
@@ -131,13 +131,13 @@
         blocked:
           "Limite atteinte, mais l’offre n’a pas pu être mise en pause. Mettez-la en pause vous-même, puis enregistrez de nouveau la limite",
         over: (n) => n + " unités vendues au-delà de la limite",
-        guardPending: "La limite au paiement est en cours de mise à jour",
+        guardPending: "Mise à jour des données de limite dans Shopify",
         driftPolicy:
           "Cette variante doit suivre son stock et ne doit pas continuer à se vendre en rupture de stock. Modifiez-la dans Shopify",
         driftReserve:
           "L’option d’achat ne réserve plus le stock à la vente. Mettez en pause puis publiez de nouveau",
         driftGuard:
-          "Shopify a refusé la limite au paiement. Une nouvelle tentative suivra",
+          "Shopify n’a pas enregistré les données de limite. PreStockIt réessaiera.",
         edit: "Modifier",
         remove: "Supprimer la limite",
         restart: "Recommencer le comptage",
@@ -149,8 +149,8 @@
         removed: "Limite supprimée.",
         restarted: "Comptage à partir de maintenant.",
         failed: "Cela n’a pas fonctionné. Réessayez.",
-        checkoutOff:
-          "La règle de paiement pour ces limites n’est pas encore active. En attendant, le maximum d’unités par commande n’est pas appliqué, et une seule commande peut prendre plus d’unités qu’il n’en reste dans une limite. Les commandes sont toujours comptées et l’offre se met toujours en pause d’elle-même quand la limite est atteinte.",
+        checkoutWarning:
+          "Limite précommande PreStockIt — Shopify ne prend pas en charge cette validation du paiement pour les précommandes. Même si la règle est active, une commande peut dépasser le maximum par commande ou la quantité restante. Des achats simultanés peuvent aussi dépasser la limite.",
         offer_live:
           "Mettez l’offre en pause avant de changer l’origine de ses unités.",
         nothing_to_limit:
@@ -159,25 +159,25 @@
         too_many_stock:
           "Cette boutique vend déjà depuis le stock disponible le plus grand nombre de variantes pris en charge.",
         checkoutMissing:
-          "La règle de paiement pour ces limites n’est pas activée dans cette boutique. Dans votre interface administrateur Shopify, ouvrez Paramètres, Paiement, Règles de paiement, ajoutez la règle « Limite précommande PreStockIt » et activez-la. En attendant, le maximum d’unités par commande n’est pas appliqué, et une seule commande peut prendre plus d’unités qu’il n’en reste dans une limite. Les commandes sont toujours comptées et l’offre se met toujours en pause d’elle-même quand la limite est atteinte.",
+          "Shopify n’a signalé aucune règle active pour cette boutique.",
       },
       es: {
         title: "Límites de reserva",
         intro:
-          "Define cuántas unidades puede vender una oferta de reserva. Cada pedido se cuenta cuando Shopify lo comunica y se comprueba de nuevo en Shopify. Al alcanzar el límite, la oferta se pausa sola. Los pagos que terminan en los mismos segundos aún pueden pasar juntos: las unidades por encima del límite aparecen aquí para que decidas. Para un límite exacto, vende desde las existencias disponibles: Shopify rechaza entonces la venta cuando se agotan.",
+          "Define una cantidad objetivo para cada oferta. PreStockIt cuenta los pedidos que comunica Shopify e intenta pausar la oferta al alcanzar el límite. Revisa las unidades de más a continuación.",
         variant: "Variante",
         source: "Las unidades salen de",
         sourceBackorder: "Existencias por llegar (la variante está agotada)",
-        sourceStock: "Existencias disponibles (Shopify se detiene en cero)",
-        cap: "Máximo de unidades que puede vender la oferta (vacío para sin límite)",
-        perOrder: "Máximo de unidades por pedido (vacío para sin límite)",
+        sourceStock: "Existencias disponibles con seguimiento",
+        cap: "Umbral de pausa de la oferta en unidades (opcional)",
+        perOrder: "Unidades por pedido (objetivo orientativo opcional)",
         holdBack: "Unidades reservadas como margen de seguridad",
         save: "Guardar límite",
         none: "Aún no hay límites.",
         sold: (a, b) =>
           b == null ? a + " vendidas" : a + " de " + b + " vendidas",
         left: (n) => "quedan " + n,
-        each: (n) => "hasta " + n + " por pedido",
+        each: (n) => "objetivo de " + n + " por pedido",
         fromStock: "desde existencias disponibles",
         fromIncoming: "desde existencias por llegar",
         live: "La oferta está activa",
@@ -189,12 +189,13 @@
         blocked:
           "Límite alcanzado, pero no se pudo pausar la oferta. Páusala tú y guarda el límite de nuevo",
         over: (n) => n + " unidades vendidas por encima del límite",
-        guardPending: "El límite en el pago se está actualizando",
+        guardPending: "Actualizando los datos del límite en Shopify",
         driftPolicy:
           "Esta variante debe hacer seguimiento del inventario y no debe seguir vendiéndose sin existencias. Cámbialo en Shopify",
         driftReserve:
           "La opción de compra ya no reserva inventario al vender. Pausa y publica de nuevo",
-        driftGuard: "Shopify rechazó el límite en el pago. Se reintentará",
+        driftGuard:
+          "Shopify no guardó los datos del límite. PreStockIt lo intentará de nuevo.",
         edit: "Editar",
         remove: "Quitar límite",
         restart: "Empezar un recuento nuevo",
@@ -205,8 +206,8 @@
         removed: "Límite quitado.",
         restarted: "Contando desde ahora.",
         failed: "No ha funcionado. Inténtalo de nuevo.",
-        checkoutOff:
-          "La regla de pago para estos límites aún no está activa. Hasta entonces, el máximo de unidades por pedido no se aplica, y un solo pedido puede llevarse más unidades de las que quedan en un límite. Los pedidos se siguen contando y la oferta se sigue pausando sola cuando se alcanza el límite.",
+        checkoutWarning:
+          "Límite de reserva PreStockIt — Shopify no admite esta validación de pago para las reservas. Aunque la regla esté activa, un pedido puede superar el máximo por pedido o la cantidad restante. Los pagos simultáneos también pueden superar el límite.",
         offer_live:
           "Pausa la oferta antes de cambiar de dónde salen sus unidades.",
         nothing_to_limit:
@@ -215,7 +216,7 @@
         too_many_stock:
           "Esta tienda ya vende desde existencias disponibles el mayor número de variantes admitido.",
         checkoutMissing:
-          "La regla de pago para estos límites no está activada en esta tienda. En tu panel de control de Shopify, abre Configuración, Pantalla de pago, Reglas de pago, añade la regla «Límite de reserva PreStockIt» y actívala. Hasta entonces, el máximo de unidades por pedido no se aplica, y un solo pedido puede llevarse más unidades de las que quedan en un límite. Los pedidos se siguen contando y la oferta se sigue pausando sola cuando se alcanza el límite.",
+          "Shopify no indicó ninguna regla activa en esta tienda.",
       },
     };
     const el = (id) => document.getElementById("quantity-caps-" + id);
@@ -246,10 +247,12 @@
       section.hidden = false;
       el("title").textContent = t.title;
       el("intro").textContent = t.intro;
-      // Shown unless the server says the checkout rule is active.
+      // A rule can be installed without Shopify supporting preorder checkout.
+      // Keep the warning visible for older servers that still report active.
       el("checkout").textContent =
-        view.checkoutReason === "missing" ? t.checkoutMissing : t.checkoutOff;
-      el("checkout").hidden = view.checkout === "active";
+        t.checkoutWarning +
+        (view.checkoutReason === "missing" ? " " + t.checkoutMissing : "");
+      el("checkout").hidden = false;
       for (const node of section.querySelectorAll("[data-t]"))
         node.textContent = t[node.dataset.t];
       const status = el("status");

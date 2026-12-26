@@ -29,6 +29,7 @@
     "intro": "Agotado. Registra al cliente para un único correo cuando vuelva a haber stock.",
     "consent": "El cliente pidió recibir un único correo cuando vuelva a haber stock",
     "send": "Registrar aviso de reposición",
+    "confirm": "Pide al cliente que confirme el aviso por correo electrónico.",
     "done": "Aviso de reposición registrado."
   },
   "error": {

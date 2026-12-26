@@ -54,7 +54,6 @@ wiring edits. They need the owner's decision first (`../owner-tasks.md` section 
 | ID | File | Change | Why not applied |
 | --- | --- | --- | --- |
 | S3-4 | `features/waitlist-import`, `features/plans` | Decide whether an import stops at a plan's alert limit, and what the rejected rows are told. Storefront signups stop; an import does not | A product decision (`../owner-tasks.md` section 12) |
-| S3-2 (follow-up) | `features/signup` | The confirmation page could show the buyer the removal link after double opt-in. `privateAlertLink(env, shop, code)` in `alert-link.js` is the supported link and needs no shared edit. Nobody has made the change. Until then withdrawal after double opt-in is through the link in the restock email | Feature-level follow-up |
 | S6-S1 (follow-up) | `features/support/index.js` | `sendMail` now accepts `replyTo`. The support ticket does not pass it yet: adding it to a ticket already in flight would turn its retry into "changed". Add it for new tickets only | Feature-level follow-up |
 | S5-10 | `shop.js` | `SellingPlanGroupInput.preservesTransformations` (bundles that keep their selling plan) exists from Admin API 2027-01, not 2026-10. Using it means raising the API version in `shop.js` and a store test | API version change |
 | S5-12 | `campaigns.js`, `batchFact` and `snapshot` | Decision: the batch check accepts a variant whose sibling has a pending offer, while the rule path refuses the whole product. Optional: a per-batch cache of `snapshot` by `product_gid` (a 2,000-variant product costs about 37 s today) | Decision first. The catalog engine spreads the cost over short steps, so it does not block |
@@ -93,3 +92,5 @@ check for an agreement gate; `.dockerignore` for test helpers; `replyTo` in `sen
 confirmation text and country; French and Spanish theme-editor labels; the text alert
 block moved into the theme extension; deposit plans in the Preorder block, cart review
 and headless SDK; one Spanish name for the cancel link; the full-sentence locale keys.
+
+S3-2 follow-up shipped to staging. Newly confirmed or renewed signups receive a private removal link. See the [ThemeLizard rehearsal](blue-activation.md).

@@ -101,9 +101,12 @@ export function variantStates(d, env, shop, ids, now, within) {
   return build(d, env, shop, rows, ids, now, within);
 }
 
-export function productState(d, env, shop, productId, now, within) {
+const productPageSize = 250;
+// A waitlist or plan
+// belonging to a later variant must also be visible on the first page.
+export function productState(d, env, shop, productId, now, within, after = "") {
   const rows = d.all(
-    `${select} where i.shop=? and i.product_gid=? order by i.id limit 250`,
+    `${select} where i.shop=? and i.product_gid=? order by i.id`,
     now - pendingLifetime,
     shop,
     productGid(productId),
@@ -118,6 +121,8 @@ export function productState(d, env, shop, productId, now, within) {
     now,
     within,
   );
+  const remaining = variants.filter((v) => v.id > after);
+  const page = remaining.slice(0, productPageSize);
   const dates = variants
     .filter((v) => v.offer)
     .map((v) => v.offer.expectedShipDate)
@@ -129,7 +134,8 @@ export function productState(d, env, shop, productId, now, within) {
     earliestShipDate: dates[0] ?? null,
     waitlistEnabled: variants.some((v) => v.waitlist.enabled),
     waitlistCount: variants.reduce((sum, v) => sum + v.waitlist.count, 0),
-    variants,
+    variants: page,
+    next: remaining.length > productPageSize ? page.at(-1).id : null,
   };
 }
 

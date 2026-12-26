@@ -63,7 +63,10 @@ function seeded(t, options = {}) {
   f.enable = async (body = { weekly: true, monthly: true, locale: "en" }) => {
     await f.admin("digestsSave", "owner", body).expect(200);
     // Switched on before the periods ended.
-    f.d.run("update digests_settings set enabled_at=?", Date.UTC(2026, 10, 1));
+    f.d.run(
+      "update digests_settings set enabled_at=?1,monthly_enabled_at=?1",
+      Date.UTC(2026, 10, 1),
+    );
   };
   f.runs = () =>
     Object.fromEntries(
@@ -267,7 +270,10 @@ test("nothing is sent for a period that ended before opt-in, long ago, or after 
   await f.work();
   assert.deepEqual(f.runs(), {});
   // Three days after the period ended it is too late to be useful.
-  f.d.run("update digests_settings set enabled_at=?", Date.UTC(2026, 10, 1));
+  f.d.run(
+    "update digests_settings set enabled_at=?1,monthly_enabled_at=?1",
+    Date.UTC(2026, 10, 1),
+  );
   t.mock.timers.setTime(Date.UTC(2026, 11, 4, 9));
   await f.work();
   assert.deepEqual(f.runs(), {});
@@ -347,7 +353,7 @@ test("digests is inert with its flag off, and retention still runs", async (t) =
     .expect(400);
   // Settings left over from when the flag was on are not acted on.
   f.d.run(
-    "insert into digests_settings values(?,?,?,?,?,?,?)",
+    "insert into digests_settings(shop,weekly,monthly,locale,recipient,enabled_at,updated) values(?,?,?,?,?,?,?)",
     shop,
     1,
     1,
@@ -463,4 +469,54 @@ test("preorder counting pages through orders and long orders, within a budget", 
     1,
   );
   assert.deepEqual(endless, { orders: 20, units: 20, complete: false });
+});
+
+test("turning on a second digest never backfills a period that already ended", async (t) => {
+  clock(t);
+  const f = seeded(t);
+  await f.enable({ weekly: true, monthly: false, locale: "en" });
+  await f
+    .admin("digestsSave", "owner", {
+      weekly: true,
+      monthly: true,
+      locale: "en",
+    })
+    .expect(200);
+  await f.work();
+  assert.deepEqual(f.runs(), { "weekly 2026-11-23": "sent" });
+  assert.equal(f.sent.length, 1);
+});
+
+test("turning a digest off and on again does not revive a pending retry", async (t) => {
+  clock(t);
+  const f = seeded(t);
+  await f.enable({ weekly: true, monthly: false, locale: "en" });
+  f.failMail(429);
+  await f.work();
+  for (const weekly of [false, true])
+    await f
+      .admin("digestsSave", "owner", { weekly, monthly: false, locale: "en" })
+      .expect(200);
+  t.mock.timers.setTime(tuesday + 6 * 60000);
+  await f.work();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.runs(), { "weekly 2026-11-23": "cancelled" });
+  assert.equal(f.d.one("select payload from digests_runs").payload, null);
+});
+
+test("a queued digest cannot reach a previous owner", async (t) => {
+  clock(t);
+  const f = seeded(t);
+  await f.enable({ weekly: true, monthly: false, locale: "en" });
+  f.failMail(429);
+  await f.work();
+  f.d.run(
+    "update digests_settings set recipient=?",
+    f.v.seal(shop, "new@example.test"),
+  );
+  t.mock.timers.setTime(tuesday + 6 * 60000);
+  await f.work();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.runs(), { "weekly 2026-11-23": "cancelled" });
+  assert.equal(f.d.one("select payload from digests_runs").payload, null);
 });

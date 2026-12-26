@@ -20,7 +20,12 @@ export async function call(shopify, backend, path, body, send = fetch) {
   if (!/^https:\/\/[a-z0-9.-]+$/.test(backend))
     return { ok: false, status: 0, data: { error: "config" } };
   // undefined: the signed-in account has no permission for this app.
-  const token = await shopify.session.getSessionToken();
+  let token;
+  try {
+    token = await shopify.session.getSessionToken();
+  } catch {
+    return { ok: false, status: 401, data: { error: "session" } };
+  }
   if (!token) return { ok: false, status: 401, data: { error: "session" } };
   try {
     const response = await send(backend + "/f/channels/pos/" + path, {
@@ -28,6 +33,7 @@ export async function call(shopify, backend, path, body, send = fetch) {
       mode: "cors",
       // No cookies. The bearer token is the whole identity.
       credentials: "omit",
+      redirect: "error",
       headers: {
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
@@ -40,7 +46,21 @@ export async function call(shopify, backend, path, body, send = fetch) {
     } catch {
       // An empty or non-JSON body is reported by status alone.
     }
-    return { ok: response.ok, status: response.status, data };
+    // A login page, proxy error or malformed 2xx must never be displayed
+    // as a successful registration or a sent preorder link.
+    const confirmed =
+      path === "offer"
+        ? response.status === 200 &&
+          ["none", "waitlist", "preorder"].includes(data?.state)
+        : path === "alert"
+          ? response.status === 202 && data?.accepted === true
+          : (response.status === 200 && data?.state === "sent") ||
+            (response.status === 202 && data?.state === "pending");
+    return {
+      ok: response.ok && !response.redirected && confirmed,
+      status: response.status,
+      data,
+    };
   } catch {
     return { ok: false, status: 0, data: { error: "offline" } };
   }

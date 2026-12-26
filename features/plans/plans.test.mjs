@@ -1245,6 +1245,29 @@ test("an order is one unit however often Shopify names it, and a later cancellat
   for (const key of keys) assert.ok(key.length <= 64);
 });
 
+test("the Free worker combines regular and initial waitlist alerts and never bills", async (t) => {
+  silence(t);
+  const { d, work, world, used, alertSent, gate } = fixture(t, {
+    plan: ["free", "0"],
+  });
+  alertSent();
+  const at = Date.now() - 100;
+  d.run(
+    `insert into feature_mail(shop,feature,key,body_tag,state,provider_tag,started,updated)
+     values(?,'alert-triggers','wl.123','digest','accepted',?,?,?)`,
+    shop,
+    "f".repeat(64),
+    at,
+    at,
+  );
+  await work();
+  await work();
+  assert.equal(used("alerts"), 2);
+  assert.equal(gate("alerts").reason, "limit");
+  assert.equal(world.events.length, 0);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 0);
+});
+
 test("an alert is one unit: delivery callbacks, replays and the buyer's later removal never count it twice, and delay notices are not metered", async (t) => {
   silence(t);
   const { work, world, admin, alertSent, used, d } = fixture(t);

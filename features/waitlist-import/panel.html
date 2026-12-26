@@ -22,9 +22,9 @@
       en: {
         title: "Import a waiting list",
         confirmNote:
-          "Your store requires email confirmation (double opt-in): each imported buyer is first sent one confirmation link and is enrolled only after opening it.",
+          "Your store requires double opt-in. We queue a confirmation email for each eligible buyer. Only buyers who confirm join the waiting list.",
         intro:
-          "Enrol restock requests collected by another app. Each row keeps its original source and opt-in time. Rows that are withdrawn, already registered or without clear consent are rejected with a reason. Nothing is emailed until the item is back in stock.",
+          "Import restock requests collected by another app. Withdrawn requests, duplicates and rows without clear consent are rejected with a reason.",
         columns:
           "CSV columns: email, variant_id, restock_opt_in (yes), restock_opt_in_at (ISO time with timezone, within 90 days), restock_source, and optionally status, locale, quantity. Up to 5,000 rows.",
         attest:
@@ -33,8 +33,14 @@
         start: "Import",
         reading: "Reading the file…",
         progress: (done, total) =>
-          "Imported " + done + " of " + total + " rows…",
-        done: (ok, no) => ok + " enrolled, " + no + " rejected.",
+          "Processed " + done + " of " + total + " rows…",
+        done: (ok, no, pending) =>
+          ok +
+          " enrolled, " +
+          pending +
+          " awaiting confirmation, " +
+          no +
+          " rejected.",
         failed: "The import stopped. Choose the file again to continue safely.",
         badFile:
           "Use a UTF-8 CSV with the listed columns and up to 5,000 rows.",
@@ -76,9 +82,9 @@
       fr: {
         title: "Importer une liste d’attente",
         confirmNote:
-          "Votre boutique exige une confirmation par e-mail (double opt-in) : chaque acheteur importé reçoit d’abord un lien de confirmation et n’est inscrit qu’après l’avoir ouvert.",
+          "Votre boutique exige une double confirmation. Un e-mail est mis en file pour chaque acheteur admissible. Seuls ceux qui confirment sont inscrits.",
         intro:
-          "Inscrivez les demandes de réassort collectées par une autre application. Chaque ligne conserve sa source et sa date de consentement d’origine. Les lignes retirées, déjà inscrites ou sans consentement clair sont rejetées avec un motif. Aucun e-mail n’est envoyé avant le retour en stock.",
+          "Importez les demandes de réassort collectées par une autre application. Les demandes retirées, en double ou sans consentement clair sont rejetées avec un motif.",
         columns:
           "Colonnes CSV : email, variant_id, restock_opt_in (yes), restock_opt_in_at (date ISO avec fuseau horaire, moins de 90 jours), restock_source, et en option status, locale, quantity. Jusqu’à 5 000 lignes.",
         attest:
@@ -87,7 +93,13 @@
         start: "Importer",
         reading: "Lecture du fichier…",
         progress: (done, total) => done + " lignes traitées sur " + total + "…",
-        done: (ok, no) => ok + " inscrites, " + no + " rejetées.",
+        done: (ok, no, pending) =>
+          ok +
+          " inscrites, " +
+          pending +
+          " en attente de confirmation, " +
+          no +
+          " rejetées.",
         failed:
           "L’import s’est arrêté. Choisissez à nouveau le fichier pour reprendre sans risque.",
         badFile:
@@ -131,9 +143,9 @@
       es: {
         title: "Importar una lista de espera",
         confirmNote:
-          "Tu tienda exige confirmación por correo (doble opt-in): cada comprador importado recibe primero un enlace de confirmación y solo queda inscrito tras abrirlo.",
+          "Tu tienda exige doble confirmación. Se pone en cola un correo para cada comprador apto. Solo se inscriben quienes confirmen.",
         intro:
-          "Inscribe las solicitudes de reposición recogidas por otra aplicación. Cada fila conserva su origen y su fecha de consentimiento originales. Las filas retiradas, ya inscritas o sin consentimiento claro se rechazan con un motivo. No se envía ningún correo hasta que el artículo vuelva a estar disponible.",
+          "Importa las solicitudes de reposición recogidas por otra aplicación. Se indica el motivo de rechazo de las solicitudes retiradas, duplicadas o sin consentimiento claro.",
         columns:
           "Columnas CSV: email, variant_id, restock_opt_in (yes), restock_opt_in_at (fecha ISO con zona horaria, menos de 90 días), restock_source, y opcionalmente status, locale, quantity. Hasta 5.000 filas.",
         attest:
@@ -142,7 +154,13 @@
         start: "Importar",
         reading: "Leyendo el archivo…",
         progress: (done, total) => done + " de " + total + " filas procesadas…",
-        done: (ok, no) => ok + " inscritas, " + no + " rechazadas.",
+        done: (ok, no, pending) =>
+          ok +
+          " inscritas, " +
+          pending +
+          " pendientes de confirmación, " +
+          no +
+          " rechazadas.",
         failed:
           "La importación se detuvo. Elige el archivo de nuevo para continuar con seguridad.",
         badFile:
@@ -207,21 +225,32 @@
       const rows = [];
       let row = [],
         field = "",
-        quoted = false;
+        quoted = false,
+        closed = false;
       for (let i = 0; i < source.length; i++) {
         const c = source[i];
         if (quoted) {
           if (c !== '"') field += c;
           else if (source[i + 1] === '"') ((field += '"'), i++);
-          else quoted = false;
-        } else if (c === '"' && field === "") quoted = true;
-        else if (c === ",") (row.push(field), (field = ""));
-        else if (c === "\n" || c === "\r") {
+          else {
+            quoted = false;
+            closed = true;
+          }
+        } else if (closed && ![",", "\n", "\r"].includes(c)) return null;
+        else if (c === '"') {
+          if (field !== "") return null;
+          quoted = true;
+        } else if (c === ",") {
+          row.push(field);
+          field = "";
+          closed = false;
+        } else if (c === "\n" || c === "\r") {
           if (c === "\r" && source[i + 1] === "\n") i++;
           row.push(field);
           rows.push(row);
           row = [];
           field = "";
+          closed = false;
         } else field += c;
       }
       if (quoted) return null;
@@ -236,6 +265,9 @@
       const at = {};
       for (const [field, options] of Object.entries(names)) {
         at[field] = header.findIndex((h) => options.includes(h));
+        // Do not silently choose between conflicting consent or status columns.
+        if (header.some((h, i) => i !== at[field] && options.includes(h)))
+          return null;
       }
       if (
         ["email", "variant", "optIn", "optInAt", "source"].some(
@@ -244,23 +276,36 @@
       )
         return null;
       const rows = [];
-      records.slice(1).forEach((fields, index) => {
-        if (fields.length === 1 && fields[0].trim() === "") return;
+      for (let index = 1; index < records.length; index++) {
+        const fields = records[index];
+        if (fields.length === 1 && fields[0].trim() === "") continue;
+        if (fields.length !== header.length) return null;
         const value = (f) => (at[f] < 0 ? "" : (fields[at[f]] ?? "")).trim();
+        // Truncating a field can turn an invalid consent record into a valid one.
+        if (
+          value("email").length > 320 ||
+          value("variant").length > 80 ||
+          value("optInAt").length > 40 ||
+          value("source").length > 60 ||
+          value("status").length > 40 ||
+          value("locale").length > 35
+        )
+          return null;
         const row = {
-          line: index + 2,
-          email: value("email").slice(0, 320),
-          variant: value("variant").slice(0, 80),
+          line: index + 1,
+          email: value("email"),
+          variant: value("variant"),
           optIn: /^(yes|true|1|y)$/i.test(value("optIn")),
-          optInAt: value("optInAt").slice(0, 40),
-          source: value("source").slice(0, 60),
+          optInAt: value("optInAt"),
+          source: value("source"),
         };
-        if (value("status")) row.status = value("status").slice(0, 40);
-        if (value("locale")) row.locale = value("locale").slice(0, 35);
+        if (value("status")) row.status = value("status");
+        if (value("locale")) row.locale = value("locale");
         if (value("quantity")) row.quantity = Number(value("quantity"));
-        if (Number.isNaN(row.quantity)) row.quantity = 0;
+        if (row.quantity !== undefined && !Number.isFinite(row.quantity))
+          row.quantity = 0;
         rows.push(row);
-      });
+      }
       return rows.length && rows.length <= 5000 ? rows : null;
     };
     // Keep every request well under the 4 kB admin body limit.
@@ -283,6 +328,8 @@
       return chunks;
     };
 
+    let busy = false,
+      editable = false;
     (window.psFeatures ??= {})["waitlist-import"] = (
       parent,
       view,
@@ -291,7 +338,13 @@
       reload,
     ) => {
       el("waitlistImportPanel").hidden = Boolean(view.failed) || !view.owner;
-      if (view.failed || !view.owner) return;
+      editable = Boolean(!view.failed && view.owner && view.canEdit);
+      if (view.failed || !view.owner) {
+        el("waitlistImportStart").disabled = true;
+        el("waitlistImportAttest").checked = false;
+        el("waitlistImportFile").value = "";
+        return;
+      }
       el("waitlistImportTitle").textContent = t.title;
       el("waitlistImportIntro").textContent =
         t.intro + (view.confirm ? " " + t.confirmNote : "");
@@ -300,15 +353,19 @@
       el("waitlistImportFileLabel").textContent = t.file + " ";
       const start = el("waitlistImportStart");
       start.textContent = t.start;
-      start.disabled = !view.canEdit;
+      start.disabled = busy || !editable;
       const status = (message) =>
         (el("waitlistImportStatus").textContent = message);
       if (!view.canEdit) status(t.readOnly);
       const show = (summary, outcomes) => {
         const box = el("waitlistImportResult");
         box.replaceChildren();
-        status(t.done(summary.imported, summary.rejected));
-        const rejected = outcomes.filter((o) => o.outcome !== "imported");
+        status(
+          t.done(summary.imported, summary.rejected, summary.confirming ?? 0),
+        );
+        const rejected = outcomes.filter(
+          (o) => o.outcome !== "imported" && o.outcome !== "confirmation_sent",
+        );
         if (!rejected.length) return;
         const table = box.appendChild(document.createElement("table"));
         const head = table.createTHead().insertRow();
@@ -343,11 +400,18 @@
         const file = el("waitlistImportFile").files[0];
         if (!el("waitlistImportAttest").checked) return status(t.needAttest);
         if (!file || file.size > 1048576) return status(t.badFile);
-        status(t.reading);
-        const rows = window.psWaitlistImportRows(await file.text());
-        if (!rows) return status(t.badFile);
+        if (busy || !editable) return;
+        busy = true;
         start.disabled = true;
         try {
+          status(t.reading);
+          const result = el("waitlistImportResult");
+          const link = result.querySelector("a");
+          if (link) URL.revokeObjectURL(link.href);
+          result.replaceChildren();
+          const rows = window.psWaitlistImportRows(await file.text());
+          if (!editable) return;
+          if (!rows) return status(t.badFile);
           const { batch } = await request({
             action: "waitlistImportBegin",
             origin: "standard_csv",
@@ -360,6 +424,7 @@
             // lost answer cannot enrol anyone twice.
             let results;
             for (let attempt = 0; !results; attempt++) {
+              if (!editable) return;
               try {
                 ({ results } = await request({
                   action: "waitlistImportRows",
@@ -373,14 +438,19 @@
             outcomes.push(...results);
             status(t.progress(outcomes.length, rows.length));
           }
-          show(
-            await request({ action: "waitlistImportFinish", batch }),
-            outcomes,
-          );
+          const summary = await request({
+            action: "waitlistImportFinish",
+            batch,
+          });
+          show(summary, outcomes);
+          if (summary.imported && data.features?.subscribers?.owner)
+            await reload().catch(() => {});
         } catch {
           status(t.failed);
+        } finally {
+          busy = false;
+          start.disabled = busy || !editable;
         }
-        start.disabled = false;
       };
     };
   })();

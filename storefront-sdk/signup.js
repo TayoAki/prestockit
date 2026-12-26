@@ -39,22 +39,45 @@ const refusals = {
   429: "rate_limited",
 };
 
-function variant(row, id) {
+function variant(row, id, now) {
   check(
     row?.id === id &&
+      row.gid === "gid://shopify/ProductVariant/" + id &&
+      (row.productId === null ||
+        (typeof row.productId === "string" &&
+          /^[1-9]\d{0,23}$/.test(row.productId))) &&
       modes.includes(row.mode) &&
       typeof row.waitlist?.enabled === "boolean" &&
       typeof row.waitlist.open === "boolean" &&
+      (!row.waitlist.open || row.waitlist.enabled) &&
       Number.isSafeInteger(row.waitlist.count) &&
-      (row.mode === "preorder") === (row.offer != null),
+      row.waitlist.count >= 0 &&
+      (row.mode === "preorder"
+        ? row.offer !== null && typeof row.offer === "object"
+        : row.offer === null),
   );
   const offer = row.offer;
-  if (offer)
+  if (offer) {
     check(
-      typeof offer.sellingPlanId === "string" &&
-        /^\d{4}-\d\d-\d\d$/.test(offer.expectedShipDate) &&
-        (offer.endsAt === null || typeof offer.endsAt === "string"),
+      typeof offer.expectedShipDate === "string" &&
+        /^\d{4}-\d\d-\d\d$/.test(offer.expectedShipDate),
     );
+    const dispatch = Date.parse(offer.expectedShipDate + "T12:00Z");
+    check(
+      row.productId !== null &&
+        typeof offer.sellingPlanId === "string" &&
+        /^gid:\/\/shopify\/SellingPlan\/[1-9]\d{0,23}$/.test(
+          offer.sellingPlanId,
+        ) &&
+        dispatch > now &&
+        new Date(dispatch).toISOString().slice(0, 10) ===
+          offer.expectedShipDate &&
+        (offer.endsAt === null ||
+          (typeof offer.endsAt === "string" &&
+            Date.parse(offer.endsAt) > now &&
+            new Date(offer.endsAt).toISOString() === offer.endsAt)),
+    );
+  }
   return {
     variantId: id,
     productId: typeof row.productId === "string" ? row.productId : null,
@@ -92,6 +115,7 @@ export function createRestockClient(options) {
       !base.search &&
       !base.hash &&
       !base.username &&
+      !base.password &&
       /\/f\/public-api\/v1\/?$/.test(base.pathname) &&
       typeof apiKey === "string" &&
       /^psk_[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{43}$/.test(apiKey) &&
@@ -120,6 +144,7 @@ export function createRestockClient(options) {
         signal: AbortSignal.timeout(8500),
         ...(write ? { body: JSON.stringify(body) } : {}),
       });
+      if (response.redirected) throw Error("Unexpected redirect");
       if (refusals[response.status]) failure = refusals[response.status];
       // 503 is answered before anything is stored.
       else if (response.status === 503) failure = "unavailable";
@@ -151,7 +176,9 @@ export function createRestockClient(options) {
           Array.isArray(data.variants) &&
           data.variants.length === ids.length,
       );
-      return ids.map((id, index) => variant(data.variants[index], id));
+      return ids.map((id, index) =>
+        variant(data.variants[index], id, data.serverNow),
+      );
     },
 
     /** Subscribe one buyer to one restock email for one variant. Call it

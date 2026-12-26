@@ -1,7 +1,7 @@
 # Messaging: what still needs a real account or the owner
 
 Area: `features/sender/`, `features/html-templates/`. Flags: `FEATURE_SENDER`, `FEATURE_HTML_TEMPLATES`.
-Resend was faked in every test. The request and response shapes were checked against the published Resend API reference, not against a live account. Most important first.
+[Resend delivered a French HTML preview](blue-activation.md) using the approved default sender. Merchant-specific domain administration and independent sanitizer review remain open.
 
 ## Owner actions
 

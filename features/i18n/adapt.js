@@ -99,9 +99,43 @@ export function migrateAdapt(db) {
     db.exec("ALTER TABLE i18n_adapt ADD COLUMN translatable INTEGER");
 }
 
-const readQuery = `query I18nAdaptRead($namespace: String!) {
-  shop { id metafields(first: 20, namespace: $namespace) { nodes { id key value type translatable } } }
+// The shop namespace is shared. Fetch only the exact keys we manage, even
+// when unrelated fields outnumber the first page of shop metadata.
+const sourceKeys = kinds.flatMap((kind) =>
+  Object.keys(fields).map((field) => namespace + "." + keyOf(kind, field)),
+);
+const readQuery = `query I18nAdaptRead($keys: [String!]!) {
+  shop { id metafields(first: ${sourceKeys.length}, keys: $keys) { nodes { id key value type translatable compareDigest } } }
 }`;
+async function readSource(g) {
+  const current = (await g(readQuery, { keys: sourceKeys }))?.shop;
+  const nodes = current?.metafields?.nodes;
+  if (
+    typeof current?.id !== "string" ||
+    !current.id.startsWith("gid://shopify/Shop/") ||
+    !Array.isArray(nodes) ||
+    nodes.some(
+      (n) =>
+        typeof n?.id !== "string" ||
+        !sourceKeys.includes(n.key) ||
+        typeof n.compareDigest !== "string" ||
+        !n.compareDigest ||
+        typeof n.value !== "string",
+    ) ||
+    new Set(nodes.map((n) => n.key)).size !== nodes.length
+  )
+    throw Error("Unexpected source metafield response");
+  // Shop.metafields(keys:) returns qualified keys in the same format as
+  // the input. The local journal and metafieldsSet use bare keys.
+  return {
+    owner: current.id,
+    nodes: nodes.map((node) => ({
+      ...node,
+      key: node.key.slice(namespace.length + 1),
+    })),
+  };
+}
+
 const writeMutation = `mutation I18nAdaptWrite($metafields: [MetafieldsSetInput!]!) {
   metafieldsSet(metafields: $metafields) { metafields { id key } userErrors { field message code } }
 }`;
@@ -197,9 +231,7 @@ export async function reconcile(d, shop, g, now = Date.now()) {
     shop,
   );
   if (!pending.length) return { open: 0 };
-  const data = await g(readQuery, { namespace });
-  const nodes = data?.shop?.metafields?.nodes;
-  if (!Array.isArray(nodes)) throw Error("Unexpected metafield response");
+  const { nodes } = await readSource(g);
   let open = 0;
   for (const row of pending) {
     const found = nodes.find((n) => n?.key === row.key);
@@ -244,21 +276,21 @@ export async function sync(d, shop, env, g, now = Date.now()) {
   // there (a definition added or removed), so every deliberate sync
   // refreshes it, and a write that landed after it was given up on is
   // recognised instead of being sent again.
-  let owner,
-    read = true;
+  let owner, nodes;
   try {
-    const current = (await g(readQuery, { namespace }))?.shop;
-    owner = current?.id;
-    if (Array.isArray(current?.metafields?.nodes)) {
-      adopt(d, shop, current.metafields.nodes, now);
-      record(d, shop, current.metafields.nodes);
-    }
+    ({ owner, nodes } = await readSource(g));
+    adopt(d, shop, nodes, now);
+    record(d, shop, nodes);
   } catch {
-    read = false;
+    return { ok: false, reason: "unavailable" };
   }
+  const observed = new Map(nodes.map((n) => [n.key, n]));
   const rows = new Map(
     d
-      .all("select key,value,source,state from i18n_adapt where shop=?", shop)
+      .all(
+        "select key,value,source,state,metafield from i18n_adapt where shop=?",
+        shop,
+      )
       .map((r) => [r.key, r]),
   );
   const changed = want.filter((w) => {
@@ -266,15 +298,33 @@ export async function sync(d, shop, env, g, now = Date.now()) {
     return (
       !row ||
       row.state !== "confirmed" ||
+      row.metafield !== observed.get(w.key)?.id ||
+      !sameText(observed.get(w.key)?.value, w.value) ||
       row.value !== w.value ||
       row.source !== w.source
     );
   });
-  // With nothing to write, the last stored answer still stands.
+  // Refresh the cache after an invalid source even if Shopify later
+  // refuses the mutation. Until then use the published fallback wording.
+  const invalidate = new Set(
+    want
+      .filter(
+        (w) =>
+          changed.includes(w) || observed.get(w.key)?.translatable !== true,
+      )
+      .map((w) => w.kind),
+  );
+  if (invalidate.size)
+    d.atomic(() => {
+      for (const kind of invalidate)
+        d.run(
+          "delete from mail_translations where shop=? and kind=?",
+          shop,
+          kind,
+        );
+      d.run("delete from i18n_adapt_fetch where shop=?", shop);
+    });
   if (!changed.length) return verdict(d, shop, want, 0);
-  if (!read) return { ok: false, reason: "unavailable" };
-  if (typeof owner !== "string" || !owner.startsWith("gid://shopify/Shop/"))
-    return { ok: false, reason: "unavailable" };
   // metafieldsSet takes at most 25 entries. There are two per kind.
   if (changed.length > 25) return { ok: false, reason: "unavailable" };
   // Intent first. From here on the rows stay pending until a read confirms
@@ -305,6 +355,8 @@ export async function sync(d, shop, env, g, now = Date.now()) {
         key: w.key,
         type: fields[w.field],
         value: w.value,
+        // Null only creates an absent value. A concurrent edit is refused.
+        compareDigest: observed.get(w.key)?.compareDigest ?? null,
       })),
     });
   } catch {
@@ -395,6 +447,39 @@ export async function fetchTranslations(d, shop, env, g, now = Date.now()) {
     now,
   );
   try {
+    // An external edit may have changed, replaced or removed the source.
+    // Never apply translations of different text to the local design.
+    const { nodes: sources } = await readSource(g);
+    const invalidSources = want.filter((w) => {
+      const row = confirmed.get(w.key);
+      const node = sources.find((n) => n.key === w.key);
+      return (
+        row &&
+        (!node ||
+          node.id !== row.metafield ||
+          !sameText(node.value, w.value) ||
+          node.translatable !== true)
+      );
+    });
+    if (invalidSources.length) {
+      d.atomic(() => {
+        for (const w of invalidSources) {
+          d.run(
+            "update i18n_adapt set state='unconfirmed',translatable=null,updated=? where shop=? and key=? and state='confirmed'",
+            now,
+            shop,
+            w.key,
+          );
+          d.run(
+            "delete from mail_translations where shop=? and kind=?",
+            shop,
+            w.kind,
+          );
+        }
+        d.run("delete from i18n_adapt_fetch where shop=?", shop);
+      });
+      return "idle";
+    }
     const published = (await g(localesQuery))?.shopLocales;
     if (!Array.isArray(published)) throw Error("Unexpected locale response");
     const tags = new Map();

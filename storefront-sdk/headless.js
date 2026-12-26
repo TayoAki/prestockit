@@ -123,6 +123,8 @@ function deposit(allocation, charge, price, b) {
     units(today) + units(later) !== units(price) ||
     !due ||
     !Number.isFinite(Date.parse(due[2] + "T12:00Z")) ||
+    Date.parse(due[2] + "T12:00Z") <= b.expiresAt ||
+    (due[1] === "at shipping" && due[2] !== b.expectedShipDate) ||
     new Date(due[2] + "T12:00Z").toISOString().slice(0, 10) !== due[2]
   )
     return;

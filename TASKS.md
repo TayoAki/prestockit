@@ -1,6 +1,14 @@
-# Release checks after staging version 28
+# Release checks
 
-## Verified on ThemeLizard
+## Staging version 32
+
+- [x] Verify effective grants, POS packaging, Shopify release, runtime hashes and closed access.
+- [x] Complete Cedar opt-in, quantity, consent, restock, rejoin, SDK and featured signup checks. Revoke both keys, withdraw test signups and restore Dawn.
+- [x] Complete approved digest, French HTML, read-only targeting and temporary metadata checks.
+- [ ] Close the individual gaps in the [55-row verification record](docs/verification/blue-activation.md). Preserve the distinction between a local test, a provider response and a full store workflow.
+- [ ] Keep checkout validation inactive. A finite inventory promise needs a supported Shopify mechanism and a successful contention test.
+
+## Version 28 verified on ThemeLizard
 
 - [x] Release the approved version, check network access, effective order permissions, the IP allowlist and webhook configuration.
 - [x] Use the unpublished Dawn preview for one fully prepaid preorder and a second variant in a mixed cart. Verify the scheduled fulfillments, signed confirmation emails, self-cancellation, refund transactions and the two dashboard rows. See [test evidence](TESTING.md).
@@ -10,7 +18,7 @@
 ## Still required before wider release
 
 - Verify the customer-account block on an authenticated Shopify order status page, including ownership checks and placement. Capture the reviewer walkthrough. The signed email portal was exercised independently.
-- Complete the remaining [store checks](docs/verification.md), including partial fulfillment, prior edits, other currencies, delayed gateway settlement, deposits, billing, device coverage, quick-add price changes and stock signup. Verify merchant notifications in an authorized delivery environment.
+- Complete the remaining [store checks](docs/verification.md), including partial fulfillment, prior edits, other currencies, delayed gateway settlement, deposits, billing, device coverage, quick-add price changes and additional theme placements. Verify merchant notifications in an authorized delivery environment.
 - Confirm explicit continuing authority and cutoffs for every historical agreement being carried forward. Rehearse [rollover](docs/verification/cancellation-rollover.md) and check access for older open orders before changing any binding terms.
 - Coordinate the parallel cancellation changes before merging. Keep the order-bound authorization checks and the restricted renewal worker together.
 - Keep merchant access closed. App Store review and production rollout remain separate decisions.

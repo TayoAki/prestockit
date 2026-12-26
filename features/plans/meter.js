@@ -8,7 +8,7 @@
 // - A unit above the included amount is billed only when the store owner
 //   chose overage, at a unit price no higher than the one they accepted,
 //   inside an active billing cycle and under their own spending cap.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fromUnits, toUnits } from "./tiers.js";
 
@@ -35,7 +35,10 @@ export const wiring = {
   })(),
 };
 
-export function migrate(db) {
+const kitTable =
+  "SELECT 1 FROM sqlite_master WHERE type='table' AND name='feature_mail'";
+
+export function migrate(db, { enabled = false } = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS plans_usage(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
@@ -67,14 +70,42 @@ export function migrate(db) {
     CREATE INDEX IF NOT EXISTS plans_charges_open ON plans_charges(shop,state,created);
     CREATE INDEX IF NOT EXISTS plans_charges_period ON plans_charges(shop,period,kind);
   `);
-  // The start of the last sweep that ran to its end without an error.
-  if (
-    !db
-      .prepare("PRAGMA table_info(plans_state)")
-      .all()
-      .some((column) => column.name === "sweep_done")
-  )
+  const columns = db.prepare("PRAGMA table_info(plans_state)").all();
+  if (!columns.some((column) => column.name === "sweep_done"))
     db.exec("ALTER TABLE plans_state ADD COLUMN sweep_done INTEGER");
+  if (!columns.some((column) => column.name === "waitlist_from"))
+    db.exec("ALTER TABLE plans_state ADD COLUMN waitlist_from INTEGER");
+  if (!columns.some((column) => column.name === "waitlist_updated"))
+    db.exec(
+      "ALTER TABLE plans_state ADD COLUMN waitlist_updated INTEGER DEFAULT 0",
+    );
+  if (!columns.some((column) => column.name === "waitlist_row"))
+    db.exec(
+      "ALTER TABLE plans_state ADD COLUMN waitlist_row INTEGER DEFAULT 0",
+    );
+
+  // Never backfill receipts from before this coverage existed or from an
+  // interval with plans off. Preserve the boundary across ordinary restarts.
+  if (!enabled || !db.prepare(kitTable).get()) {
+    db.exec(`
+      DROP TRIGGER IF EXISTS plans_waitlist_start;
+      UPDATE plans_state SET waitlist_from=NULL WHERE waitlist_from IS NOT NULL;
+    `);
+    return;
+  }
+  db.exec(`INSERT OR IGNORE INTO plans_state(shop)
+    SELECT DISTINCT shop FROM feature_mail
+    WHERE feature='alert-triggers' AND key GLOB 'wl.*'`);
+  db.prepare(
+    "UPDATE plans_state SET waitlist_from=? WHERE waitlist_from IS NULL",
+  ).run(Date.now() + 1);
+  // Mark a new shop's first attempt even if it precedes the first plan
+  // check and the process restarts before the next worker pass.
+  db.exec(`CREATE TRIGGER IF NOT EXISTS plans_waitlist_start
+    AFTER INSERT ON feature_mail
+    WHEN NEW.feature='alert-triggers' AND NEW.key GLOB 'wl.*' BEGIN
+      INSERT OR IGNORE INTO plans_state(shop,waitlist_from) VALUES(NEW.shop,0);
+    END;`);
 }
 
 export function state(d, shop) {
@@ -95,7 +126,10 @@ export function state(d, shop) {
   };
 }
 export function ensure(d, shop) {
-  d.run("INSERT OR IGNORE INTO plans_state(shop) VALUES(?)", shop);
+  d.run(
+    "INSERT OR IGNORE INTO plans_state(shop,waitlist_from) VALUES(?,0)",
+    shop,
+  );
   return state(d, shop);
 }
 
@@ -338,6 +372,52 @@ export function recordUsage(d, shop, kind, key, at, now = Date.now()) {
     })();
   });
   return result;
+}
+
+// The two initial waitlist alerts use feature-kit, never mail_jobs. Only
+// wl.<positive sequence> is an initial notification. wc. confirmations,
+// fu. reminders and every other feature are deliberately outside the meter.
+// Read the acceptance receipt, not a buyer record that can be withdrawn.
+export function readWaitlistAlerts(ctx, row) {
+  const { env, d, shop, now } = ctx;
+  if (
+    env?.FEATURE_PLANS !== "1" ||
+    !Number.isSafeInteger(row?.waitlist_from) ||
+    !d.one(kitTable)
+  )
+    return;
+  const accepted = d.all(
+    `SELECT rowid,key,started,updated FROM feature_mail
+     WHERE shop=? AND feature='alert-triggers' AND state='accepted'
+       AND key GLOB 'wl.[1-9]*' AND substr(key,4) NOT GLOB '*[^0-9]*'
+       AND length(key)<=22 AND length(provider_tag)=64
+       AND provider_tag NOT GLOB '*[^a-f0-9]*'
+       AND updated>? AND started>=? AND started<=updated AND updated<?
+       AND (updated,rowid)>(?,?)
+     ORDER BY updated,rowid LIMIT 200`,
+    shop,
+    now - 30 * day,
+    row.waitlist_from,
+    now,
+    row.waitlist_updated,
+    row.waitlist_row,
+  );
+  // Only advance once the entire batch is durable. A crash replays a batch
+  // with the same opaque usage IDs. Leave the open millisecond for next time.
+  for (const receipt of accepted) {
+    const key = createHash("sha256")
+      .update(JSON.stringify([shop, receipt.key]))
+      .digest("hex");
+    recordUsage(d, shop, "alerts", "wl:" + key, receipt.started, now);
+  }
+  const last = accepted.at(-1);
+  if (last)
+    d.run(
+      "UPDATE plans_state SET waitlist_updated=?,waitlist_row=? WHERE shop=?",
+      last.updated,
+      last.rowid,
+      shop,
+    );
 }
 
 const level = (count, limit) =>

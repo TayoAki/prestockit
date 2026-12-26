@@ -1,7 +1,6 @@
 # Verification: Shopify Flow (`FEATURE_FLOW`)
 
-What could not be proven without the Shopify CLI and a development store
-with the Flow app. Most important first.
+[Staging version 32](blue-activation.md) includes all eleven definitions. Verify workflow execution separately in Shopify Flow.
 
 Checked against shopify.dev on 2026-12-26 (Flow triggers: create and
 reference; actions: create, reference and endpoints; "Track lifecycle
@@ -26,7 +25,7 @@ on (200 done, 202 and 5xx retried for up to 36 hours, other 4xx final with
 1. **Deploy.** `shopify app deploy` with the eleven `extensions/flow-*`
    directories. It must accept every file. The CLI writes a `uid` into each
    `shopify.extension.toml` on first deploy (the lifecycle callback
-   documents it as required and CLI-generated): commit those lines. If the
+   documents it as required and CLI-generated). Preserve those identities in the private staging bundle outside the public repository. If the
    CLI refuses a file, send the exact message to the developer. The rules
    the files follow are tested in `features/flow/extensions.test.mjs`.
 2. **Lifecycle callback.** In the dev store create a workflow starting from

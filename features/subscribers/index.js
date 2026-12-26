@@ -23,6 +23,7 @@ const listInput = z.strictObject({
   action: z.literal("subscribersList"),
   sort: z.enum(["newest", "oldest", "item", "demand"]).default("newest"),
   variant: variant.optional(),
+  target: z.string().trim().min(1).max(80).optional(),
   title: z.string().trim().min(1).max(80).optional(),
   minAgeDays: z.int().min(0).max(90).optional(),
   maxAgeDays: z.int().min(0).max(90).optional(),
@@ -127,6 +128,19 @@ function list(ctx) {
     })),
     next: rows.length > 25 ? input.offset + 25 : null,
     items: demand(ctx.d, ctx.shop, now),
+    // A customer can also request a move to a variant with no waiters.
+    // Keep this result small and allow exact ID lookup for large catalogs.
+    targets: ctx.d.all(
+      `select i.id,i.title from items i
+       where i.shop=? and i.stock<=0 and coalesce(i.url,'')<>''
+       and not exists(select 1 from alert_preferences p where p.shop=i.shop and p.id=i.id and p.enabled=0)
+       and (i.id=? or i.title like ? escape '\\')
+       order by (i.id=?) desc,i.title collate nocase,i.id limit 50`,
+      ctx.shop,
+      input.target ?? "",
+      "%" + (input.target ?? "").replace(/[\\%_]/g, "\\$&") + "%",
+      input.target ?? "",
+    ),
   };
 }
 
@@ -141,7 +155,10 @@ function edit(ctx) {
     const now = Date.now();
     if (input.until <= now || input.until > now + 300000) return;
     const row = d.one(
-      `select a.rowid sequence,a.id,a.recipient,a.code,a.created from alerts a
+      `select a.rowid sequence,a.id,a.recipient,a.code,a.created,coalesce(q.units,1) units,l.locale
+       from alerts a
+       left join alert_quantities q on q.code=a.code
+       left join mail_languages l on l.shop=a.shop and l.code=a.code
        where a.shop=? and a.rowid=? and a.sent is null and a.created>? and ${untouched}`,
       shop,
       input.sequence,
@@ -211,6 +228,8 @@ function grantParts(ctx, row, until) {
     row.recipient,
     row.code,
     row.created,
+    row.units,
+    row.locale,
     until,
   ];
 }

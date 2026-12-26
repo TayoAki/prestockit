@@ -43,6 +43,9 @@ const page = z.strictObject({
   after: z.string().regex(numeric).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+const productQuery = z.strictObject({
+  after: z.string().regex(numeric).optional(),
+});
 const variantsQuery = z.strictObject({
   ids: z
     .string()
@@ -250,6 +253,7 @@ export default {
     });
     router.get("/v1/products/:id", reads, fresh, (req, res) => {
       const id = z.string().regex(numeric).parse(req.params.id);
+      const { after } = productQuery.parse(req.query);
       const product = productState(
         d,
         env,
@@ -257,6 +261,7 @@ export default {
         id,
         req.now,
         ctx.withinPlan,
+        after,
       );
       if (!product) return res.status(404).json({ error: "not_found" });
       res.json({ serverNow: req.now, product });

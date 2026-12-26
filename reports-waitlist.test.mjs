@@ -246,10 +246,12 @@ test("PS-13-08/09/29 embedded views on demand, text-safe labels, current and pre
   assert.equal(group.querySelector("img"), null);
   assert.match(group.textContent, /img src=fake/);
   assert.match(group.textContent, /Size M/);
+  results.querySelector("button").closest("details").open = true;
   results.querySelector("button").click();
   await tick();
   assert.equal(files, 1);
   form.elements.q.value = "Unknown";
+  results.querySelector("button").closest("details").open = true;
   results.querySelector("button").click();
   await tick();
   assert.equal(files, 1);
@@ -288,6 +290,7 @@ test("PS-13-29 stale permissions and changed filters suppress late responses and
     created = true;
     return "blob:sample";
   };
+  results.querySelector("button").closest("details").open = true;
   results.querySelector("button").click();
   w.renderOrders({ ...appState, canViewAlerts: false });
   complete({ csv: "data", file: "prestockit-waitlist.csv" });
@@ -317,4 +320,148 @@ test("PS-13-29 pagination parity and results exceeding cap never yield truncated
   assert.equal(filtered.products.length, 100);
   const result = await read({ q: "Product 10", proof: filtered.proof });
   assert.equal(result.csv.trim().split("\r\n").length, 101);
+});
+
+test("Waitlist CSV keeps a single Save CSV action until timeout, closure, pagehide or refresh", async (t) => {
+  const { read, register } = make();
+  register("10", "2026-03-05T12:00Z");
+  const { w, panel, form, results, tick } = dashboard(t);
+  let downloads = 0,
+    calls = 0,
+    expire;
+  const revoked = [];
+  const timeout = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms, ...args) => {
+    if (ms === 60000) {
+      expire = fn;
+      return 99999;
+    }
+    return timeout(fn, ms, ...args);
+  };
+  w.URL.createObjectURL = () => "blob:wait-" + ++downloads;
+  w.URL.revokeObjectURL = (url) => revoked.push(url);
+  w.HTMLAnchorElement.prototype.click = () => {};
+  w.orderAction = (filters) => {
+    calls++;
+    return read(filters);
+  };
+  w.renderOrders(appState);
+  panel.open = true;
+  await tick();
+  const link = () => results.querySelector("a[download]");
+  const start = async () => {
+    const button = results.querySelector("details button");
+    button.closest("details").open = true;
+    await button.onclick();
+    assert.ok(link());
+  };
+  await start();
+  const first = link();
+  assert.equal(first.textContent, "Save CSV");
+  assert.match(first.download, /^prestockit-waitlist-open-/);
+  assert.equal(calls, 2);
+  let allowed = false;
+  first.addEventListener("click", (e) => {
+    allowed = !e.defaultPrevented;
+    e.preventDefault();
+  });
+  first.dispatchEvent(
+    new w.MouseEvent("click", { cancelable: true, bubbles: true }),
+  );
+  assert.ok(allowed);
+  assert.equal(calls, 2);
+  expire();
+  assert.equal(link(), null);
+  assert.equal(first.hasAttribute("href"), false);
+  assert.deepEqual(revoked, ["blob:wait-1"]);
+  await start();
+  link().closest("details").open = false;
+  await tick();
+  assert.equal(link(), null);
+  await start();
+  form.requestSubmit();
+  assert.equal(link(), null);
+  await tick();
+  await start();
+  w.dispatchEvent(new w.Event("pagehide"));
+  assert.equal(link(), null);
+  assert.deepEqual(revoked, [
+    "blob:wait-1",
+    "blob:wait-2",
+    "blob:wait-3",
+    "blob:wait-4",
+  ]);
+});
+
+test("Closing a waitlist download while permission is being rechecked cannot create a late Blob", async (t) => {
+  const { read, register } = make();
+  register("10", "2026-03-05T12:00Z");
+  const { w, panel, results, tick } = dashboard(t);
+  let finish,
+    files = 0;
+  w.URL.createObjectURL = () => "blob:late-" + ++files;
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = () => {};
+  w.orderAction = (params) =>
+    params.proof
+      ? new Promise((resolve) => {
+          finish = () => resolve(read(params));
+        })
+      : read(params);
+  w.renderOrders(appState);
+  panel.open = true;
+  await tick();
+  const button = results.querySelector("details button");
+  const box = button.closest("details");
+  box.open = true;
+  const pending = button.onclick();
+  box.open = false;
+  finish();
+  await pending;
+  assert.equal(files, 0);
+  assert.equal(results.querySelector("a[download]"), null);
+});
+
+test("Waitlist CSV cannot outlive its preview, a hidden report or a fast close and reopen", async (t) => {
+  const { read, register } = make();
+  register("10", "2026-03-05T12:00Z");
+  const { w, panel, results, tick } = dashboard(t);
+  let clock = 0,
+    files = 0;
+  const revoked = [];
+  w.performance.now = () => clock;
+  w.URL.createObjectURL = () => "blob:bounded-" + ++files;
+  w.URL.revokeObjectURL = (url) => revoked.push(url);
+  w.HTMLAnchorElement.prototype.click = () => {};
+  w.orderAction = (params) => read(params);
+  w.renderOrders(appState);
+  panel.open = true;
+  await tick();
+  const button = results.querySelector("details button");
+  const box = button.closest("details");
+  box.open = true;
+  const link = () => box.querySelector("a[download]");
+  await button.onclick();
+  box.open = false;
+  box.open = true;
+  await tick();
+  assert.equal(link(), null);
+  await button.onclick();
+  panel.hidden = true;
+  await tick();
+  assert.equal(link(), null);
+  panel.hidden = false;
+  clock = 297000;
+  await button.onclick();
+  assert.match(box.textContent, /3 seconds/);
+  clock = 300001;
+  const click = new w.MouseEvent("click", { cancelable: true, bubbles: true });
+  link().dispatchEvent(click);
+  assert.ok(click.defaultPrevented);
+  assert.equal(link(), null);
+  assert.deepEqual(revoked, [
+    "blob:bounded-1",
+    "blob:bounded-2",
+    "blob:bounded-3",
+  ]);
 });

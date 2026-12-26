@@ -303,3 +303,48 @@ test("a withdrawn or erased subscriber leaves the list, and an old edit grant ca
     [],
   );
 });
+
+test("concurrent quantity or language corrections invalidate a stale edit", async (t) => {
+  const f = seeded(t);
+  for (const [field, value] of [
+    ["quantity", 4],
+    ["locale", "fr"],
+  ]) {
+    const { edit } = (await list(f)).records[0];
+    await f
+      .admin("subscribersEdit", "owner", { ...edit, [field]: value })
+      .expect(200, { ok: true });
+    await f
+      .admin("subscribersEdit", "owner", { ...edit, variant: "102" })
+      .expect(200, { ok: false, reason: "changed" });
+    const current = (await list(f)).records[0];
+    assert.equal(current.id, "101");
+    assert.equal(current[field], value);
+  }
+});
+
+test("the owner can correct a request to a sold-out variant without existing subscribers", async (t) => {
+  const f = seeded(t);
+  f.item("104", "Green mug");
+  f.item("105", "Green mug - inactive");
+  f.d.run(
+    "insert into alert_preferences(shop,id,enabled,revision) values(?,?,0,1)",
+    shop,
+    "105",
+  );
+  const page = await list(f, { target: "mug" });
+  assert.deepEqual(
+    page.targets.map((e) => e.id),
+    ["101", "104"],
+  );
+  assert.deepEqual(
+    (await list(f, { target: "104" })).targets.map((e) => e.id),
+    ["104"],
+  );
+  assert.deepEqual((await list(f, { target: "Chair" })).targets, []);
+  const { edit } = page.records[0];
+  await f
+    .admin("subscribersEdit", "owner", { ...edit, variant: "104" })
+    .expect(200, { ok: true });
+  assert.equal((await list(f, { variant: "104" })).records.length, 1);
+});

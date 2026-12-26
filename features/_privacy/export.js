@@ -514,9 +514,15 @@ export function featureRecords(db, key, shop, subject) {
     alertTriggers() {
       if (!recipient) return [];
       const found = [];
-      if (has("alert_triggers_followups"))
+      if (has("alert_triggers_followups")) {
+        // Older snapshots do not distinguish an offer from explicit opt-in.
+        // Keep their historical state; never infer permission from a send.
+        const fields = ["id", "created", "count", "last", "state"];
+        for (const name of ["opted_at", "opted_max", "opted_hours"])
+          if (column("alert_triggers_followups", name)) fields.push(name);
         for (const row of all(
-          "select id,created,count,last,state from alert_triggers_followups where shop=? and recipient=? order by created",
+          `select ${fields.join(",")} from alert_triggers_followups
+             where shop=? and recipient=? order by created`,
           shop,
           recipient,
         ))
@@ -524,12 +530,21 @@ export function featureRecords(db, key, shop, subject) {
             tidy({
               kind: "restock_reminders",
               variantId: row.id,
-              status: row.state,
+              status:
+                row.state === "waiting" && row.opted_at === null
+                  ? "offered"
+                  : row.state,
               remindersSent: row.count,
               lastReminderAtMs: row.last,
               startedAtMs: row.created,
+              optedInAtMs: row.opted_at,
+              maximumReminders:
+                row.opted_at != null ? row.opted_max : undefined,
+              minimumHoursBetweenReminders:
+                row.opted_at != null ? row.opted_hours : undefined,
             }),
           );
+      }
       if (has("alert_triggers_waitlist"))
         for (const row of all(
           // `pending` is absent in a snapshot older than double opt-in.

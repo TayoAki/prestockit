@@ -3,10 +3,10 @@
 Code: `features/fulfillment/`. Offline tests: `node --test "features/fulfillment/*.test.mjs"`
 (the directory form `node --test features/fulfillment/` does not pick up the test file).
 
-Nothing in this feature has run against a real Shopify store. The request and
+[Staging has verified merchant-managed fulfillment grants](blue-activation.md). No fulfillment was changed in this activation pass. The request and
 payload shapes were re-checked against the public Admin GraphQL **2026-10**
 reference on 2026-12-26 (section 3). Everything the reference does not say is
-listed below as a tester step, most important first. Keep the flag off until
+listed below as a tester step, most important first. Keep the flag off for merchants until
 steps 1 to 8 pass.
 
 ## 1. Before you start

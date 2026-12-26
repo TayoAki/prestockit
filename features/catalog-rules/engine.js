@@ -134,6 +134,10 @@ export function migrate(db) {
   );
   if (!columns.has("anchor"))
     db.exec("ALTER TABLE catalog_rules_jobs ADD COLUMN anchor TEXT");
+  // The panel sends chunks serially. Retain a receipt for its last upload
+  // even if one of its rows was a duplicate and had no row of its own.
+  if (!columns.has("csv_receipt"))
+    db.exec("ALTER TABLE catalog_rules_jobs ADD COLUMN csv_receipt TEXT");
   if (!columns.has("paged"))
     db.exec(
       "ALTER TABLE catalog_rules_jobs ADD COLUMN paged INTEGER NOT NULL DEFAULT 0",
@@ -258,21 +262,37 @@ export function uploadRows(d, shop, editor, input, now = Date.now()) {
   const job = findJob(d, shop, input.job);
   if (!job || job.kind !== "csv" || job.editor !== editor)
     return { ok: false, reason: "missing" };
-  if (job.state !== "uploading")
-    // A repeated chunk after the job moved on (a lost response to the final
-    // chunk) is not an error when every row is already stored on its line.
-    return input.rows.every(
-      ([id], index) =>
-        d.one(
-          "SELECT line FROM catalog_rules_rows WHERE shop=? AND job=? AND id=?",
-          shop,
-          job.id,
-          id,
-        )?.line ===
-        input.offset + index,
+  const receipt = job.csv_receipt ? JSON.parse(job.csv_receipt) : null;
+  const digest = createHash("sha256")
+    .update(JSON.stringify([input.offset, input.rows]))
+    .digest("hex");
+  if (
+    job.state !== "uploading" ||
+    (receipt && input.offset <= receipt.through)
+  ) {
+    const latest = receipt?.digest === digest;
+    // Older uploads and jobs created before the receipt migration must
+    // match the stored facts, not just the variant ID.
+    if (
+      !latest &&
+      (!input.rows.length ||
+        !input.rows.every(([id, sku, date], index) =>
+          d.one(
+            "SELECT 1 FROM catalog_rules_rows WHERE shop=? AND job=? AND id=? AND line=? AND sku=? AND date=?",
+            shop,
+            job.id,
+            id,
+            input.offset + index,
+            sku,
+            date,
+          ),
+        ))
     )
-      ? { ok: true, rows: countRows(d, job) }
-      : { ok: false, reason: "state" };
+      return { ok: false, reason: "state" };
+    if (latest && job.state === "uploading" && input.last)
+      touch(d, job, { state: "checking" }, now);
+    return { ok: true, rows: countRows(d, job) };
+  }
   let result;
   try {
     d.atomic(() => {
@@ -313,6 +333,10 @@ export function uploadRows(d, shop, editor, input, now = Date.now()) {
         d,
         job,
         {
+          csv_receipt: JSON.stringify({
+            through: input.offset + input.rows.length - 1,
+            digest,
+          }),
           duplicates: job.duplicates + duplicates,
           scanned: rows,
           ...(input.last ? { state: "checking" } : {}),

@@ -223,6 +223,7 @@ async function open(t, fixture) {
     files++;
     return "blob:fixture";
   };
+  w.URL.revokeObjectURL = () => {};
   w.HTMLAnchorElement.prototype.click = () => {};
   w.renderOrders({ shop, ordersEnabled: true, canViewAlerts: true });
   q("#ps-wait-report").open = true;
@@ -275,6 +276,7 @@ test("PS-13 watchboard clearable product and variant filters, threshold highligh
   enter("q", "SIZE-11");
   await run();
   assert.equal(q("#ps-demand-watch").querySelectorAll("tbody tr").length, 1);
+  q("#ps-wait-results details button").closest("details").open = true;
   q("#ps-wait-results details button").click();
   await tick();
   assert.equal(files(), 1);
@@ -305,6 +307,7 @@ test("PS-13 stale responses, silent filter mutations and permission loss cannot 
       new Promise((resolve) => {
         done = () => resolve(real(opts));
       });
+    q("#ps-wait-results details button").closest("details").open = true;
     q("#ps-wait-results details button").click();
     if (permission)
       w.renderOrders({ shop, ordersEnabled: true, canViewAlerts: false });
@@ -326,6 +329,7 @@ test("PS-13-29 a download started just before expiry cannot save after the five-
     new Promise((resolve) => {
       complete = () => resolve(real(opts));
     });
+  q("#ps-wait-results details button").closest("details").open = true;
   q("#ps-wait-results details button").click();
   const delayed = w.performance.now() + 300001;
   w.performance.now = () => delayed;

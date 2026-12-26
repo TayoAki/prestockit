@@ -29,6 +29,7 @@
     "intro": "Sold out. Register the customer for one email when it is back in stock.",
     "consent": "The customer asked to be emailed once when this is back in stock",
     "send": "Register restock alert",
+    "confirm": "Ask the customer to confirm the alert by email.",
     "done": "Restock alert registered."
   },
   "error": {

@@ -1,5 +1,13 @@
 # Changes since 1575651
 
+## December 26, 2026 · Staging version 32
+
+- Released Flow, two inactive validation Functions and the POS tile. Fixed owner controls, storefront confirmation, subscriber imports, rejoin withdrawal, reporting and the standalone Dawn action.
+- Hardened API pagination and key scope checks, trigger delivery, translation publishing, metafield cleanup and initial waitlist usage accounting.
+- Added a [row-by-row status report](docs/verification/blue-activation.md). The earlier release evidence below remains specific to version 28.
+
+## Earlier review fixes
+
 - Fixed stale refund replays and premature settlement reporting. Added order-specific cancellation coverage, restricted renewal processing, erasure and export handling.
 - Fixed collection retries after rescheduling or line removal and mixed-plan intake during publication. Applied billing consent at usage time.
 - Unified requested quantities, enforced rejoin limits, corrected pending signup feedback and revalidated quick-order prices.

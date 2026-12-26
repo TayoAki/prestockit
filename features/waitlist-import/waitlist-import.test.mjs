@@ -732,3 +732,221 @@ test("an erased buyer is forgotten by the import and receives nothing from it", 
       /example\.test/,
     );
 });
+
+test("an import retry must match quantity and the requested language", async (t) => {
+  const f = seeded(t, { extra: { MAIL_TEMPLATES: "1" } });
+  const batch = await f.begin(1);
+  const request = row(2, ownerEmail, { quantity: 2, locale: "es" });
+  assert.deepEqual(await f.send(batch, [request]), ["imported"]);
+  assert.deepEqual(await f.send(batch, [request]), ["imported"]);
+  for (const change of [
+    { quantity: 1 },
+    { locale: "fr" },
+    { quantity: undefined },
+    { locale: undefined },
+  ])
+    assert.deepEqual(await f.send(batch, [{ ...request, ...change }]), [
+      "line_reused",
+    ]);
+  assert.equal(f.d.one("select units from alert_quantities").units, 2);
+  assert.equal(f.d.one("select locale from mail_languages").locale, "es");
+});
+
+test("CSV consent must not accept impossible dates or contradictory header aliases", () => {
+  const now = Date.parse("2026-03-10T10:00:00Z");
+  assert.equal(
+    checkRow(row(2, ownerEmail, { optInAt: "2026-02-30T12:00:00Z" }), now)
+      .reason,
+    "consent_time",
+  );
+  const html = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  const w = new JSDOM(html, { runScripts: "dangerously" }).window;
+  try {
+    const header =
+      "email,variant_id,restock_opt_in,restock_opt_in_at,restock_source,status";
+    const line =
+      "buyer@example.test,101,yes,2026-03-01T09:05:00Z,restock_form,waiting";
+    assert.equal(
+      w.psWaitlistImportRows(
+        header + ",restock_status\n" + line + ",withdrawn",
+      ),
+      null,
+    );
+    assert.equal(
+      w.psWaitlistImportRows(header + "\n" + line.replace("yes", '"ye"s')),
+      null,
+    );
+    assert.equal(
+      w.psWaitlistImportRows(header + "\n" + line + ",withdrawn"),
+      null,
+    );
+  } finally {
+    w.close();
+  }
+});
+
+test("owner CSV upload, queued confirmation, buyer opt-in and subscriber correction through both panels", async (t) => {
+  const f = fixture(t, ["waitlist-import", "signup", "subscribers"], {
+    extra: { MAIL_TEMPLATES: "1" },
+  });
+  f.item("101", "Blue mug");
+  f.item("102", "Coral mug");
+  const panels = ["waitlist-import", "subscribers"]
+    .map((name) =>
+      readFileSync(
+        new URL("../" + name + "/panel.html", import.meta.url),
+        "utf8",
+      ),
+    )
+    .join("\n");
+  const w = new JSDOM(panels, { runScripts: "outside-only" }).window;
+  t.after(() => w.close());
+  for (const script of w.document.querySelectorAll("script"))
+    w.eval(script.textContent);
+  const el = (id) => w.document.getElementById(id);
+  let report;
+  w.URL.createObjectURL = (blob) => {
+    report = blob;
+    return "blob:report";
+  };
+  const calls = [];
+  const post = ({ action, ...body }) => {
+    const response = f
+      .admin(action, "owner", body)
+      .expect(200)
+      .then((r) => r.body);
+    calls.push(response);
+    return response;
+  };
+  const settle = async () => {
+    do {
+      await Promise.all(calls.splice(0));
+      // Panel code crosses the JSDOM promise realm before requesting the next page.
+      await new Promise((resolve) => setImmediate(resolve));
+    } while (calls.length);
+  };
+  const load = async (name) => {
+    const data = (await f.admin("load", "owner").expect(200)).body;
+    w.psFeatures[name](
+      w.document.body,
+      data.features[name],
+      data,
+      post,
+      async () => {},
+    );
+    await settle();
+  };
+  await load("waitlist-import");
+  const csv = [
+    "email,variant_id,restock_opt_in,restock_opt_in_at,restock_source,status,quantity,locale",
+    [
+      ownerEmail,
+      "101",
+      "yes",
+      iso(Date.now() - day),
+      "restock_form",
+      "waiting",
+      3,
+      "es",
+    ].join(","),
+    [
+      ownerEmail,
+      "102",
+      "yes",
+      iso(Date.now() - day),
+      "restock_form",
+      "withdrawn",
+      1,
+      "en",
+    ].join(","),
+  ].join("\n");
+  Object.defineProperty(el("waitlistImportFile"), "files", {
+    value: [{ size: csv.length, text: async () => csv }],
+  });
+  el("waitlistImportAttest").checked = true;
+  await el("waitlistImportStart").onclick();
+  await settle();
+  assert.equal(
+    el("waitlistImportStatus").textContent,
+    "0 enrolled, 1 awaiting confirmation, 1 rejected.",
+  );
+  assert.equal(
+    el("waitlistImportResult").querySelectorAll("tbody tr").length,
+    1,
+  );
+  assert.equal(await report.text(), "line,reason\n3,withdrawn\n");
+  const { batch } = f.d.one("select batch from waitlist_import_batches");
+  const summary = await post({ action: "waitlistImportStatus", batch });
+  assert.deepEqual(summary.reasons, { withdrawn: 1 });
+  assert.deepEqual(summary.rejects, [{ line: 3, reason: "withdrawn" }]);
+  const count = () => f.d.one("select count(*) n from alerts").n;
+  assert.equal(count(), 0);
+  f.d.run("update signup_pending set created=created-6000");
+  await f.work();
+  assert.equal(f.sent.length, 1);
+  const [path] = f.sent[0].text.match(/\/f\/signup\/confirm\/[\w.-]+/);
+  await request(f.app).get(path).expect(200);
+  assert.equal(count(), 0, "a link preview never confirms");
+  await request(f.app).post(path).expect(200);
+  await request(f.app).post(path).expect(200);
+  assert.equal(count(), 1);
+  await load("subscribers");
+  const table = el("subscribersTable");
+  assert.ok(table.textContent.includes(ownerEmail));
+  const filters = el("subscribersFilters");
+  filters.querySelector("input[type=search]").value = "Coral";
+  filters.querySelector("button").click();
+  await settle();
+  const row = table.querySelector("tbody tr");
+  assert.equal(row.querySelector("input").value, "3");
+  row.querySelector("select").value = "102";
+  row.querySelector("button").click();
+  await settle();
+  assert.equal(f.d.one("select id from alerts").id, "102");
+  assert.equal(table.querySelector("tbody select").value, "102");
+  assert.equal(
+    f.d.one("select count(*) n from signup_profiles where consent is not null")
+      .n,
+    0,
+  );
+  w.psFeatures.subscribers(w.document.body, { owner: false }, {}, post);
+  assert.equal(table.textContent, "");
+});
+
+test("correcting a storefront subscription prevents an old CSV recreating the previous request", async (t) => {
+  const f = fixture(t, ["waitlist-import", "subscribers"]);
+  f.item("101", "Blue mug");
+  f.item("102", "Coral mug");
+  const code = f.alert("101", ownerEmail, { created: Date.now() - 10 * day });
+  const { edit } = (await f.admin("subscribersList", "owner").expect(200)).body
+    .records[0];
+  await f
+    .admin("subscribersEdit", "owner", { ...edit, variant: "102" })
+    .expect(200, { ok: true });
+  const { batch } = (
+    await f
+      .admin("waitlistImportBegin", "owner", {
+        rows: 1,
+        attest: true,
+        origin: "standard_csv",
+      })
+      .expect(200)
+  ).body;
+  const { results } = (
+    await f
+      .admin("waitlistImportRows", "owner", {
+        batch,
+        rows: [row(2, ownerEmail)],
+      })
+      .expect(200)
+  ).body;
+  assert.deepEqual(results, [{ line: 2, outcome: "already_imported" }]);
+  assert.deepEqual(
+    f.d.all("select id,code from alerts").map((r) => ({ ...r })),
+    [{ id: "102", code }],
+  );
+  await f
+    .hook("customers/redact", { customer: { id: 7, email: ownerEmail } })
+    .expect(200);
+  assert.equal(f.d.one("select count(*) n from waitlist_import_seen").n, 0);
+});

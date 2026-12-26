@@ -82,16 +82,22 @@ check. That is outside this feature.)
   whose first preorder line is beyond line 2,000 is not counted.
 - **Alert**: one restock alert the mail provider (or Klaviyo) accepted,
   counted once by its random mail job ID, or one text-message segment
-  (`alert.sent` from `features/sms`). Delivery callbacks and re-reads land
-  on the same row. A buyer's later removal keeps the count. If the mail row
-  is removed (the buyer re-subscribes or is erased) in the seconds between
-  the provider accepting it and the next worker pass, the alert is not
-  counted: the only miss is in the merchant's favour.
-- **Not metered**: shipping delay notices, order confirmations, cancellation
-  mail, the owner's test messages and the usage warning itself. Delay
-  notices are a free capability the merchant owes the buyer, so they never
-  use up or bill the alert amount. Metering them would be a pricing change
-  for the owner to decide.
+  (`alert.sent` from `features/sms`). The first any-option and publication
+  alerts also count once, from the accepted `alert-triggers` receipt
+  (`wl.<sequence>` in `feature_mail`). The ledger stores an opaque usage ID
+  derived from the shop and message key. It stores no contact or message.
+  The original attempt time determines the period and eligibility under
+  existing owner consent. Enabling or re-enabling `FEATURE_PLANS` skips
+  earlier waitlist attempts, even when a retry succeeds after activation.
+  Ordinary restarts retain the boundary. Free plans never create charges.
+  Delivery callbacks and re-reads land on the same row. Removing a buyer
+  keeps the count. Waitlist receipts survive withdrawal without retaining
+  contact details. Regular mail jobs that disappear between provider
+  acceptance and the worker pass do not count.
+- **Not metered**: reminders, signup confirmations, reports, shipping
+  delay notices, order confirmations, cancellation mail, the owner's test
+  messages and the usage warning itself. Delay notices remain free because
+  the merchant owes the buyer that update.
 - A unit dated in a closed period is counted there and never billed.
 
 ## The metering period

@@ -207,6 +207,21 @@ test("signup is inert with its flag off and the built-in signup is unchanged", a
   assert.equal(f.mails.length, 0);
 });
 
+test("signup options expose a boolean owner role without the session identity", (t) => {
+  const { d } = fixture(t);
+  const owner = { id: "1", email: "owner@example.test", name: "Shop Owner" };
+  for (const role of [owner, undefined, false]) {
+    const view = feature.load({
+      d,
+      shop,
+      now: Date.now(),
+      staff: { owner: role },
+    });
+    assert.equal(view.owner, Boolean(role));
+    assert.doesNotMatch(JSON.stringify(view), /owner@example|Shop Owner/);
+  }
+});
+
 test("only the owner saves signup options, and every body is validated", async (t) => {
   const f = fixture(t);
   await request(f.app)
@@ -1285,4 +1300,120 @@ test("the signup route stops at the plan limit like the built-in route", async (
   assert.equal(f.count("alerts"), 1);
   // A request that already exists is not touched.
   assert.equal(f.d.one("select id from alerts").id, "102");
+});
+
+// A private removal capability belongs only in the link on the response to
+// the verified buyer's POST. No request token, address or code in page text.
+function removalFrom(page, input, label) {
+  assert.match(page.get("Cache-Control"), /no-store/);
+  assert.equal(page.get("Referrer-Policy"), "no-referrer");
+  assert.match(page.get("X-Robots-Tag"), /noindex/);
+  assert.match(page.get("Content-Security-Policy"), /default-src 'none'/);
+  assert.ok(!page.text.includes(input.split("/").at(-1)));
+  assert.ok(!page.text.includes(buyer));
+  assert.ok(!page.text.includes(shop));
+  const doc = JSDOM.fragment(page.text);
+  assert.equal(doc.querySelectorAll("a").length, 1);
+  const link = doc.querySelector("a");
+  const path = link.getAttribute("href");
+  assert.match(path, /^\/forget\/v2-[a-f0-9-]{36}\.[\w-]{43}$/);
+  assert.equal(link.textContent, label);
+  assert.equal(link.getAttribute("referrerpolicy"), "no-referrer");
+  assert.doesNotMatch(
+    page.text.replace(path, ""),
+    /\/forget\/|v2-|\/f\/signup\//,
+  );
+  return path;
+}
+
+test("a confirmed buyer controls only the new alert without an extra email", async (t) => {
+  const f = fixture(t);
+  await f.save({ confirm: "eu", consent: true }).expect(200);
+  await f.signup({ country: "US", id: "102" }).expect(202);
+  const other = f.d.one("select code from alerts where id='102'").code;
+  await f.signup({ country: "FR", consent: true }).expect(202);
+  await settle();
+  assert.equal(f.mails.length, 1);
+  const input = linkIn(f.mails[0], "confirm");
+  const scan = await request(f.app).get(input).expect(200);
+  assert.doesNotMatch(scan.text, /\/forget\//);
+  const page = await request(f.app)
+    .post(input)
+    .set("Accept-Language", "fr")
+    .expect(200);
+  const path = removalFrom(page, input, "Supprimer l’alerte");
+  assert.match(page.text, /lien privé/);
+  assert.ok(!page.text.includes(other));
+  assert.equal(f.count("alerts"), 2);
+  const replay = await request(f.app).post(input).expect(200);
+  assert.doesNotMatch(replay.text, /\/forget\//);
+  const form = await request(f.app)
+    .get(path)
+    .set("Accept-Language", "fr")
+    .expect(200);
+  assert.match(form.text, /Supprimer l’alerte/);
+  assert.doesNotMatch(form.text, /v2-|\/forget\//);
+  assert.equal(f.count("alerts"), 2);
+  const bad = path.slice(0, -1) + (path.endsWith("A") ? "B" : "A");
+  await request(f.app).post(bad).expect(200);
+  assert.equal(f.count("alerts"), 2);
+  await request(f.app).post(path).expect(200);
+  await request(f.app).post(path).expect(200);
+  assert.deepEqual(
+    f.d.all("select code from alerts").map((r) => r.code),
+    [other],
+  );
+  assert.equal(f.count("signup_profiles"), 0);
+  assert.equal(f.mails.length, 1);
+});
+
+test("a rejoin supplies a new removal link and leaves the old email and receipt powerless", async (t) => {
+  const f = fixture(t);
+  await f.save({ rejoin: true }).expect(200);
+  const previous = (await f.signup({}).expect(202)).body.receipt;
+  const oldCode = f.d.one("select code from alerts").code;
+  f.d.run("update alerts set sent=?,email=''", Date.now());
+  const input = new URL(rejoinLink(f.env, f.v, shop, oldCode, buyer)).pathname;
+  const { privateAlertLink } = await import("../../alert-link.js");
+  const oldRemoval = new URL(privateAlertLink(f.env, shop, oldCode)).pathname;
+  f.d.run("update items set stock=1 where id='101'");
+  const available = await request(f.app).post(input).expect(200);
+  assert.doesNotMatch(available.text, /\/forget\//);
+  f.d.run("update items set stock=0 where id='101'");
+  const page = await request(f.app)
+    .post(input)
+    .set("Accept-Language", "es")
+    .expect(200);
+  const path = removalFrom(page, input, "Eliminar aviso");
+  assert.match(page.text, /enlace privado/);
+  assert.ok(!page.text.includes(oldCode));
+  assert.ok(!page.text.includes(previous));
+  await request(f.app).post(oldRemoval).expect(200);
+  withdraw(f.d, previous, shop);
+  assert.equal(f.count("alerts"), 1);
+  await f.save({ rejoin: false }).expect(200);
+  await request(f.app).get(path).expect(200);
+  assert.equal(f.count("alerts"), 1);
+  await request(f.app).post(path).expect(200);
+  assert.equal(f.count("alerts"), 0);
+  assert.equal(f.mails.length, 0);
+});
+
+test("a pending confirmation cannot expose or replace an already active alert", async (t) => {
+  const f = fixture(t);
+  await f.save({ confirm: "eu" }).expect(200);
+  await f.signup({ country: "FR" }).expect(202);
+  await settle();
+  const input = linkIn(f.mails[0], "confirm");
+  // A separate request became active while the confirmation was pending.
+  const active = (await f.signup({ country: "US" }).expect(202)).body.receipt;
+  const code = f.d.one("select code from alerts").code;
+  const page = await request(f.app).post(input).expect(200);
+  assert.doesNotMatch(page.text, /\/forget\//);
+  for (const value of [active, code, buyer, input.split("/").at(-1)])
+    assert.ok(!page.text.includes(value));
+  assert.equal(f.d.one("select code from alerts").code, code);
+  withdraw(f.d, active, shop);
+  assert.equal(f.count("alerts"), 0);
+  assert.equal(f.mails.length, 1);
 });

@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Flow } from "./Flow.jsx";
 
 // Opened from the home tile: staff first find the variant.
@@ -11,6 +11,9 @@ export default function modal() {
 
 function Picker() {
   const t = shopify.i18n.translate;
+  const generation = useRef(0);
+  const [failed, setFailed] = useState(false);
+  const [shown, setShown] = useState(20);
   const [query, setQuery] = useState(""),
     [results, setResults] = useState(null),
     // Cursor of the next page, or null when there is none (PaginatedResult
@@ -21,26 +24,30 @@ function Picker() {
   /** @param {string | null} after */
   async function search(after) {
     if (busy || !query.trim()) return;
+    const revision = ++generation.current;
     setBusy(true);
+    setFailed(false);
     try {
       const found = await shopify.productSearch.searchProducts({
         queryString: query.trim(),
         first: 10,
         afterCursor: after ?? undefined,
       });
+      if (revision !== generation.current) return;
       const page = found.items.flatMap((product) =>
-        product.variants.slice(0, 20).map((entry) => ({
+        product.variants.map((entry) => ({
           id: entry.id,
           label: entry.displayName || product.title,
         })),
       );
       setResults(after ? [...(results ?? []), ...page] : page);
+      setShown(after ? (results?.length ?? 0) + 20 : 20);
       setNext(found.hasNextPage && found.lastCursor ? found.lastCursor : null);
     } catch {
-      if (!after) setResults([]);
-      setNext(null);
+      if (revision !== generation.current) return;
+      setFailed(true);
     } finally {
-      setBusy(false);
+      if (revision === generation.current) setBusy(false);
     }
   }
   return (
@@ -57,7 +64,11 @@ function Picker() {
               placeholder={t("search.placeholder")}
               value={query}
               onInput={(event) => {
+                generation.current++;
                 setQuery(event.currentTarget.value ?? "");
+                setResults(null);
+                setFailed(false);
+                setBusy(false);
                 // A cursor belongs to the text it was returned for.
                 setNext(null);
               }}
@@ -69,15 +80,22 @@ function Picker() {
             >
               {t("search.action")}
             </s-button>
-            {results && !results.length ? (
+            {failed ? (
+              <s-banner tone="critical" heading={t("error.offline")} />
+            ) : null}
+            {!failed && results && !results.length ? (
               <s-text>{t("search.empty")}</s-text>
             ) : null}
-            {(results ?? []).map((entry) => (
+            {(results ?? []).slice(0, shown).map((entry) => (
               <s-button key={entry.id} onClick={() => setVariant(entry.id)}>
                 {entry.label}
               </s-button>
             ))}
-            {next ? (
+            {(results?.length ?? 0) > shown ? (
+              <s-button disabled={busy} onClick={() => setShown(shown + 20)}>
+                {t("search.more")}
+              </s-button>
+            ) : next ? (
               <s-button disabled={busy} onClick={() => search(next)}>
                 {t("search.more")}
               </s-button>

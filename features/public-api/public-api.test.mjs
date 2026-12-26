@@ -417,6 +417,73 @@ test("read endpoints report offers, ship dates and waitlist counts", async () =>
   await get("/nothing", secret).expect(404);
 });
 
+test("a large product reports whole-product demand on every variant page", async () => {
+  const { d, key, get, post } = fixture();
+  const { key: secret } = await key("write");
+  d.run(
+    "update items set variant_count=252 where shop=? and product_gid='gid://shopify/Product/78'",
+    shop,
+  );
+  for (let n = 1000; n < 1250; n++)
+    d.run(
+      `insert into items(shop,id,url,stock,policy,planonly,variant_count,product_gid,has_group)
+       values(?,?,null,0,'DENY',0,252,'gid://shopify/Product/78',0)`,
+      shop,
+      String(n),
+    );
+  await post("/restock-signups", secret, {
+    variantId: "43",
+    email: inbox,
+    confirmed: true,
+  }).expect(202);
+  const first = (await get("/products/78", secret).expect(200)).body.product;
+  assert.equal(first.variants.length, 250);
+  assert.equal(first.waitlistCount, 1);
+  assert.equal(first.waitlistEnabled, true);
+  assert.equal(first.next, first.variants.at(-1).id);
+  const last = (
+    await get("/products/78?after=" + first.next, secret).expect(200)
+  ).body.product;
+  assert.deepEqual(
+    last.variants.map((v) => v.id),
+    ["43", "44"],
+  );
+  assert.equal(last.waitlistCount, 1);
+  assert.equal(last.next, null);
+  await get("/products/78?after=invalid", secret).expect(400);
+  await get("/products/78?after=1&shop=" + other, secret).expect(400);
+});
+
+test("an offer beyond the first 250 variants contributes to the preorder summary", async () => {
+  const { d, key, get } = fixture();
+  const { key: secret } = await key("read");
+  d.run("update items set variant_count=251 where shop=? and id='42'", shop);
+  for (let n = 1000; n < 1250; n++) {
+    d.run(
+      `insert into items(shop,id,url,stock,policy,planonly,variant_count,product_gid,has_group)
+        values(?,?,'https://test.invalid/products/shirt',0,'DENY',1,251,'gid://shopify/Product/77',0)`,
+      shop,
+      String(n),
+    );
+    d.run("insert into protections values(?,?)", shop, String(n));
+  }
+  const first = (await get("/products/77", secret).expect(200)).body.product;
+  assert.equal(
+    first.variants.some((v) => v.offer),
+    false,
+  );
+  assert.equal(first.preorderActive, true);
+  assert.equal(first.earliestShipDate, eta);
+  const next = (
+    await get("/products/77?after=" + first.next, secret).expect(200)
+  ).body.product;
+  assert.deepEqual(
+    next.variants.map((v) => v.offer.expectedShipDate),
+    [eta],
+  );
+  assert.equal(next.next, null);
+});
+
 test("offers are withheld while the catalog is stale or an offer has ended", async () => {
   const { key, get, d } = fixture();
   const { key: secret } = await key("read");
@@ -1004,7 +1071,7 @@ test("bodies are limited, strictly validated, and never echoed", async () => {
     locale: "en",
     padding: marker + "x".repeat(5000),
   });
-  assert.ok([413, 502].includes(big.status));
+  assert.equal(big.status, 413);
   assert.ok(!big.text.includes(marker));
   // Malformed JSON, a non-JSON body, an array, and unknown fields.
   const raw = (body, type = "application/json") =>
@@ -1395,6 +1462,8 @@ test("the documentation states the limits the code enforces", async () => {
     new URL("../../docs/api.md", import.meta.url),
     "utf8",
   );
+  assert.ok(doc.includes("product.next"));
+  assert.ok(doc.includes("/products/77?after=<cursor>"));
   assert.ok(doc.includes(limits.reads + " requests per minute"));
   assert.ok(doc.includes(limits.writes + " requests per minute"));
   assert.ok(

@@ -4,10 +4,9 @@ Feature: `features/quantity-caps/` (flag `FEATURE_QUANTITY_CAPS`) and the
 checkout validation Function in `extensions/prestockit-cap-guard/`. Design
 and limits: `features/quantity-caps/DESIGN.md`.
 
-Nothing below has been run against Shopify. The automated tests use a fake
-Shopify written from the public documentation (read in December 2026, API
-2026-10). Each step says what to do, what must be seen, and what it means if
-it is not. The order is by how much rests on the answer.
+The local suite covers the customer-facing Function using Shopify's runner,
+plus three dashboard languages. Live development-store checks are separate.
+Use synthetic QA products, test payment methods and the approved test inbox.
 
 Before you start:
 
@@ -24,75 +23,35 @@ Before you start:
 
 Record every result in the sign-off table at the end.
 
-## 1. Does the validation Function run on a preorder checkout at all?
+## 1. Verify the checkout warning and counter input
 
-Why first: Shopify's reference for the Cart and Checkout Validation Function
-API lists "Pre-order and Try Before You Buy: Not supported" under
-"Compatibility with Shopify surfaces". If that means what it says, the
-Function never limits a preorder line, the per-order limit does not exist,
-and one order can take any quantity. Everything else still works, but the
-owner must not set `QUANTITY_CAPS_CHECKOUT_RULE=1`.
+[Shopify lists preorder checkout as unsupported for Cart and Checkout Validation](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces).
+Leave `QUANTITY_CAPS_CHECKOUT_RULE` off. The server counts reported orders
+and attempts to pause a full offer. One order or simultaneous checkouts
+can exceed the threshold. The per-order target is advisory.
 
-1. Owner: in `extensions/prestockit-cap-guard/` (its `package.json` declares
-   `@shopify/shopify_function` and was never installed), run
-   `npm install`, `shopify app function schema`, `shopify app function typegen`
-   and `shopify app deploy`. `typegen` must accept the input query unchanged.
-   If it rejects a field, stop and report the field.
-2. In the store admin: Settings → Checkout → Checkout rules → Add rule →
-   "PreStockIt preorder limit" → Activate → Save. Leave "Allow all customers
-   to submit checkout" (continue when the rule fails to run) selected.
-3. In PreStockIt publish a preorder offer on product A. In the Preorder limits
-   panel save: most units 5, most units per order 2, margin 0, "Incoming
-   stock".
-4. Read the metafield the server wrote:
-
-   ```graphql
-   {
-     productVariant(id: "gid://shopify/ProductVariant/<A>") {
-       metafield(namespace: "$app:prestockit", key: "cap") {
-         type
-         value
-       }
-     }
-   }
-   ```
-
-   Expected: `type` is `json` and `value` is
-   `{"v":1,"plan":"<the plan ID>","left":5,"max":2}`. If the metafield is
-   missing, the panel shows "Shopify refused the checkout limit": report the
-   store's scopes (step 3 of section 4 below).
-
-5. On the storefront add 3 units of A (as a preorder) to the cart and go to
-   checkout.
-
-   - **Expected:** the cart or checkout shows "You can preorder up to 2
-     units of … per order." and cannot be completed.
-   - Then 2 units: checkout completes.
-   - In the Dev Dashboard, Logs, filter Type = Function: a run for each
-     attempt, with the metafield value in its input.
-
-6. Also try the product page's accelerated checkout button (Shop Pay / "Buy
-   it now") with 3 units. Expected: refused as well.
-
-If step 5 or 6 lets 3 units through and no Function run appears in the logs,
-the Function does not run for preorder checkouts. Then:
-
-- do **not** set `QUANTITY_CAPS_CHECKOUT_RULE`; the panel keeps saying that
-  the per-order limit is not enforced, which is then the truth;
-- tell the product owner that a backorder cap is protected by the counter
-  and the automatic pause only, and that "stock on hand" is the only exact
-  mode;
-- sections 2 to 9 still apply.
-
-If it works, the owner sets `QUANTITY_CAPS_CHECKOUT_RULE=1`.
+1. Run the [offline Wasm checks](../../extensions/prestockit-cap-guard/README.md#reproduce-both-guard-checks-offline).
+   The local runner returned the expected decisions for the standard cases.
+   With 200 distinct capped preorder variants the stress input exceeded
+   Shopify's instruction limit. Neither result establishes live invocation.
+2. Run `node --test features/quantity-caps/panel.test.mjs`. The warning must
+   remain visible in English, French and Spanish even when an earlier server
+   reports an active rule.
+3. For an authorized development-store checkout test, choose a synthetic
+   sold-out variant A whose orders can all be fulfilled. Set an incoming
+   stock pause threshold of 5, a per-order target of 2, and a margin of 0.
+   Verify that the variant metafield `$app:prestockit` / `cap` contains
+   `{"v":1,"plan":"<plan ID>","left":5,"max":2}`. This checks data publication.
+4. Place an authorized test order for 2 units and confirm that the
+   counter records 2 sold and 3 left before proceeding to section 3.
 
 ## 2. Presale from stock: does Shopify refuse the sale that would pass zero?
 
-Why: this is the only exact limit. The design assumes a `DENY` variant with a
+This separate inventory test checks whether a `DENY` variant with a
 `PRE_ORDER` plan whose `inventoryPolicy.reserve` is `ON_SALE` is decremented
 atomically at checkout.
 
-1. In the panel declare product B as "Stock on hand" (no cap). Publish a
+1. In the panel declare product B as "Tracked stock on hand" (no cap). Publish a
    preorder offer on B.
 2. Confirm what was created:
 
@@ -135,8 +94,7 @@ atomically at checkout.
 6. Cancel one order with "Restock items". Expected: stock rises by its
    units and the offer can be bought again.
 
-If step 4 ever produces two orders, the exact mode is not exact: report it
-with both order numbers and do not release "stock on hand" as a hard limit.
+If both orders complete, record both test order numbers. Keep strict inventory enforcement claims out of the listing.
 
 ## 3. A backorder cap end to end
 
@@ -195,41 +153,18 @@ Also confirm the scope note in `shopify.app.example.toml`: the metafield
 write in section 1 step 4 worked with `write_products` and no metafield
 scope.
 
-## 5. The server notices a store without the checkout rule
+## 5. Separate rule detection from preorder enforcement
 
-Needs the `read_validations` scope added to the app (see "Integrator
-requests" in `features/quantity-caps/DESIGN.md`) and the store to re-approve
-scopes. Skip if the scope is not
-added; the panel then relies on `QUANTITY_CAPS_CHECKOUT_RULE` alone.
+Run `node --test features/quantity-caps/notice.test.mjs`. Test the existing
+configuration through fixtures without changing the store's permissions
+or validation settings.
 
-1. Run as the app:
-
-   ```graphql
-   {
-     validations(first: 50) {
-       nodes {
-         id
-         title
-         enabled
-         blockOnFailure
-         shopifyFunction {
-           handle
-           apiType
-         }
-       }
-     }
-   }
-   ```
-
-   Expected: one node with `enabled: true` and
-   `shopifyFunction.handle: "prestockit-cap-guard"`. **If the handle is
-   anything else, report the exact value**: the server matches on it
-   (`functionHandle` in `features/quantity-caps/engine.js`).
-
-2. With `QUANTITY_CAPS_CHECKOUT_RULE=1`: deactivate the rule in Settings →
-   Checkout. Within ten minutes the panel shows "The checkout rule for these
-   limits is not switched on in this store …". Activate it again: the note
-   goes within ten minutes.
+- `checkoutDeclared` records the deployment flag. `checkoutDetected` records
+  the last state available from Shopify. A missing scope or unsuccessful
+  read leaves detection unknown.
+- The dashboard must receive `checkout: "inactive"` and
+  `preorderValidationSupported: false` even with a declared and detected
+  active rule. The advisory warning must remain visible for every state.
 
 ## 6. A cart filled before the pause
 
@@ -238,10 +173,9 @@ added; the panel then relies on `QUANTITY_CAPS_CHECKOUT_RULE` alone.
 2. In browser 2 buy the last units so the offer pauses.
 3. Complete the checkout in browser 1.
 
-Expected: refused, either by Shopify (the selling plan no longer exists) or
-by the Function ("… is no longer available for preorder."). If the order goes
-through, report whether its line still carries the selling plan: the count
-will include it as sold past the limit.
+Record whether Shopify rejects the stale selling plan. If payment
+succeeds, verify whether the line still carries the plan and whether the
+counter records the extra units. Do not rely on the Function for this case.
 
 ## 7. Drift of a presale from stock
 
@@ -274,12 +208,8 @@ With the offer on B live:
 
 ## 9. Owner actions that cannot be tested from the repository
 
-- Build, deploy and activate the Function (section 1), then decide on
-  `QUANTITY_CAPS_CHECKOUT_RULE=1`.
-- Decide whether to request `read_validations` (section 5).
-- Configure production mail (`RESEND_API_KEY`, `MAIL_FROM`) so the pause
-  notice can be sent; check one notice in production, where it goes to the
-  real store contact address.
+- Verify pause notification delivery on staging with the approved QA
+  inbox. Keep production mail and checkout settings unchanged.
 - Presale from stock has no path in the built-in dashboard yet for a product
   that is not sold out (the candidate filter in `admin.html`). Until that is
   changed, section 2 can only be reached through the family editor, batch

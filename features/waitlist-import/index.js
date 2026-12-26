@@ -100,6 +100,7 @@ const statusInput = z.strictObject({
   after: z.int().min(0).max(1000000).default(0),
 });
 
+const calendar = z.iso.datetime({ offset: true });
 const instant =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const word = (value) =>
@@ -123,7 +124,10 @@ export function checkRow(row, now = Date.now()) {
     return { reason: "not_waiting" };
   if (row.optIn !== true) return { reason: "no_consent" };
   const text = row.optInAt.trim();
-  const at = instant.test(text) ? Date.parse(text) : NaN;
+  const at =
+    instant.test(text) && calendar.safeParse(text).success
+      ? Date.parse(text)
+      : NaN;
   if (!Number.isFinite(at) || at > now + 300000)
     return { reason: "consent_time" };
   if (at <= now - lifetime) return { reason: "consent_expired" };
@@ -341,6 +345,10 @@ function rows(ctx) {
         row.optInAt.trim(),
         row.source.trim(),
         row.status ?? "",
+        // Keep retries of old rows without either optional field compatible.
+        ...(row.quantity !== undefined || row.locale !== undefined
+          ? [row.quantity ?? null, row.locale ?? null]
+          : []),
       ]);
       const prior = d.one(
         "SELECT outcome,row_tag FROM waitlist_import_rows WHERE shop=? AND batch=? AND line=?",
@@ -389,7 +397,7 @@ function summary(ctx, batch, after) {
     counts.find((c) => c.outcome === "confirmation_sent")?.n ?? 0;
   const rejects = ctx.d.all(
     `SELECT line,outcome reason FROM waitlist_import_rows
-     WHERE shop=? AND batch=? AND outcome<>'imported' AND line>?
+     WHERE shop=? AND batch=? AND outcome NOT IN ('imported','confirmation_sent') AND line>?
      ORDER BY line LIMIT 101`,
     ctx.shop,
     batch.batch,
@@ -407,7 +415,9 @@ function summary(ctx, batch, after) {
     rejected: counts.reduce((sum, c) => sum + c.n, 0) - imported - confirming,
     reasons: Object.fromEntries(
       counts
-        .filter((c) => c.outcome !== "imported")
+        .filter(
+          (c) => c.outcome !== "imported" && c.outcome !== "confirmation_sent",
+        )
         .map((c) => [c.outcome, c.n]),
     ),
     rejects: rejects.slice(0, 100),
@@ -442,6 +452,17 @@ export default {
       INSERT INTO waitlist_import_active(slot,active) VALUES(1,${enabled ? 1 : 0})
       ON CONFLICT(slot) DO UPDATE SET active=excluded.active;
     `);
+    // A subscriber correction removes the request for the old variant.
+    // An older CSV must not re-create that request after the move.
+    const rememberRemoval = `
+        UPDATE waitlist_import_seen SET gone_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
+        WHERE shop=old.shop AND id=old.id AND recipient=old.recipient;
+        INSERT OR IGNORE INTO waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at,gone_at)
+        SELECT old.shop,old.id,old.recipient,old.created,'',CAST(unixepoch('subsec')*1000 AS INTEGER),CAST(unixepoch('subsec')*1000 AS INTEGER)
+        FROM stores WHERE shop=old.shop AND old.recipient IS NOT NULL
+        AND old.created>CAST(unixepoch('subsec')*1000 AS INTEGER)-${lifetime}
+        AND EXISTS(SELECT 1 FROM waitlist_import_active WHERE active=1);
+    `;
     db.exec(`
       CREATE TABLE IF NOT EXISTS waitlist_import_batches(
         shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
@@ -487,13 +508,12 @@ export default {
       -- row is checked so that nothing is written for a shop being purged.
       DROP TRIGGER IF EXISTS waitlist_import_gone;
       CREATE TRIGGER waitlist_import_gone BEFORE DELETE ON alerts BEGIN
-        UPDATE waitlist_import_seen SET gone_at=unixepoch()*1000
-        WHERE shop=old.shop AND id=old.id AND recipient=old.recipient;
-        INSERT OR IGNORE INTO waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at,gone_at)
-        SELECT old.shop,old.id,old.recipient,old.created,'',unixepoch()*1000,unixepoch()*1000
-        FROM stores WHERE shop=old.shop AND old.recipient IS NOT NULL
-        AND old.created>unixepoch()*1000-${lifetime}
-        AND EXISTS(SELECT 1 FROM waitlist_import_active WHERE active=1);
+        ${rememberRemoval}
+      END;
+      DROP TRIGGER IF EXISTS waitlist_import_moved;
+      CREATE TRIGGER waitlist_import_moved BEFORE UPDATE OF id ON alerts
+      WHEN old.id IS NOT new.id BEGIN
+        ${rememberRemoval}
       END;
     `);
   },

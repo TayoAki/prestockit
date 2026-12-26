@@ -1,8 +1,7 @@
 # Plans and metering: what a tester and the owner have to prove on a real store
 
 Feature: `features/plans/` (flag `FEATURE_PLANS`, off by default).
-Everything below is faked in the automated tests (`features/plans/*.test.mjs`).
-Nothing here has been run against Shopify. Do the steps in order: the first
+[ThemeLizard verification](blue-activation.md) confirmed Free via the Partner API. Paid plans, trial dates and usage events still require verification. Follow the steps in order. The first
 ones decide whether the flag may be switched on at all, and step 3 decides
 whether overage may be offered.
 

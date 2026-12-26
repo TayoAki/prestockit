@@ -40,51 +40,66 @@ The counter and the automatic pause on the server still limit the offer.
 Leave "block checkout if the rule fails to run" (`blockOnFailure`) off for the
 same reason, unless the owner decides otherwise.
 
-## Open question that decides whether this Function is worth deploying
+## Checkout support and current limits
 
-Shopify's reference lists, under "Compatibility with Shopify surfaces" for
-this Function API, **"Pre-order and Try Before You Buy: Not supported"**
-(also Create Order API, admin order edits, POS and recurring subscription
-orders). Read literally, the Function may not run at all for a checkout that
-holds a preorder selling plan, which is the only kind of line it limits. This
-has not been tried on a store. It is step 1 in
-`docs/verification/quantity-caps.md`. If it does not run, do not set
-`QUANTITY_CAPS_CHECKOUT_RULE`, and the limit is enforced by the counter and
-the automatic pause alone, exactly as the panel then says.
+[Shopify's compatibility table](https://shopify.dev/docs/api/functions/latest/cart-and-checkout-validation#compatibility-with-shopify-surfaces)
+lists preorders as unsupported. A successful local Function run only proves what
+happens **if Shopify supplies the tested input**. Keep
+`QUANTITY_CAPS_CHECKOUT_RULE` off. Do not advertise strict enforcement on
+preorders. A server counter and automatic pause can still race a second
+checkout. See [the development store checklist](../../docs/verification/quantity-caps.md).
 
-## Not done here. Owner tasks
+The Function parses each variant rule once, totals only matching plan lines
+and reports up to five violations. The first violation refuses the checkout.
+Titles are formatted only for those violations, keeping the response small.
+After a quantity adjustment the Function evaluates the updated cart again.
 
-1. **Dependencies.** A JavaScript Function is compiled to Wasm by the Shopify
-   CLI (Javy) and needs the `@shopify/shopify_function` package.
-   `package.json` in this directory declares it (version range written from
-   the npm registry on 2026-12-26, never installed or built here, no lockfile
-   committed). Run `npm install` here, and compare the file with the one
-   `shopify app generate extension --template cart_checkout_validation`
-   writes if the build complains.
-2. **Schema and types.** `shopify app function schema` writes
-   `schema.graphql`; `shopify app function typegen` checks the input query
-   against it. A field the schema does not know fails here, before deploy.
-3. **Build and deploy** with the rest of the app (`shopify app deploy`). The
-   CLI writes `uid` into `shopify.extension.toml`: commit it.
-4. **Activate per store.** A validation runs only once it is enabled: by the
-   merchant under Settings → Checkout → Checkout rules → Add rule →
-   "PreStockIt preorder limit" → Activate → Save, or by the app with the
-   `validationCreate` mutation (`functionHandle: "prestockit-cap-guard"`,
-   `enable: true`), which needs the `write_validations` scope the app does
-   not request today. A store can have at most 25 active validations.
-5. **Declare it.** Set `QUANTITY_CAPS_CHECKOUT_RULE=1` in the deployment once
-   step 1 of the verification document has shown the Function refusing a
-   preorder checkout.
+## Reproduce both guard checks offline
 
-Until then the cap is enforced by the counter and the automatic pause alone,
-a single order can exceed what is left, and the per-order limit is not
-enforced. The dashboard panel says so.
+The verifier copies only the Functions' source, locales, package manifests
+and extension configurations into a disposable app. It builds both modules,
+checks each input query against the 2026-10 Cart and Checkout Validation
+schema, and invokes the actual Wasm export with synthetic inputs. It checks
+the result schema, exact localized output and the
+[Shopify execution limits](https://shopify.dev/docs/api/functions/latest#dynamic-limits).
+No store connection, login, activation or deployment is involved.
+
+Run from the repository root under Node 24. Use Shopify CLI 5.2.9 with its
+local Javy 9.1.0, Shopify plugin v4, wasm-opt and
+[Function Runner 9.2.4](https://github.com/Shopify/function-runner/releases/tag/v9.2.4)
+already in the CLI bin directory. The npm cache must contain
+`@shopify/shopify_function` 2.0.1 and its dependencies. Missing tools or
+packages fail the check. The schema defaults to the local Shopify skill's
+Brotli snapshot. Use `--schema` to supply the equivalent 2026-10 SDL file.
+
+```sh
+node --test extensions/prestockit-{cap,market}-guard/guard-parity.test.mjs
+node extensions/prestockit-cap-guard/verify-wasm.mjs \
+  --cli /path/to/node_modules/@shopify/cli/bin/run.js \
+  --schema /path/to/2026-10/cart-checkout-validation.graphql
+```
+
+The standard suite covers 25 scenarios including 200 ordinary cart lines,
+200 split lines for the same capped item, 100 distinct capped variants and
+a packed market rule with 4,651 plan IDs. Add `--stress` to include two
+known size failures. The verifier exits nonzero for over-budget executions
+even when the local runner returns success.
+
+| Additional input | Observed instructions | Shopify limit at 200 lines |
+| --- | ---: | ---: |
+| 200 distinct valid capped variants | 19,773,719 | 11,000,000 |
+| 200 unrelated plans against 9 KB of irregular market deltas | 53,159,586 | 11,000,000 |
+
+These are measured examples, not safe cart size thresholds. Both stress
+results matched the expected decisions locally. Shopify may interrupt them
+before returning a decision. Larger carts and unbounded market documents
+remain a release risk.
 
 ## How the server knows
 
 With the `read_validations` scope the server lists the shop's validations
 every ten minutes (`detectCheckout` in `features/quantity-caps/engine.js`) and
 looks for an enabled one whose Function handle is `prestockit-cap-guard`. If
-the declaration above is set but this store has no such validation, the panel
+the checkout declaration is set but this store has no such validation, the panel
 tells the merchant where to switch it on. Without the scope the query is
 refused, the state is "unknown", and the declaration stands alone.

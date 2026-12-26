@@ -672,7 +672,7 @@ test("the feature writes to its own tables only, and the limit gate is consulted
   // Outside the feature, the gate is known to server.js (the storefront
   // routes), the registry (the admin tier gate, and ctx.withinPlan which it
   // hands to features) and the places where another channel accepts a NEW
-  // alert signup, which pause at the limit exactly as /proxy/subscribe does.
+  // alert signup or offers the buyer an online preorder link.
   // The mailer, the alert sender, campaigns, deposits, fulfillment and
   // cancellation never ask it, so nothing that already exists can be held
   // back by a limit.
@@ -693,13 +693,27 @@ test("the feature writes to its own tables only, and the limit gate is consulted
     "registry.js",
     "server.js",
   ]);
-  // In those features the gate is only ever asked about new alert signups
-  // (and, in the public API's read of the storefront state, new preorders).
+  // Only POS checks both quotas via the direct withinPlan(shop,kind)
+  // callback. The order gate belongs to the active-offer predicate,
+  // before a new handoff. Existing orders are never gated.
   for (const file of users.filter((file) => file.startsWith("features/"))) {
     const text = read(file);
-    for (const [call, kind] of text.matchAll(
-      /\bwithinPlan\(\s*[A-Za-z.]+,\s*"([a-z]+)"\s*\)/g,
-    ))
-      assert.equal(kind, "alerts", file + ": " + call);
+    const calls = [
+      ...text.matchAll(/\bwithinPlan\(\s*[A-Za-z.]+,\s*"([a-z]+)"\s*\)/g),
+    ];
+    if (file === "features/channels/pos.js") {
+      assert.deepEqual(calls.map(([, kind]) => kind).sort(), [
+        "alerts",
+        "orders",
+      ]);
+      const active = text.slice(
+        text.indexOf("function activeOffer("),
+        text.indexOf("function fresh("),
+      );
+      assert.match(active, /ctx\.withinPlan\(shop, "orders"\)/);
+    } else {
+      for (const [call, kind] of calls)
+        assert.equal(kind, "alerts", file + ": " + call);
+    }
   }
 });

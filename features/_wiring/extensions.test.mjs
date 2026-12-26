@@ -27,7 +27,7 @@ test("every translated extension name has 5 to 30 characters", () => {
     }
   }
   assert.ok(seen >= 15);
-  // The quantity-caps panel tells the merchant which checkout rule to add,
+  // The quantity-caps panel identifies the unsupported preorder rule
   // by the Function's translated name.
   const panel = readFileSync(
     new URL("../quantity-caps/panel.html", import.meta.url),

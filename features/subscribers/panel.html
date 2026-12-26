@@ -20,6 +20,7 @@
         allItems: "All items",
         minAge: "Waiting at least (days)",
         minDemand: "Units requested at least",
+        target: "Find replacement variants by title or ID",
         show: "Show",
         email: "Email",
         age: "Days waiting",
@@ -32,7 +33,7 @@
         saved: "Saved.",
         locked: "Sending has started",
         failed: "Could not complete the request. Try again.",
-        waitingUnits: (n, u) => n + " waiting, " + u + " units",
+        waitingUnits: (n, u) => n + " waiting, " + u + (u === 1 ? " unit" : " units"),
         reason: {
           changed: "This request changed. The list was refreshed.",
           variant_unknown: "That item is not in the synced catalog.",
@@ -53,6 +54,8 @@
         allItems: "Tous les articles",
         minAge: "En attente depuis au moins (jours)",
         minDemand: "Unités demandées au minimum",
+        target:
+          "Chercher une variante de remplacement par titre ou identifiant",
         show: "Afficher",
         email: "E-mail",
         age: "Jours d’attente",
@@ -65,7 +68,7 @@
         saved: "Enregistré.",
         locked: "Envoi commencé",
         failed: "Impossible de traiter la demande. Réessayez.",
-        waitingUnits: (n, u) => n + " en attente, " + u + " unités",
+        waitingUnits: (n, u) => n + " en attente, " + u + (u === 1 ? " unité" : " unités"),
         reason: {
           changed: "Cette demande a changé. La liste a été actualisée.",
           variant_unknown: "Cet article est absent du catalogue synchronisé.",
@@ -88,6 +91,7 @@
         allItems: "Todos los artículos",
         minAge: "En espera al menos (días)",
         minDemand: "Unidades solicitadas como mínimo",
+        target: "Buscar variantes de reemplazo por título o ID",
         show: "Mostrar",
         email: "Correo",
         age: "Días en espera",
@@ -100,7 +104,7 @@
         saved: "Guardado.",
         locked: "El envío ha comenzado",
         failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
-        waitingUnits: (n, u) => n + " en espera, " + u + " unidades",
+        waitingUnits: (n, u) => n + " en espera, " + u + (u === 1 ? " unidad" : " unidades"),
         reason: {
           changed: "Esta solicitud cambió. La lista se ha actualizado.",
           variant_unknown: "Ese artículo no está en el catálogo sincronizado.",
@@ -121,7 +125,9 @@
       return node;
     };
     const state = { sort: "newest", records: [], items: [], next: null };
-    let built = false;
+    let built = false,
+      epoch = 0,
+      waiting;
 
     (window.psFeatures ??= {})["subscribers"] = (
       parent,
@@ -131,7 +137,21 @@
     ) => {
       // Buyer addresses are for the verified store owner only.
       el("subscribersPanel").hidden = Boolean(view.failed) || !view.owner;
-      if (view.failed || !view.owner) return;
+      if (view.failed || !view.owner) {
+        // A dashboard redraw can revoke access while the prior page loads.
+        epoch++;
+        built = false;
+        state.records = [];
+        state.items = [];
+        state.targets = [];
+        for (const id of [
+          "subscribersFilters",
+          "subscribersTable",
+          "subscribersStatus",
+        ])
+          el(id).replaceChildren();
+        return;
+      }
       el("subscribersTitle").textContent = t.title;
       el("subscribersIntro").textContent = t.intro;
       const status = (message) =>
@@ -139,33 +159,40 @@
 
       const query = (offset) => {
         const body = { action: "subscribersList", sort: state.sort, offset };
+        if (state.target) body.target = state.target;
         if (state.variant) body.variant = state.variant;
         if (state.minAge) body.minAgeDays = state.minAge;
         if (state.minDemand) body.minDemand = state.minDemand;
         return body;
       };
       const fetchPage = async (offset) => {
+        const pageEpoch = ++epoch;
         try {
           const page = await request(query(offset));
+          if (pageEpoch !== epoch) return;
           state.records = offset
             ? state.records.concat(page.records)
             : page.records;
           state.items = page.items;
+          state.targets = page.targets ?? page.items;
           state.next = page.next;
           draw();
         } catch {
-          status(t.failed);
+          if (pageEpoch === epoch) status(t.failed);
         }
       };
       const save = async (record, changes) => {
+        const editEpoch = epoch;
         try {
           const result = await request({
             action: "subscribersEdit",
             ...record.edit,
             ...changes,
           });
+          if (editEpoch !== epoch) return;
           status(result.ok ? t.saved : t.reason[result.reason] || t.failed);
         } catch {
+          if (editEpoch !== epoch) return;
           status(t.failed);
         }
         await fetchPage(0);
@@ -196,10 +223,15 @@
         units.type = "number";
         units.min = "1";
         units.value = state.minDemand || "";
+        const target = add(add(box, "label", " " + t.target + " "), "input");
+        target.type = "search";
+        target.maxLength = 80;
+        target.value = state.target || "";
         const go = add(box, "button", t.show);
         go.type = "button";
         go.onclick = () => {
           state.sort = sort.value;
+          state.target = target.value.trim();
           state.variant = item.value;
           state.minAge = Math.min(90, Math.max(0, Math.floor(+age.value) || 0));
           state.minDemand = Math.max(0, Math.floor(+units.value) || 0);
@@ -253,12 +285,15 @@
           }
           const item = add(itemCell, "select");
           item.setAttribute("aria-label", t.item);
-          add(item, "option", record.title).value = record.id;
-          for (const entry of state.items)
+          add(item, "option", record.title + " · " + record.id).value =
+            record.id;
+          for (const entry of state.targets)
             if (entry.id !== record.id)
-              add(item, "option", entry.title).value = entry.id;
+              add(item, "option", entry.title + " · " + entry.id).value =
+                entry.id;
           const quantity = add(quantityCell, "input");
           quantity.type = "number";
+          quantity.required = true;
           quantity.min = "1";
           quantity.max = "10";
           quantity.value = record.quantity;
@@ -274,7 +309,8 @@
           button.onclick = () => {
             const changes = {};
             if (item.value !== record.id) changes.variant = item.value;
-            const units = Math.floor(+quantity.value);
+            if (!quantity.reportValidity()) return;
+            const units = Number(quantity.value);
             if (units >= 1 && units <= 10 && units !== record.quantity)
               changes.quantity = units;
             if (language.value && language.value !== record.locale)
@@ -288,9 +324,10 @@
           more.onclick = () => fetchPage(state.next);
         }
       }
-      // The renderer runs on every redraw. Load the first page once, then
-      // only repaint what is already here.
-      if (built) return draw();
+      // Reuse the list on ordinary redraws. A completed import or a
+      // withdrawal can change the waiting count elsewhere on the dashboard.
+      if (built && waiting === view.waiting) return draw();
+      waiting = view.waiting;
       built = true;
       filters();
       fetchPage(0);

@@ -321,29 +321,21 @@ export default {
   },
 
   load(ctx) {
-    // The checkout validation Function (extensions/prestockit-cap-guard) is
-    // built and deployed by the owner and switched on per store. Two things
-    // must hold before the panel stops warning that the per-order limit and
-    // a single order's overshoot are not enforced:
-    // - the owner declared, with QUANTITY_CAPS_CHECKOUT_RULE=1, that the
-    //   Function is deployed and was seen refusing a preorder checkout;
-    // - this store's own validation is not known to be missing or off
-    //   (detectCheckout, which needs the read_validations scope; without it
-    //   the state is "unknown" and the declaration stands alone).
+    // Detection and deployment configuration are diagnostic. Shopify
+    // does not support the validation target on preorder checkouts.
     const detected = checkoutState(ctx.d, ctx.shop);
     const declared = ctx.env.QUANTITY_CAPS_CHECKOUT_RULE === "1";
     return {
       canEdit: ctx.staff.canEdit === true,
       canReport: ctx.staff.canReport === true,
-      checkout:
-        declared && detected.state !== "inactive" ? "active" : "inactive",
-      // "missing": declared for the deployment, but this store has not
-      // switched the rule on. The panel then says where to do that.
+      checkout: "inactive",
+      checkoutDeclared: declared,
+      preorderValidationSupported: false,
       checkoutReason: !declared
         ? "undeclared"
         : detected.state === "inactive"
           ? "missing"
-          : null,
+          : "unsupported",
       checkoutDetected: detected.state,
       rules: views(ctx.d, ctx.shop),
     };

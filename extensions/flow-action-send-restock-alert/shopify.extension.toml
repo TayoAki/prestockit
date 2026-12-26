@@ -4,7 +4,7 @@
 name = "Send restock alerts now"
 type = "flow_action"
 handle = "send-restock-alert"
-description = "Releases the waiting list of a variant on the next PreStockIt pass, ignoring the pacing interval. Alerts still go out only if Shopify confirms the variant can be bought."
+description = "Release alerts on the next check without waiting for the interval. Shopify must still confirm the variant is available."
 # Resolved against application_url. Served by features/flow (FEATURE_FLOW=1).
 runtime_url = "/f/flow/action"
 

@@ -28,56 +28,114 @@ function code(value) {
   return /^[A-Z]{2}$/.test(upper) ? upper : null;
 }
 
-function packed(text, id) {
+// A market's consecutive plans often come from a single Shopify operation.
+// Recognize a constant step without allocating one string for every ID.
+// For irregular deltas, advance through each packed group and sorted cart
+// once rather than decoding the entire group again per cart line.
+function unpack(token) {
+  const value = parseInt(token, 36);
+  // Reject a partial parse of a malformed or truncated plan ID.
+  return Number.isSafeInteger(value) &&
+    value > 0 &&
+    value.toString(36) === token
+    ? value
+    : null;
+}
+function intersects(text, plans) {
   if (typeof text !== "string" || !text) return false;
-  let sum = 0;
-  for (const part of text.split(",")) {
-    sum += parseInt(part, 36);
-    if (sum === id) return true;
-    if (!(sum < id)) return false;
+  const last = plans[plans.length - 1];
+  const comma = text.indexOf(",");
+  const first = unpack(comma < 0 ? text : text.slice(0, comma));
+  if (!(first > 0) || first > last) return false;
+  if (comma < 0) return plans.includes(first);
+  const next = text.indexOf(",", comma + 1);
+  if (next !== -1) {
+    const stride = text.slice(comma, next);
+    const repeats = (text.length - comma) / stride.length;
+    if (
+      Number.isInteger(repeats) &&
+      stride.repeat(repeats) === text.slice(comma)
+    ) {
+      const step = unpack(stride.slice(1));
+      if (!(step > 0)) return false;
+      const end = first + step * repeats;
+      if (end < plans[0]) return false;
+      for (let i = 0; i < plans.length; i++) {
+        const id = plans[i];
+        if (id > end) break;
+        if (id >= first && (id - first) % step === 0) return true;
+      }
+      return false;
+    }
+  }
+  let plan = 0,
+    total = first,
+    offset = comma;
+  while (total <= last) {
+    while (plans[plan] < total) plan++;
+    if (plans[plan] === total) return true;
+    if (offset < 0) return false;
+    const start = offset + 1;
+    offset = text.indexOf(",", start);
+    const delta = unpack(
+      offset < 0 ? text.slice(start) : text.slice(start, offset),
+    );
+    if (!(delta > 0)) return false;
+    total += delta;
   }
   return false;
 }
 function listed(run, country) {
-  if (typeof run !== "string") return false;
-  for (let at = 0; at + 2 <= run.length; at += 2)
-    if (run.slice(at, at + 2) === country) return true;
+  // A match spanning a country boundary must not count.
+  let at = run.indexOf(country);
+  while (at >= 0 && at % 2 === 1) at = run.indexOf(country, at + 1);
+  return at >= 0;
+}
+function blocked(doc, plans, countries) {
+  if (!doc || doc.v !== 2 || !plans.length || !countries.length) return false;
+  plans.sort((a, b) => a - b);
+  for (const mode of ["deny", "allow"]) {
+    const list = doc[mode];
+    if (!Array.isArray(list)) continue;
+    for (const group of list) {
+      if (typeof group?.c !== "string") continue;
+      if (
+        countries.some(
+          (country) => listed(group.c, country) === (mode === "deny"),
+        ) &&
+        intersects(group.p, plans)
+      )
+        return true;
+    }
+  }
   return false;
 }
-
+const numeric = /^\d{1,15}$/;
+function planId(value) {
+  if (typeof value !== "string") return null;
+  const token = value.slice(value.lastIndexOf("/") + 1);
+  return numeric.test(token) ? Number(token) : null;
+}
 export function blocks(doc, plan, countries) {
-  if (!doc || doc.v !== 2) return false;
-  const text = String(plan ?? "")
-    .split("/")
-    .pop();
-  if (!/^\d{1,15}$/.test(text)) return false;
-  const id = Number(text);
-  const codes = countries.map(code).filter(Boolean);
-  for (const group of Array.isArray(doc.deny) ? doc.deny : [])
-    if (packed(group?.p, id) && codes.some((c) => listed(group.c, c)))
-      return true;
-  for (const group of Array.isArray(doc.allow) ? doc.allow : [])
-    if (packed(group?.p, id) && codes.some((c) => !listed(group.c, c)))
-      return true;
-  return false;
+  const id = planId(String(plan ?? ""));
+  return id !== null && blocked(doc, [id], countries.map(code).filter(Boolean));
 }
-
 export function cartValidationsGenerateRun(input) {
   const doc = input?.shop?.metafield?.jsonValue;
-  const countries = [
-    input?.localization?.country?.isoCode,
-    ...(input?.cart?.deliveryGroups ?? []).map(
-      (group) => group?.deliveryAddress?.countryCode,
-    ),
-  ];
-  // Each distinct plan is looked up once, however many lines carry it.
-  const plans = new Set(
-    (input?.cart?.lines ?? [])
-      .map((line) => line?.sellingPlanAllocation?.sellingPlan?.id)
-      .filter(Boolean),
-  );
-  const refused = [...plans].some((plan) => blocks(doc, plan, countries));
-  if (!refused) return { operations: [] };
+  if (!doc || doc.v !== 2) return { operations: [] };
+  // Sorting once lets every applicable country group scan the cart in
+  // ascending order. Duplicate IDs cannot change the outcome.
+  const lines = input?.cart?.lines ?? [],
+    plans = [];
+  for (let i = 0; i < lines.length; i++) {
+    const id = planId(lines[i]?.sellingPlanAllocation?.sellingPlan?.id);
+    if (id !== null) plans.push(id);
+  }
+  const countries = new Set([code(input?.localization?.country?.isoCode)]);
+  for (const group of input?.cart?.deliveryGroups ?? [])
+    countries.add(code(group?.deliveryAddress?.countryCode));
+  countries.delete(null);
+  if (!blocked(doc, plans, [...countries])) return { operations: [] };
   const language = String(input?.localization?.language?.isoCode ?? "")
     .slice(0, 2)
     .toLowerCase();

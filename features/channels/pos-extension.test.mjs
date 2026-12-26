@@ -12,6 +12,7 @@ import {
   validEmail,
 } from "../../extensions/prestockit-pos/src/client.js";
 
+import { configurePos } from "../../extensions/prestockit-pos/prepare.mjs";
 const root = new URL("../../extensions/prestockit-pos/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const shopify = (token) => ({
@@ -39,8 +40,52 @@ test("POS client sends the session token and nothing else as identity", async ()
   assert.equal(seen[0].url, "https://app.example/f/channels/pos/offer");
   assert.equal(seen[0].options.headers.Authorization, "Bearer token-1");
   assert.equal(seen[0].options.credentials, "omit");
+  assert.equal(seen[0].options.redirect, "error");
   // The shop is never part of the body: the server reads it from the token.
   assert.deepEqual(JSON.parse(seen[0].options.body), { variant: "12" });
+});
+
+test("POS never reports success for a rejected session or malformed backend acknowledgement", async () => {
+  const offline = {
+    session: {
+      getSessionToken: async () => {
+        throw Error("no session");
+      },
+    },
+  };
+  assert.equal(
+    (
+      await call(offline, "https://app.example", "alert", {}, async () => {
+        throw Error("unexpected request");
+      })
+    ).status,
+    401,
+  );
+  for (const [path, body] of [
+    ["alert", {}],
+    ["alert", { accepted: false }],
+    ["handoff", { state: "unknown" }],
+    ["offer", null],
+  ]) {
+    const result = await call(
+      shopify("token"),
+      "https://app.example",
+      path,
+      {},
+      async () => Response.json(body, { status: 202 }),
+    );
+    assert.equal(result.ok, false);
+  }
+  const pending = await call(
+    shopify("token"),
+    "https://app.example",
+    "alert",
+    {},
+    async () =>
+      Response.json({ accepted: true, confirm: true }, { status: 202 }),
+  );
+  assert.equal(pending.ok, true);
+  assert.equal(pending.data.confirm, true);
 });
 
 test("POS client fails closed without a token, a backend or a network", async () => {
@@ -161,12 +206,38 @@ test("POS extension ships its strings in English, French and Spanish", () => {
     assert.ok(keys.has(key[1]), key[1]);
   for (const key of [
     "alert.done",
+    "alert.confirm",
     "preorder.queued",
     "preorder.done",
     "none",
     "noneMail",
   ])
     assert.ok(keys.has(key), key);
+});
+
+test("POS packaging binds exactly one public origin from the staged app config", () => {
+  const source = read("src/config.js");
+  const toml =
+    'application_url = "https://staging.example.test" # app\n[auth]\nredirect_urls = ["https://other.example.test"]';
+  const prepared = configurePos(source, toml);
+  assert.ok(prepared.includes('backend = "https://staging.example.test"'));
+  assert.equal(configurePos(prepared, toml), prepared);
+  assert.throws(() =>
+    configurePos(prepared, 'application_url = "https://other.example.test"'),
+  );
+  for (const bad of [
+    "",
+    "[auth]\n" + toml,
+    'application_url = "https://other.example.test"\n' + toml,
+    ...[
+      "http://shop.example",
+      "https://host.example/redirect",
+      "https://example.test?a=1",
+      "https://a@b.test",
+      "https://REPLACE_ME_APP_HOST",
+    ].map((origin) => 'application_url = "' + origin + '"'),
+  ])
+    assert.throws(() => configurePos(source, bad));
 });
 
 test("POS extension declares its four targets and no secret", () => {
@@ -244,6 +315,8 @@ test("POS home-tile search pages through results with the documented cursor", ()
   assert.match(modal, /afterCursor: after/);
   assert.match(modal, /found\.hasNextPage && found\.lastCursor/);
   assert.match(modal, /t\("search\.more"\)/);
+  assert.doesNotMatch(modal, /variants\.slice/);
+  assert.match(modal, /revision !== generation.current/);
 });
 
 test("the wholesale notice block is Liquid only and trilingual", () => {

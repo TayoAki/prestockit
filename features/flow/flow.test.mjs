@@ -588,11 +588,19 @@ test("a throttled or interrupted send is handled without a blind repeat", async 
 });
 
 test("signups and emailed alerts become triggers without buyer details", async (t) => {
+  // scanAlerts intentionally excludes the current millisecond. Hold Date
+  // still across each write and scan, then cross the boundary explicitly.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const f = fixture(t, { mail: true });
   await f.listen("Restock signup created");
   await f.listen("Restock alert sent");
   await f.work();
-  await f.signup();
+  t.mock.timers.tick(1);
+  const result = notifications(f.d, f.v, f.env).subscribe(shop, "42", buyer);
+  assert.equal(result.changes, 1);
+  await f.work();
+  assert.deepEqual(f.sent(), []);
+  t.mock.timers.tick(1);
   await f.work();
   assert.deepEqual(f.sent(), [
     {
@@ -613,11 +621,21 @@ test("signups and emailed alerts become triggers without buyer details", async (
   await f.work();
   assert.equal(f.mails.length, 1);
   assert.deepEqual(f.mails[0].to, [buyer]);
+  assert.equal(
+    f.d.one("select sent from alerts where shop=?", shop).sent,
+    Date.now(),
+  );
+  await f.work();
+  assert.equal(f.sent().length, 1);
+  t.mock.timers.tick(1);
   await f.work();
   assert.deepEqual(f.sent()[1], {
     handle: "restock-alert-sent",
     payload: { product_id: 7, "Variant ID": "42", "Variant title": "Blue mug" },
   });
+  t.mock.timers.tick(1);
+  await f.work();
+  assert.equal(f.mails.length, 1);
   assert.equal(f.sent().length, 2);
   assert.ok(!JSON.stringify(f.sent()).includes(buyer));
   assert.ok(f.outbox().every((row) => row.payload === ""));
@@ -1010,7 +1028,11 @@ test("order webhooks become preorder triggers after the order is read", async (t
 
   // An order without one of this app's plans starts nothing.
   f.shopify.FlowOrder = () => ({
-    order: { ...order, lineItems: { nodes: [order.lineItems.nodes[1]] } },
+    order: {
+      ...order,
+      id: "gid://shopify/Order/1002",
+      lineItems: { ...order.lineItems, nodes: [order.lineItems.nodes[1]] },
+    },
   });
   await f.hook("orders/paid", { id: 1002 }).expect(200);
   await f.work();
@@ -1026,6 +1048,7 @@ test("order webhooks become preorder triggers after the order is read", async (t
   f.shopify.FlowOrder = () => ({
     order: {
       ...order,
+      id: "gid://shopify/Order/1003",
       cancelledAt: "2026-12-02T00:00:00Z",
       cancelReason: "STAFF",
     },
@@ -1051,6 +1074,55 @@ test("order webhooks become preorder triggers after the order is read", async (t
       "Whole order cancelled": true,
     },
   });
+});
+
+test("order triggers count the full order and retry an incomplete connection without emitting partial units", async (t) => {
+  const f = fixture(t);
+  f.d.run("insert into plans(shop,plan) values(?,'5')", shop);
+  await f.listen("Preorder placed");
+  const createdAt = new Date().toISOString();
+  const item = (quantity) => ({
+    quantity,
+    sellingPlan: { sellingPlanId: "gid://shopify/SellingPlan/5" },
+  });
+  let broken = true;
+  f.shopify.FlowOrder = ({ id, after }) => ({
+    order: {
+      id,
+      createdAt,
+      cancelledAt: null,
+      cancelReason: null,
+      lineItems: {
+        nodes: after
+          ? [item(3)]
+          : [
+              item(1),
+              ...Array.from({ length: 99 }, () => ({
+                quantity: 1,
+                sellingPlan: null,
+              })),
+            ],
+        pageInfo: { hasNextPage: !after || broken, endCursor: "next" },
+      },
+    },
+  });
+  await f.hook("orders/create", { id: 1001 }).expect(200);
+  await f.work();
+  assert.deepEqual(f.sent(), []);
+  assert.equal(f.d.one("select attempts from flow_orders").attempts, 1);
+  broken = false;
+  await f.work();
+  await f.work();
+  assert.deepEqual(f.sent(), [
+    {
+      handle: "preorder-placed",
+      payload: { order_id: 1001, "Preorder units": 4 },
+    },
+  ]);
+  assert.deepEqual(
+    f.calls.filter((c) => c.name === "FlowOrder").map((c) => c.variables.after),
+    [null, "next", null, "next"],
+  );
 });
 
 test("a late orders/paid does not start Preorder placed a second time", async (t) => {

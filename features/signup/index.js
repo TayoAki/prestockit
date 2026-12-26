@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
-import { withdrawalStyle } from "../../alert-link.js";
+import { privateAlertLink, withdrawalStyle } from "../../alert-link.js";
+import { tHtml } from "../i18n/t.js";
 import { waitlistEnabled } from "../../mail.js";
 import { recordSignupMarket } from "../markets/index.js";
 import {
@@ -265,13 +266,18 @@ async function syncCustomer(ctx, { recipient }) {
 }
 
 const style = createHash("sha256").update(withdrawalStyle).digest("base64");
-function page(req, res, title, body, button) {
+function page(req, res, title, body, button, withdrawal) {
   const lang = req.acceptsLanguages(...Object.keys(words)) || "en";
   const w = words[lang];
+  const action = withdrawal
+    ? `<p><a href="${withdrawal}" rel="noreferrer nofollow" referrerpolicy="no-referrer">${tHtml(lang, "withdrawal.button")}</a></p><small>${w.privateLink}</small>`
+    : button
+      ? `<form method="post"><button type="submit">${w[button]}</button></form>`
+      : "";
   res.vary("Accept-Language");
   res.set("Content-Language", lang);
   res.send(
-    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${w[title]} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${w[title]}</h1><p>${w[body]}</p>${button ? `<form method="post"><button type="submit">${w[button]}</button></form>` : ""}</main></body></html>`,
+    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${w[title]} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${w[title]}</h1><p>${withdrawal ? w.active : w[body]}</p>${action}</main></body></html>`,
   );
 }
 
@@ -355,7 +361,7 @@ export default {
         .map((row) => [row.state, row.n]),
     );
     return {
-      owner: ctx.staff.owner,
+      owner: Boolean(ctx.staff.owner),
       settings: settingsView(d, shop),
       retentionDays: {
         unconfirmed: 3,
@@ -492,6 +498,24 @@ export default {
     ];
     const open = (shop) => ctx.permitted(shop) && ctx.accepted(shop);
 
+    // Called synchronously after subscribe, inside the per-shop lock. Only a
+    // new generation earns a removal link. A duplicate or suppressed request
+    // must never reveal another active alert, even at the same address.
+    const createdLink = (result, shop, id, email) => {
+      if (!result.changes) return;
+      const alert = d.one(
+        `select code from alerts where shop=? and id=? and recipient=?
+          and sent is null and attempt=0`,
+        shop,
+        id,
+        recipientDigest(env.DATA_KEY, shop, email),
+      );
+      // Use the app's own confirmation page, with no input URL or address
+      // echoed into the response. GET never withdraws an alert.
+      if (alert)
+        return new URL(privateAlertLink(env, shop, alert.code)).pathname;
+    };
+
     // Double opt-in. A mail scanner may fetch the link, so GET changes
     // nothing: the buyer confirms with the button.
     const pendingRow = (token) => {
@@ -553,10 +577,12 @@ export default {
           row.shop,
           row.ref,
         );
-        return true;
+        return {
+          withdrawal: createdLink(result, row.shop, row.id, details.email),
+        };
       });
       return saved
-        ? page(req, res, "confirmed", "confirmedText")
+        ? page(req, res, "confirmed", "confirmedText", null, saved.withdrawal)
         : page(req, res, "busy", "busyText");
     });
 
@@ -596,25 +622,27 @@ export default {
         )?.locale;
         try {
           // The buyer received the alert at this address: it is verified.
-          return (
-            alerts.subscribe(
-              row.shop,
-              row.id,
-              row.email,
-              false,
-              locale,
-              false,
-              undefined,
-              undefined,
-              { confirmed: true },
-            ) !== false
+          const result = alerts.subscribe(
+            row.shop,
+            row.id,
+            row.email,
+            false,
+            locale,
+            false,
+            undefined,
+            undefined,
+            { confirmed: true },
           );
+          if (result === false) return false;
+          return {
+            withdrawal: createdLink(result, row.shop, row.id, row.email),
+          };
         } catch {
           return false;
         }
       });
       return saved
-        ? page(req, res, "rejoined", "rejoinedText")
+        ? page(req, res, "rejoined", "rejoinedText", null, saved.withdrawal)
         : page(req, res, "busy", "busyText");
     });
   },

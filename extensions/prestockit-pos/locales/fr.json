@@ -29,6 +29,7 @@
     "intro": "Épuisé. Inscrivez le client pour un seul e-mail au retour en stock.",
     "consent": "Le client a demandé à recevoir un e-mail unique au retour en stock",
     "send": "Enregistrer l'alerte de retour en stock",
+    "confirm": "Demandez au client de confirmer l’alerte par e-mail.",
     "done": "Alerte de retour en stock enregistrée."
   },
   "error": {

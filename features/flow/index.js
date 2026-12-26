@@ -55,7 +55,7 @@ const placedWindow = rowLifetime - 2 * day;
 const holdFor = 10 * minute;
 
 export const receive = `mutation FlowTrigger($handle:String,$payload:JSON){flowTriggerReceive(handle:$handle,payload:$payload){userErrors{field message}}}`;
-export const orderLines = `query FlowOrder($id:ID!){order(id:$id){id createdAt cancelledAt cancelReason lineItems(first:100){nodes{quantity sellingPlan{sellingPlanId}} pageInfo{hasNextPage}}}}`;
+export const orderLines = `query FlowOrder($id:ID!,$after:String){order(id:$id){id createdAt updatedAt cancelledAt cancelReason lineItems(first:100,after:$after){nodes{quantity sellingPlan{sellingPlanId}} pageInfo{hasNextPage endCursor}}}}`;
 const variantProduct = `query FlowVariant($id:ID!){productVariant(id:$id){product{id}}}`;
 
 function migrate(db) {
@@ -470,6 +470,35 @@ async function scanShipDates(ctx) {
   }
 }
 
+// A trigger must never publish a count from just the first page. Keep
+// reads bounded and retry the whole snapshot if the order changes between
+// pages or the connection is incomplete.
+async function readOrder(ctx, id) {
+  const seen = new Set();
+  const lines = [];
+  let after = null,
+    snapshot;
+  for (let page = 0; page < 25; page++) {
+    const { order } = await ctx.g(orderLines, { id, after });
+    const { nodes, pageInfo } = order?.lineItems ?? {};
+    if (
+      order?.id !== id ||
+      (snapshot && snapshot.updatedAt !== order.updatedAt) ||
+      !Array.isArray(nodes) ||
+      typeof pageInfo?.hasNextPage !== "boolean"
+    )
+      throw Error("Incomplete Flow order");
+    snapshot ??= order;
+    lines.push(...nodes);
+    if (!pageInfo.hasNextPage) return { order: snapshot, lines };
+    after = pageInfo.endCursor;
+    if (!nodes.length || typeof after !== "string" || !after || seen.has(after))
+      throw Error("Incomplete Flow order connection");
+    seen.add(after);
+  }
+  throw Error("Flow order page limit");
+}
+
 // Order webhooks only leave an order ID. The order is read here, so the
 // event reflects what Shopify holds now and which lines are this app's.
 async function scanOrders(ctx) {
@@ -493,11 +522,12 @@ async function scanOrders(ctx) {
       finish();
       continue;
     }
-    let order;
+    let order, lines;
     try {
-      ({ order } = await ctx.g(orderLines, {
-        id: "gid://shopify/Order/" + row.order_id,
-      }));
+      ({ order, lines } = await readOrder(
+        ctx,
+        "gid://shopify/Order/" + row.order_id,
+      ));
     } catch (error) {
       // Five passes, then give up on this order rather than block the queue.
       d.run(
@@ -511,7 +541,6 @@ async function scanOrders(ctx) {
       );
       throw error;
     }
-    const lines = order?.lineItems?.nodes ?? [];
     let units = 0;
     for (const line of lines) {
       const plan = /^gid:\/\/shopify\/SellingPlan\/([1-9]\d*)$/.exec(
