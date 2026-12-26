@@ -1,0 +1,215 @@
+<section id="attributionPanel" hidden>
+  <h2 id="attributionTitle"></h2>
+  <p id="attributionIntro"></p>
+  <p>
+    <label
+      ><span id="attributionPeriodLabel"></span>
+      <select id="attributionPeriod"></select
+    ></label>
+  </p>
+  <p id="attributionTotals"></p>
+  <div id="attributionTable"></div>
+  <p id="attributionSettings" hidden>
+    <label
+      ><span id="attributionWindowLabel"></span>
+      <input id="attributionWindow" type="number" min="1" max="30"
+    /></label>
+    <button id="attributionSave" type="button"></button>
+  </p>
+  <p id="attributionStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const text = {
+      en: {
+        title: "Orders recovered by restock alerts",
+        intro: (n) =>
+          "An order counts when the buyer bought the item within " +
+          n +
+          " days of receiving its restock alert. Buyers are matched by a protected hash, never by a stored address. Test and cancelled orders are left out.",
+        period: "Period ",
+        days: (n) => "Last " + n + " days",
+        none: "No recovered orders in this period yet.",
+        total: (orders, units, amount) =>
+          amount +
+          " recovered from " +
+          orders +
+          " orders (" +
+          units +
+          " units)",
+        item: "Item",
+        orders: "Orders",
+        units: "Units",
+        revenue: "Revenue recovered",
+        removed: "Removed item",
+        window: "Count orders placed within (days) ",
+        save: "Save",
+        saved: "Saved. The new window applies to orders paid from now on.",
+        failed: "Could not complete the request. Try again.",
+        noAccess: "Recovered revenue needs permission to view orders.",
+      },
+      fr: {
+        title: "Commandes récupérées grâce aux alertes de réassort",
+        intro: (n) =>
+          "Une commande compte lorsque l’acheteur a acheté l’article dans les " +
+          n +
+          " jours suivant la réception de son alerte de réassort. Les acheteurs sont rapprochés par une empreinte protégée, jamais par une adresse enregistrée. Les commandes de test et annulées sont exclues.",
+        period: "Période ",
+        days: (n) => n + " derniers jours",
+        none: "Aucune commande récupérée sur cette période pour le moment.",
+        total: (orders, units, amount) =>
+          amount +
+          " récupérés sur " +
+          orders +
+          " commandes (" +
+          units +
+          " unités)",
+        item: "Article",
+        orders: "Commandes",
+        units: "Unités",
+        revenue: "Chiffre d’affaires récupéré",
+        removed: "Article supprimé",
+        window: "Compter les commandes passées sous (jours) ",
+        save: "Enregistrer",
+        saved:
+          "Enregistré. La nouvelle période s’applique aux commandes payées à partir de maintenant.",
+        failed: "Impossible de traiter la demande. Réessayez.",
+        noAccess:
+          "Le chiffre d’affaires récupéré nécessite le droit de consulter les commandes.",
+      },
+      es: {
+        title: "Pedidos recuperados por avisos de reposición",
+        intro: (n) =>
+          "Un pedido cuenta cuando el comprador adquirió el artículo en los " +
+          n +
+          " días siguientes a recibir su aviso de reposición. Los compradores se asocian mediante un hash protegido, nunca con una dirección guardada. Se excluyen los pedidos de prueba y cancelados.",
+        period: "Periodo ",
+        days: (n) => "Últimos " + n + " días",
+        none: "Aún no hay pedidos recuperados en este periodo.",
+        total: (orders, units, amount) =>
+          amount +
+          " recuperados en " +
+          orders +
+          " pedidos (" +
+          units +
+          " unidades)",
+        item: "Artículo",
+        orders: "Pedidos",
+        units: "Unidades",
+        revenue: "Ingresos recuperados",
+        removed: "Artículo eliminado",
+        window: "Contar pedidos realizados en (días) ",
+        save: "Guardar",
+        saved:
+          "Guardado. El nuevo plazo se aplica a los pedidos pagados desde ahora.",
+        failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
+        noAccess:
+          "Los ingresos recuperados requieren permiso para ver pedidos.",
+      },
+    };
+    const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const t = text[lang] || text.en;
+    const el = (id) => document.getElementById(id);
+    const money = (amount, currency) => {
+      try {
+        return new Intl.NumberFormat(text[lang] ? lang : "en", {
+          style: "currency",
+          currency,
+        }).format(amount);
+      } catch {
+        return amount.toFixed(2) + " " + currency;
+      }
+    };
+    let shown;
+
+    (window.psFeatures ??= {})["attribution"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      el("attributionPanel").hidden = Boolean(view.failed);
+      if (view.failed) return;
+      el("attributionTitle").textContent = t.title;
+      el("attributionIntro").textContent = t.intro(view.windowDays);
+      const status = (message) =>
+        (el("attributionStatus").textContent = message);
+      const period = el("attributionPeriod");
+      el("attributionPeriodLabel").textContent = t.period;
+      if (!period.options.length)
+        for (const days of [7, 30, 90, 365]) {
+          const option = period.appendChild(document.createElement("option"));
+          option.value = String(days);
+          option.textContent = t.days(days);
+          option.selected = days === 30;
+        }
+      period.disabled = !view.canReport;
+      const draw = (report) => {
+        shown = report;
+        el("attributionTotals").textContent = report.totals.length
+          ? report.totals
+              .map((row) =>
+                t.total(row.orders, row.units, money(row.amount, row.currency)),
+              )
+              .join(" · ")
+          : t.none;
+        const box = el("attributionTable");
+        box.replaceChildren();
+        if (!report.variants.length) return;
+        const table = box.appendChild(document.createElement("table"));
+        const head = table.createTHead().insertRow();
+        for (const label of [t.item, t.orders, t.units, t.revenue]) {
+          const th = head.appendChild(document.createElement("th"));
+          th.scope = "col";
+          th.textContent = label;
+        }
+        const body = table.createTBody();
+        for (const row of report.variants) {
+          const line = body.insertRow();
+          line.insertCell().textContent = row.title ?? t.removed;
+          line.insertCell().textContent = String(row.orders);
+          line.insertCell().textContent = String(row.units);
+          line.insertCell().textContent = money(row.amount, row.currency);
+        }
+      };
+      if (!view.canReport) {
+        el("attributionTotals").textContent = t.noAccess;
+        el("attributionTable").replaceChildren();
+      } else
+        draw(
+          shown && String(shown.days) === period.value ? shown : view.report,
+        );
+      period.onchange = async () => {
+        try {
+          draw(
+            await request({
+              action: "attributionReport",
+              days: Number(period.value),
+            }),
+          );
+          status("");
+        } catch {
+          status(t.failed);
+        }
+      };
+      // attributionSave requires the owner with edit access.
+      el("attributionSettings").hidden = !(view.owner && data.canEdit);
+      el("attributionWindowLabel").textContent = t.window;
+      const input = el("attributionWindow");
+      if (document.activeElement !== input) input.value = view.windowDays;
+      el("attributionSave").textContent = t.save;
+      el("attributionSave").onclick = async () => {
+        const windowDays = Math.floor(Number(input.value));
+        if (!(windowDays >= 1 && windowDays <= 30)) return status(t.failed);
+        try {
+          await request({ action: "attributionSave", windowDays });
+          await reload();
+          status(t.saved);
+        } catch {
+          status(t.failed);
+        }
+      };
+    };
+  })();
+</script>
