@@ -172,44 +172,60 @@ const stateOf = (notes, number) => {
 // Old wording that sends a buyer to the merchant or to Shopify's request.
 const oldRoute = /Cancel items|contact the store with your order number/;
 
-test("review notes do not claim the manage link where the delay email or dashboard still say otherwise", () => {
+test("review notes claim the manage link only as far as the code carries it", () => {
   const notes = read("./docs/review-notes.md");
-  const stale = ["./mail.js", "./delays.js", "./admin.html"].filter((name) =>
-    oldRoute.test(read(name)),
-  );
-  // Once the owners of those files have replaced the wording, the rows may
-  // go back to "Code, flag" (section 6.2 says how).
-  if (!stale.length) return;
-  for (const number of ["5.4.8", "5.4.9", "5.4.17"]) {
-    const { how, state } = stateOf(notes, number);
-    assert.match(
-      state,
-      /Open: delay email and dashboard section still use the old wording \(section 6\.2\)/,
-      number,
-    );
-    assert.doesNotMatch(state, /^Code, flag$/, number);
-    assert.match(how, /Not true yet/, number);
-  }
-  assert.doesNotMatch(
-    notes,
-    /The app never sends buyers to Shopify's cancellation request/,
-  );
   const blockers = notes.slice(
     notes.indexOf("### 6.2 Submission blockers"),
     notes.indexOf("### 6.3"),
   );
-  for (const phrase of [
-    "`mail.js` and `delays.js`",
-    "Order-mail team",
-    '`admin.html`, `<details id="buyerHelp">`',
-    "`buyer-help.test.mjs` and `cancellation-review.test.mjs`",
-    "Integrator",
-  ])
-    assert.ok(blockers.includes(phrase), phrase);
+  // The dashboard still describes Shopify's cancellation request: 5.4.8 stays
+  // open, with the blocker and its tests named for the integrator.
+  if (oldRoute.test(read("./admin.html"))) {
+    const { how, state } = stateOf(notes, "5.4.8");
+    assert.match(state, /Open: the dashboard section/);
+    assert.doesNotMatch(state, /^Code, flag$/);
+    assert.match(how, /Not true yet: the dashboard section/);
+    for (const phrase of [
+      '`admin.html`, `<details id="buyerHelp">`',
+      "`buyer-help.test.mjs` and `cancellation-review.test.mjs`",
+      "Integrator",
+    ])
+      assert.ok(blockers.includes(phrase), phrase);
+    assert.doesNotMatch(
+      notes,
+      /The app never sends buyers to Shopify's cancellation request/,
+    );
+  }
+  // The delay email keeps the old sentence as its fallback while the
+  // cancellation flag is off, so the row must say the flag has to be on.
+  const fallback = [
+    "./mail.js",
+    "./delays.js",
+    "./features/i18n/strings/en.json",
+  ].some((name) => oldRoute.test(read(name)));
+  if (fallback)
+    assert.match(
+      stateOf(notes, "5.4.17").how,
+      /With that flag off it falls back .* the flag must be on in the reviewed deployment/,
+    );
+  // The confirmation is only sent on orders/paid until orders/create is
+  // registered for order-mail: the limit and its blocker are stated.
+  const orderMail = read("./features/order-mail/index.js");
+  if (!/^\s*"orders\/create":/m.test(orderMail)) {
+    assert.match(stateOf(notes, "5.4.8").how, /triggered by `orders\/paid`/);
+    assert.ok(
+      blockers.includes("`orders/create` handler that is not registered"),
+    );
+  }
+  // Every row that depends on a flag names it, and none claims a store proof.
+  for (const number of ["5.4.8", "5.4.9", "5.4.17"])
+    assert.match(stateOf(notes, number).state, /Code, flag|Link: Code, flag/);
   assert.match(
     notes,
-    /Until the delay-email blocker in section 6\.2 is closed/,
+    /Nothing in this file has been exercised on a development store/,
   );
+  // Order status targets do not render on the checkout Thank you page.
+  assert.doesNotMatch(notes, /thank-you page link|Thank-you and order status/i);
 });
 
 test("review notes record the release gates for the self-cancellation copy and the agreement hash", () => {
@@ -218,7 +234,7 @@ test("review notes record the release gates for the self-cancellation copy and t
   assert.ok(start > notes.indexOf("## 6. Release gates"));
   const gates = notes.slice(start, notes.indexOf("### 6.2"));
   for (const phrase of [
-    "Do not deploy this branch on its own",
+    "Do not release the storefront or agreement text while the cancellation flags are off",
     "One version bump of `agreement.js` per release",
     "proven end to end on a development store",
     "Only after G3",
@@ -244,10 +260,12 @@ test("review notes record the release gates for the self-cancellation copy and t
     read("./docs/data-processing.md").replace(/\s+/g, " "),
     /the server does not start without it/,
   );
-  // The top of the notes must not let a reader miss that the link is not
-  // on this branch.
-  assert.match(
-    notes.slice(0, notes.indexOf("## 1. Requirement table")),
-    /At this commit the buyer cancellation link does not exist/,
-  );
+  // The top of the notes says where the link comes from and that it is
+  // switched by flags, so nobody reviews a deployment without them.
+  const top = notes
+    .slice(0, notes.indexOf("## 1. Requirement table"))
+    .replace(/\s+/g, " ");
+  assert.match(top, /Buyer cancellation is in this repository, behind flags/);
+  for (const flag of ["FEATURE_CANCELLATION", "FEATURE_ORDER_MAIL"])
+    assert.ok(top.includes(flag), flag);
 });
