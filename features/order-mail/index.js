@@ -281,11 +281,11 @@ export default {
     // handlers only record. The worker decides whether the order is a
     // preorder, because the webhook payload does not carry selling plans.
     "orders/paid": (ctx, payload) => queue(ctx, payload, 0),
-    // NOT REGISTERED YET: "orders/create": created,
-    // The handler below is finished and tested, but a registered topic must
-    // be named for this feature in shopify.app.example.toml, a shared file
-    // (features/_wiring/app-config.test.mjs). The integrator adds both lines:
-    // see docs/verification/SHARED-EDITS-session-1.md, item 1.
+    // orders/paid is not sent at checkout for an order whose payment is only
+    // authorized, pending or a deposit. Its confirmation, with the cancel
+    // link, starts here after a settling delay. A later orders/paid for the
+    // same order never sends a second email.
+    "orders/create": created,
   },
 
   async tick(ctx) {

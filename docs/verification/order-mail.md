@@ -18,12 +18,12 @@ orders produce it.
 4. **Fields.** The email shows the right order number, charged amount and currency for
    an order with a discount code and for one in a second currency. A wrong or missing
    amount means `totalReceivedSet` behaves differently from the documentation.
-5. **Payment not captured at checkout (known gap until the shared edit lands).** With
-   manual capture on, buy a pre-order. Today no confirmation arrives until the payment
-   is captured, because the feature only hears `orders/paid`. After item 1 of
-   `SHARED-EDITS-session-1.md` is applied and `orders/create` is subscribed, repeat:
-   the email must arrive about two minutes after checkout and say "Charged: 0.00" or
-   the captured amount, and no second email may arrive at capture.
+5. **Payment not captured at checkout.** The `orders/create` handler is registered;
+   the owner must subscribe the topic (`shopify.app.example.toml`). With manual
+   capture on, buy a pre-order: the email must arrive about two minutes after
+   checkout and say "Charged: 0.00" or the captured amount, and no second email may
+   arrive at capture. Without the subscription no confirmation arrives until the
+   payment is captured.
 6. **Ship date text.** Rename the selling plan in admin and place an order: the email
    says "ship date to be confirmed" (the date is parsed from "Preorder · ships
    YYYY-MM-DD").
