@@ -33,6 +33,7 @@ const fields = new Set([
   "panel",
   "load",
   "events",
+  "ungated",
 ]);
 const actionFields = new Set(["owner", "canEdit", "canReport", "handler"]);
 const eraseFields = new Set(["shop", "customer", "order"]);
@@ -453,10 +454,14 @@ export function featureRuntime(loaded, host) {
 
     // One pass per shop inside the worker's lock. Returns false when any
     // feature failed. The others still run.
-    async tick(shop, g) {
+    // With ungatedOnly (a shop that has not accepted the current merchant
+    // agreement) only features that declare `ungated: true` run, so a
+    // buyer's cancellation is still completed and confirmed.
+    async tick(shop, g, { ungatedOnly = false } = {}) {
       let ok = true;
       for (const item of enabled) {
         if (!item.feature.tick) continue;
+        if (ungatedOnly && item.feature.ungated !== true) continue;
         try {
           await item.feature.tick({ ...forShop(item, shop), g });
         } catch (error) {

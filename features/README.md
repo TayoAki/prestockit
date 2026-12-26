@@ -186,7 +186,8 @@ The same step purges `feature_mail` rows older than 30 days for you.
 Called once per shop on every worker pass (30 seconds), after the built-in
 steps, inside the per-shop lock, with `ctx.g` as an offline-token GraphQL
 reader. It does not run for a shop that has not accepted the merchant
-agreement, nor with the flag off, so never rely on it to delete data on a
+agreement (unless the feature declares `ungated: true`, which only buyer
+cancellation does), nor with the flag off, so never rely on it to delete data on a
 schedule: use `expire`. A throw is logged by class name, counted as a worker
 failure (three failing passes in a row turn `/health` to 503) and does not
 stop other features. Bound the work per pass and continue on the next one.

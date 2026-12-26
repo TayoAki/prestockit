@@ -119,7 +119,6 @@ export function routes(router, ctx) {
     if (
       !target ||
       !ctx.permitted(target.shop) ||
-      !ctx.accepted(target.shop) ||
       !ctx.d.one("SELECT 1 FROM stores WHERE shop=?", target.shop)
     )
       return send(req, res, 404, { kind: "invalid" });
@@ -230,7 +229,6 @@ export function routes(router, ctx) {
     if (
       !session ||
       !ctx.permitted(session.shop) ||
-      !ctx.accepted(session.shop) ||
       !ctx.d.one("SELECT 1 FROM stores WHERE shop=?", session.shop)
     )
       return res.status(401).json({ error: "unauthorized" });

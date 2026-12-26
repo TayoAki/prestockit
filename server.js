@@ -1717,6 +1717,13 @@ export function build(env, createClient = client, options = {}) {
               )
                 await expirePlans(d, shop, graphql(shop, await access(shop)));
               await runLaunches(d, shop, null, env);
+              // Buyer cancellation never waits for the merchant (5.4.8).
+              if (
+                !(await features.tick(shop, graphql(shop, await access(shop)), {
+                  ungatedOnly: true,
+                }))
+              )
+                failed = true;
               return;
             }
             const g = graphql(shop, await access(shop));

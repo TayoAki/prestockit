@@ -132,6 +132,10 @@ export default {
     ).changes;
     return requests === 500 || links === 500;
   },
+  // Buyers cancel without the merchant (App Store requirement 5.4.8), so the
+  // routes and this pass also run for a shop that has not accepted the
+  // current merchant agreement.
+  ungated: true,
   async tick(ctx) {
     const ok = await reconcileShop(ctx, ctx.g);
     await notify(ctx);

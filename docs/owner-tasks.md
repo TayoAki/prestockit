@@ -308,19 +308,13 @@ Data Processing Agreement. The document version is `2026-12-26.1`.
 - [ ] Have every installed shop's owner (today: the pilot store) ready to re-accept at
       deploy time. Until a shop's owner accepts the new revision, its storefront block
       and alert signup are off and its emails are skipped.
-- [ ] **Buyer cancellation stops too until re-acceptance. Decide whether it should.**
+- [x] **Buyer cancellation does not wait for re-acceptance (decided by the owner).**
       For a shop that has not accepted the current revision the emailed "Manage or
-      cancel your preorder" link answers "This link is not valid", the order status block
-      is hidden, no cancellation confirmation is sent and a cancellation in flight waits.
-      A buyer then has to contact the store, which is what review requirement 5.4.8 and
-      the dashboard text say never happens. Today the rule is: re-accept on the review
-      store and the pilot store right after every agreement bump, before anyone tests.
-      The alternative is to keep the buyer cancel routes open like `/withdraw` (remove
-      the `ctx.accepted` condition in `features/cancellation/routes.js` and let the
-      cancellation pass run for such a shop). That lets the app cancel and refund for a
-      merchant who has not accepted the terms that authorize it, so it needs your and
-      counsel's decision. `features/_wiring/cancellation-agreement.test.mjs` pins the
-      current behaviour.
+      cancel your preorder" link, the order status block and the cancellation worker
+      pass (completion and confirmation email) keep working, as review requirement 5.4.8
+      demands. Everything else stays gated. Have counsel confirm that the agreement
+      covers cancelling and refunding for a shop between revisions.
+      `features/_wiring/cancellation-agreement.test.mjs` pins this.
 - [ ] Collect every further change to the merchant documents into one version per
       release, so merchants re-accept once. Still waiting for a version: the real support
       address (`agreement.js` says `support@example.test`), retention figures for the new

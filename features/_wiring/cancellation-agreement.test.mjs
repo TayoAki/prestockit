@@ -1,9 +1,8 @@
-// The buyer's cancel routes and the merchant agreement gate. Release gate G6
-// in docs/review-notes.md and section 9.1 of docs/owner-tasks.md state this
-// behaviour: until a shop's owner has accepted the current agreement
-// revision, the emailed cancel link and the order status block do not work
-// for that shop. Changing it is an owner decision; if it changes, change
-// those documents and the dashboard's "How buyers cancel a preorder" too.
+// The buyer's cancel routes and the merchant agreement gate. App Store
+// requirement 5.4.8: a buyer cancels without the merchant. So the emailed
+// cancel link, the order status block and the cancellation worker pass keep
+// working for a shop whose owner has not accepted the current agreement
+// revision (owner decision, docs/review-notes.md G6).
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -21,7 +20,7 @@ const loaded = (await loadFeatures(new URL("..", import.meta.url))).filter(
   ({ name }) => name === "cancellation",
 );
 
-test("buyer cancel routes are closed while the shop has not accepted the current agreement", async (t) => {
+test("buyer cancel routes stay open while the shop has not accepted the current agreement", async (t) => {
   t.mock.method(console, "error", () => {});
   const env = {
     FEATURE_CANCELLATION: "1",
@@ -61,19 +60,47 @@ test("buyer cancel routes are closed while the shop has not accepted the current
       .set("Authorization", "Bearer " + sessionToken())
       .send({ orderId: "gid://shopify/Order/1001" });
 
-  // Not accepted: the link reads as invalid, the block is unauthorized,
-  // and nothing is asked of Shopify.
-  const page = await request(app).get(link).expect(404);
-  assert.match(page.text, /not valid/i);
-  await request(app)
-    .post(link + "/cancel")
-    .expect(404);
-  await account().expect(401, { error: "unauthorized" });
-  assert.equal(state.reads, 0);
-
-  // Accepted: the same link and token pass the gate.
-  state.accepted = true;
+  // Not accepted: the link and the block still pass the gate and read the
+  // order from Shopify.
   assert.notEqual((await request(app).get(link)).status, 404);
   assert.notEqual((await account()).status, 401);
   assert.ok(state.reads > 0);
+
+  // Accepted: unchanged.
+  state.accepted = true;
+  const before = state.reads;
+  assert.notEqual((await request(app).get(link)).status, 404);
+  assert.notEqual((await account()).status, 401);
+  assert.ok(state.reads > before);
+
+  // An uninstalled shop's link stays invalid.
+  d.run("delete from stores where shop=?", shop);
+  await request(app).get(link).expect(404);
+});
+
+test("the worker pass for a shop that has not accepted runs only ungated features", async () => {
+  const env = { FEATURE_A: "1", FEATURE_B: "1" };
+  const ran = [];
+  const features = [
+    { name: "a", flag: "FEATURE_A", ungated: true, tick: () => ran.push("a") },
+    { name: "b", flag: "FEATURE_B", tick: () => ran.push("b") },
+  ].map((feature) => ({ name: feature.name, feature }));
+  const d = database(":memory:", featureMigrations(features, env));
+  const run = featureRuntime(features, {
+    env,
+    d,
+    v: vault(Buffer.alloc(32, 3)),
+    builtInActions: [],
+    graphql: () => async () => ({}),
+    access: async () => "token",
+    entitlement: async () => ({ allowed: true }),
+    serial: async (_, fn) => fn(),
+    accepted: () => false,
+    permitted: () => true,
+  });
+  await run.tick(shop, null, { ungatedOnly: true });
+  assert.deepEqual(ran, ["a"]);
+  await run.tick(shop, null);
+  assert.deepEqual(ran, ["a", "a", "b"]);
+  assert.equal(loaded[0].feature.ungated, true);
 });
