@@ -457,14 +457,17 @@ Product:
 - [ ] **Re-subscribing in Klaviyo.** A buyer who unsubscribed in Klaviyo and later gives
       new consent on our form is subscribed again. A later withdrawal on our side is not
       passed to any provider.
-- [ ] **Attribution and refunds.** A refunded order that is not cancelled still counts in
-      full.
+- [x] **Attribution and refunds.** Closed in code: a refund takes the refunded units and
+      their amount out of the recovered revenue (`refunds/create`, already subscribed
+      for cancellation).
 - [ ] **Retention figures in the merchant agreement.** Not added, because any text change
       bumps the agreement hash and forces re-acceptance.
 - [ ] **Developer embed script.** About 5 KB inline, outside the asset budget. Accept or
       move it to an asset.
-- [ ] **Per-IP limit on the public API.** Failed sign-ins are limited per key id because
-      the server does not trust proxy headers.
+- [ ] **Per-IP limit on the public API.** The server now trusts the hosting proxy by hop
+      count (`TRUST_PROXY_HOPS`, section 10), so failed sign-ins are limited per caller
+      address on Railway. Confirm on the deployment with
+      `docs/verification/public-api.md` steps 1 to 4.
 - [ ] **AI effort level.** Defaults to low for speed. Copy quality in three languages has
       not been evaluated.
 
@@ -496,3 +499,63 @@ Listed so nothing is lost. Do not act on these until the branches merge.
       already over 10 KB.
 - [ ] Check on Dawn, Horizon and one custom theme, desktop and mobile, with keyboard and a
       screen reader.
+
+## 10. Production image
+
+`production/Dockerfile` cannot be built from this repository as it stands, and the
+repository does not say how the owner builds it. Nothing was changed in that file or in
+how it is built: the production image is built from a private bundle whose layout is not
+in the repository. The finding and both possible layouts are below; the owner confirms
+which one is real.
+
+**The finding.** `production/Dockerfile` line 5 is `COPY gate.mjs admin.html ... ./`.
+It takes `gate.mjs` from the **root** of the build context. In this repository the file
+is `production/gate.mjs`, and the root `.dockerignore` starts with `*` and lets nothing
+under `production/` in. So:
+
+| Build context                                  | Result                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| Repository root (`-f production/Dockerfile .`) | `COPY gate.mjs` fails: the file is not at the root and is ignored       |
+| `production/`                                  | `gate.mjs` is found, the 43 application sources and `features/` are not |
+
+The start command `CMD ["node","gate.mjs"]` and `gate.mjs` itself
+(`new URL('./server.js', import.meta.url)`) both expect `gate.mjs` beside `server.js` in
+`/app`. Evidence: `docs/verification/builds.md`, sections 2 and 5.
+
+**Layout A: the private bundle is flat.** The bundle step copies `production/gate.mjs`
+to the root of the context, next to `server.js`, `features/`, `package.json`,
+`package-lock.json` and `mount.sh`, and brings its own ignore file (or none).
+
+- [ ] Confirm that this is what the bundle does. If so the Dockerfile is right as it is
+      and **must not be changed**: Layout B's edit would break this build.
+- [ ] Put the bundle step into the repository (a script, or the exact commands in
+      `docs/verification/builds.md`), so the build can be repeated and reviewed.
+- [ ] Check that the bundle carries `features/` without test files and test helpers.
+      The root `.dockerignore` keeps out `features/**/*.test.*`, `features/**/fixtures`,
+      `features/**/fixture.mjs` and `features/**/fake-*.mjs`; a bundle with its own
+      ignore file needs the same four lines, because those files import development
+      dependencies that the image does not install. They are not loaded at start, so a
+      bundle that carries them still runs, but they should not ship.
+
+**Layout B: the bundle is the repository as it is.** Then the build has never
+succeeded from this tree, and two lines make `docker build -f production/Dockerfile .`
+work from the repository root. `builds.md` section 5 simulated exactly this layout: every
+`COPY` is satisfied and the app starts.
+
+- [ ] `production/Dockerfile` line 5: `COPY gate.mjs admin.html ...` becomes
+      `COPY production/gate.mjs admin.html ...` (the destination `./` still puts it at
+      `/app/gate.mjs`).
+- [ ] `.dockerignore`: add `!production/gate.mjs` after `!feature-kit.js`.
+
+Do not apply Layout B's two lines while Layout A is in use, and do not copy `gate.mjs`
+to the repository root to satisfy both: two copies would drift.
+
+**Either way, before the next production build:**
+
+- [ ] Build the image and run it once closed (`MERCHANT_ACCESS` unset): `/health` must
+      answer `{"ok":1,"merchantAccess":false}` and every other path 503.
+- [ ] `TRUST_PROXY_HOPS`: on Railway the server trusts the one edge proxy without any
+      setting. On another host, or with a CDN in front, set it to the number of proxies
+      (0 to 3) after `docs/verification/public-api.md` step 1 shows which address the app
+      sees. A wrong number either puts every caller behind one address or lets a caller
+      choose its own.

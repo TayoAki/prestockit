@@ -58,30 +58,44 @@ scopes = "read_products,write_products,read_inventory,read_purchase_options,writ
 #   read_customers                             signup (FEATURE_SIGNUP)        find an existing customer before saving a consenting signup
 #   write_customers                            signup (FEATURE_SIGNUP)        customerCreate and the email marketing consent update
 #   read_customers                             sms (FEATURE_SMS)              the order's customer phone number and SMS consent, for confirmations
+#   read_customers                             cancellation (FEATURE_CANCELLATION)  the account endpoints behind the order status block: the
+#                                                                             signed-in customer and Order.customer. Already requested above
 #   write_payment_mandate,
 #   read_payment_mandate,
 #   read_customer_payment_methods              deposits (FEATURE_DEPOSITS)    charge the saved payment method when a balance falls due.
 #                                                                             Shopify must approve these three before they can be requested
+#   read_payment_terms                         deposits (FEATURE_DEPOSITS)    read the due date and schedule of a deferred balance before
+#                                                                             charging it (Order.paymentTerms, PaymentSchedule). Without it
+#                                                                             the panel shows "grant scope" and no balance is ever charged
 #   write_merchant_managed_fulfillment_orders  fulfillment (FEATURE_FULFILLMENT)  hold, release, split and reschedule fulfillment orders
 #   read_locales, read_translations            i18n (FEATURE_I18N)            the shop's languages and the email wording translated in Translate & Adapt
 #   read_locales                               cancellation (optional)        the merchant's language for the after-the-fact notice. English without it
 #   read_publications                          channels (FEATURE_CHANNELS)    which sales channels a product is published to
 #   write_draft_orders, read_draft_orders      channels (FEATURE_CHANNELS)    the B2B draft order for a wholesale preorder
-#   (company read scope, name unconfirmed:
-#    read_companies or read_customers)         channels (FEATURE_CHANNELS)    company and company location search for that draft order
-#   read_markets                               markets (FEATURE_MARKETS)      import the shop's Shopify Markets as market rules. Optional:
-#                                                                             without it markets are entered by hand
+#   read_customers (or read_companies)         channels (FEATURE_CHANNELS)    company and company location search for that draft order.
+#                                                                             Shopify documents either scope on Company and CompanyLocation;
+#                                                                             read_customers is already requested above, so no new scope
+#   read_validations (optional)                quantity-caps (FEATURE_QUANTITY_CAPS)  whether the checkout rule (prestockit-cap-guard) is active
+#                                                                             in a store. Without it the panel state stays "unknown"
+#   write_validations (optional, not used)     quantity-caps (FEATURE_QUANTITY_CAPS)  only if the app should activate that rule itself. Today the
+#                                                                             merchant activates it in checkout settings
+#   read_markets (optional)                    markets (FEATURE_MARKETS)      import the shop's Shopify Markets as market rules. Without it
+#                                                                             markets are entered by hand
 #   read_themes (optional)                     storefront-check (FEATURE_STOREFRONT_CHECK)  only to receive themes/publish. The app reads and
 #                                                                             writes no theme file
 #   read_locations (optional, unconfirmed)     alert-triggers, fulfillment    location names in the inventory source report, and whether a
 #                                                                             location is served by a third-party fulfillment service
 #
-# No extra scope: quantity-caps (write_products covers its app-owned variant
-# metafield, to be confirmed on a dev store), metafields, flow, plans,
-# order-mail, klaviyo, omnisend, mailchimp, attribution, digests, public-api.
+# No extra scope: quantity-caps for its caps (write_products covers its
+# app-owned variant metafield, to be confirmed on a dev store; read_validations
+# above is optional and only reports the checkout rule), metafields, flow,
+# plans, order-mail, klaviyo, omnisend, mailchimp, attribution, digests,
+# public-api, quick-cards.
 #
 # The line above with every feature switched on would be:
-# scopes = "read_products,write_products,read_inventory,read_purchase_options,write_purchase_options,read_orders,write_orders,write_order_edits,read_all_orders,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_customers,write_customers,write_payment_mandate,read_payment_mandate,read_customer_payment_methods,read_locales,read_translations,read_publications,write_draft_orders,read_draft_orders"
+# scopes = "read_products,write_products,read_inventory,read_purchase_options,write_purchase_options,read_orders,write_orders,write_order_edits,read_all_orders,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_customers,write_customers,write_payment_mandate,read_payment_mandate,read_customer_payment_methods,read_payment_terms,read_locales,read_translations,read_publications,write_draft_orders,read_draft_orders"
+# and, where wanted, the optional ones: read_markets, read_themes,
+# read_validations, read_locations.
 # The server exchanges session tokens for expiring offline and online tokens
 # (shop.js sessionManager and staffSession). No OAuth redirect is used.
 use_legacy_install_flow = false
@@ -188,11 +202,19 @@ embedded = false
 #                                   Needs network access approval, and its app URL set in src/config.js
 #   extensions/prestockit-cap-guard checkout validation Function (features/quantity-caps).
 #                                   Source only: needs a build step and activation per store
+#                                   Shopify's reference for the Cart and Checkout Validation
+#                                   Function API lists "Pre-order and Try Before You Buy: Not
+#                                   supported", so the cap guard is unverified on a preorder
+#                                   checkout (docs/verification/quantity-caps.md, step 1). Set
+#                                   QUANTITY_CAPS_CHECKOUT_RULE=1 only after it was seen
+#                                   refusing one
 #   extensions/prestockit-pos       POS UI extension (features/channels). App URL in src/config.js
 #   extensions/prestockit-market-guard  checkout validation Function (features/markets). Source only:
 #                                   its toml is an .example file, never built or deployed
 #   extensions/flow-trigger-*       seven Shopify Flow triggers (features/flow)
 #   extensions/flow-action-*        three Shopify Flow actions (features/flow), POST /f/flow/action
+#                                   (their variant field key is `variant`; an extension deployed
+#                                   with the earlier key `variant_id` must be redeployed)
 #   extensions/flow-lifecycle       Flow trigger lifecycle callback (features/flow), POST /f/flow/lifecycle
 # The CLI assigns each new extension its uid on the first deploy. Commit them.
 # extensions/shared-admin and extensions/storefront-source are shared sources

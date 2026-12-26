@@ -52,3 +52,7 @@
 !features
 features/**/*.test.*
 features/**/fixtures
+# Test helpers: they import development dependencies (supertest) that the
+# images do not install, and nothing at runtime imports them.
+features/**/fixture.mjs
+features/**/fake-*.mjs
