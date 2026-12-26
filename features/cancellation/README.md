@@ -17,6 +17,32 @@ every time for one order. Add `?lang=fr` or `?lang=es` to force a language;
 otherwise the page follows `Accept-Language`. The page answers 404 while the
 flag is off.
 
+The merchant's own cancel and refund actions (`features/fulfillment/money.js`,
+parity row 34) run this engine too, so there is one money path:
+
+```js
+import { cancelOrder } from "../cancellation/engine.js";
+import { refundLine } from "../cancellation/refund.js";
+// Inside the shop's lock, with the reader that should make the change.
+await cancelOrder(ctx, shop, orderId, "merchant", g, { reason, expect });
+await refundLine(ctx, shop, orderId, lineId, "merchant", g, { expect });
+```
+
+- `cancelOrder` with source `"merchant"` is the buyer's cancellation with the
+  merchant's reason (`CUSTOMER`, `INVENTORY` or `OTHER`) and note. `expect`
+  (`{ mode, amount }`) is what was confirmed on screen: when the fresh read
+  decides anything else the answer is `ineligible` / `changed` and nothing is
+  sent. The merchant notice is only mailed when the refund needs a check.
+  `preorder.cancelled` is emitted with `source: "merchant"`.
+- `refundLine` refunds the full amount of one preorder line and cancels
+  nothing (`refundCreate` with `transactions` only). One request per order
+  line in `cancellation_refunds`: key, exact input and the order's refund
+  total are stored first, the request carries Shopify's `@idempotent` key,
+  and it counts once a read shows the order's refund transactions grew by
+  the amount. Only a request that certainly changed nothing can be replaced.
+  While one is unsettled, a cancellation of that order answers `try_again`,
+  and the other way round.
+
 ## Customer account extension contract
 
 Both are `POST` with `Authorization: Bearer <customer account session token>`

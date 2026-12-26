@@ -261,6 +261,9 @@ export function shopify(orders, options = {}) {
       refundCreate: { refund: null, userErrors: [{ field: [] }] },
     },
   };
+  // The merchant's cancellation is the same orderCancel with a chosen reason.
+  operations.CancellationCancelStaff = operations.CancellationCancel;
+  refusals.CancellationCancelStaff = refusals.CancellationCancel;
   async function fetch(url, { body }) {
     assert.equal(new URL(url).hostname, shop);
     const { query, variables } = JSON.parse(body);
