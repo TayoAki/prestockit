@@ -105,6 +105,23 @@ export function storefrontCountry(req) {
   return typeof country === "string" ? country : undefined;
 }
 
+// The country recorded with a stored alert (markets_signups), for a signup
+// that renews it: a rejoin from the restock email.
+export function recordedCountry(d, env, shop, code) {
+  if (env?.FEATURE_MARKETS !== "1") return undefined;
+  try {
+    return (
+      d.one(
+        "select country from markets_signups where shop=? and code=?",
+        shop,
+        code,
+      )?.country || undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 // The country a merchant saved for in-person signups (Shopify POS).
 export function posCountry(d, env, shop) {
   return rows(d, env, shop)?.settings.pos_country ?? undefined;

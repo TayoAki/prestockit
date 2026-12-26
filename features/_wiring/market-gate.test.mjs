@@ -11,6 +11,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import request from "supertest";
 import { createKey } from "../public-api/keys.js";
 import { consentVersion } from "../sms/messages.js";
+import { confirmLink, rejoinLink } from "../signup/core.js";
 import {
   posCountry,
   signupGate,
@@ -413,6 +414,77 @@ test("the waitlist import skips and reports rows for closed markets", async (t) 
       new URL("../waitlist-import/panel.html", import.meta.url),
       "utf8",
     ).includes("market_closed"),
+  );
+});
+
+test("a held request and a rejoin link ask the market rule again when the buyer returns", async (t) => {
+  const f = setup(t, {}, { signup: true });
+  f.restrict();
+  const close = (signup) =>
+    f.d.run("update markets_markets set signup=? where key='na'", signup);
+  const count = (table) => f.d.one("select count(*) n from " + table).n;
+  const press = async () => {
+    const { ref } = f.d.one(
+      "select ref from signup_pending where shop=?",
+      shop,
+    );
+    return (
+      await request(f.app)
+        .post(new URL(confirmLink(f.env, shop, ref)).pathname)
+        .expect(200)
+    ).text;
+  };
+  // Double opt-in holds the request with its market. The merchant closes
+  // the market before the buyer confirms: nothing is stored, and the
+  // request is gone.
+  await is(f.routes["public-api"]("CA"), 202);
+  assert.equal(count("signup_pending"), 1);
+  close(0);
+  assert.match(await press(), /no longer valid/);
+  assert.deepEqual([count("signup_pending"), count("alerts")], [0, 0]);
+  // Open again: the confirmed alert keeps its market.
+  close(1);
+  f.d.run("delete from signup_pending");
+  await is(f.routes["public-api"]("CA"), 202);
+  assert.match(await press(), /confirmed|received/i);
+  assert.equal(count("alerts"), 1);
+  assert.deepEqual(recorded(f), [{ market: "na", country: "CA" }]);
+
+  // The alert is used. Its rejoin link renews it only while the market of
+  // the country kept with it still takes signups.
+  await f
+    .admin({
+      action: "signupSave",
+      confirm: "off",
+      consent: false,
+      askName: false,
+      rejoin: true,
+      saveCustomers: false,
+      consentText: { en: "", fr: "", es: "" },
+    })
+    .expect(200);
+  const { code } = f.d.one("select code from alerts where shop=?", shop);
+  f.d.run("update alerts set sent=?,email='' where shop=?", Date.now(), shop);
+  const link = rejoinLink(f.env, f.v, shop, code, buyer).replace(
+    f.env.APP_URL,
+    "",
+  );
+  close(0);
+  assert.match((await request(f.app).post(link)).text, /no longer valid/);
+  assert.equal(f.d.one("select code from alerts").code, code);
+  close(1);
+  assert.match((await request(f.app).post(link)).text, /Request received/);
+  const renewed = f.d.one("select code,sent from alerts");
+  assert.notEqual(renewed.code, code);
+  assert.equal(renewed.sent, null);
+  assert.deepEqual(
+    f.d
+      .all(
+        "select market,country from markets_signups where code=?",
+        renewed.code,
+      )
+      .map((row) => ({ ...row })),
+    [{ market: "na", country: "CA" }],
   );
 });
 

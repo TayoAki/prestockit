@@ -102,6 +102,12 @@ The rule:
    blocks need "Apply market rules", API calls, Flow runs and import rows
    must carry the country, and POS needs its country saved.
 
+The rule is asked again when a buyer comes back to a signup that waited:
+the confirmation link of a held request (double opt-in) and the rejoin link
+of a restock email, each with the country kept with that request or alert.
+A market closed in the meantime leaves nothing stored, and the link reads
+as no longer valid.
+
 A buyer's request body is never read for this. On the storefront the country
 is the one Liquid printed into the block's path. It is still the buyer's
 storefront context: a buyer can change it with the store's country selector,
