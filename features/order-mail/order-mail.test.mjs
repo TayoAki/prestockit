@@ -8,7 +8,8 @@ import { loadFeatures } from "../../registry.js";
 import { verifyLink, signLink } from "../../feature-kit.js";
 import { cancellation, manageLink } from "./manage.js";
 import { confirmation, translations, localeOf } from "./copy.js";
-import { digest, orderQuery } from "./index.js";
+import { readFileSync } from "node:fs";
+import { created as onCreate, digest, orderQuery, settle } from "./index.js";
 
 const shop = "demo.myshopify.com";
 const buyer = "buyer@example.test";
@@ -18,6 +19,15 @@ const link =
 const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
   ({ name }) => name === "order-mail",
 );
+// The same feature with orders/create registered, as it will be once the
+// shared app configuration names it (see the note in index.js).
+const withCreate = features.map((entry) => ({
+  ...entry,
+  feature: {
+    ...entry.feature,
+    webhooks: { ...entry.feature.webhooks, "orders/create": onCreate },
+  },
+}));
 const money = (amount, currencyCode = "USD") => ({
   presentmentMoney: { amount, currencyCode },
 });
@@ -66,7 +76,10 @@ function sampleOrder(change = {}) {
 }
 
 // Nothing here reaches the network: Shopify and Resend are both replaced.
-function fixture(t, { flag = "1", extra = {}, manage = null } = {}) {
+function fixture(
+  t,
+  { flag = "1", extra = {}, manage = null, create = false } = {},
+) {
   const lines = [];
   for (const level of ["error", "info", "warn", "log"])
     t.mock.method(console, level, (...args) => lines.push(args.join(" ")));
@@ -150,7 +163,7 @@ function fixture(t, { flag = "1", extra = {}, manage = null } = {}) {
     throw Error("Unexpected Shopify request");
   };
   const { app, d, work } = build(env, () => api, {
-    features,
+    features: create ? withCreate : features,
     deliver: async (url, options) => {
       assert.equal(url, "https://api.resend.com/emails");
       state.sent.push(options);
@@ -319,7 +332,7 @@ test("the confirmation follows the buyer's language and shows a remaining balanc
     ],
     [
       "es",
-      /^Tu pedido anticipado está confirmado · #1001$/,
+      /^Tu reserva está confirmada · #1001$/,
       /5 de marzo de 2099/,
       /Importe cobrado/,
       /Pendiente de pago/,
@@ -697,4 +710,91 @@ test("retention deletes old rows and clears stale content with the flag off", as
   assert.equal(rows.fresh.state, "pending");
   assert.equal(x.state.reads, 0);
   assert.equal(x.state.sent.length, 0);
+});
+
+test("an order that is not paid in full at checkout still gets its confirmation and link", async (t) => {
+  const x = fixture(t, {
+    manage: link,
+    extra: { FEATURE_CANCELLATION: "1" },
+    create: true,
+  });
+  const created = (options) =>
+    x.hook(
+      "orders/create",
+      { id: 5001, admin_graphql_api_id: orderId, customer: { id: 77 } },
+      options,
+    );
+  // A deposit order: Shopify sends orders/create and no orders/paid.
+  x.state.order = sampleOrder({
+    totalReceivedSet: money("13.00"),
+    totalOutstandingSet: money("52.00"),
+  });
+  await created().expect(200);
+  const [queued] = x.rows();
+  assert.doesNotMatch(JSON.stringify(queued), /5001|buyer@/);
+  // The payment may still be settling: nothing is read before the wait.
+  assert.ok(queued.retry >= queued.created + settle - 1000);
+  await x.work();
+  assert.equal(x.state.reads, 0);
+  x.due();
+  await x.work();
+  assert.equal(x.state.sent.length, 1);
+  assert.match(x.mail().text, /Charged: \$13\.00/);
+  assert.match(x.mail().text, /Still to pay: \$52\.00/);
+  assert.ok(x.mail().text.includes("Manage or cancel your preorder: " + link));
+  // The later paid event, and a redelivered create, send nothing more.
+  await x.paid({ event: "event-2" }).expect(200);
+  await created({ event: "event-3" }).expect(200);
+  x.due();
+  await x.work();
+  assert.equal(x.rows().length, 1);
+  assert.equal(x.state.sent.length, 1);
+});
+
+test("a paid event makes a waiting order due at once, and never shortens a backoff", async (t) => {
+  const x = fixture(t, { create: true });
+  await x
+    .hook("orders/create", { id: 5001, admin_graphql_api_id: orderId })
+    .expect(200);
+  await x.paid({ event: "event-2" }).expect(200);
+  assert.equal(x.rows().length, 1);
+  assert.ok(x.rows()[0].retry <= Date.now());
+  await x.work();
+  assert.equal(x.state.sent.length, 1);
+
+  // A row that already failed once keeps its backoff when paid arrives late.
+  const y = fixture(t, { create: true });
+  y.state.shopify = () => new Response("", { status: 502 });
+  await y
+    .hook("orders/create", { id: 5001, admin_graphql_api_id: orderId })
+    .expect(200);
+  y.due();
+  await y.work();
+  const [waiting] = y.rows();
+  assert.equal(waiting.attempt, 1);
+  await y.paid({ event: "event-2" }).expect(200);
+  assert.equal(y.rows()[0].retry, waiting.retry);
+});
+
+test("the email names the link exactly as the storefront promises it, in every language", () => {
+  for (const [locale, file] of [
+    ["en", "en.default"],
+    ["fr", "fr"],
+    ["es", "es"],
+  ]) {
+    const storefront = JSON.parse(
+      readFileSync(
+        new URL(
+          `../../extensions/preorder/locales/${file}.json`,
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    const promised = JSON.stringify(storefront);
+    assert.ok(
+      promised.includes(translations[locale].manage),
+      locale + ": " + translations[locale].manage,
+    );
+  }
 });

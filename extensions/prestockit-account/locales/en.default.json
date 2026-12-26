@@ -9,10 +9,11 @@
   "working": "Cancelling…",
   "retry": "Try again",
   "checkStatus": "Check status",
-  "portal": "Open your preorder page",
+  "portal": "Manage or cancel your preorder",
   "confirm": {
     "heading": "Cancel this preorder?",
     "bodyRefund": "We will cancel the preorder items listed above and refund {{amount}} to your original payment method. This cannot be undone.",
+    "bodyNothing": "We will cancel the preorder items listed above. Nothing has been charged for them yet, so there is nothing to refund. This cannot be undone.",
     "body": "We will cancel the preorder items listed above and refund what you paid for them to your original payment method. This cannot be undone.",
     "yes": "Yes, cancel preorder",
     "no": "Keep preorder"
@@ -20,7 +21,8 @@
   "cancelled": {
     "heading": "Preorder cancelled",
     "bodyRefund": "Your refund of {{amount}} is on its way to your original payment method. Banks usually take a few business days to show it.",
-    "body": "Your refund is on its way to your original payment method. Banks usually take a few business days to show it."
+    "body": "Your refund is on its way to your original payment method. Banks usually take a few business days to show it.",
+    "bodyNothing": "Nothing had been charged for these items, so there is nothing to refund."
   },
   "alreadyCancelled": {
     "heading": "This preorder is already cancelled",
@@ -38,6 +40,10 @@
     "refunded": "This preorder has already been refunded.",
     "window_closed": "The time to cancel this preorder has passed. Contact the store if you need help.",
     "other": "Contact the store if you need help with this order."
+  },
+  "failed": {
+    "heading": "We could not cancel your preorder",
+    "body": "Nothing was changed on your order. Please try again in a moment."
   },
   "unconfirmed": {
     "heading": "We could not confirm your cancellation",

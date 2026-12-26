@@ -231,7 +231,22 @@ export function hasPlanLine(lines) {
 // general "can no longer be cancelled here" text. Keys live in locales/*.json
 // under "reason".
 export const REASONS = ["fulfilled", "refunded", "window_closed"];
+// The server changed nothing and says so (features/cancellation: a Shopify
+// throttle, a refused mutation, a balance charge in flight). The order is
+// still cancellable, so the buyer is offered another try, not a dead end.
+const UNCHANGED = ["try_again", "refused"];
 const GONE = ["cancelled", "already_cancelled", "order_cancelled"];
+
+/**
+ * How to speak about the refund: a known amount, nothing to refund (nothing
+ * was charged for these items yet), or an amount the server did not give.
+ * @param {Status|null|undefined} status
+ * @returns {"amount"|"nothing"|"unknown"}
+ */
+export function refundKind(status) {
+  if (!status?.refund) return "unknown";
+  return Number(status.refund.amount) > 0 ? "amount" : "nothing";
+}
 
 /** @param {string|null|undefined} reason */
 export function reasonKey(reason) {
@@ -240,7 +255,7 @@ export function reasonKey(reason) {
 
 /**
  * @typedef {"hidden"|"loading"|"ready"|"confirm"|"working"|"cancelled"|
- *   "already_cancelled"|"pending"|"ineligible"|"unconfirmed"|"error"|"signin"} View
+ *   "already_cancelled"|"pending"|"ineligible"|"failed"|"unconfirmed"|"error"|"signin"} View
  * @typedef {{view:View, status:Status|null, reason:string|null, busy:boolean}} State
  */
 
@@ -356,6 +371,8 @@ export function createManager({
         const result = await client.cancel(orderId);
         if (result.ok) {
           const { state: outcome, reason } = result.data;
+          if (outcome === "ineligible" && UNCHANGED.includes(reason ?? ""))
+            return set({ view: "failed", reason, busy: false });
           return set({ view: outcome, reason, busy: false });
         }
         if (result.error === "unauthorized")

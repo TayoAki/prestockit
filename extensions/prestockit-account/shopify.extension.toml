@@ -14,6 +14,7 @@ target = "customer-account.order-status.block.render"
 
 [extensions.capabilities]
 # The block calls the PreStockIt server (src/config.js) to read and cancel a
-# preorder. Network access must also be approved for the app in the Partner
-# Dashboard; without it the block renders nothing. See README.md.
+# preorder. Network access must also be enabled for the app (Dev Dashboard,
+# the app, Settings, Access requests); without it the block renders nothing.
+# See README.md.
 network_access = true
