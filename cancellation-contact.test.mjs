@@ -80,6 +80,41 @@ test("5.4.8 no buyer text sends a preorder cancellation through a Shopify reques
   for (const text of texts)
     for (const pattern of old) assert.doesNotMatch(text, pattern);
 });
+test("the cancel link has one name per language everywhere a buyer meets it", async () => {
+  // The storefront promises a link by name. The emails, the designed email
+  // templates and the order status page must use exactly that name.
+  const names = {
+    en: "Manage or cancel your preorder",
+    fr: "Gérer ou annuler votre précommande",
+    es: "Gestionar o cancelar tu reserva",
+  };
+  const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+  const orderMail = await import("./features/order-mail/copy.js");
+  const templates = await import("./features/html-templates/render.js");
+  for (const [language, name] of Object.entries(names)) {
+    const file = language === "en" ? "en.default" : language;
+    assert.ok(locale(file).step.includes(name), language);
+    const account = json(
+      "extensions/prestockit-account/locales/" + file + ".json",
+    );
+    assert.equal(account.heading, name);
+    assert.equal(account.portal, name);
+    const strings = json("features/i18n/strings/" + language + ".json");
+    assert.equal(strings["mail.manage"], name);
+    assert.equal(templates.copy[language].manageLink, name);
+    assert.ok(
+      JSON.stringify(orderMail).includes(JSON.stringify(name)) ||
+        Object.values(orderMail).some((value) =>
+          JSON.stringify(value ?? null).includes(name),
+        ),
+      language,
+    );
+  }
+  // Spanish says "reserva" in every string about the buyer's own link.
+  const es = json("features/i18n/strings/es.json");
+  for (const key of ["mail.manage", "mail.lateManage", "mail.late"])
+    assert.doesNotMatch(es[key], /pedido anticipado/, key);
+});
 if (process.env.PS_THEME_RENDER === "1") {
   const global = execFileSync("npm", ["root", "-g"], {
     encoding: "utf8",

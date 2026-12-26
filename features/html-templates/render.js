@@ -36,7 +36,7 @@ export const copy = {
     original: "fecha inicial",
     manage:
       "Para solicitar la cancelación antes del envío, abre la confirmación del pedido y selecciona Cancelar artículos si está disponible, o contacta con la tienda indicando el número de pedido.",
-    manageLink: "Gestionar o cancelar tu pedido anticipado",
+    manageLink: "Gestionar o cancelar tu reserva",
   },
 };
 
