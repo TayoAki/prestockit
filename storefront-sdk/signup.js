@@ -107,7 +107,10 @@ export function createRestockClient(options) {
     try {
       const response = await transport(root + path, {
         method,
-        redirect: "error",
+        // Not "error": the Workers runtime behind Oxygen throws on that
+        // value before sending. A redirect is never followed, so the key
+        // goes nowhere else, and the 3xx (or opaque) answer fails below.
+        redirect: "manual",
         cache: "no-store",
         headers: {
           Authorization: "Bearer " + apiKey,

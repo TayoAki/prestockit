@@ -670,3 +670,39 @@ test("the panel reports progress in three languages and only the owner can switc
     w.close();
   }
 });
+
+// Shopify removed public access to app-owned metafields (changelog "Public
+// access for app owned metafields and metaobjects is now disabled", 2025).
+// The fake Shopify above cannot show that, so pin what we promise instead.
+test("a reserved namespace is promised to the theme only, never to other apps", async () => {
+  const { namespace } = await import("./index.js");
+  assert.match(namespace, /^\$app:/);
+  const doc = readFileSync(
+    new URL("../../docs/metafields.md", import.meta.url),
+    "utf8",
+  );
+  const panel = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  // No example that reads the reserved namespace over GraphQL, and no
+  // sentence offering the fields to another app or to the Storefront API.
+  assert.doesNotMatch(doc, /```graphql/);
+  assert.doesNotMatch(doc, /from another app/i);
+  assert.doesNotMatch(
+    doc,
+    /(theme|Liquid)[^.\n]*(Storefront API|another app|other apps)[^.\n]*can read/i,
+  );
+  assert.match(doc, /Another app, through the Admin API\s*\|\s*No\b/);
+  assert.match(doc, /Storefront API\s*\|\s*Not supported/);
+  assert.match(doc, /\[public API\]\(api\.md\)/);
+  for (const promise of [
+    /other apps can read/i,
+    /autres applications peuvent les lire/i,
+    /otras aplicaciones pueden leerlos/i,
+  ])
+    assert.doesNotMatch(panel, promise);
+  for (const limit of [
+    "Other apps cannot read them.",
+    "Les autres applications ne peuvent pas les lire.",
+    "Otras aplicaciones no pueden leerlos.",
+  ])
+    assert.ok(panel.includes(limit));
+});

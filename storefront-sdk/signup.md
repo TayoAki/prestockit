@@ -59,7 +59,8 @@ Render your own form. Say plainly what the buyer gets: one email when this varia
 - `requestRestock` answers the same way for a new request, a duplicate and an address that cannot be enrolled. It never confirms that an address is already known. Do not tell the buyer "you were already signed up".
 - A repeat of the same request is harmless: one address has at most one pending request per variant. Pass `previousReceipt` when the buyer already holds one for the same variant and address and you want it to stay valid.
 - `confirmed: true` is your statement that the buyer submitted the form in this request. Do not enrol addresses from a list, an import or a pre-ticked box.
-- The client never retries. On `write_unconfirmed` the answer was lost: it is safe to call again with the same input.
+- The client never retries. On `write_unconfirmed` the answer was lost: it is safe to call again with the same input. Repeat it at most twice. If it keeps failing, or reads fail with `unavailable` every time, no answer is arriving at all: check `PRESTOCKIT_API_URL` and your server's outbound access instead of retrying.
+- Redirects are never followed (`redirect: "manual"`), so the key is only ever sent to the URL you configured. A redirect answer counts as a failure. The client does not use `redirect: "error"`, because the Workers runtime behind Shopify Oxygen rejects that value on compatibility dates before 2026-12-22.
 - The receipt is a non-enumerable property, so `JSON.stringify(result)` is `{}`. Read `result.receipt` explicitly and do not log it.
 - Outside production the API only enrols the configured QA inbox and answers `forbidden` for any other address.
 
@@ -75,4 +76,4 @@ Render your own form. Say plainly what the buyer gets: one email when this varia
 | `alert_unavailable`     | The variant is in stock, unknown, or its waitlist is off.                                                                       |
 | `rate_limited`          | Too many requests. Try again in a minute.                                                                                       |
 | `unavailable`           | The API could not answer. Nothing was stored.                                                                                   |
-| `write_unconfirmed`     | The answer to a write was lost. Safe to repeat.                                                                                 |
+| `write_unconfirmed`     | The answer to a write was lost. Safe to repeat, at most twice.                                                                  |

@@ -213,4 +213,4 @@ Answer: `202 {"accepted":true}`, also for an unknown or already used receipt. A 
 
 - It does not create orders, carts or checkouts. Add a preorder to the cart with the Storefront API and the `sellingPlanId` from the variant state.
 - It does not return buyer data. There is no endpoint that lists subscribers.
-- It does not send webhooks. Poll `GET /v1/offers` or read the product and variant [metafields](metafields.md) instead.
+- It does not send webhooks. Poll `GET /v1/offers` instead. In a theme, Liquid can read the product and variant [metafields](metafields.md).

@@ -142,14 +142,12 @@ Dispatch `prestockit:command` on the block, on any element inside or around it, 
 
 ```js
 myButton.addEventListener("click", () => {
-  document
-    .querySelector("stock-options")
-    .dispatchEvent(
-      new CustomEvent("prestockit:command", {
-        bubbles: true,
-        detail: { action: "preorder" },
-      }),
-    );
+  document.querySelector("stock-options").dispatchEvent(
+    new CustomEvent("prestockit:command", {
+      bubbles: true,
+      detail: { action: "preorder" },
+    }),
+  );
 });
 ```
 
@@ -167,4 +165,4 @@ A command is a click, not a bypass. The block still requires its terms acknowled
 
 ## Reading state without our script
 
-Two alternatives when you do not want the embed at all: the product and variant [metafields](metafields.md) for Liquid and the Storefront API, and the [public API](api.md) for a server.
+Two alternatives when you do not want the embed at all: the product and variant [metafields](metafields.md) for Liquid in a theme, and the [public API](api.md) for a server or a custom storefront.

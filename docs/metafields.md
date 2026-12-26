@@ -1,13 +1,13 @@
 # Product and variant metafields
 
-PreStockIt can mirror its state into app-owned metafields on every product and variant, so a theme, the Storefront API or another app can read it without calling PreStockIt.
+PreStockIt can mirror its state into app-owned metafields on every product and variant, so the store's theme can read it in Liquid without calling PreStockIt.
 
 - Status: behind the `FEATURE_METAFIELDS` flag, off by default. With the flag on, the store owner switches it on per store in the PreStockIt admin under **Product and variant metafields**. Nothing is written before that.
 - Switching it off in the admin deletes the six definitions and every value from the store.
 
 ## Fields
 
-Namespace `$app:prestockit`, which Shopify stores as `app--<app id>--prestockit`. The admin panel shows the resolved namespace. Only PreStockIt can write these fields. The merchant can read them in the Shopify admin, and they are readable on the storefront.
+Namespace `$app:prestockit`, which Shopify stores as `app--<app id>--prestockit`. The admin panel shows the resolved namespace. Only PreStockIt can write these fields. The merchant can read them in the Shopify admin, and the store's theme can read them in Liquid.
 
 | Key                | Type      | On a variant                                                        | On a product                          |
 | ------------------ | --------- | ------------------------------------------------------------------- | ------------------------------------- |
@@ -17,9 +17,22 @@ Namespace `$app:prestockit`, which Shopify stores as `app--<app id>--prestockit`
 
 `waitlist_enabled` is the merchant's setting. It does not say that the variant is sold out now: combine it with the variant's own availability.
 
-## Reading them
+## Who can read them
 
-Liquid, in a theme:
+| Reader                                             | Supported                                   |
+| -------------------------------------------------- | ------------------------------------------- |
+| Liquid in the store's theme                        | Yes                                         |
+| The merchant, in the Shopify admin                 | Yes, read only                              |
+| Another app, through the Admin API                 | No                                          |
+| Another app or a custom storefront, Storefront API | Not supported. Use the [public API](api.md) |
+
+The fields live in PreStockIt's reserved app namespace. That is what stops anyone else from changing them, and it is also why other apps cannot read them: Shopify removed public access to app-owned metafields for every API version in 2025, so product read access does not give another app these fields. Shopify does not support reading a reserved namespace from someone else's Storefront API client either, even though the definitions are marked readable on the storefront. A query like that may return `null` at any time.
+
+A Hydrogen or other custom storefront, and any other app, should read the same state from the [public API](api.md) (`GET /v1/variants`, or `variantStates` in the [server client](../storefront-sdk/signup.md)).
+
+## Reading them in Liquid
+
+In a theme:
 
 ```liquid
 {% assign ps = product.metafields['app--APP_ID--prestockit'] %}
@@ -27,29 +40,6 @@ Liquid, in a theme:
   <span class="badge">Preorder · ships {{ ps.ship_date.value | date: format: 'abbreviated_date' }}</span>
 {% endif %}
 ```
-
-Storefront API:
-
-```graphql
-query ($handle: String!) {
-  product(handle: $handle) {
-    preorder: metafield(
-      namespace: "app--APP_ID--prestockit"
-      key: "preorder_active"
-    ) {
-      value
-    }
-    shipDate: metafield(
-      namespace: "app--APP_ID--prestockit"
-      key: "ship_date"
-    ) {
-      value
-    }
-  }
-}
-```
-
-Admin API, from another app with product read access, uses the same namespace string.
 
 ## How current they are
 

@@ -1,6 +1,8 @@
 // App-owned product and variant metafields that mirror PreStockIt state, so
-// a theme or another app can read it without calling us. See
-// docs/metafields.md. Every Shopify write records its intent first, is
+// the merchant's theme can read it in Liquid without calling us. The
+// reserved namespace keeps the values writable by PreStockIt only, and for
+// the same reason Shopify does not let another app read them (public access
+// to app-owned metafields was removed in 2025). See docs/metafields.md. Every Shopify write records its intent first, is
 // confirmed by reading Shopify, and is never repeated while unconfirmed.
 import { z } from "zod";
 import { publicPlans } from "../../campaigns.js";
@@ -145,7 +147,7 @@ function refused(payload) {
 }
 
 // Step 1. Definitions exist before any value is written, because the
-// definition carries the storefront read access.
+// definition carries the storefront read access that Liquid needs.
 async function ensureDefinitions(ctx) {
   const { d, shop, now, g } = ctx;
   const rows = d.all("SELECT * FROM metafields_definitions WHERE shop=?", shop);
@@ -493,7 +495,7 @@ export default {
       owner: Boolean(ctx.staff.owner),
       enabled: Boolean(settings(d, shop)?.enabled),
       namespace,
-      // The form themes and the Storefront API use for an app namespace.
+      // The form a theme uses in Liquid for an app namespace.
       resolved: /^\d+$/.test(env.APP_ID ?? "")
         ? "app--" + env.APP_ID + "--prestockit"
         : null,

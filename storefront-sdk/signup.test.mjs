@@ -74,7 +74,7 @@ test("requestRestock sends one authorized request and hides the receipt from JSO
   assert.equal(call.url, apiUrl + "/restock-signups");
   assert.equal(call.method, "POST");
   assert.equal(call.headers.Authorization, "Bearer " + apiKey);
-  assert.equal(call.redirect, "error");
+  assert.equal(call.redirect, "manual");
   assert.deepEqual(call.body, {
     variantId: "43",
     email: "buyer@example.test",
@@ -242,4 +242,73 @@ test("variantStates returns checked rows in the order asked", async () => {
     client(() => new Response(null, { status: 503 })).api.variantStates(["43"]),
     "unavailable",
   );
+});
+
+// Shopify Oxygen runs on Cloudflare workerd, whose fetch throws a TypeError
+// for redirect: "error" unless a recent compatibility date or flag is set.
+function workerd(reply) {
+  const calls = [];
+  const api = createRestockClient({
+    apiUrl,
+    apiKey,
+    fetch: async (url, init) => {
+      calls.push(init);
+      if (!["follow", "manual"].includes(init.redirect ?? "follow"))
+        throw new TypeError("Invalid redirect value");
+      return reply(url, init);
+    },
+  });
+  return { api, calls };
+}
+
+test("every call works on a runtime that rejects redirect: error", async () => {
+  const { api, calls } = workerd((url) =>
+    url.endsWith("/variants?ids=43")
+      ? Response.json({ serverNow: 1, variants: [row("43")] })
+      : Response.json({ accepted: true, receipt: code }, { status: 202 }),
+  );
+  assert.equal((await api.variantStates(["43"]))[0].variantId, "43");
+  const { receipt } = await api.requestRestock({
+    variantId: "43",
+    email: "buyer@example.test",
+    confirmed: true,
+  });
+  assert.equal(receipt, code);
+  await api.withdrawRestock({ receipt: code });
+  assert.equal(calls.length, 3);
+  for (const init of calls) assert.equal(init.redirect, "manual");
+});
+
+test("a redirect is never followed and never read as success", async () => {
+  const input = {
+    variantId: "43",
+    email: "buyer@example.test",
+    confirmed: true,
+  };
+  const elsewhere = { Location: "https://elsewhere.example.test/" };
+  for (const status of [301, 302, 303, 307, 308]) {
+    const redirect = () =>
+      new Response(JSON.stringify({ accepted: true, receipt: code }), {
+        status,
+        headers: elsewhere,
+      });
+    const read = workerd(redirect);
+    await fails(read.api.variantStates(["43"]), "unavailable");
+    assert.equal(read.calls.length, 1);
+    const write = workerd(redirect);
+    await fails(write.api.requestRestock(input), "write_unconfirmed");
+    await fails(
+      write.api.withdrawRestock({ receipt: code }),
+      "write_unconfirmed",
+    );
+    assert.equal(write.calls.length, 2);
+  }
+  // What a browser-like fetch returns for redirect: "manual".
+  const opaque = () => ({
+    status: 0,
+    type: "opaqueredirect",
+    json: async () => ({ accepted: true, receipt: code }),
+  });
+  await fails(workerd(opaque).api.requestRestock(input), "write_unconfirmed");
+  await fails(workerd(opaque).api.variantStates(["43"]), "unavailable");
 });
