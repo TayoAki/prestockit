@@ -1,0 +1,54 @@
+{
+  "name": "PreStockIt gérer la précommande",
+  "heading": "Gérer la précommande",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Expédition prévue le {{date}}",
+  "shipDateUnknown": "Date d’expédition à confirmer",
+  "intro": "Vous avez changé d’avis ? Vous pouvez annuler cette précommande vous-même tant que l’expédition n’a pas commencé.",
+  "cancel": "Annuler la précommande",
+  "working": "Annulation en cours…",
+  "retry": "Réessayer",
+  "checkStatus": "Vérifier le statut",
+  "portal": "Ouvrir la page de votre précommande",
+  "confirm": {
+    "heading": "Annuler cette précommande ?",
+    "bodyRefund": "Nous annulerons les articles en précommande indiqués ci-dessus et rembourserons {{amount}} sur votre moyen de paiement d’origine. Cette action est définitive.",
+    "body": "Nous annulerons les articles en précommande indiqués ci-dessus et rembourserons ce que vous avez payé pour eux sur votre moyen de paiement d’origine. Cette action est définitive.",
+    "yes": "Oui, annuler la précommande",
+    "no": "Conserver la précommande"
+  },
+  "cancelled": {
+    "heading": "Précommande annulée",
+    "bodyRefund": "Votre remboursement de {{amount}} est en route vers votre moyen de paiement d’origine. Les banques mettent généralement quelques jours ouvrés à l’afficher.",
+    "body": "Votre remboursement est en route vers votre moyen de paiement d’origine. Les banques mettent généralement quelques jours ouvrés à l’afficher."
+  },
+  "alreadyCancelled": {
+    "heading": "Cette précommande est déjà annulée",
+    "body": "Vous n’avez rien d’autre à faire. Tout remboursement est versé sur votre moyen de paiement d’origine."
+  },
+  "pending": {
+    "heading": "Annulation en cours",
+    "body": "Nous avons reçu votre demande et finalisons l’annulation et le remboursement. Inutile de la renvoyer."
+  },
+  "ineligible": {
+    "heading": "Cette précommande ne peut plus être annulée ici"
+  },
+  "reason": {
+    "fulfilled": "Une partie de cette précommande a déjà été expédiée. Contactez la boutique si vous avez besoin d’aide pour un retour.",
+    "refunded": "Cette précommande a déjà été remboursée.",
+    "window_closed": "Le délai d’annulation de cette précommande est dépassé. Contactez la boutique si vous avez besoin d’aide.",
+    "other": "Contactez la boutique si vous avez besoin d’aide pour cette commande."
+  },
+  "unconfirmed": {
+    "heading": "Nous n’avons pas pu confirmer votre annulation",
+    "body": "La connexion a été interrompue avant la réponse. Votre précommande est peut-être annulée, peut-être pas. Vérifiez le statut avant de réessayer."
+  },
+  "error": {
+    "heading": "Nous n’avons pas pu charger votre précommande",
+    "body": "Rien n’a changé sur votre commande. Veuillez réessayer dans un instant."
+  },
+  "signin": {
+    "body": "Connectez-vous pour voir la date d’expédition ou annuler votre précommande.",
+    "action": "Se connecter"
+  }
+}
