@@ -7,6 +7,8 @@
 //   POST {app URL}/f/cancellation/account/cancel
 //   Authorization: Bearer <customer account session token>
 //   body {"orderId":"gid://shopify/Order/<n>"}
+// The contract is exercised against the real server in
+// features/_wiring/account-extension.test.mjs.
 //
 // The server decides who may see or cancel an order from the session token.
 // Nothing here is an authorization check, and the token is never stored,
@@ -285,10 +287,16 @@ export function createManager({
     if (mine !== run) return; // a newer read or a cancel took over
     if (result.ok) {
       const status = result.data;
-      if (!status.lines.length)
-        return set({ view: "hidden", status: null, busy: false });
+      // The server answers from its own record once a cancellation exists:
+      // { eligible: false, reason: "cancelled" | "pending", lines: [] }.
+      // Those come before the "no preorder line" test below, or a buyer
+      // who reloads the page after cancelling would see nothing at all.
       if (GONE.includes(status.reason ?? ""))
         return set({ view: "already_cancelled", status, busy: false });
+      if (!status.eligible && status.reason === "pending")
+        return set({ view: "pending", status, busy: false });
+      if (!status.lines.length)
+        return set({ view: "hidden", status: null, busy: false });
       if (!status.eligible)
         return set({
           view: "ineligible",
