@@ -33,7 +33,7 @@ const copy = {
     doneNothing:
       "Your preorder is cancelled. Nothing had been charged for these items, so there is nothing to refund.",
     doneReview:
-      "Your preorder is cancelled. The store has been told to check your refund of {amount}.",
+      "Your preorder is cancelled. We could not confirm your refund of {amount}. The store needs to check it.",
     alreadyTitle: "Already cancelled",
     alreadyText:
       "This order was already cancelled. There is nothing more to do.",
@@ -93,7 +93,7 @@ const copy = {
     doneNothing:
       "Votre précommande est annulée. Rien n’avait été débité pour ces articles, il n’y a donc rien à rembourser.",
     doneReview:
-      "Votre précommande est annulée. La boutique a été prévenue pour vérifier votre remboursement de {amount}.",
+      "Votre précommande est annulée. Nous n’avons pas pu confirmer votre remboursement de {amount}. La boutique doit le vérifier.",
     alreadyTitle: "Déjà annulée",
     alreadyText: "Cette commande a déjà été annulée. Vous n’avez rien à faire.",
     ineligibleTitle: "Cette précommande ne peut plus être annulée ici",
@@ -155,7 +155,7 @@ const copy = {
     doneNothing:
       "Tu reserva está cancelada. No se había cobrado nada por estos artículos, así que no hay nada que reembolsar.",
     doneReview:
-      "Tu reserva está cancelada. Hemos avisado a la tienda para que revise tu reembolso de {amount}.",
+      "Tu reserva está cancelada. No pudimos confirmar tu reembolso de {amount}. La tienda debe revisarlo.",
     alreadyTitle: "Ya está cancelado",
     alreadyText:
       "Este pedido ya estaba cancelado. No tienes que hacer nada más.",

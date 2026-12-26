@@ -12,6 +12,7 @@ import {
   authorizeOrder,
   assess,
   cancelOrder,
+  outcome,
   queries,
   readOrder,
   reconcile,
@@ -289,7 +290,8 @@ export function routes(router, ctx) {
       if (row)
         return {
           eligible: false,
-          reason: row.state === "pending" ? "pending" : "cancelled",
+          reason: outcome(row).state,
+          ...(row.state === "review" ? { refundState: "review" } : {}),
           lines: [],
           refund: { amount: row.refund_amount, currencyCode: row.currency },
           manageUrl,

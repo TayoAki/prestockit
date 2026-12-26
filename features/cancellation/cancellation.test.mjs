@@ -632,7 +632,7 @@ test("a refund that cannot be confirmed is escalated to the merchant, not hidden
   assert.deepEqual([row(1).state, row(1).reason], ["review", "refund_refused"]);
   assert.match(
     (await request(app).get(link)).text,
-    /store has been told to check your refund of €120\.00/,
+    /could not confirm your refund of €120\.00/,
   );
   assert.equal(mail.length, 1);
   assert.match(
@@ -661,6 +661,48 @@ test("a refund that cannot be confirmed is escalated to the merchant, not hidden
   assert.equal(slow.row(2).refund_state, "verified");
   assert.equal(slow.mail.length, 1);
   assert.equal(slow.fake.count("CancellationRefund"), 1);
+});
+
+test("customer accounts wait for settlement and never promise a refund under review", async (t) => {
+  const f = fixture(t, [order(1, [preorder(1), regular(2)])], {
+    pendingRefund: true,
+  });
+  await f.account("cancel", 1).expect(200, { state: "pending" });
+  const waiting = (await f.account("status", 1).expect(200)).body;
+  assert.equal(waiting.reason, "pending");
+  assert.equal(waiting.eligible, false);
+  const tx = f.fake.store
+    .get("1")
+    .transactions.find((x) => x.kind === "REFUND");
+  tx.status = "SUCCESS";
+  await f.hook("refunds/create", { order_id: 1 }).expect(200);
+  await f.work();
+  assert.equal((await f.account("status", 1)).body.reason, "cancelled");
+  assert.equal(f.fake.count("CancellationRefund"), 1);
+
+  const review = fixture(t, [order(2, [preorder(1), regular(2)])], {
+    faults: { CancellationRefund: "refused" },
+  });
+  await review.account("cancel", 2).expect(200, { state: "pending" });
+  for (let pass = 0; pass < 4; pass++) {
+    review.d.run("UPDATE cancellation_requests SET sent=sent-61000");
+    await review.work();
+  }
+  assert.equal(review.row(2).state, "review");
+  const count = review.fake.count("CancellationRefund");
+  await review
+    .account("cancel", 2)
+    .expect(200, { state: "pending", reason: "refund_review" });
+  const status = (await review.account("status", 2).expect(200)).body;
+  assert.equal(status.eligible, false);
+  assert.equal(status.reason, "pending");
+  assert.equal(status.refundState, "review");
+  const page = await request(review.app)
+    .get(path(status.manageUrl))
+    .expect(200);
+  assert.match(page.text, /could not confirm your refund/);
+  assert.doesNotMatch(page.text, /has been refunded|has been told/);
+  assert.equal(review.fake.count("CancellationRefund"), count);
 });
 
 test("customer account endpoints authorize from the session token and the order's customer", async (t) => {
@@ -1382,10 +1424,7 @@ test("a refund is never reported without evidence on the order", async (t) => {
   );
   assert.equal(f.fake.count("CancellationRefund"), 0);
   const page = (await request(f.app).get(link)).text;
-  assert.match(
-    page,
-    /The store has been told to check your refund of €120\.00/,
-  );
+  assert.match(page, /We could not confirm your refund of €120\.00/);
   assert.doesNotMatch(page, /has been refunded/);
   await f.work();
   assert.equal(f.mail.length, 1);

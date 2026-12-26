@@ -374,7 +374,12 @@ const touch = (d, row) => set(d, row, {});
 
 // What the buyer is told. Contract of POST /f/cancellation/account/cancel.
 export function outcome(row) {
-  if (row.state === "pending") return { state: "pending" };
+  // A cancelled response shows a refund success banner in the account
+  // block. An edit alone does not establish that money reached the buyer.
+  if (row.state === "review")
+    return { state: "pending", reason: "refund_review" };
+  if (row.state === "pending" || row.refund_state === "pending")
+    return { state: "pending" };
   if (row.state === "failed")
     return { state: "ineligible", reason: row.reason ?? "try_again" };
   return { state: "cancelled" };
