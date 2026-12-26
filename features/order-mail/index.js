@@ -15,6 +15,7 @@ import { z } from "zod";
 import { retryWindow } from "../../mail.js";
 import { confirmation, localeOf } from "./copy.js";
 import { manageLink } from "./manage.js";
+import { applyHtmlTemplate } from "../html-templates/render.js";
 
 const retention = 30 * 86400000;
 const lease = 600000;
@@ -127,17 +128,40 @@ async function prepare(ctx, row) {
   if (!lines.length) return "unaffected";
   if (!z.email().max(254).safeParse(order.email).success) return "no_contact";
   const manage = await manageLink({ d, v, env }, shop, id);
+  const locale = localeOf(order.customerLocale);
+  const dated = lines.filter((line) => line.ships);
   const message = {
     to: order.email,
-    ...confirmation(localeOf(order.customerLocale), {
-      store: store || shop.split(".")[0],
-      order: order.name,
-      lines,
-      others,
-      charged: order.totalReceivedSet?.presentmentMoney ?? null,
-      outstanding: order.totalOutstandingSet?.presentmentMoney ?? null,
-      manage,
-    }),
+    // A merchant's own HTML template for confirmations
+    // (features/html-templates) replaces the HTML part. It returns the
+    // built-in message unchanged when that feature is off, when no template
+    // is published, or when rendering fails.
+    ...applyHtmlTemplate(
+      d,
+      shop,
+      env,
+      "confirmation",
+      {
+        order: order.name,
+        when: dated.map((line) => line.ships).sort()[0],
+        lines: lines.map((line) => ({
+          count: line.count,
+          title: line.title,
+          ...(line.ships ? { when: line.ships } : {}),
+        })),
+        ...(manage ? { manage } : {}),
+        locale,
+      },
+      confirmation(locale, {
+        store: store || shop.split(".")[0],
+        order: order.name,
+        lines,
+        others,
+        charged: order.totalReceivedSet?.presentmentMoney ?? null,
+        outstanding: order.totalOutstandingSet?.presentmentMoney ?? null,
+        manage,
+      }),
+    ),
   };
   // Stored before the first request, so that a retry carries the identical
   // payload even if the order or the link changes in between.
