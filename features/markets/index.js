@@ -63,10 +63,18 @@ export function marketDecision(d, shop, country, id) {
   return { market, offer, rule: decide(settings, market, offer) };
 }
 
+// Whether alerts.js consults alertPlan before it sends. It does not yet:
+// the per-market "alerts sent" switch, the market link and the currency are
+// stored and computed but change no email. The integrator sets this to true
+// in the same change that wires alerts.js (README.md), which also removes
+// the "not applied yet" notes from the panel.
+export const alertRulesApplied = false;
+
 // Alert rule for one stored alert: whether its market still receives
-// alerts, and the link, currency and language for that market. A signup
-// with no recorded market follows the "other countries" default and keeps
-// the shop's own link. alerts.js does not call this yet (README.md).
+// alerts, and the link and language for that market. The link carries the
+// market's storefront address (or the buyer's country) and its currency. A
+// signup with no recorded market follows the "other countries" default and
+// keeps the shop's own link.
 export function alertPlan(d, shop, code) {
   const settings = settingsFor(d, shop);
   const signup = d.one(
@@ -200,31 +208,70 @@ function taken(d, shop, countries, except) {
 // Region markets with their countries, base currency and storefront root.
 // Needs the read_markets scope. See README.md: the field names follow the
 // 2026-10 Admin API reference and were not exercised against a live shop.
-export const importQuery = `query MarketsImport{markets(first:50){nodes{id handle name status currencySettings{baseCurrency{currencyCode}} conditions{regionsCondition{regions(first:250){nodes{... on MarketRegionCountry{code}}}}} webPresences(first:1){nodes{rootUrls{locale url}}}}}}`;
+//
+// Shopify refuses any single query whose requested cost is above 1,000
+// points, and that cost is sized by the `first` arguments before anything
+// runs. Markets are therefore listed in pages without their regions (about
+// 180 points a page), and the regions of each market are read on their own
+// (about 260 points a page). markets.test.mjs estimates both.
+export const importQuery = `query MarketsImport($after:String){markets(first:25,after:$after){pageInfo{hasNextPage endCursor} nodes{id handle name status currencySettings{baseCurrency{currencyCode}} webPresences(first:1){nodes{rootUrls{locale url}}}}}}`;
+export const importRegionsQuery = `query MarketsImportRegions($id:ID!,$after:String){market(id:$id){conditions{regionsCondition{regions(first:250,after:$after){pageInfo{hasNextPage endCursor} nodes{... on MarketRegionCountry{code}}}}}}}`;
+const importPages = 4; // 100 markets listed, 1,000 regions per market.
+
+async function readMarkets(g) {
+  const nodes = [];
+  let after = null;
+  for (let page = 0; page < importPages; page++) {
+    const { markets } = await g(importQuery, { after });
+    nodes.push(...(markets?.nodes ?? []));
+    after = markets?.pageInfo?.hasNextPage ? markets.pageInfo.endCursor : null;
+    if (!after) break;
+  }
+  const out = [];
+  for (const node of nodes) {
+    const codes = [];
+    if (typeof node?.id === "string") {
+      let cursor = null;
+      for (let page = 0; page < importPages; page++) {
+        const regions = (
+          await g(importRegionsQuery, { id: node.id, after: cursor })
+        ).market?.conditions?.regionsCondition?.regions;
+        codes.push(...(regions?.nodes ?? []).map((region) => region?.code));
+        cursor = regions?.pageInfo?.hasNextPage
+          ? regions.pageInfo.endCursor
+          : null;
+        if (!cursor) break;
+      }
+    }
+    out.push({ node, codes });
+  }
+  return out;
+}
 
 async function importMarkets(ctx) {
-  let nodes;
+  let found;
   try {
-    nodes = (await ctx.g(importQuery)).markets.nodes;
-  } catch {
-    // Most often the read_markets scope has not been granted.
-    return { ok: false, reason: "unavailable" };
+    // Everything is read before anything is stored.
+    found = await readMarkets(ctx.g);
+  } catch (error) {
+    // "scope": Shopify refused access (read_markets is not granted).
+    // "unavailable": any other failure, worth trying again.
+    return {
+      ok: false,
+      reason: error?.name === "ShopifyScopeDenied" ? "scope" : "unavailable",
+    };
   }
   const { d, shop, now } = ctx;
   let imported = 0;
   let skipped = 0;
-  for (const node of nodes) {
+  for (const { node, codes } of found) {
     const countries = [
-      ...new Set(
-        (node?.conditions?.regionsCondition?.regions?.nodes ?? [])
-          .map((region) => countryCode(region?.code))
-          .filter(Boolean),
-      ),
+      ...new Set(codes.map(countryCode).filter(Boolean)),
     ].sort();
     const name = String(node?.name ?? "")
       .trim()
       .slice(0, 60);
-    if (!countries.length || !name || typeof node.id !== "string") {
+    if (!countries.length || !name || typeof node?.id !== "string") {
       skipped++;
       continue;
     }
@@ -559,15 +606,18 @@ export default {
           preorder: row.preorder === null ? null : row.preorder === 1,
           eta: row.eta,
         })),
+      alertRulesApplied,
       canEdit: ctx.staff.canEdit === true,
       owner: ctx.staff.owner === true,
     };
   },
 
-  // The theme blocks call <proxy>/f/markets/c/<country>/<route> in place of
-  // <proxy>/<route> when "Apply market rules" is on. The country comes from
-  // Liquid (localization.country.iso_code). The built-in route still does
-  // its own work: this layer narrows its answer, it never widens it.
+  // The Preorder block calls <proxy>/f/markets/c/<country>/<route> in place
+  // of <proxy>/<route> when "Apply market rules" is on. The country comes
+  // from Liquid (localization.country.iso_code). The built-in route still
+  // does its own work: this layer narrows its answer, it never widens it.
+  // The Cart review block cannot use this path (README.md), so no shipped
+  // block calls the "cart" route yet.
   proxy(router, ctx) {
     router.post("/c/:country/:route", (req, res, next) => {
       const { route } = req.params;

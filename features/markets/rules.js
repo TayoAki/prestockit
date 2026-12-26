@@ -95,7 +95,8 @@ export function notes(market) {
 // Storefront link for one market: the market's own root (a domain or a
 // subfolder such as https://example.com/en-ca) followed by the product path.
 // Without a market root the shop's own link is kept and the buyer's country
-// is passed as Shopify's `country` storefront parameter.
+// is passed as Shopify's `country` storefront parameter. A market with a
+// currency adds it as the `currency` parameter in both cases.
 export function marketLink(productUrl, variant, market, country) {
   let product;
   try {
@@ -118,6 +119,10 @@ export function marketLink(productUrl, variant, market, country) {
     }
   }
   if (variant) link.searchParams.set("variant", variant);
+  // The market's currency travels in the link as Shopify's `currency`
+  // storefront parameter.
+  if (/^[A-Z]{3}$/.test(market?.currency ?? ""))
+    link.searchParams.set("currency", market.currency);
   const code = countryCode(country);
   if (link.origin === product.origin && link.pathname === product.pathname) {
     if (code) link.searchParams.set("country", code);
@@ -125,17 +130,57 @@ export function marketLink(productUrl, variant, market, country) {
   return link.href;
 }
 
-// What the checkout function reads. `plans` maps a selling plan ID to an
-// index in `sets`; a set is the sorted list of countries where that plan
-// must not be bought. Plans that every market may buy are left out.
+// What the checkout function reads. Shopify Functions do not return a
+// metafield whose value exceeds 10,000 bytes, and a function that reads no
+// document blocks nothing, so the document is kept small and its size is
+// checked here:
+//   { v: 2, deny: [{ c, p }], allow: [{ c, p }] }
+// `c` is a run of two-letter country codes ("CADE"), `p` a list of selling
+// plan IDs (see packPlans). A plan appears in at most one group.
+// - `deny`: the plans in `p` must not be bought in the countries in `c`.
+// - `allow`: used instead when the shop refuses preorders for countries in
+//   no market. The plans in `p` may be bought only in the countries in `c`.
+// Plans that every country may buy are left out.
 //   rows: [{ id, plan }] for variants with a published preorder plan
 //   offers: [{ market, id, preorder, eta }]
-// A country in no market is only listed when the shop refuses preorders by
-// default, in which case `rest` is true and `open` lists the countries that
-// are allowed.
-export const guardLimit = 5000;
+// Returns null when the document would not fit. Nothing larger may ever be
+// published: the function would read nothing and stop enforcing.
+export const guardBytes = 9500; // Shopify's limit is 10,000. Some headroom.
+
+// Sorted plan IDs as base 36 numbers separated by commas: the first one in
+// full, every later one as the difference from the one before.
+export function packPlans(ids) {
+  const sorted = [...new Set(ids.map(String))]
+    .map(BigInt)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  let last = 0n;
+  return sorted
+    .map((id) => {
+      const text = (id - last).toString(36);
+      last = id;
+      return text;
+    })
+    .join(",");
+}
+function packed(text, id) {
+  if (typeof text !== "string" || !text) return false;
+  let sum = 0;
+  for (const part of text.split(",")) {
+    sum += parseInt(part, 36);
+    if (sum === id) return true;
+    if (!(sum < id)) return false;
+  }
+  return false;
+}
+function listed(run, code) {
+  if (typeof run !== "string") return false;
+  for (let at = 0; at + 2 <= run.length; at += 2)
+    if (run.slice(at, at + 2) === code) return true;
+  return false;
+}
+
 export function guardDoc(settings, markets, offers, rows) {
-  const empty = { v: 1, sets: [], plans: {}, rest: {} };
+  const empty = { v: 2, deny: [], allow: [] };
   if (settings.guard !== 1) return empty;
   const byMarket = new Map();
   for (const offer of offers) {
@@ -144,22 +189,11 @@ export function guardDoc(settings, markets, offers, rows) {
     map.set(offer.id, offer.preorder === 1);
     byMarket.set(offer.market, map);
   }
-  const sets = [];
-  const index = new Map();
-  const slot = (list) => {
-    const key = list.join(",");
-    if (!index.has(key)) {
-      index.set(key, sets.length);
-      sets.push(list);
-    }
-    return index.get(key);
-  };
-  const plans = {};
-  const rest = {};
   const restDenied = settings.unknown_preorder !== 1;
-  let count = 0;
+  const groups = new Map();
   for (const row of rows) {
-    if (!/^\d+$/.test(String(row.plan ?? ""))) continue;
+    // IDs above 15 digits could not be compared exactly by the function.
+    if (!/^\d{1,15}$/.test(String(row.plan ?? ""))) continue;
     const denied = new Set();
     const allowed = new Set();
     for (const market of markets) {
@@ -169,30 +203,41 @@ export function guardDoc(settings, markets, offers, rows) {
         (open ? allowed : denied).add(code);
     }
     if (!denied.size && !restDenied) continue;
-    if (++count > guardLimit) return null;
-    if (denied.size) plans[row.plan] = slot([...denied].sort());
-    // With "rest of world" refused, the plan is allowed only where a market
-    // explicitly allows it.
-    if (restDenied) rest[row.plan] = slot([...allowed].sort());
+    // With "other countries" refused, the plan is allowed only where a
+    // market explicitly allows it, which also covers every closed market.
+    const run = [...(restDenied ? allowed : denied)].sort().join("");
+    const group = groups.get(run) ?? [];
+    group.push(String(row.plan));
+    groups.set(run, group);
   }
-  return { v: 1, sets, plans, rest };
+  const list = [...groups]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([c, plans]) => ({ c, p: packPlans(plans) }));
+  const doc = restDenied
+    ? { v: 2, deny: [], allow: list }
+    : { v: 2, deny: list, allow: [] };
+  return guardSize(doc) > guardBytes ? null : doc;
+}
+export function guardSize(doc) {
+  return new TextEncoder().encode(JSON.stringify(doc)).length;
 }
 
 // The checkout decision, shared by the function extension and its tests.
 // `countries` are the buyer context country and every delivery country.
 export function guardBlocks(doc, plan, countries) {
-  if (!doc || doc.v !== 1 || !Array.isArray(doc.sets)) return false;
-  const id = String(plan ?? "")
+  if (!doc || doc.v !== 2) return false;
+  const text = String(plan ?? "")
     .split("/")
     .pop();
-  if (!/^\d+$/.test(id)) return false;
+  if (!/^\d{1,15}$/.test(text)) return false;
+  const id = Number(text);
   const codes = countries.map(countryCode).filter(Boolean);
-  const denied = doc.sets[doc.plans?.[id]];
-  if (Array.isArray(denied) && codes.some((code) => denied.includes(code)))
-    return true;
-  const allowed = doc.sets[doc.rest?.[id]];
-  if (Array.isArray(allowed) && codes.some((code) => !allowed.includes(code)))
-    return true;
+  for (const group of Array.isArray(doc.deny) ? doc.deny : [])
+    if (packed(group?.p, id) && codes.some((code) => listed(group.c, code)))
+      return true;
+  for (const group of Array.isArray(doc.allow) ? doc.allow : [])
+    if (packed(group?.p, id) && codes.some((code) => !listed(group.c, code)))
+      return true;
   return false;
 }
 

@@ -15,6 +15,11 @@ permalink or another app.
 reads it through `src/cart_validations_generate_run.graphql`. It never
 calls the app server.
 
+Functions do not return a metafield above 10,000 bytes, and a function
+that reads no document blocks nothing. The server therefore measures the
+document and never publishes more than 9,500 bytes. When the rules do not
+fit, it publishes nothing new and the app panel says so.
+
 The function only looks at selling plan IDs listed in that document, so
 subscription plans from other apps are never blocked. A missing or
 malformed document blocks nothing.

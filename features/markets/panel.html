@@ -86,10 +86,12 @@
         ><span data-m="currency"></span
         ><input type="text" name="currency" maxlength="3"
       /></label>
+      <small data-m-pending data-m="pending_alerts"></small>
       <label
         ><span data-m="url"></span
         ><input type="url" name="url" maxlength="200" placeholder="https://"
       /></label>
+      <small data-m-pending data-m="pending_alerts"></small>
       <label
         ><input type="checkbox" name="preorder" />
         <span data-m="preorder"></span
@@ -104,6 +106,7 @@
       <label
         ><input type="checkbox" name="alerts" /> <span data-m="alerts"></span
       ></label>
+      <small data-m-pending data-m="pending_alerts"></small>
       <label
         ><span data-m="language"></span
         ><select name="language">
@@ -171,6 +174,7 @@
       <label
         ><input type="checkbox" name="alerts" /> <span data-m="alerts"></span
       ></label>
+      <small data-m-pending data-m="pending_alerts"></small>
     </fieldset>
     <fieldset>
       <legend data-m="guard"></legend>
@@ -200,11 +204,15 @@
           limit_checkout:
             "Checkout: with the checkout rule switched on and the PreStockIt market rule active in Settings, Checkout, a buyer whose country or delivery country is excluded cannot complete a preorder, whichever way the item reached the cart.",
           limit_widget:
-            "Storefront: the Preorder and cart review blocks hide the offer and the signup for excluded markets when “Apply market rules” is on in each block. This is presentation. It does not stop a determined buyer on its own.",
+            "Storefront: the Preorder block hides the offer and the signup for excluded markets when “Apply market rules” is on in the block. This is presentation. It does not stop a determined buyer on its own.",
           limit_date:
-            "Ship date: a market date can only be later than the offer's date. Buyers see it on the product page, in the cart and on the order line. Shopify's own purchase option label and fulfillment schedule keep the offer's date.",
+            "Ship date: a market date can only be later than the offer's date. Buyers see it on the product page, in the cart and on the order line. Shopify's own purchase option label and fulfillment schedule keep the offer's date. Do not use extra ship days or a market ship date together with the Cart review block: it checks the cart against the offer's own date and reports the line as changed.",
           limit_alerts:
             "Alerts: signup is refused for closed markets through the storefront blocks, and each signup records its market. Market-specific links and the per-market alert switch take effect once the alert sender reads them (pending app update).",
+          limit_alerts_on:
+            "Alerts: signup is refused for closed markets through the storefront blocks, and each signup records its market. Restock emails follow the per-market alert switch and link to the market's storefront address with its currency.",
+          pending_alerts:
+            "Not applied yet. This is saved, but restock emails do not use it until a coming app update.",
           list: "Your markets",
           add: "Add a market",
           import: "Import from Shopify Markets",
@@ -259,8 +267,10 @@
           missing: "This market no longer exists.",
           unknown_variant: "This variant is not in your catalog.",
           date_not_later: "The date must be later than the offer's ship date.",
+          scope:
+            "The app does not have permission to read Shopify Markets. You can still add markets by hand.",
           unavailable:
-            "Shopify Markets could not be read. The app may not have permission yet. You can still add markets by hand.",
+            "Shopify Markets could not be read right now. Try again in a moment. You can still add markets by hand.",
           imported: "Markets imported:",
           none: "No markets yet. Every country follows the rules for countries in no market.",
           closed: "preorders off",
@@ -275,11 +285,15 @@
           limit_checkout:
             "Paiement : lorsque la règle de paiement est activée et que la règle de marché PreStockIt est active dans Paramètres, Paiement, un acheteur dont le pays ou le pays de livraison est exclu ne peut pas finaliser une précommande, quelle que soit la façon dont l’article est arrivé dans le panier.",
           limit_widget:
-            "Boutique : les blocs Précommande et vérification du panier masquent l’offre et l’inscription pour les marchés exclus lorsque « Appliquer les règles de marché » est activé dans chaque bloc. Il s’agit d’un affichage. Il ne suffit pas à arrêter un acheteur déterminé.",
+            "Boutique : le bloc Précommande masque l’offre et l’inscription pour les marchés exclus lorsque « Appliquer les règles de marché » est activé dans le bloc. Il s’agit d’un affichage. Il ne suffit pas à arrêter un acheteur déterminé.",
           limit_date:
-            "Date d’expédition : la date d’un marché ne peut être que postérieure à celle de l’offre. Les acheteurs la voient sur la page produit, dans le panier et sur la ligne de commande. Le libellé de l’option d’achat et le calendrier d’expédition de Shopify conservent la date de l’offre.",
+            "Date d’expédition : la date d’un marché ne peut être que postérieure à celle de l’offre. Les acheteurs la voient sur la page produit, dans le panier et sur la ligne de commande. Le libellé de l’option d’achat et le calendrier d’expédition de Shopify conservent la date de l’offre. N’utilisez pas de jours supplémentaires ni de date d’expédition par marché avec le bloc de vérification du panier : il compare le panier à la date de l’offre et signale la ligne comme modifiée.",
           limit_alerts:
             "Alertes : l’inscription est refusée pour les marchés fermés via les blocs de la boutique, et chaque inscription enregistre son marché. Les liens propres au marché et l’interrupteur d’alertes par marché s’appliqueront lorsque l’envoi des alertes les lira (mise à jour à venir).",
+          limit_alerts_on:
+            "Alertes : l’inscription est refusée pour les marchés fermés via les blocs de la boutique, et chaque inscription enregistre son marché. Les e-mails de retour en stock suivent l’interrupteur d’alertes de chaque marché et renvoient vers l’adresse de la boutique du marché, avec sa devise.",
+          pending_alerts:
+            "Pas encore appliqué. Ce réglage est enregistré, mais les e-mails de retour en stock ne l’utiliseront qu’après une prochaine mise à jour de l’application.",
           list: "Vos marchés",
           add: "Ajouter un marché",
           import: "Importer depuis Shopify Markets",
@@ -336,8 +350,10 @@
           unknown_variant: "Cette variante n’est pas dans votre catalogue.",
           date_not_later:
             "La date doit être postérieure à la date d’expédition de l’offre.",
+          scope:
+            "L’application n’a pas l’autorisation de lire Shopify Markets. Vous pouvez ajouter des marchés à la main.",
           unavailable:
-            "Impossible de lire Shopify Markets. L’application n’a peut-être pas encore l’autorisation. Vous pouvez ajouter des marchés à la main.",
+            "Impossible de lire Shopify Markets pour le moment. Réessayez dans un instant. Vous pouvez ajouter des marchés à la main.",
           imported: "Marchés importés :",
           none: "Aucun marché. Chaque pays suit les règles des pays hors marché.",
           closed: "précommandes désactivées",
@@ -352,11 +368,15 @@
           limit_checkout:
             "Pago: con la regla de pago activada y la regla de mercado de PreStockIt activa en Configuración, Pago, un comprador cuyo país o país de entrega esté excluido no puede completar una preventa, sea cual sea la forma en que el artículo llegó al carrito.",
           limit_widget:
-            "Tienda: los bloques de Preventa y revisión del carrito ocultan la oferta y la suscripción en los mercados excluidos cuando «Aplicar reglas de mercado» está activado en cada bloque. Es solo presentación. Por sí sola no detiene a un comprador decidido.",
+            "Tienda: el bloque de Preventa oculta la oferta y la suscripción en los mercados excluidos cuando «Aplicar reglas de mercado» está activado en el bloque. Es solo presentación. Por sí sola no detiene a un comprador decidido.",
           limit_date:
-            "Fecha de envío: la fecha de un mercado solo puede ser posterior a la de la oferta. Los compradores la ven en la página del producto, en el carrito y en la línea del pedido. La etiqueta de la opción de compra y el calendario de envío de Shopify conservan la fecha de la oferta.",
+            "Fecha de envío: la fecha de un mercado solo puede ser posterior a la de la oferta. Los compradores la ven en la página del producto, en el carrito y en la línea del pedido. La etiqueta de la opción de compra y el calendario de envío de Shopify conservan la fecha de la oferta. No uses días adicionales ni una fecha de envío por mercado junto con el bloque de revisión del carrito: compara el carrito con la fecha de la oferta e indica que la línea ha cambiado.",
           limit_alerts:
             "Avisos: la suscripción se rechaza en los mercados cerrados a través de los bloques de la tienda, y cada suscripción registra su mercado. Los enlaces propios del mercado y el interruptor de avisos por mercado se aplicarán cuando el envío de avisos los lea (actualización pendiente).",
+          limit_alerts_on:
+            "Avisos: la suscripción se rechaza en los mercados cerrados a través de los bloques de la tienda, y cada suscripción registra su mercado. Los correos de reposición siguen el interruptor de avisos de cada mercado y enlazan a la dirección de la tienda del mercado, con su moneda.",
+          pending_alerts:
+            "Aún no se aplica. Este ajuste se guarda, pero los correos de reposición no lo usarán hasta una próxima actualización de la aplicación.",
           list: "Tus mercados",
           add: "Añadir un mercado",
           import: "Importar desde Shopify Markets",
@@ -413,8 +433,10 @@
           unknown_variant: "Esta variante no está en tu catálogo.",
           date_not_later:
             "La fecha debe ser posterior a la fecha de envío de la oferta.",
+          scope:
+            "La aplicación no tiene permiso para leer Shopify Markets. Puedes añadir mercados a mano.",
           unavailable:
-            "No se pudo leer Shopify Markets. Puede que la aplicación aún no tenga permiso. Puedes añadir mercados a mano.",
+            "No se pudo leer Shopify Markets en este momento. Inténtalo de nuevo en un momento. Puedes añadir mercados a mano.",
           imported: "Mercados importados:",
           none: "Aún no hay mercados. Cada país sigue las reglas de los países sin mercado.",
           closed: "preventas desactivadas",
@@ -564,6 +586,14 @@
         root.hidden = false;
         for (const node of root.querySelectorAll("[data-m]"))
           node.textContent = t[node.dataset.m] ?? "";
+        // Per-market alert rules are stored before the alert sender reads
+        // them. Say so beside each control until the server reports them
+        // as applied.
+        const applied = view?.alertRulesApplied === true;
+        for (const node of root.querySelectorAll("[data-m-pending]"))
+          node.hidden = applied;
+        if (applied)
+          find('[data-m="limit_alerts"]').textContent = t.limit_alerts_on;
         if (!view || view === true || view.failed) {
           status.textContent = view?.failed ? t.failed : "";
           form.hidden = offer.hidden = settings.hidden = true;

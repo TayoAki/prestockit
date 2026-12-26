@@ -6,11 +6,20 @@ import request from "supertest";
 import { JSDOM } from "jsdom";
 import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
-import feature, { alertPlan, importQuery, marketDecision } from "./index.js";
-import { readGuard, syncGuard, writeGuard } from "./guard.js";
+import feature, {
+  alertPlan,
+  alertRulesApplied,
+  importQuery,
+  importRegionsQuery,
+  marketDecision,
+} from "./index.js";
+import { readGuard, syncGuard, wantedDoc, writeGuard } from "./guard.js";
 import {
   guardBlocks,
+  guardBytes,
   guardDoc,
+  guardSize,
+  packPlans,
   marketFor,
   marketLink,
   notes,
@@ -21,6 +30,10 @@ import {
   blocks,
 } from "../../extensions/prestockit-market-guard/src/cart_validations_generate_run.js";
 
+const panelSource = readFileSync(
+  new URL("./panel.html", import.meta.url),
+  "utf8",
+);
 const shop = "demo.myshopify.com";
 const inbox = "qa@example.test";
 const eta = "2099-03-01";
@@ -215,6 +228,30 @@ test("market rules resolve one market per country and only move a ship date late
     marketLink("https://example.test/products/shirt", "42", null, "CA"),
     "https://example.test/products/shirt?variant=42&country=CA",
   );
+  // The market's currency is part of the link, with or without a market
+  // storefront address.
+  assert.equal(
+    marketLink(
+      "https://example.test/products/shirt",
+      "42",
+      { url: "https://example.ca", currency: "CAD" },
+      "CA",
+    ),
+    "https://example.ca/products/shirt?variant=42&currency=CAD",
+  );
+  assert.equal(
+    marketLink(
+      "https://example.test/products/shirt",
+      "42",
+      { url: null, currency: "CAD" },
+      "CA",
+    ),
+    "https://example.test/products/shirt?variant=42&currency=CAD&country=CA",
+  );
+  assert.equal(
+    marketLink("https://example.test/p", "1", { currency: "cad!" }, null),
+    "https://example.test/p?variant=1",
+  );
   assert.equal(marketLink("http://example.test/p", "1", null, "CA"), null);
 });
 
@@ -231,11 +268,14 @@ test("the checkout document and the checkout function agree on who is blocked", 
   const offers = [{ market: "eu", id: "43", preorder: 0, eta: null }];
   const on = { guard: 1, unknown_preorder: 1 };
   const doc = guardDoc(on, markets, offers, rows);
+  // One group per set of closed countries. 123 is "3f" in base 36.
   assert.deepEqual(doc, {
-    v: 1,
-    sets: [["CA"], ["CA", "DE", "FR"]],
-    plans: { 123: 0, 124: 1 },
-    rest: {},
+    v: 2,
+    deny: [
+      { c: "CA", p: "3f" },
+      { c: "CADEFR", p: "3g" },
+    ],
+    allow: [],
   });
   for (const check of [guardBlocks, blocks]) {
     assert.equal(check(doc, "gid://shopify/SellingPlan/123", ["CA"]), true);
@@ -248,13 +288,23 @@ test("the checkout document and the checkout function agree on who is blocked", 
     assert.equal(check(doc, "999", ["CA"]), false);
     assert.equal(check(null, "123", ["CA"]), false);
     assert.equal(check({ v: 2 }, "123", ["CA"]), false);
+    // The first document format is no longer read: it blocks nothing.
+    assert.equal(
+      check({ v: 1, sets: [["CA"]], plans: { 123: 0 } }, "123", ["CA"]),
+      false,
+    );
+    for (const broken of [
+      { v: 2, deny: "CA" },
+      { v: 2, deny: [null, { c: 5, p: 7 }, { c: "CA" }, { p: "3f" }] },
+      { v: 2, deny: [{ c: "CA", p: "zz,!" }] },
+    ])
+      assert.equal(check(broken, "123", ["CA"]), false);
   }
   // Guard off: an empty document that lifts every block.
   assert.deepEqual(guardDoc({ guard: 0 }, markets, offers, rows), {
-    v: 1,
-    sets: [],
-    plans: {},
-    rest: {},
+    v: 2,
+    deny: [],
+    allow: [],
   });
   // Countries in no market refused: only explicitly open markets may buy.
   const strict = guardDoc(
@@ -263,6 +313,13 @@ test("the checkout document and the checkout function agree on who is blocked", 
     [],
     rows.slice(0, 1),
   );
+  // Only the allowed countries are listed: the closed market needs no
+  // second entry, so each plan is stored once.
+  assert.deepEqual(strict, {
+    v: 2,
+    deny: [],
+    allow: [{ c: "DEFR", p: "3f" }],
+  });
   for (const check of [guardBlocks, blocks]) {
     assert.equal(check(strict, "123", ["JP"]), true);
     assert.equal(check(strict, "123", ["CA"]), true);
@@ -628,7 +685,7 @@ test("signup follows the market: availability, language and a market record", as
     market: "france",
     currency: "EUR",
     language: "fr",
-    url: "https://example.test/fr/products/mug?variant=50",
+    url: "https://example.test/fr/products/mug?variant=50&currency=EUR",
   });
   await admin(
     market({ key: "france", name: "France", countries: ["FR"], alerts: false }),
@@ -729,64 +786,317 @@ test("market records are erased with the buyer, expired with the alert and purge
     assert.equal(d.one("select count(*) n from " + table).n, 0);
 });
 
-test("Shopify Markets import reads only, and a refusal does not break the panel", async (t) => {
-  let fail = true;
+// Requested cost as Shopify sizes it before a query runs: an object costs
+// 1, a connection 2 plus `first` times its selection, a scalar nothing.
+// pageInfo is counted inside the multiplied selection, so this estimate is
+// never below Shopify's.
+function requestedCost(query) {
+  const tokens = query.match(/\.\.\.\s*on\s+\w+|\w+|\([^)]*\)|[{}]/g);
+  let at = tokens.indexOf("{");
+  const selection = () => {
+    let total = 0;
+    at++;
+    while (tokens[at] !== "}") {
+      const name = tokens[at++];
+      const args = tokens[at]?.startsWith("(") ? tokens[at++] : "";
+      if (tokens[at] !== "{") continue;
+      const inner = selection();
+      const first = /\bfirst:(\d+)/.exec(args);
+      total += name.startsWith("...")
+        ? inner
+        : first
+          ? 2 + Number(first[1]) * inner
+          : 1 + inner;
+    }
+    at++;
+    return total;
+  };
+  return selection();
+}
+
+test("Shopify Markets import pages its reads under the single-query cost limit", async (t) => {
+  // The estimator itself: the first version of this import asked for
+  // everything at once and could never run on a real shop.
+  assert.ok(
+    requestedCost(
+      `query MarketsImport{markets(first:50){nodes{id handle name status currencySettings{baseCurrency{currencyCode}} conditions{regionsCondition{regions(first:250){nodes{... on MarketRegionCountry{code}}}}} webPresences(first:1){nodes{rootUrls{locale url}}}}}}`,
+    ) > 12000,
+  );
+  assert.equal(requestedCost("query A{shop{id name}}"), 1);
+  assert.equal(requestedCost("query A{items(first:10){nodes{id}}}"), 12);
+  for (const query of [importQuery, importRegionsQuery, readGuard])
+    assert.ok(requestedCost(query) <= 1000, query.slice(0, 40));
+
+  const marketNode = (id, handle, name, extra = {}) => ({
+    id: "gid://shopify/Market/" + id,
+    handle,
+    name,
+    status: "ACTIVE",
+    ...extra,
+  });
+  const pages = {
+    start: {
+      pageInfo: { hasNextPage: true, endCursor: "m2" },
+      nodes: [
+        marketNode(1, "north-america", "North America", {
+          currencySettings: { baseCurrency: { currencyCode: "CAD" } },
+          webPresences: {
+            nodes: [
+              { rootUrls: [{ locale: "en", url: "https://example.ca/" }] },
+            ],
+          },
+        }),
+        marketNode(2, "b2b", "Wholesale"),
+      ],
+    },
+    m2: {
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [marketNode(3, "japan", "Japan")],
+    },
+  };
+  const regions = {
+    "gid://shopify/Market/1": {
+      start: {
+        pageInfo: { hasNextPage: true, endCursor: "r2" },
+        nodes: [{ code: "CA" }, {}],
+      },
+      r2: { pageInfo: { hasNextPage: false }, nodes: [{ code: "US" }] },
+    },
+    // A market with no region condition (for example B2B).
+    "gid://shopify/Market/2": null,
+    "gid://shopify/Market/3": {
+      start: { pageInfo: { hasNextPage: false }, nodes: [{ code: "JP" }] },
+    },
+  };
+  let fail = "scope";
+  const sent = [];
   const { admin, d, calls } = fixture(t, {
-    shopify: (query) => {
-      assert.equal(query, importQuery);
-      if (fail)
-        return Response.json({ errors: [{ message: "Access denied" }] });
-      return {
-        markets: {
-          nodes: [
-            {
-              id: "gid://shopify/Market/1",
-              handle: "canada",
-              name: "Canada",
-              status: "ACTIVE",
-              currencySettings: { baseCurrency: { currencyCode: "CAD" } },
-              conditions: {
-                regionsCondition: { regions: { nodes: [{ code: "CA" }] } },
-              },
-              webPresences: {
-                nodes: [
-                  { rootUrls: [{ locale: "en", url: "https://example.ca/" }] },
-                ],
-              },
-            },
-            {
-              id: "gid://shopify/Market/2",
-              handle: "b2b",
-              name: "Wholesale",
-              status: "ACTIVE",
-              conditions: { regionsCondition: null },
-            },
+    shopify: (query, variables) => {
+      sent.push([query, variables]);
+      // Every request the import makes must be one Shopify would run.
+      assert.ok(requestedCost(query) <= 1000);
+      if (fail === "scope")
+        return Response.json({
+          errors: [
+            { message: "Access denied", extensions: { code: "ACCESS_DENIED" } },
           ],
+        });
+      if (fail === "other")
+        return Response.json({ errors: [{ message: "Internal error" }] });
+      if (query === importQuery)
+        return { markets: pages[variables.after ?? "start"] };
+      assert.equal(query, importRegionsQuery);
+      if (fail === "regions" && variables.id.endsWith("/3"))
+        return Response.json({ errors: [{ message: "Internal error" }] });
+      const market = regions[variables.id];
+      return {
+        market: {
+          conditions: {
+            regionsCondition: market && {
+              regions: market[variables.after ?? "start"],
+            },
+          },
         },
       };
     },
   });
   await admin({ action: "marketsImport" }, "viewer").expect(403);
-  const refused = await admin({ action: "marketsImport" }).expect(200);
-  assert.deepEqual(refused.body, { ok: false, reason: "unavailable" });
-  fail = false;
+  // A missing permission and any other failure are told apart.
+  await admin({ action: "marketsImport" }).expect(200, {
+    ok: false,
+    reason: "scope",
+  });
+  fail = "other";
+  await admin({ action: "marketsImport" }).expect(200, {
+    ok: false,
+    reason: "unavailable",
+  });
+  // A failure half way through stores nothing.
+  fail = "regions";
+  await admin({ action: "marketsImport" }).expect(200, {
+    ok: false,
+    reason: "unavailable",
+  });
+  assert.equal(d.one("select count(*) n from markets_markets").n, 0);
+
+  fail = null;
+  sent.length = 0;
   const first = await admin({ action: "marketsImport" }).expect(200);
-  assert.deepEqual(first.body, { ok: true, imported: 1, skipped: 1 });
+  assert.deepEqual(first.body, { ok: true, imported: 2, skipped: 1 });
+  // Both pages of markets, and both pages of the first market's regions.
+  assert.deepEqual(
+    sent.map(([query, variables]) => [
+      query === importQuery ? "markets" : "regions",
+      variables.id?.split("/").pop() ?? null,
+      variables.after,
+    ]),
+    [
+      ["markets", null, null],
+      ["markets", null, "m2"],
+      ["regions", "1", null],
+      ["regions", "1", "r2"],
+      ["regions", "2", null],
+      ["regions", "3", null],
+    ],
+  );
   // The merchant's rules survive a second import of the same market.
   d.run("update markets_markets set preorder=0,delay_days=5");
   await admin({ action: "marketsImport" }).expect(200, {
     ok: true,
-    imported: 1,
+    imported: 2,
     skipped: 1,
   });
-  const row = d.one("select * from markets_markets");
-  assert.equal(row.key, "canada");
+  const row = d.one("select * from markets_markets where key='north-america'");
+  assert.equal(row.countries, '["CA","US"]');
   assert.equal(row.currency, "CAD");
   assert.equal(row.url, "https://example.ca/");
   assert.equal(row.preorder, 0);
   assert.equal(row.delay_days, 5);
   assert.equal(row.source, "shopify");
+  assert.equal(
+    d.one("select countries from markets_markets where key='japan'").countries,
+    '["JP"]',
+  );
   assert.ok(calls.every((query) => !/mutation/.test(query)));
+});
+
+test("the checkout document stays within what a checkout function can read", async (t) => {
+  const market = [{ key: "ca", countries: '["CA"]', preorder: 0 }];
+  // Plan IDs as a shop gets them: ascending, with gaps of any size.
+  const rows = (count) => {
+    let plan = 690000000000n;
+    return Array.from({ length: count }, (_, n) => {
+      plan += BigInt(1 + ((n * 7919) % 100000));
+      return { id: String(n + 1), plan: String(plan) };
+    });
+  };
+  const on = { guard: 1, unknown_preorder: 1 };
+  // 600 plans passed 10,000 bytes in the first format, where Shopify
+  // returned no metafield and the function blocked nothing.
+  for (const settings of [on, { guard: 1, unknown_preorder: 0 }]) {
+    const list = rows(600);
+    const doc = guardDoc(settings, market, [], list);
+    assert.ok(doc);
+    assert.ok(guardSize(doc) <= guardBytes);
+    assert.ok(guardBytes < 10000);
+    for (const check of [guardBlocks, blocks]) {
+      for (const row of [list[0], list[299], list[599]])
+        assert.equal(check(doc, row.plan, ["CA"]), true);
+      assert.equal(
+        check(doc, list[299].plan, ["DE"]),
+        settings.unknown_preorder === 0,
+      );
+      // A plan between two listed ones is not listed.
+      assert.equal(
+        check(doc, String(BigInt(list[0].plan) - 1n), ["CA"]),
+        false,
+      );
+      assert.equal(check(doc, "1", ["CA"]), false);
+    }
+  }
+  // Just under and just over the limit: the largest catalog that fits is
+  // published whole, one more plan is refused rather than cut short.
+  let fits = 0;
+  for (let count = 600; count <= 20000; count += 50) {
+    if (!guardDoc(on, market, [], rows(count))) break;
+    fits = count;
+  }
+  assert.ok(fits >= 1500 && fits < 20000, String(fits));
+  const edge = guardDoc(on, market, [], rows(fits));
+  assert.ok(guardSize(edge) > guardBytes - 400);
+  assert.equal(guardDoc(on, market, [], rows(fits + 50)), null);
+  // Worst case, every plan with its own rule: still measured, never cut.
+  const many = Array.from({ length: 200 }, (_, n) => ({
+    key: "m" + n,
+    countries: JSON.stringify([
+      String.fromCharCode(65 + (n % 26)) +
+        String.fromCharCode(65 + ((n / 26) | 0)),
+    ]),
+    preorder: 1,
+  }));
+  const scattered = rows(2000);
+  const offers = scattered.map((row, n) => ({
+    market: "m" + (n % 200),
+    id: row.id,
+    preorder: 0,
+  }));
+  const wide = guardDoc(on, many, offers, scattered);
+  assert.ok(wide === null || guardSize(wide) <= guardBytes);
+  assert.equal(packPlans(["124", "123", "123", "200"]), "3f,1,24");
+  // IDs too long to compare exactly are never written.
+  assert.deepEqual(
+    guardDoc(on, market, [], [{ id: "1", plan: "1234567890123456" }]),
+    { v: 2, deny: [], allow: [] },
+  );
+
+  // The worker: an oversize document is never sent, the last published
+  // rules stay, and the panel state says so instead of "confirmed".
+  const { admin, d } = fixture(t);
+  let stored = null;
+  const writes = [];
+  const g = async (query, variables) => {
+    if (query === readGuard)
+      return {
+        shop: {
+          id: "gid://shopify/Shop/1",
+          metafield: stored === null ? null : { value: stored },
+        },
+      };
+    writes.push(variables.metafields[0].value);
+    stored = variables.metafields[0].value;
+    return { metafieldsSet: { metafields: [{ id: "1" }], userErrors: [] } };
+  };
+  const now = Date.now();
+  const tick = () => feature.tick({ d, shop, now, g });
+  const state = () => d.one("select state from markets_guard")?.state;
+  await admin({
+    action: "marketsSave",
+    name: "Canada",
+    countries: ["CA"],
+    preorder: false,
+    delayDays: 0,
+    signup: true,
+    alerts: true,
+    language: null,
+    notes: { en: "", fr: "", es: "" },
+  }).expect(200);
+  await admin({
+    action: "marketsSettings",
+    guard: true,
+    unknown: { preorder: true, signup: true, alerts: true },
+  }).expect(200);
+  await tick();
+  assert.equal(state(), "confirmed");
+  assert.equal(writes.length, 1);
+  const insert = (row) =>
+    d.run(
+      `insert into items(shop,id,title,url,stock,policy,variant_count,product_gid,plan,eta)
+       values(?,?,'Bulk','https://example.test/products/bulk',0,'CONTINUE',1,'gid://shopify/Product/9',?,?)`,
+      shop,
+      "9" + row.id,
+      row.plan,
+      eta,
+    );
+  for (const row of rows(fits + 50)) insert(row);
+  assert.equal(wantedDoc(d, shop, { guard: 1, unknown_preorder: 1 }), null);
+  await tick();
+  await tick();
+  assert.equal(state(), "oversize");
+  assert.equal(writes.length, 1);
+  assert.equal(
+    feature.load({ d, shop, staff: { canEdit: true, owner: true } }).guard
+      .state,
+    "oversize",
+  );
+  // Back under the limit: published again, and every value ever sent was
+  // small enough for the function to read.
+  d.run("delete from items where shop=? and title='Bulk' and id>'9500'", shop);
+  assert.ok(wantedDoc(d, shop, { guard: 1, unknown_preorder: 1 }));
+  await tick();
+  assert.equal(state(), "confirmed");
+  assert.equal(writes.length, 2);
+  for (const value of writes)
+    assert.ok(Buffer.byteLength(value) <= 10000, String(value.length));
 });
 
 test("checkout rules are published once, confirmed by reading and never resent blindly", async (t) => {
@@ -836,12 +1146,7 @@ test("checkout rules are published once, confirmed by reading and never resent b
     namespace: "$app:markets",
     key: "guard",
     type: "json",
-    value: JSON.stringify({
-      v: 1,
-      sets: [["CA"]],
-      plans: { 123: 0 },
-      rest: {},
-    }),
+    value: JSON.stringify({ v: 2, deny: [{ c: "CA", p: "3f" }], allow: [] }),
   });
   // Unchanged rules: no further request of any kind for hours.
   await tick();
@@ -873,7 +1178,7 @@ test("checkout rules are published once, confirmed by reading and never resent b
   await tick();
   assert.equal(state(), "confirmed");
   assert.equal(writes.length, 3);
-  assert.deepEqual(JSON.parse(stored).sets, [["CA", "DE"]]);
+  assert.deepEqual(JSON.parse(stored).deny, [{ c: "CADE", p: "3f" }]);
 
   // A lost response that did land is confirmed by the read alone.
   await admin(
@@ -922,7 +1227,7 @@ test("checkout rules are published once, confirmed by reading and never resent b
   await settings(false);
   await tick();
   assert.equal(state(), "confirmed");
-  assert.deepEqual(JSON.parse(stored), { v: 1, sets: [], plans: {}, rest: {} });
+  assert.deepEqual(JSON.parse(stored), { v: 2, deny: [], allow: [] });
   assert.equal(
     feature.load({ d, shop, staff: { canEdit: false, owner: false } }).guard
       .state,
@@ -933,22 +1238,63 @@ test("checkout rules are published once, confirmed by reading and never resent b
 test("theme sources pass the country to the market path and ship three languages", () => {
   const read = (path) =>
     readFileSync(new URL("../../extensions/" + path, import.meta.url), "utf8");
-  for (const block of ["preorder", "cart-review"]) {
-    const source = read("preorder/blocks/" + block + ".liquid");
+  const suffix = `{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}`;
+  const schemaOf = (source) =>
+    JSON.parse(source.split("{% schema %}")[1].split("{% endschema %}")[0]);
+  {
+    const source = read("preorder/blocks/preorder.liquid");
     // The suffix is written with tags only, so the proxy attribute is
     // unchanged for every renderer when the setting is off.
     assert.ok(
       source.includes(
-        `data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"`,
+        `data-proxy="{{ block.settings.proxy | escape }}${suffix}"`,
       ),
-      block,
     );
-    const schema = JSON.parse(
-      source.split("{% schema %}")[1].split("{% endschema %}")[0],
+    const setting = schemaOf(source).settings.find(
+      (s) => s.id === "market_rules",
     );
-    const setting = schema.settings.find((s) => s.id === "market_rules");
-    assert.equal(setting.type, "checkbox", block);
-    assert.equal(setting.default, false, block);
+    assert.equal(setting.type, "checkbox");
+    assert.equal(setting.default, false);
+    assert.match(setting.info, /Cart review block does not apply market rules/);
+  }
+  // A block may only send the market path to a script that accepts it. The
+  // shipped cart review script refuses any proxy path with more than one
+  // segment after the prefix (the dialog then shows its error text and
+  // never offers checkout), so that block must not offer the setting.
+  const marketPath = "/apps/stock-options/f/markets/c/CA";
+  const proxyChecks = (script) =>
+    [
+      ...script.matchAll(
+        /\/(\^\\\/\(apps\|a\|tools\|community\)[^\s]*?\$)\/(i?)\.test\(/g,
+      ),
+    ].map((match) => new RegExp(match[1], match[2]));
+  const review = proxyChecks(read("preorder/assets/review.js"));
+  assert.equal(review.length, 1);
+  assert.equal(review[0].test("/apps/stock-options"), true);
+  const reviewAcceptsMarketPath = review[0].test(marketPath);
+  for (const name of [
+    "preorder",
+    "cart-review",
+    "collection-badge",
+    "featured-badge",
+    "offer",
+    "market-notice",
+  ]) {
+    const source = read("preorder/blocks/" + name + ".liquid");
+    if (!source.includes("/f/markets/c/")) continue;
+    const script = schemaOf(source).javascript;
+    assert.ok(script, name);
+    for (const check of proxyChecks(read("preorder/assets/" + script)))
+      assert.equal(check.test(marketPath), true, name + " " + script);
+  }
+  const cart = read("preorder/blocks/cart-review.liquid");
+  if (!reviewAcceptsMarketPath) {
+    assert.ok(!cart.includes("market_rules"));
+    assert.ok(
+      cart.includes(`data-proxy="{{ block.settings.proxy | escape }}"`),
+    );
+    // The limit is stated where the merchant configures markets.
+    assert.match(panelSource, /together with the Cart review block/);
   }
   const notice = read("preorder/blocks/market-notice.liquid");
   assert.match(notice, /customElements.define\(\s*"prestockit-market"/);
@@ -958,7 +1304,7 @@ test("theme sources pass the country to the market path and ship three languages
     for (const key of ["preorder_closed", "signup_closed"])
       assert.ok(words.markets[key].length > 10, locale + " " + key);
   }
-  const panel = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  const panel = panelSource;
   const keys = (language) =>
     [
       ...panel
@@ -1089,6 +1435,41 @@ test("the admin panel renders markets and saves through the shell's request", as
   );
   assert.equal(reloads, 1);
 
+  // The currency, storefront address and "alerts sent" controls (and the
+  // alert default for other countries) say that restock emails do not use
+  // them yet, until the server reports the alert rules as applied.
+  const pending = [...root.querySelectorAll("[data-m-pending]")];
+  assert.equal(pending.length, 4);
+  for (const name of ["currency", "url", "alerts"])
+    assert.ok(
+      form.elements[name]
+        .closest("label")
+        .nextElementSibling.matches("[data-m-pending]"),
+      name,
+    );
+  assert.ok(
+    root
+      .querySelector("[data-m-settings] [name=alerts]")
+      .closest("label")
+      .nextElementSibling.matches("[data-m-pending]"),
+  );
+  for (const node of pending) {
+    assert.equal(node.hidden, false);
+    assert.match(node.textContent, /Pas encore appliqué/);
+  }
+  assert.match(
+    root.querySelector('[data-m="limit_alerts"]').textContent,
+    /mise à jour à venir/,
+  );
+  draw({ ...view(), alertRulesApplied: true });
+  for (const node of pending) assert.equal(node.hidden, true);
+  assert.match(
+    root.querySelector('[data-m="limit_alerts"]').textContent,
+    /avec sa devise/,
+  );
+  draw(view());
+  for (const node of pending) assert.equal(node.hidden, false);
+
   // Staff who cannot edit get no controls that would end in a 403.
   draw(view(false));
   assert.equal(root.querySelector("[data-m-new]").hidden, true);
@@ -1157,3 +1538,77 @@ test("the market notice block shows only what the server decided, as text", asyn
   await settle();
   assert.equal(notice.hidden, true);
 });
+
+test("alert rules are reported as applied only when the alert sender uses them", async (t) => {
+  // alerts.js is a shared file. Until it calls alertPlan, the per-market
+  // alert switch, link and currency change no email, and the panel has to
+  // say so. Wiring alerts.js without flipping alertRulesApplied (or the
+  // reverse) fails here.
+  const sender = readFileSync(
+    new URL("../../alerts.js", import.meta.url),
+    "utf8",
+  );
+  assert.equal(alertRulesApplied, /\balertPlan\b/.test(sender));
+  const { d } = fixture(t);
+  assert.equal(
+    feature.load({ d, shop, staff: { canEdit: true, owner: true } })
+      .alertRulesApplied,
+    alertRulesApplied,
+  );
+});
+
+// The agreement gate in server.js exempts "/withdraw" and answers {} for
+// "/status" by exact path. The market path matches neither, and a feature
+// cannot change the gate. Marked todo until server.js treats
+// /f/markets/c/<country>/withdraw and /status like the built-in paths
+// (README.md, integration point 2). The first half passes today.
+test(
+  "a shop that has not accepted the agreement: withdraw and status on the market path behave like the built-in paths",
+  {
+    todo: "server.js /proxy gate must exempt the market withdraw and status paths",
+  },
+  async (t) => {
+    const qa = "themelizard.myshopify.com";
+    const env = {
+      NODE_ENV: "staging",
+      ACCEPTANCE_MODE: "test",
+      DB_PATH: ":memory:",
+      DATA_KEY: randomBytes(32).toString("base64"),
+      APP_URL: "https://test.invalid",
+      SHOPIFY_API_KEY: "fixture",
+      SHOPIFY_API_SECRET: "fixture",
+      FEATURE_MARKETS: "1",
+    };
+    const api = {
+      utils: {
+        validateHmac: async (query) => query.get("signature") === "good",
+      },
+    };
+    const { app, d } = build(env, () => api, { features });
+    d.run("insert into stores(shop,dirty) values(?,0)", qa);
+    const post = (path, body) =>
+      request(app)
+        .post("/proxy/" + path + "?shop=" + qa + "&signature=good")
+        .send(body);
+    // Built-in paths: status answers {} and withdraw is not refused.
+    const status = await post("status", { id: "42", version: 2 });
+    assert.equal(status.status, 200);
+    assert.deepEqual(status.body, {});
+    const withdraw = await post("withdraw", { receipt: "unknown" });
+    assert.notEqual(withdraw.status, 403);
+    // Another market route stays refused, as the built-in one is.
+    assert.equal((await post("subscribe", {})).status, 403);
+    assert.equal((await post("f/markets/c/CA/subscribe", {})).status, 403);
+    // The same two requests through the market path.
+    const marketStatus = await post("f/markets/c/CA/status", {
+      id: "42",
+      version: 2,
+    });
+    assert.equal(marketStatus.status, 200);
+    assert.deepEqual(marketStatus.body, {});
+    const marketWithdraw = await post("f/markets/c/CA/withdraw", {
+      receipt: "unknown",
+    });
+    assert.equal(marketWithdraw.status, withdraw.status);
+  },
+);

@@ -1,5 +1,5 @@
 {% if block.settings.review %}
-  <prestockit-cart data-root="{{ routes.root_url | escape }}" data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
+  <prestockit-cart data-root="{{ routes.root_url | escape }}" data-proxy="{{ block.settings.proxy | escape }}"
     data-label="{{ 'cart_review.label' | t | escape }}"
     data-terms="{{ 'preorder.terms' | t | escape }}"
     data-stale="{{ 'cart_review.stale' | t | escape }}"
@@ -51,13 +51,6 @@
       "id": "proxy",
       "label": "App proxy path",
       "default": "/apps/stock-options"
-    },
-    {
-      "type": "checkbox",
-      "id": "market_rules",
-      "label": "Apply market rules",
-      "info": "Sends the buyer's country to PreStockIt so the app can apply your Markets settings. Turn on only after Markets is enabled in the app, and use the same choice in every PreStockIt block.",
-      "default": false
     }
   ]
 }

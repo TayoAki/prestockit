@@ -46,7 +46,9 @@ export async function syncGuard(ctx, settings) {
   if (!row && settings.guard !== 1) return "idle";
   const wanted = wantedDoc(d, shop, settings);
   if (wanted === null) {
-    // Too many plans for one document. Keep what is published and say so.
+    // The document would pass the size a checkout function can read
+    // (rules.js, guardBytes). Publishing it would switch enforcement off
+    // silently, so keep what is published and say so.
     d.run(
       `insert into markets_guard(shop,wanted,state,changed) values(?,?,?,?)
        on conflict(shop) do update set state=excluded.state,changed=excluded.changed
