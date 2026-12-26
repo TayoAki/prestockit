@@ -68,7 +68,7 @@ justification for every requested scope.
 
 | Scope | Feature (flag) | Justification | Without it |
 | --- | --- | --- | --- |
-| `write_customers` | Signup (`FEATURE_SIGNUP`) | Save a consenting, confirmed signup as a Shopify customer and record its email marketing consent | Saving ends as "failed" after 10 attempts. Nothing else is affected |
+| `write_customers` | Signup (`FEATURE_SIGNUP`) | Save a consenting, confirmed signup as a Shopify customer (created, or matched by email and then phone), record its email and SMS marketing consent with the opt-in level and time, add the `PreStockIt` tag, and unsubscribe the customer again when the buyer withdraws in the app | The customer sync does nothing and the signup panel says the permission is missing. Signups wait and are saved once it is granted. Nothing else is affected |
 | `write_payment_mandate`, `read_payment_mandate`, `read_customer_payment_methods` | Deposits (`FEATURE_DEPOSITS`) | Charge the saved payment method when a deposit's balance falls due | **Shopify must approve these three before they can be requested. Lead time unknown: ask early.** Until granted, due orders stay scheduled and nothing is charged |
 | `read_payment_terms` | Deposits | Read the due date and schedule of a deferred balance before charging it | The panel shows "grant scope" and no balance is ever charged |
 | `write_merchant_managed_fulfillment_orders` | Fulfillment (`FEATURE_FULFILLMENT`) | Hold, release, split and reschedule the fulfillment of preorder items | No fulfillment action works. Merchants must approve the new scope |

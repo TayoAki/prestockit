@@ -28,7 +28,15 @@
         waiting: "Waiting for confirmation",
         consents: "Consent records",
         synced: "Saved to Shopify",
-        attention: "Not confirmed by Shopify",
+        pending: "Waiting to be saved",
+        attention: "Failed or not confirmed by Shopify",
+        left: "Unsubscribed",
+        noAccess:
+          "Customer sync is paused: the app does not have Shopify's write_customers permission. Nothing is saved to Shopify, and nothing is lost, until it is granted.",
+        unknownAccess:
+          "Customer sync has not checked its Shopify permission yet.",
+        customersHelp2:
+          "Each saved customer gets the tag PreStockIt. An unsubscribe made later in Shopify or here is applied to both.",
         retention:
           "Retention: an unconfirmed signup is deleted after {u} days. A first name is deleted with its alert. A consent record is kept for {c} days, and is deleted at once when the shopper withdraws the alert or Shopify asks for erasure.",
         list: "Show consent records",
@@ -66,7 +74,15 @@
         waiting: "En attente de confirmation",
         consents: "Consentements enregistrés",
         synced: "Enregistrés dans Shopify",
-        attention: "Non confirmés par Shopify",
+        pending: "En attente d’enregistrement",
+        attention: "Échoués ou non confirmés par Shopify",
+        left: "Désabonnés",
+        noAccess:
+          "La synchronisation des clients est en pause : l’application n’a pas l’autorisation Shopify write_customers. Rien n’est enregistré dans Shopify, et rien n’est perdu, tant qu’elle n’est pas accordée.",
+        unknownAccess:
+          "La synchronisation des clients n’a pas encore vérifié son autorisation Shopify.",
+        customersHelp2:
+          "Chaque client enregistré reçoit la balise PreStockIt. Un désabonnement effectué ensuite dans Shopify ou ici est appliqué aux deux.",
         retention:
           "Conservation : une inscription non confirmée est supprimée après {u} jours. Un prénom est supprimé avec son alerte. Un consentement est conservé {c} jours, et supprimé immédiatement si le client retire l’alerte ou si Shopify demande l’effacement.",
         list: "Afficher les consentements",
@@ -106,7 +122,15 @@
         waiting: "Pendientes de confirmación",
         consents: "Consentimientos registrados",
         synced: "Guardados en Shopify",
-        attention: "Sin confirmar por Shopify",
+        pending: "Pendientes de guardar",
+        attention: "Fallidos o sin confirmar por Shopify",
+        left: "Dados de baja",
+        noAccess:
+          "La sincronización de clientes está en pausa: la aplicación no tiene el permiso write_customers de Shopify. No se guarda nada en Shopify, ni se pierde nada, hasta que se conceda.",
+        unknownAccess:
+          "La sincronización de clientes aún no ha comprobado su permiso de Shopify.",
+        customersHelp2:
+          "Cada cliente guardado recibe la etiqueta PreStockIt. Una baja posterior en Shopify o aquí se aplica en ambos.",
         retention:
           "Conservación: un registro sin confirmar se elimina a los {u} días. El nombre se elimina con su aviso. Un consentimiento se conserva {c} días, y se elimina de inmediato si el cliente retira el aviso o Shopify solicita el borrado.",
         list: "Mostrar consentimientos",
@@ -184,7 +208,7 @@
       add(form, "small", t.consentHelp);
       const rejoin = check(t.rejoin, s.rejoin);
       const customers = check(t.customers, s.saveCustomers);
-      add(form, "small", t.customersHelp);
+      add(form, "small", t.customersHelp + " " + t.customersHelp2);
       const status = add(box, "p");
       status.setAttribute("role", "status");
       if (editable) {
@@ -229,12 +253,31 @@
           " · " +
           t.synced +
           ": " +
-          (c.done || 0) +
+          (c.synced || 0) +
+          " · " +
+          t.pending +
+          ": " +
+          (c.pending || 0) +
           " · " +
           t.attention +
           ": " +
-          ((c.unconfirmed || 0) + (c.failed || 0)),
+          (c.failed || 0) +
+          " · " +
+          t.left +
+          ": " +
+          (c.unsubscribed || 0),
       );
+      // Shown when the option is on or work is waiting, and the permission is
+      // missing or not yet known.
+      if ((s.saveCustomers || c.pending) && c.access !== true) {
+        const note = add(
+          box,
+          "p",
+          c.access === false ? t.noAccess : t.unknownAccess,
+        );
+        note.id = "signup-customer-access";
+        note.setAttribute("role", "status");
+      }
       add(
         box,
         "small",

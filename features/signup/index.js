@@ -1,6 +1,6 @@
 // Signup quality (parity rows 54, 57, 59, 60, 97): double opt-in, marketing
 // consent, subscriber first name, one-click rejoin and saving consenting
-// signups as Shopify customers. Rules and storage are in core.js. The alert
+// signups as Shopify customers (customers.js). Rules and storage are in core.js. The alert
 // itself is still created only by subscribe() in alerts.js.
 import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
@@ -24,6 +24,13 @@ import {
   signupSettings,
   words,
 } from "./core.js";
+import {
+  emailConsentChanged,
+  smsConsentChanged,
+  smsRecipient,
+  syncCustomers,
+  syncView,
+} from "./customers.js";
 
 const day = 86400000;
 const text = (max) =>
@@ -80,17 +87,17 @@ const subscribeInput = z.strictObject({
   country: z.string().max(8).optional(),
 });
 
-// Shopify Admin API 2026-10, checked against the published reference:
-// customerByIdentifier takes { emailAddress } (read_customers),
-// Customer.defaultEmailAddress is a CustomerEmailAddress with marketingState
-// and a nullable marketingUpdatedAt, customerCreate accepts email with
-// emailMarketingConsent, and both mutations need write_customers and accept
-// only SUBSCRIBED, UNSUBSCRIBED or PENDING with a marketingOptInLevel and a
-// consentUpdatedAt that is not in the future. Not checked against a live
-// store: see docs/verification/signup.md.
-export const findCustomer = `query SignupCustomer($identifier:CustomerIdentifierInput!){customerByIdentifier(identifier:$identifier){id defaultEmailAddress{marketingState marketingUpdatedAt}}}`;
-export const createCustomer = `mutation SignupCustomerCreate($input:CustomerInput!){customerCreate(input:$input){customer{id} userErrors{field message}}}`;
-export const updateConsent = `mutation SignupConsentUpdate($input:CustomerEmailMarketingConsentUpdateInput!){customerEmailMarketingConsentUpdate(input:$input){customer{id} userErrors{field message}}}`;
+// The Shopify customer sync lives in customers.js. Its documents are
+// exported here for the tests.
+export {
+  addTag,
+  createCustomer,
+  customerTag,
+  findCustomer,
+  scopeQuery,
+  updateConsent,
+  updateSmsConsent,
+} from "./customers.js";
 
 function mailReady(env, shop) {
   return Boolean(
@@ -139,129 +146,6 @@ async function sendConfirmation(ctx, shop, ref) {
     row.ref,
   );
   return state;
-}
-
-// Save one consenting signup as a Shopify customer. Intent ('queued') was
-// recorded with the alert. Read first, mark 'sending' before the single
-// write, and settle an unknown outcome only by reading: never write twice.
-// The caller's row may be stale (tick works from a snapshot, and a withdrawal
-// can delete the intent while a request is awaited), so it is read again
-// here and the write is sent only if the 'sending' update matched it.
-async function syncCustomer(ctx, { recipient }) {
-  const { d, v, shop, g } = ctx;
-  const row = d.one(
-    "SELECT recipient,state,payload,attempts FROM signup_customers WHERE shop=? AND recipient=? AND state IN('queued','sending')",
-    shop,
-    recipient,
-  );
-  if (!row) return;
-  const settle = (state, customer = null) =>
-    d.run(
-      "UPDATE signup_customers SET state=?,customer=coalesce(?,customer),payload='',updated=? WHERE shop=? AND recipient=?",
-      state,
-      customer,
-      Date.now(),
-      shop,
-      row.recipient,
-    );
-  const strike = () => {
-    // A read that keeps failing (for example a missing scope) must end.
-    if (row.attempts >= 9)
-      return settle(row.state === "sending" ? "unconfirmed" : "failed");
-    d.run(
-      "UPDATE signup_customers SET attempts=attempts+1,updated=? WHERE shop=? AND recipient=?",
-      Date.now(),
-      shop,
-      row.recipient,
-    );
-  };
-  let payload;
-  try {
-    payload = v.open(shop, row.payload);
-  } catch {
-    return settle("failed");
-  }
-  let found;
-  try {
-    found = (
-      await g(findCustomer, { identifier: { emailAddress: payload.email } })
-    ).customerByIdentifier;
-  } catch {
-    return strike();
-  }
-  const address = found?.defaultEmailAddress;
-  if (row.state === "sending") {
-    // The earlier write has no known outcome. Shopify is the only witness.
-    return found && address?.marketingState === "SUBSCRIBED"
-      ? settle("done", found.id)
-      : settle("unconfirmed", found?.id);
-  }
-  const emailMarketingConsent = {
-    marketingState: "SUBSCRIBED",
-    marketingOptInLevel:
-      payload.optin === "confirmed" ? "CONFIRMED_OPT_IN" : "SINGLE_OPT_IN",
-    // Shopify refuses a time in the future, so a skewed clock is clamped.
-    consentUpdatedAt: new Date(Math.min(payload.at, Date.now())).toISOString(),
-  };
-  let kind, variables, field;
-  if (found) {
-    const state = address?.marketingState;
-    if (state === "SUBSCRIBED") return settle("done", found.id);
-    // Never override a state Shopify owns, or a later choice by the buyer.
-    // Admin API 2026-10: CustomerEmailAddressMarketingState is INVALID,
-    // NOT_SUBSCRIBED, PENDING, SUBSCRIBED or UNSUBSCRIBED, and
-    // marketingUpdatedAt is null when consent was never updated. An
-    // unsubscribe without a readable time is treated as the later choice.
-    // PENDING is Shopify's own confirmation in progress: only a signup that
-    // was confirmed here may complete it.
-    const changed = Date.parse(address?.marketingUpdatedAt);
-    if (
-      !address ||
-      !["NOT_SUBSCRIBED", "PENDING", "UNSUBSCRIBED"].includes(state) ||
-      (state === "UNSUBSCRIBED" &&
-        !(Number.isFinite(changed) && changed < payload.at)) ||
-      (state === "PENDING" && payload.optin !== "confirmed")
-    )
-      return settle("skipped", found.id);
-    kind = "update";
-    field = "customerEmailMarketingConsentUpdate";
-    variables = { input: { customerId: found.id, emailMarketingConsent } };
-  } else {
-    kind = "create";
-    field = "customerCreate";
-    variables = {
-      input: {
-        email: payload.email,
-        ...(payload.name ? { firstName: payload.name } : {}),
-        emailMarketingConsent,
-      },
-    };
-  }
-  // The intent must still be the one that was read: the buyer may have
-  // withdrawn (row gone) or signed up again (new payload) during the read.
-  const marked = d.run(
-    "UPDATE signup_customers SET state='sending',kind=?,customer=?,updated=? WHERE shop=? AND recipient=? AND state='queued' AND payload=?",
-    kind,
-    found?.id ?? null,
-    Date.now(),
-    shop,
-    row.recipient,
-    row.payload,
-  );
-  if (marked.changes !== 1) return;
-  let result;
-  try {
-    result = (
-      await g(kind === "update" ? updateConsent : createCustomer, variables)
-    )[field];
-  } catch {
-    // Unknown outcome. The row stays 'sending' and the next pass reads.
-    return;
-  }
-  if (result?.userErrors?.length || !result?.customer?.id)
-    // A definite refusal: Shopify answered and nothing was written.
-    return settle("failed", found?.id);
-  settle("done", result.customer.id);
 }
 
 const style = createHash("sha256").update(withdrawalStyle).digest("base64");
@@ -346,14 +230,6 @@ export default {
 
   load(ctx) {
     const { d, shop } = ctx;
-    const counts = Object.fromEntries(
-      d
-        .all(
-          "SELECT state,count(*) n FROM signup_customers WHERE shop=? GROUP BY state",
-          shop,
-        )
-        .map((row) => [row.state, row.n]),
-    );
     return {
       owner: ctx.staff.owner,
       settings: settingsView(d, shop),
@@ -371,7 +247,7 @@ export default {
         "SELECT count(*) n FROM signup_profiles WHERE shop=? AND consent IS NOT NULL",
         shop,
       ).n,
-      customers: counts,
+      customers: syncView(d, shop),
     };
   },
   panel: "panel.html",
@@ -619,6 +495,13 @@ export default {
     });
   },
 
+  // Shopify's side of "an unsubscribe in either system wins". The topics must
+  // be subscribed in the app configuration (shopify.app.example.toml).
+  webhooks: {
+    "customers_email_marketing_consent/update": emailConsentChanged,
+    "customers_marketing_consent/update": smsConsentChanged,
+  },
+
   erase: {
     // Runs after the built-in erasure, which already deleted the alerts.
     customer(ctx, payload) {
@@ -627,6 +510,9 @@ export default {
       const email = payload?.customer?.email;
       if (typeof email === "string" && email.trim())
         people.add(recipientDigest(ctx.env.DATA_KEY, shop, email));
+      const phone = payload?.customer?.phone;
+      if (typeof phone === "string" && phone.trim())
+        people.add(smsRecipient(ctx.env, shop, phone));
       const id = payload?.customer?.id;
       if (id != null && /^\d+$/.test(String(id)))
         for (const row of d.all(
@@ -662,15 +548,6 @@ export default {
         console.error("Signup confirmation deferred");
       }
     }
-    // With the option off nothing new is written, but a write already sent
-    // is still settled by reading.
-    const rows = d.all(
-      `SELECT recipient,state,payload,attempts FROM signup_customers WHERE shop=?
-       AND (state='sending' OR (state='queued' AND ?)) ORDER BY updated LIMIT 5`,
-      shop,
-      signupSettings(d, shop).save_customers ? 1 : 0,
-    );
-    if (rows.length) ctx.v.audit(shop, "signup_customer_sync");
-    for (const row of rows) await syncCustomer(ctx, row);
+    await syncCustomers(ctx, Boolean(signupSettings(d, shop).save_customers));
   },
 };
