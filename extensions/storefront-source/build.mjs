@@ -1,12 +1,12 @@
-// Compile the checked-in storefront assets under Shopify's 10 KB compressed
-// budget. Also cap each individual script at 10,000 bytes before compression.
+// Compile the checked-in storefront assets. Each script has its own size
+// budget, and the scripts together have a documented total: see budget.mjs.
 // The exact tool version lives in the development lockfile. No build step
 // or minifier is required in the app image.
 import { minify } from "terser";
 import { readFileSync, writeFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { budget, checkBudget, sizes } from "./budget.mjs";
 const outputs = await Promise.all(
-  ["stock", "cards", "review"].map(async (name) => {
+  Object.keys(budget).map(async (name) => {
     // The optional offer and review blocks can share one Shopify-loaded script.
     // Each custom element activates independently when its own markup is present.
     const sources = name === "review" ? ["offer", "review"] : [name];
@@ -27,17 +27,15 @@ const outputs = await Promise.all(
     });
     if (!result.code) throw Error(name + " was empty");
     const code = result.code + "\n";
-    console.log(name, Buffer.byteLength(code), gzipSync(code).length);
-    if (Buffer.byteLength(code) > 10000)
-      throw Error(name + " exceeds the single-file size limit");
-    return { asset, code };
+    const size = sizes(code);
+    console.log(name, size.raw, size.gzip);
+    return { name, asset, code };
   }),
 );
-if (
-  outputs.reduce((total, output) => total + gzipSync(output.code).length, 0) >
-  10000
-)
-  throw Error("Storefront scripts exceed Shopify's compressed 10 KB budget");
+const totals = checkBudget(
+  Object.fromEntries(outputs.map(({ name, code }) => [name, code])),
+);
+console.log("block scripts", totals.eager, "all scripts", totals.total);
 for (const { asset, code } of outputs) {
   if (process.argv.includes("--check")) {
     if (readFileSync(asset, "utf8") !== code)

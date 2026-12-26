@@ -1282,14 +1282,17 @@ test("the signup block shows the consent wording the server records", () => {
   JSON.parse(/{% schema %}([\s\S]*){% endschema %}/.exec(block)[1]);
 });
 
-// The block cannot ship while its script does not fit: Shopify allows the
-// extension 10 KB of compressed script and build.mjs enforces it. Until the
-// integrator makes room, the block, its style sheet and its script source
-// stay in features/sms/storefront, outside the extension.
+// The block cannot ship without a size budget for its script: build.mjs
+// enforces one budget per asset and a documented total, both listed in
+// extensions/storefront-source/budget.mjs. Until the block is given a budget
+// there, the block, its style sheet and its script source stay in
+// features/sms/storefront, outside the extension.
 test("the signup block is in the extension only with its script inside the budget", async () => {
   const at = (path) => new URL("../../extensions/" + path, import.meta.url);
   const read = (url) => readFileSync(url, "utf8");
-  const build = read(at("storefront-source/build.mjs"));
+  const { budget, total: allowed } = await import(
+    at("storefront-source/budget.mjs")
+  );
   // The same options and the same sum as build.mjs.
   const { code } = await minify(
     read(new URL("./storefront/sms.js", import.meta.url)),
@@ -1300,11 +1303,8 @@ test("the signup block is in the extension only with its script inside the budge
       format: { comments: false },
     },
   );
-  const names = /\[((?:\s*"[a-z]+",?)+\s*)\]\.map\(async \(name\)/.exec(build);
-  assert.ok(names, "build.mjs no longer lists its scripts as expected");
-  const others = [...names[1].matchAll(/"([a-z]+)"/g)]
-    .map((match) => match[1])
-    .filter((name) => name !== "sms");
+  const others = Object.keys(budget).filter((name) => name !== "sms");
+  assert.ok(others.includes("stock"), "budget.mjs no longer lists the scripts");
   const total =
     gzipSync(code + "\n").length +
     others.reduce(
@@ -1319,7 +1319,12 @@ test("the signup block is in the extension only with its script inside the budge
     assert.ok(!existsSync(at("preorder/assets/sms.css")));
     return;
   }
-  assert.ok(total <= 10000, "storefront scripts exceed 10 KB: " + total);
+  assert.ok(budget.sms, "sms.js has no budget in budget.mjs");
+  assert.ok(
+    gzipSync(code + "\n").length <= budget.sms.gzip,
+    "sms.js exceeds its compressed budget",
+  );
+  assert.ok(total <= allowed, "storefront scripts exceed the total: " + total);
   const block = read(at("preorder/blocks/sms-signup.liquid"));
   const schema = JSON.parse(
     /{% schema %}([\s\S]*){% endschema %}/.exec(block)[1],

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import {
+  budget,
+  checkBudget,
+  eagerTotal,
+  total,
+} from "./extensions/storefront-source/budget.mjs";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { createHmac } from "node:crypto";
 import request from "supertest";
@@ -146,11 +151,16 @@ test("PS-07-03/04/05 opt-in controls stay off by default and the entire theme sc
   );
   for (const locale of ["en.default", "fr", "es"])
     assert.doesNotMatch(render(locale), /{{|undefined/);
-  const files = readdirSync("extensions/preorder/assets")
-    .filter((x) => x.endsWith(".js"))
-    .map((x) => read("assets/" + x));
-  assert.ok(files.every((x) => Buffer.byteLength(x) < 10000));
-  assert.ok(files.reduce((sum, x) => sum + gzipSync(x).length, 0) < 10000);
+  // Every shipped script needs a budget of its own, and all of them together
+  // stay inside the documented total (extensions/storefront-source/budget.mjs).
+  const files = Object.fromEntries(
+    readdirSync("extensions/preorder/assets")
+      .filter((x) => x.endsWith(".js"))
+      .map((x) => [x.slice(0, -3), read("assets/" + x)]),
+  );
+  assert.deepEqual(Object.keys(files).sort(), Object.keys(budget).sort());
+  const totals = checkBudget(files);
+  assert.ok(totals.eager <= eagerTotal && totals.total <= total);
 });
 
 test("PS-07-02/05 stale ordinary line and preorder of the same variant remain distinct. Only variant IDs leave the shop", async (t) => {

@@ -96,6 +96,7 @@
     data-en-unsaved="Alert failed. Try again."
     data-en-confirm="Almost done. If eligible, we sent a confirmation link to that address. The alert starts once you open it."
     data-signup="{{ localization.country.iso_code | escape }}"
+    data-signup-src="{{ 'signup.js' | asset_url | escape }}"
     {% if block.settings.custom_design %}
       data-design="{{ block.settings.typography | escape }}"
       style="--psi-bg:{{ button_bg | escape }};--psi-fg:{{ button_fg | escape }}"

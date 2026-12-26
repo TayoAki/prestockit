@@ -65,21 +65,23 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 
 The block, its style sheet and its script source are in
 `features/sms/storefront/`, **outside the theme extension, so buyers cannot
-sign up for texts yet.** The extension's scripts are capped at 10,000
-compressed bytes (`extensions/storefront-source/build.mjs`). Measured with that
-script's own options: stock 3,745 + cards 2,368 + review 3,828 = 9,941 bytes
-today, and `sms.js` adds 1,073, for 11,014. Theme blocks also cannot follow
-`FEATURE_SMS`, so the block must not be published before the flag is on.
+sign up for texts yet.** Each storefront script has its
+own size budget, and the scripts together have a documented total, in
+`extensions/storefront-source/budget.mjs` (the earlier single 10,000 byte
+total was replaced when the signup options were split into `signup.js`).
+`sms.js` builds to about 1,073 compressed bytes with that build's options and
+has no budget yet. Theme blocks also cannot follow `FEATURE_SMS`, so the block
+must not be published before the flag is on.
 
 To ship it, the integrator and the storefront team need to:
 
-1. free about 1.1 KB of compressed script, or fold the phone field into the
-   existing signup script so variant detection, the proxy request and the
-   status messages are shared;
-2. move `storefront/sms-signup.liquid` to `extensions/preorder/blocks/`,
+1. move `storefront/sms-signup.liquid` to `extensions/preorder/blocks/`,
    `storefront/sms.css` to `extensions/preorder/assets/` and
-   `storefront/sms.js` to `extensions/storefront-source/`, add `"sms"` to the
-   list in `build.mjs`, run it and commit `extensions/preorder/assets/sms.js`;
+   `storefront/sms.js` to `extensions/storefront-source/`;
+2. give `sms` a budget in `budget.mjs`, update the totals there and say why
+   in its comment (the block loads its own script, only on pages that carry
+   the block), then run `build.mjs` and commit
+   `extensions/preorder/assets/sms.js`;
 3. point the three paths in `sms.test.mjs` and `ui.test.mjs` at the new
    locations.
 

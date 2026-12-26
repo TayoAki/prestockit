@@ -1,6 +1,6 @@
 # Storefront source
 
-Edit stock.js in this directory. Shopify serves the generated file in ../preorder/assets. The versioned source stays outside the theme package. From preorder run the following.
+Edit the scripts in this directory. Shopify serves the generated file in ../preorder/assets. The versioned source stays outside the theme package. From preorder run the following.
 
 ```sh
 node extensions/storefront-source/build.mjs
@@ -8,7 +8,7 @@ node extensions/storefront-source/build.mjs --check
 node --test storefront-state.test.mjs storefront-admin.test.mjs
 ```
 
-Run `npm ci --include=dev` from the app directory before building. The build uses the locked Terser 5.44.1 development dependency. Only private members beginning with _psi are renamed. The source remains readable and the asset must remain below 10,000 bytes. Run the full Node suite, all three extension TypeScript checks and an app build in a disposable copy before release. The inspector has a separate [browser regression suite](../../placement/README.md).
+Run `npm ci --include=dev` from the app directory before building. The build uses the locked Terser 5.44.1 development dependency. Only private members beginning with _psi are renamed. The source remains readable and every asset must stay inside its own size budget in [budget.mjs](budget.mjs). Run the full Node suite, all three extension TypeScript checks and an app build in a disposable copy before release. The inspector has a separate [browser regression suite](../../placement/README.md).
 
 Theme settings for custom button design and localized copy default off. When enabled, fallback locale is English. French and Spanish cover the transaction disclosures, checkout and cancellation guidance, and the one-time alert and withdrawal flows. Custom labels are plain-text overrides in every language. The store currency amount comes from Shopify’s [native allocation](https://shopify.dev/docs/api/liquid/objects/selling_plan_allocation) and [money format](https://shopify.dev/docs/api/liquid/filters/money_with_currency). The app checks the selected variant using [section rendering](https://shopify.dev/docs/api/ajax/section-rendering) when refreshing an allocation.
 
@@ -38,3 +38,22 @@ The optional homepage badge reuses the card script. Its standalone Apps section 
 ## Local requested units
 
 The alert_units setting defaults off. An eligible version 2 response must also explicitly advertise requestedUnits for the selected variant. Only use synthetic data. The optional control remains hidden on earlier deployments. Test blank and explicit choices, language changes, switching variants, duplicates, withdrawal and a delayed submission. Never enable the setting on an installed theme until separately approved.
+
+## Size budgets
+
+[budget.mjs](budget.mjs) is the single source for the limits. The build and the tests (`storefront-budget.test.mjs`, `storefront-cards.test.mjs`, `storefront-cart.test.mjs`, `storefront-state.test.mjs`) all read it.
+
+| Asset     | Loaded by                                                         | Budget, bytes before compression | Budget, gzip bytes | Built, gzip bytes |
+| --------- | ----------------------------------------------------------------- | -------------------------------- | ------------------ | ----------------- |
+| stock.js  | Preorder block (product pages)                                    | 10,400                           | 3,950              | 3,910             |
+| cards.js  | Collection and featured badges                                    | 10,000                           | 2,400              | 2,368             |
+| review.js | Offer and cart review blocks                                      | 10,000                           | 3,850              | 3,828             |
+| signup.js | stock.js, on demand, the first time a restock alert form is shown | 1,500                            | 750                | 703               |
+
+Scripts loaded by a block's schema: at most 10,200 gzip bytes together (built: 10,106). All scripts: at most 10,950 (built: 10,809). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. The block scripts are 106 bytes over it and the whole directory is 809 bytes over it. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+
+To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
+
+### signup.js
+
+The first name field, the marketing consent box and the confirmation-email notice (features/signup) are in signup.js. The Preorder block passes its URL in `data-signup-src`. stock.js adds the script tag the first time a block shows the alert form, then calls `window.PreStockItSignup(block)` for each such block. signup.js asks the app for its options once per page. If the app has options it shows the fields and sets `block.signup` with `extras()`, `clear()` and `check`, which stock.js reads on submit. If the script has not loaded yet, or the app has no options, the built-in signup route is used unchanged.

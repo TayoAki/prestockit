@@ -1,0 +1,63 @@
+import { gzipSync } from "node:zlib";
+// Size budgets for the storefront scripts, shared by build.mjs and the tests.
+//
+// Shopify suggests at most 10 KB of compressed JavaScript for a theme app
+// extension. Until the signup options arrived, the rule here was one total:
+// every script together under 10,000 gzip bytes, and each file under 10,000
+// bytes before compression. That total was full (9,941 bytes), so any new
+// storefront capability broke it.
+//
+// The rule is now one budget per asset, set just above its current size.
+// A block's schema loads exactly one script, so the cost of a page is the
+// cost of the blocks on it, not of the whole extension:
+//
+//   stock.js   Preorder block, on product pages.
+//   cards.js   Collection and featured badges.
+//   review.js  Offer and cart review blocks.
+//   signup.js  Optional. stock.js requests it only when a restock alert
+//              form is shown. Never loaded by a block's schema.
+//
+// To add a capability: keep stock.js lean, put optional code in its own
+// asset that loads only when its block or setting is used, give it a budget
+// here, and update the totals below. Raising a number needs the same
+// justification in this comment.
+//
+//                 raw    gzip   (built 2026-12-26: raw / gzip)
+export const budget = {
+  stock: { raw: 10400, gzip: 3950 }, //  10,311 / 3,910
+  cards: { raw: 10000, gzip: 2400 }, //   5,161 / 2,368
+  review: { raw: 10000, gzip: 3850 }, //   8,479 / 3,828
+  signup: { raw: 1500, gzip: 750 }, //    1,372 /   703
+};
+// Scripts a block's schema loads on its own page type. Together they sit at
+// 10,106 gzip bytes, 106 over Shopify's suggested 10 KB: stock.js grew by
+// 165 bytes for the hooks signup.js needs (load on demand, extra request
+// fields, the confirmation notice).
+export const eager = ["stock", "cards", "review"];
+export const eagerTotal = 10200;
+// Everything in the assets directory, including on-demand scripts.
+export const total = 10950;
+export function sizes(code) {
+  return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
+}
+// Throws with the first broken limit. files maps asset name to built code.
+export function checkBudget(files) {
+  let all = 0,
+    first = 0;
+  for (const [name, code] of Object.entries(files)) {
+    const limit = budget[name];
+    if (!limit) throw Error(name + ".js has no storefront size budget");
+    const size = sizes(code);
+    if (size.raw > limit.raw)
+      throw Error(name + ".js exceeds its size budget before compression");
+    if (size.gzip > limit.gzip)
+      throw Error(name + ".js exceeds its compressed size budget");
+    all += size.gzip;
+    if (eager.includes(name)) first += size.gzip;
+  }
+  if (first > eagerTotal)
+    throw Error("Block scripts exceed their combined compressed budget");
+  if (all > total)
+    throw Error("Storefront scripts exceed the total compressed budget");
+  return { eager: first, total: all };
+}

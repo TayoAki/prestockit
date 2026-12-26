@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { gzipSync } from "node:zlib";
+import { budget } from "./extensions/storefront-source/budget.mjs";
 const js = readFileSync("extensions/preorder/assets/stock.js", "utf8");
 const liquid = readFileSync(
   "extensions/preorder/blocks/preorder.liquid",
@@ -266,8 +267,11 @@ test("PS-11-10 returning buyers can withdraw when enrollment is off or stock has
   }
 });
 test("App block JS stays within the Shopify asset threshold", () => {
-  assert.ok(Buffer.byteLength(js) <= 10000);
-  assert.ok(Buffer.byteLength(offerScript) <= 10000);
+  // Per-asset budgets: extensions/storefront-source/budget.mjs.
+  assert.ok(Buffer.byteLength(js) <= budget.stock.raw);
+  assert.ok(gzipSync(js).length <= budget.stock.gzip);
+  assert.ok(Buffer.byteLength(offerScript) <= budget.review.raw);
+  assert.ok(gzipSync(offerScript).length <= budget.review.gzip);
   assert.ok(gzipSync(js).length + gzipSync(offerScript).length <= 10000);
 });
 

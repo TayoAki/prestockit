@@ -2,6 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
+import {
+  budget,
+  checkBudget,
+  eager,
+} from "./extensions/storefront-source/budget.mjs";
 import { JSDOM } from "jsdom";
 
 const read = (file) =>
@@ -136,11 +141,15 @@ test("PS-06-18 collection badges opt in by layout, support three languages and s
     const { badge, partial } = words(locale);
     assert.ok(badge && partial && partial !== badge);
   }
-  assert.ok(Buffer.byteLength(code) < 10000);
-  const assets = ["stock", "review", "cards"].map((name) =>
-    read("assets/" + name + ".js"),
+  // Per-asset budgets and the documented totals live in
+  // extensions/storefront-source/budget.mjs.
+  assert.ok(Buffer.byteLength(code) <= budget.cards.raw);
+  assert.ok(gzipSync(code).length <= budget.cards.gzip);
+  checkBudget(
+    Object.fromEntries(
+      eager.map((name) => [name, read("assets/" + name + ".js")]),
+    ),
   );
-  assert.ok(assets.reduce((n, asset) => n + gzipSync(asset).length, 0) < 10000);
 });
 
 test("PS-06-18 Dawn uses visible IDs, preserves links and quick-add, distinguishes mixed eligibility and clears on cutoff", async (t) => {

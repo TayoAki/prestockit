@@ -840,6 +840,12 @@ test("retention runs with the flag off: names follow the alert, consent records 
 
 test("the storefront form shows the app's options and falls back to the built-in signup", async (t) => {
   const js = readFileSync("extensions/storefront-source/stock.js", "utf8");
+  // The options code is a separate asset. stock.js requests it the first
+  // time an alert form is shown.
+  const optional = readFileSync(
+    "extensions/storefront-source/signup.js",
+    "utf8",
+  );
   const liquid = readFileSync(
     "extensions/preorder/blocks/preorder.liquid",
     "utf8",
@@ -851,6 +857,10 @@ test("the storefront form shows the app's options and falls back to the built-in
       .split("{% schema")[0]
       .replace(/{%.*?%}/g, "")
       .replace("{{ localization.country.iso_code | escape }}", "DE")
+      .replace(
+        "{{ 'signup.js' | asset_url | escape }}",
+        "https://cdn.example.test/signup.js",
+      )
       .replaceAll("{{ section.id | escape }}", "s")
       .replaceAll("{{ block.id | escape }}", "b")
       .replace("{{ routes.root_url | escape }}", "/")
@@ -890,6 +900,19 @@ test("the storefront form shows the app's options and falls back to the built-in
     w.eval(js);
     for (let turn = 0; turn < 5; turn++) await next();
     const block = w.document.querySelector("stock-options");
+    // The alert form is showing, so stock.js asked for the asset, once.
+    const tags = [...w.document.head.querySelectorAll("script")];
+    assert.deepEqual(
+      tags.map((tag) => tag.src),
+      ["https://cdn.example.test/signup.js"],
+    );
+    assert.equal(
+      calls.some((c) => c.path.endsWith("/config")),
+      false,
+    );
+    // JSDOM does not fetch it here. Run it as the browser would.
+    w.eval(optional);
+    for (let turn = 0; turn < 5; turn++) await next();
     return { block, calls, w };
   }
   const on = await mount({

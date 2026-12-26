@@ -5,9 +5,10 @@ if (!customElements.get("stock-options")) {
   const statusSelector = " [role=status]";
   const receipts = new Map();
   const requests = new Map();
-  // Signup options (first name, marketing consent, confirmation email) come
-  // from the app, once per page and proxy. null means the app has none.
-  const signupOptions = new Map();
+  // The app's signup options (first name, marketing consent, confirmation
+  // email) live in signup.js. It is requested once, the first time a restock
+  // alert form is shown, so pages without one never load it.
+  let signupAsked;
   const termKeys = ["plan", "eta", "amount", "mail", "ends"];
   const changed = (before, after) =>
     termKeys.some((key) => before[key] !== after[key]);
@@ -387,7 +388,16 @@ if (!customElements.get("stock-options")) {
           retry.hidden = loading.hidden;
           sale.hidden = !state.plan;
           alert.hidden = state.mail !== true;
-          if (state.mail === true) this._psisignup();
+          if (state.mail === true && this.dataset.signupSrc)
+            if (window.PreStockItSignup) window.PreStockItSignup(this);
+            else if (!signupAsked) {
+              signupAsked = true;
+              document.head.append(
+                Object.assign(document.createElement("script"), {
+                  src: this.dataset.signupSrc,
+                }),
+              );
+            }
           const units = this.$("units");
           if (units) {
             units.parentElement.hidden = state.requestedUnits !== true;
@@ -431,43 +441,6 @@ if (!customElements.get("stock-options")) {
             this.$("buy").disabled = !this.state?.plan || this._psibusy;
           }
         }
-      }
-      _psisignup() {
-        const name = this.$("signup-name"),
-          consent = this.$("signup-consent");
-        // The block setting only hides the two fields. The app's signup
-        // route is used whenever the app offers one, so the buyer is told
-        // about a confirmation email.
-        if (this.dataset.signup === undefined || this._psioptions !== undefined)
-          return;
-        this._psioptions = null;
-        const proxy = this.dataset.proxy;
-        if (!signupOptions.has(proxy))
-          signupOptions.set(
-            proxy,
-            this._psifetch(proxy + "/f/signup/config", {
-              locale: document.documentElement.lang || "en",
-            })
-              .then((r) => r.json())
-              .catch(() => null),
-          );
-        signupOptions.get(proxy).then((options) => {
-          if (!options || typeof options !== "object") return;
-          this._psioptions = options;
-          const text = (value) =>
-            typeof value === "string" && value.trim() ? value : "";
-          // Text only. Nothing from the response becomes markup.
-          if (name && options.name === true) {
-            const label = text(options.text?.name);
-            if (label) name.querySelector("span").textContent = label;
-            name.hidden = false;
-          }
-          const terms = text(options.text?.consent);
-          if (consent && options.consent === true && terms) {
-            consent.querySelector("span").textContent = terms;
-            consent.hidden = false;
-          }
-        });
       }
       async submit(buy) {
         const id = this.current(),
@@ -538,24 +511,9 @@ if (!customElements.get("stock-options")) {
             location.assign(root + "checkout");
           } else {
             const email = input.value.trim();
-            const options = this._psioptions;
-            const nameField = this.$("signup-name"),
-              consentField = this.$("signup-consent");
-            const extras = options
-              ? {
-                  name:
-                    (nameField &&
-                      !nameField.hidden &&
-                      nameField.querySelector("input").value.trim()) ||
-                    undefined,
-                  consent: Boolean(
-                    consentField &&
-                    !consentField.hidden &&
-                    consentField.querySelector("input").checked,
-                  ),
-                  country: this.dataset.signup || undefined,
-                }
-              : null;
+            // Set by signup.js once the app has answered with its options.
+            const signup = this.signup;
+            const extras = signup?.extras();
             const key =
               this.dataset.proxy + ":" + id + ":" + email.toLowerCase();
             // A different name or consent choice is a different request.
@@ -602,16 +560,12 @@ if (!customElements.get("stock-options")) {
             if (this._psimatchesSelection(version, id)) {
               input.value = "";
               if (units) units.value = "";
-              if (nameField) nameField.querySelector("input").value = "";
-              if (consentField)
-                consentField.querySelector("input").checked = false;
+              signup?.clear();
               this._psireceipt(receipts.get(key));
               this.$("withdraw").open = receipts.has(key);
-              const check = this._psioptions?.text?.check;
               status.textContent =
-                confirm && typeof check === "string" && check.trim()
-                  ? check
-                  : this._psiword(confirm ? "confirm" : "received");
+                (confirm && signup?.check) ||
+                this._psiword(confirm ? "confirm" : "received");
             }
           }
         } catch {
