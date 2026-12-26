@@ -821,11 +821,23 @@ function expire(ctx) {
   return more;
 }
 
-// The signature covers the exact bytes Shopify sent. server.js parses JSON
-// before feature routes run and does not keep those bytes, so without
-// req.rawBody the check runs over the canonical re-serialization instead.
-// That can only refuse a genuine request whose bytes differ from it (for
+// The signature covers the exact bytes Shopify sent. server.js keeps them
+// as req.rawBody for feature routes. Should a caller ever arrive without
+// them, the check runs over the canonical re-serialization instead: that
+// can only refuse a genuine request whose bytes differ from it (for
 // example escaped characters). It can never accept a forged one.
+// During a client-secret rotation Shopify may still sign with the previous
+// secret. Shopify's guidance is to check the current one, then the old one.
+// SHOPIFY_API_SECRET_PREVIOUS is optional and only ever adds a second
+// accepted key: it is ignored when empty.
+export function signedByApp(env, req) {
+  return (
+    signedBy(env.SHOPIFY_API_SECRET, req) ||
+    (typeof env.SHOPIFY_API_SECRET_PREVIOUS === "string" &&
+      env.SHOPIFY_API_SECRET_PREVIOUS.length >= 8 &&
+      signedBy(env.SHOPIFY_API_SECRET_PREVIOUS, req))
+  );
+}
 export function signedBy(secret, req) {
   const header = req.get("x-shopify-hmac-sha256");
   const body = req.body;
@@ -892,7 +904,7 @@ async function perform(ctx, shop, run, handle, input) {
   const item = d.one(
     "SELECT * FROM items WHERE shop=? AND id=?",
     shop,
-    input.variant_id,
+    input.variant,
   );
   if (!item) return set("refused", "unknown_variant");
 
@@ -969,7 +981,7 @@ function routes(router, ctx) {
     });
     // Never verify against a missing secret.
     if (!env.SHOPIFY_API_SECRET) return res.sendStatus(500);
-    if (!signedBy(env.SHOPIFY_API_SECRET, req)) return res.sendStatus(401);
+    if (!signedByApp(env, req)) return res.sendStatus(401);
     const parsed = schema.safeParse(req.body);
     if (!parsed.success)
       return res.status(422).json({ message: messages.en.invalid_input });

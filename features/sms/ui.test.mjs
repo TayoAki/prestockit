@@ -242,3 +242,23 @@ test("the storefront field sends a number only with the consent box ticked", asy
   await f.submit();
   assert.equal(f.status(), "ERROR");
 });
+
+test("the panel has the same strings in English, French and Spanish", () => {
+  const lines = readFileSync(
+    new URL("./panel.html", import.meta.url),
+    "utf8",
+  ).split("\n");
+  const start = (code) => lines.findIndex((l) => l === `      ${code}: {`);
+  const keys = (code) => {
+    const found = [];
+    for (let i = start(code) + 1; !/^ {6}\},?$/.test(lines[i]); i++) {
+      const key = /^ {8}([A-Za-z]\w*):/.exec(lines[i])?.[1];
+      if (key) found.push(key);
+    }
+    return found.sort();
+  };
+  assert.ok(start("en") > 0 && start("fr") > 0 && start("es") > 0);
+  assert.ok(keys("en").length > 20);
+  assert.deepEqual(keys("fr"), keys("en"));
+  assert.deepEqual(keys("es"), keys("en"));
+});

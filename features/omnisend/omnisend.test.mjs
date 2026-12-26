@@ -113,7 +113,16 @@ test("omnisend retries a throttled request after the wait it was given", async (
   const f = await connected(t);
   f.signup("yes@example.test", { consent: true });
   f.calls.length = 0;
-  f.answer(() => ({ status: 429, headers: { "Retry-After": "900" } }));
+  // Omnisend's documented 429: a problem body whose retryAfter is seconds.
+  f.answer(() => ({
+    status: 429,
+    body: {
+      type: "https://problems.omnisend.com/rate-limit-exceeded",
+      title: "Rate limit exceeded",
+      status: 429,
+      retryAfter: 900,
+    },
+  }));
   await f.work();
   const row = f.d.one("select state,error,next_at from omnisend_outbox");
   assert.equal(row.state, "pending");

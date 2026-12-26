@@ -13,6 +13,9 @@ import { sign } from "./twilio.js";
 import { consentText, consentVersion } from "./messages.js";
 
 const shop = "demo.myshopify.com";
+// Opt-outs only. The table also remembers each START already applied.
+const optouts =
+  "select count(*) n from sms_optouts where tag not like 'start:%'";
 const account = "AC" + "a".repeat(32);
 const service = "MG" + "b".repeat(32);
 const secret = "twilio-auth-token-fixture";
@@ -605,16 +608,16 @@ test("STOP, START and HELP arrive on a signature-checked webhook", async (t) => 
     '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
   );
   assert.equal(d.one("select count(*) n from sms_subs").n, 0);
-  const optouts = d.all("select * from sms_optouts");
-  assert.equal(optouts.length, 1);
-  assert.ok(!JSON.stringify(optouts).includes(digits));
+  const kept = d.all("select * from sms_optouts");
+  assert.equal(kept.length, 1);
+  assert.ok(!JSON.stringify(kept).includes(digits));
   // An opted-out number gets the same neutral answer and is not stored.
   await f.subscribe().expect(202, { accepted: true });
   assert.equal(d.one("select count(*) n from sms_subs").n, 0);
   await f.twilioPost("/f/sms/inbound", inbound("hello there")).expect(200);
-  assert.equal(d.one("select count(*) n from sms_optouts").n, 1);
+  assert.equal(d.one(optouts).n, 1);
   await f.twilioPost("/f/sms/inbound", inbound("START")).expect(200);
-  assert.equal(d.one("select count(*) n from sms_optouts").n, 0);
+  assert.equal(d.one(optouts).n, 0);
   await f.subscribe().expect(202);
   assert.equal(d.one("select count(*) n from sms_subs").n, 1);
   const help = await f
@@ -630,7 +633,7 @@ test("STOP, START and HELP arrive on a signature-checked webhook", async (t) => 
   await f
     .twilioPost("/f/sms/inbound", inbound("ARRETEZ", { OptOutType: "STOP" }))
     .expect(200);
-  assert.equal(d.one("select count(*) n from sms_optouts").n, 1);
+  assert.equal(d.one(optouts).n, 1);
 });
 
 test("an opted-out number is never texted, also when the provider says so", async (t) => {
@@ -644,7 +647,7 @@ test("an opted-out number is never texted, also when the provider says so", asyn
   await f.work();
   assert.equal(f.messages()[0].state, "failed");
   assert.equal(f.messages()[0].reason, "opted_out");
-  assert.equal(f.d.one("select count(*) n from sms_optouts").n, 1);
+  assert.equal(f.d.one(optouts).n, 1);
   assert.deepEqual(f.ledger(), []);
   // A signup that was already waiting when the number stopped.
   f.d.run("delete from sms_optouts");
@@ -1375,4 +1378,130 @@ test("config views and link taps never use up the signup budget", async (t) => {
   await request(f.app)
     .get(f.proxy("/l/" + code))
     .expect(302);
+});
+
+test("an opt-out lasts until START, and a replayed START cannot undo a later STOP", async (t) => {
+  const f = await fixture(t);
+  const { state, d } = f;
+  f.item("11", 0);
+  f.item("12", 0);
+  await f.admin(f.settings).expect(200);
+  const inbound = (Body, n) => ({
+    AccountSid: account,
+    From: phone,
+    To: "+18005550100",
+    Body,
+    ...(n ? { MessageSid: sid(n) } : {}),
+  });
+  const optedOut = () => d.one(optouts).n === 1;
+  // A text that is waiting for a retry when the buyer stops is withdrawn
+  // at once: nothing more is sent for it.
+  await f.subscribe().expect(202);
+  f.restock();
+  state.mode = "throttle";
+  await f.work();
+  assert.equal(f.messages()[0].state, "retry");
+  await f.twilioPost("/f/sms/inbound", inbound("STOP", 901)).expect(200);
+  assert.equal(f.messages()[0].state, "failed");
+  assert.equal(f.messages()[0].reason, "opted_out");
+  state.mode = "ok";
+  state.now += 3600000;
+  await f.work();
+  assert.equal(state.posts.length, 1, "only the throttled attempt");
+  // Weeks later the opt-out still holds: a new signup is not stored and
+  // nothing is sent.
+  state.now += 60 * day;
+  await f.subscribe({ id: "12" }).expect(202, { accepted: true });
+  f.restock("12");
+  await f.work();
+  await f.work();
+  assert.equal(state.posts.length, 1);
+  assert.equal(d.one("select count(*) n from sms_subs").n, 0);
+  assert.ok(optedOut());
+  // START lifts it, a later STOP sets it again.
+  await f.twilioPost("/f/sms/inbound", inbound("START", 902)).expect(200);
+  assert.ok(!optedOut());
+  await f.twilioPost("/f/sms/inbound", inbound("STOP", 903)).expect(200);
+  assert.ok(optedOut());
+  // The same signed START again (a replay of a captured request) and a
+  // START without a message ID change nothing.
+  await f.twilioPost("/f/sms/inbound", inbound("START", 902)).expect(200);
+  await f.twilioPost("/f/sms/inbound", inbound("START")).expect(200);
+  assert.ok(optedOut());
+  // A replayed STOP is harmless, and only a new START lifts the opt-out.
+  await f.twilioPost("/f/sms/inbound", inbound("STOP", 903)).expect(200);
+  assert.ok(optedOut());
+  await f.twilioPost("/f/sms/inbound", inbound("UNSTOP", 904)).expect(200);
+  assert.ok(!optedOut());
+  // The replay record holds no number and no message ID in the clear.
+  const seen = JSON.stringify(
+    f.all("select * from sms_optouts where tag like 'start:%'"),
+  );
+  assert.equal(JSON.parse(seen).length, 2);
+  assert.ok(!seen.includes(digits) && !seen.includes(sid(902)));
+});
+
+test("a text outside the 7-bit alphabet is metered at its UCS-2 segment count", async (t) => {
+  const f = await fixture(t);
+  f.item("11", 0, "日本語マグカップ");
+  await f.admin(f.settings).expect(200);
+  await f.subscribe().expect(202);
+  f.restock();
+  await f.work();
+  const [message] = f.messages();
+  const { body } = f.v.open(shop, message.payload);
+  assert.match(body, /日本語/);
+  // Longer than 70 UTF-16 units, so two segments of 67, not one of 160.
+  assert.ok(body.length > 70 && body.length <= 134);
+  assert.equal(message.segments, 2);
+  assert.equal(message.cost_micros, 50000);
+  assert.deepEqual(f.ledger(), [
+    {
+      period: "2026-06",
+      country: "US",
+      messages: 1,
+      segments: 2,
+      cost_micros: 50000,
+    },
+  ]);
+});
+
+test("provider credentials stay out of logs, stored rows and the dashboard", async (t) => {
+  const f = await fixture(t);
+  f.item("11", 0);
+  await f.admin(f.settings).expect(200);
+  await f.subscribe().expect(202);
+  f.restock();
+  f.state.mode = "auth";
+  let view;
+  const output = await logged(t, async () => {
+    await f.work();
+    view = (await f.admin({ action: "load" }).expect(200)).body;
+    await f
+      .twilioPost(
+        "/f/sms/inbound",
+        { AccountSid: account, Body: "x" },
+        {
+          key: "wrong",
+        },
+      )
+      .expect(403);
+  });
+  assert.equal(view.features.sms.providerFault, true);
+  const stored = JSON.stringify(
+    [
+      "sms_settings",
+      "sms_messages",
+      "sms_subs",
+      "sms_ledger",
+      "sms_optouts",
+    ].map((table) => f.all("select * from " + table)),
+  );
+  for (const text of [output, JSON.stringify(view), stored]) {
+    assert.ok(!text.includes(secret));
+    assert.ok(!text.includes(service));
+    assert.ok(
+      !text.includes(Buffer.from(account + ":" + secret).toString("base64")),
+    );
+  }
 });

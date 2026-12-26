@@ -25,11 +25,24 @@ export const locales = z
   .refine((list) => new Set(list).size === list.length);
 
 // Same exclusions as copyLine in mail.js: no markup, no template blocks, no
-// control or bidirectional override characters, no links or addresses. The
+// control or bidirectional override characters, no links or addresses, and
+// nothing shaped like a phone number. The
 // storefront notes use the same rule, so nothing drafted can carry a link.
 const unsafe = /[<>\[\]\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/u;
 const link = /(?:https?:|www\.|@)/i;
-const clean = (s) => !unsafe.test(s) && !link.test(s);
+// Something shaped like a phone number: a run of digits and the separators
+// people type between them that holds nine or more digits. Dates are taken
+// out first so "2027-03-15" or "15/03/2027 - 20/03/2027" is not mistaken
+// for one. No offer description, note or subject line needs such a number.
+export function phoneLike(text) {
+  const plain = String(text)
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " date ")
+    .replace(/\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/g, " date ");
+  for (const [run] of plain.matchAll(/\+?\d[\d\s().-]*\d/g))
+    if (run.replace(/\D/g, "").length >= 9) return true;
+  return false;
+}
+const clean = (s) => !unsafe.test(s) && !link.test(s) && !phoneLike(s);
 const text = (max, min = 0) =>
   z
     .string()

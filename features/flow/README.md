@@ -67,8 +67,23 @@ is being settled by reading, 5xx when nothing happened and Flow should retry.
 **Signatures.** Shopify signs the exact bytes it sends. `server.js` keeps
 them as `req.rawBody` for JSON bodies, and `signedBy` checks the signature
 over those bytes, so a genuine request is accepted however it is spelled
-(whitespace, `\u0040`-style escapes, `1.0`). Before the flag goes on,
-confirm one lifecycle callback and one action request from a dev store.
+(whitespace, `\u0040`-style escapes, `1.0`; test "a genuine request is
+accepted whatever its JSON spelling"). Before the flag goes on, confirm one
+lifecycle callback and one action request from a dev store.
+
+**Client-secret rotation.** While a rotated secret is rolling out, set the
+old one as `SHOPIFY_API_SECRET_PREVIOUS`. A request is accepted when it is
+signed with the current secret or, failing that, with the previous one
+(Shopify's documented order). Remove the variable when the rotation is done.
+
+**Field keys.** Trigger field keys are words separated by spaces and action
+field keys are one lower-case word (`variant`, `email`): Shopify documents
+"alphabetic values or spaces" for trigger keys and never shows an
+underscore in an action key. `extensions.test.mjs` enforces both, and that
+reference fields carry no key.
+
+The steps that need a store and the Shopify CLI are in
+`docs/verification/flow.md`.
 
 ## Flow delivery (row 76)
 

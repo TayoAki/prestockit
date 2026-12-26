@@ -10,8 +10,8 @@
 //     template or the theme block stays a separate, deliberate merchant step
 //     through the existing editors.
 //   - The model has no tools and receives no shop, catalog, order or buyer
-//     data. A description that contains an email address is refused before
-//     any request is made.
+//     data. A description that contains an email address or a phone number
+//     is refused before any request is made.
 //   - Every model reply is validated against the limits of the fields it is
 //     meant for (schema.js). A reply that does not fit is discarded whole.
 //   - Per-shop hourly and daily limits are recorded before the request, so a
@@ -50,6 +50,7 @@ import {
   locales,
   mailPart,
   offerPart,
+  phoneLike,
   settingsPart,
   storefrontCopy,
 } from "./schema.js";
@@ -351,8 +352,10 @@ export function createAssist({
           if (!ctx.env.ANTHROPIC_API_KEY)
             return { ok: false, reason: "unavailable" };
           // The model must never see buyer data. A description is about an
-          // offer, so an address in it is a mistake worth stopping.
-          if (emailLike.test(input.prompt))
+          // offer, so an email address or a phone number in it is a mistake
+          // worth stopping. Names cannot be recognised: the panel tells the
+          // merchant not to include customer details.
+          if (emailLike.test(input.prompt) || phoneLike(input.prompt))
             return { ok: false, reason: "personal_data" };
           const before = quota(ctx);
           if (before.retryAfter)

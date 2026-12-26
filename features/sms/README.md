@@ -22,7 +22,14 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 - **Opt-out.** `POST /f/sms/inbound` (Twilio signature checked) handles STOP,
   START and HELP in English, French and Spanish. The sender is shared by every
   store, so an opt-out is global: `sms_optouts` keeps a keyed digest only.
+  START lifts an opt-out once per inbound message: the signed message ID is
+  recorded (a `start:` row in `sms_optouts`, keyed digest only), so a replayed copy of an old
+  START cannot undo a later STOP.
 - **Delivery status.** `POST /f/sms/status/<message id>` (signature checked).
+- **Segments.** `countSegments` packs a text the way carriers do: 160
+  septets (GSM-7) or 70 UTF-16 units (UCS-2) for a single text, 153 or 67
+  per part otherwise, and a two-septet character or an emoji is never split
+  across two parts.
 - **Quiet hours.** 09:00 to 20:00 local time in every time zone of the
   destination country (`countries.json`).
 - **Metering.** `sms_ledger` holds messages, segments and cost per month and
@@ -101,4 +108,5 @@ inside the budget.
 
 In the Twilio Messaging Service set the inbound request URL to
 `<APP_URL>/f/sms/inbound` (HTTP POST). The status callback URL is sent with
-each message.
+each message. Tester steps for a real account are in
+`docs/verification/sms.md`.

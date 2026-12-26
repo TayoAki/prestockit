@@ -135,6 +135,11 @@ function migrate(db) {
       PRIMARY KEY(shop,period,country));
     -- Numbers that replied STOP to the shared sender. Only a keyed digest
     -- is kept, for every shop, so that the opt-out outlives one install.
+    -- The same table remembers each inbound START already applied, as
+    -- 'start:' plus a keyed digest of the provider's message ID. A signed
+    -- request carries no timestamp, so a captured START could otherwise be
+    -- replayed after a later STOP and lift it. Such a row is never an
+    -- opt-out: opt-outs are only ever looked up by a number's own digest.
     CREATE TABLE IF NOT EXISTS sms_optouts(
       tag TEXT PRIMARY KEY,at INTEGER NOT NULL);
   `);
@@ -1083,12 +1088,27 @@ export function createSms({
               );
             }
           });
-        } else if (parsed && word === "start")
-          ctx.d.run(
-            "DELETE FROM sms_optouts WHERE tag=?",
-            stopTag(ctx.env, parsed.e164),
-          );
-        else if (word === "help" && ctx.env.SMS_HELP_REPLY !== "0") {
+        } else if (parsed && word === "start") {
+          // START lifts the opt-out once per inbound message. The message
+          // ID is part of the signed body, so a replayed copy of an old
+          // START (same ID) changes nothing, and one without an ID is not
+          // trusted to undo a STOP.
+          const sid = req.body.MessageSid ?? req.body.SmsSid;
+          if (/^(SM|MM)[0-9a-f]{32}$/i.test(sid ?? ""))
+            ctx.d.atomic(() => {
+              const fresh = ctx.d.run(
+                "INSERT OR IGNORE INTO sms_optouts(tag,at) VALUES(?,?)",
+                "start:" + digest(ctx.env, ["sms-inbound-v1", sid]),
+                now,
+              ).changes;
+              if (fresh)
+                ctx.d.run(
+                  "DELETE FROM sms_optouts WHERE tag=?",
+                  stopTag(ctx.env, parsed.e164),
+                );
+            });
+        }
+        if (word === "help" && ctx.env.SMS_HELP_REPLY !== "0") {
           const body = String(req.body.Body ?? "").toLowerCase();
           reply = helpText(
             /aide/.test(body) ? "fr" : /ayuda/.test(body) ? "es" : "en",

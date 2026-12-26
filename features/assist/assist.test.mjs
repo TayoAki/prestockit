@@ -736,6 +736,16 @@ test("without a key, with buyer data, or with a malformed body, no request is ma
     prompt: "Email jane.doe@example.com when the jacket ships",
   }).expect(200);
   assert.equal(personal.body.reason, "personal_data");
+  for (const prompt of [
+    "Text the buyer on +1 (415) 555-0123 when the jacket ships",
+    "Call 0612345678 about the preorder for the blue mug",
+    "Preorder for the mug, questions to 415.555.0123 please",
+  ])
+    assert.equal(
+      (await draft({ prompt }).expect(200)).body.reason,
+      "personal_data",
+    );
+  assert.equal(calls.length, 0);
   for (const bad of [
     { prompt: "short" },
     { prompt: "x".repeat(LIMITS.prompt + 1) },
@@ -1232,4 +1242,133 @@ test("panel text exists in English, French and Spanish with the same keys", () =
   assert.deepEqual(keys(text.fr), keys(text.en));
   assert.deepEqual(keys(text.es), keys(text.en));
   w.close();
+});
+
+test("the model sees only the description: no catalog, buyer or shop data, and Shopify is never called", async (t) => {
+  const f = fixture(t);
+  let network = 0;
+  globalThis.fetch = async () => {
+    network++;
+    throw Error("Unexpected network request");
+  };
+  // Catalog and buyer data the app holds for this shop.
+  f.d.run(
+    `insert into items(shop,id,title,url,stock,policy) values(?,?,?,?,0,'DENY')`,
+    shop,
+    "42",
+    "Secret Prototype Parka",
+    "https://demo.test/products/parka",
+  );
+  const { notifications } = await import("../../alerts.js");
+  const buyer = "waiting.buyer@example.test";
+  assert.equal(
+    notifications(f.d, f.v, f.env).subscribe(shop, "42", buyer).changes,
+    1,
+  );
+  // Dates in a description are not mistaken for phone numbers.
+  const prompt =
+    "Preorder for the winter coat, ships 2027-03-15, restock 15/03/2027 - 20/03/2027";
+  const { body } = await f
+    .draft({ prompt, languages: ["en", "fr"] })
+    .expect(200);
+  assert.equal(body.ok, true);
+  assert.equal(f.calls.length, 1);
+  const sent = f.calls[0].init.body;
+  for (const hidden of [
+    "Parka",
+    "demo.test",
+    buyer,
+    "example.test",
+    shop,
+    "offline",
+    "online",
+    f.env.DATA_KEY,
+    f.env.SHOPIFY_API_SECRET + '"',
+  ])
+    assert.ok(!sent.includes(hidden), hidden);
+  // The whole user turn is fixed text plus the description.
+  assert.equal(
+    f.calls[0].body.messages[0].content,
+    [
+      "Today's date: " + new Date().toISOString().slice(0, 10),
+      "Languages to write: English (en), French (fr)",
+      "Write the summary in: English",
+      "",
+      "The merchant's description:",
+      prompt,
+    ].join("\n"),
+  );
+  // Drafting, editing and confirming never reach Shopify or any other host.
+  const draft = body.draft;
+  await f
+    .admin({
+      action: "assistEdit",
+      id: draft.id,
+      revision: draft.revision,
+      section: "buttons",
+      values: { buyLabel: "Reserve", notifyLabel: "" },
+    })
+    .expect(200);
+  await f
+    .admin({
+      action: "assistConfirm",
+      id: draft.id,
+      revision: draft.revision + 1,
+    })
+    .expect(200);
+  assert.equal(network, 0);
+  // The API key is sent in its header only: never logged, stored or shown.
+  const shown = JSON.stringify([
+    body,
+    (
+      await f
+        .admin({ action: "assistStatus", requestId: randomUUID() })
+        .expect(200)
+    ).body,
+  ]);
+  const stored = JSON.stringify(
+    ["assist_drafts", "assist_usage", "assist_jobs"].map((table) =>
+      f.d.all("select * from " + table).map((row) => ({ ...row })),
+    ),
+  );
+  for (const text of [shown, stored, f.lines.join("\n"), sent])
+    assert.ok(!text.includes("sk-test"));
+});
+
+test("a reply that carries a phone number, a link or an over-long line is discarded whole", async (t) => {
+  const bad = [
+    entry("en", "Questions? Call 415 555 0123 today."),
+    entry("en", "See www.example.test for details."),
+    entry("en", "x".repeat(LIMITS.note + 1)),
+    entry("en", "Write to help@example.test"),
+    entry("en", "<b>Reserve</b> yours"),
+  ];
+  for (const first of bad) {
+    const f = fixture(t, {
+      respond: () => message(reply({ copy: [first, entry("fr", "Bonjour")] })),
+    });
+    const { body } = await f.draft().expect(200);
+    assert.deepEqual(
+      { ok: body.ok, reason: body.reason },
+      { ok: false, reason: "invalid_output" },
+    );
+    assert.equal(f.d.one("select count(*) n from assist_drafts").n, 0);
+  }
+  // The same rule applies to what a merchant types while reviewing.
+  const f = fixture(t);
+  const { body } = await f.draft().expect(200);
+  await f
+    .admin({
+      action: "assistEdit",
+      id: body.draft.id,
+      revision: body.draft.revision,
+      section: "storefront",
+      locale: "en",
+      values: {
+        preorderNote: "Call +1 415 555 0123",
+        alertNote: "",
+        signupNote: "",
+      },
+    })
+    .expect(400);
 });

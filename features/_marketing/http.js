@@ -49,7 +49,17 @@ export async function request({ url, method = "GET", headers = {}, body }) {
   }
   if (status === 401 || status === 403) return { kind: "auth", code: "auth" };
   if ([408, 409, 425, 429].includes(status) || status >= 500) {
-    const seconds = Number(response.headers?.get?.("Retry-After"));
+    // Klaviyo names the wait in a Retry-After header. Omnisend puts it in
+    // the problem body as "retryAfter" (seconds). Only that one number is
+    // read from an error body; the rest is discarded unseen.
+    let seconds = Number(response.headers?.get?.("Retry-After"));
+    if (!(Number.isFinite(seconds) && seconds > 0) && status === 429) {
+      try {
+        seconds = Number((await response.json())?.retryAfter);
+      } catch {
+        seconds = 0;
+      }
+    }
     return {
       kind: "retry",
       code,
