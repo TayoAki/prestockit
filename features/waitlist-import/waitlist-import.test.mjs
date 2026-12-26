@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { withdraw } from "../../mail.js";
-import { fixture, shop } from "../_reporting/fixture.mjs";
+import request from "supertest";
+import { fixture, ownerEmail, shop } from "../_reporting/fixture.mjs";
 import { checkRow } from "./index.js";
 
 const day = 86400000;
@@ -264,6 +265,98 @@ test("a withdrawn or completed request is not enrolled again by the same opt-in"
     ).line,
     6,
   );
+});
+
+test("a storefront signup that was withdrawn is not enrolled again by an older opt-in", async (t) => {
+  const f = seeded(t);
+  // The buyer signs up on the storefront (the built-in path, no import).
+  const signup = await request(f.app)
+    .post("/proxy/subscribe?shop=" + shop + "&signature=good")
+    .send({ id: "101", email: ownerEmail, version: 2 });
+  assert.equal(signup.status, 202);
+  const { code, created } = f.d.one("select code,created from alerts");
+  assert.equal(f.d.one("select count(*) n from waitlist_import_seen").n, 0);
+  // ...and withdraws through the link in the confirmation email.
+  withdraw(f.d, code);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+  // Only the keyed hash is remembered, with no batch.
+  assert.deepEqual(
+    { ...f.d.one("select * from waitlist_import_seen") },
+    {
+      shop,
+      id: "101",
+      recipient: f.digest(ownerEmail),
+      opted_in_at: created,
+      batch: "",
+      imported_at: f.d.one("select gone_at from waitlist_import_seen").gone_at,
+      gone_at: f.d.one("select gone_at from waitlist_import_seen").gone_at,
+    },
+  );
+  const batch = await f.begin(4);
+  assert.deepEqual(
+    await f.send(batch, [
+      // The older opt-in from the previous app, still inside 90 days.
+      row(2, ownerEmail, { optInAt: iso(Date.now() - 20 * day) }),
+      // Another variant was never withdrawn.
+      row(3, ownerEmail, { variant: "102" }),
+    ]),
+    ["already_imported", "imported"],
+  );
+  assert.deepEqual(
+    f.d.all("select id from alerts").map((r) => r.id),
+    ["102"],
+  );
+  // Consent given after the withdrawal enrols again.
+  f.d.run(
+    "update waitlist_import_seen set opted_in_at=?,gone_at=? where id='101'",
+    Date.now() - 3 * day,
+    Date.now() - 2 * day,
+  );
+  assert.deepEqual(
+    await f.send(batch, [
+      row(4, ownerEmail, { optInAt: iso(Date.now() - day) }),
+    ]),
+    ["imported"],
+  );
+});
+
+test("a removed request is remembered only while its opt-in could still be imported, and erased with the buyer", async (t) => {
+  const f = seeded(t, { flags: { FEATURE_WAITLIST_IMPORT: "0" } });
+  const now = Date.now();
+  // Expired request: an opt-in this old is refused anyway, so no memory.
+  const old = f.alert("101", "old@example.test", { created: now - 91 * day });
+  // A notified buyer who then uses the removal link has withdrawn too.
+  const sent = f.alert("101", "sent@example.test", {
+    created: now - 5 * day,
+    sent: now - day,
+  });
+  f.alert("102", "ann@example.test", { created: now - 5 * day });
+  f.d.run("delete from alerts where code=?", old);
+  withdraw(f.d, sent);
+  const seen = () =>
+    f.d
+      .all("select recipient from waitlist_import_seen order by recipient")
+      .map((r) => r.recipient);
+  assert.deepEqual(seen(), [f.digest("sent@example.test")]);
+  // customers/redact removes the request, and the hook the memory of it.
+  await f
+    .hook("customers/redact", {
+      shop_domain: shop,
+      customer: { id: 7, email: "ann@example.test" },
+      orders_to_redact: [],
+    })
+    .expect(200);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+  assert.deepEqual(seen(), [f.digest("sent@example.test")]);
+  // Retention: the memory goes 90 days after the removal.
+  f.d.run("update waitlist_import_seen set gone_at=?", now - 91 * day);
+  await f.work();
+  assert.deepEqual(seen(), []);
+  // Uninstall with a pending request: nothing is written for the purged shop.
+  f.alert("101", "bob@example.test");
+  await f.hook("app/uninstalled", {}).expect(200);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+  assert.equal(f.d.one("select count(*) n from waitlist_import_seen").n, 0);
 });
 
 test("a new storefront signup replaces the imported consent record", async (t) => {

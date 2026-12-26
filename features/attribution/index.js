@@ -63,7 +63,18 @@ export function paidLines(payload) {
     if (!id || !Number.isSafeInteger(units) || units < 1 || units > 100000)
       continue;
     const price = milli(line.price);
-    const discount = milli(line.total_discount ?? "0") ?? 0;
+    // A discount code or automatic discount is reported per line in
+    // discount_allocations (shop currency), including the line's share of an
+    // order-level discount. total_discount is only filled by draft orders,
+    // scripts and the API, and is "0.00" for an ordinary checkout. The two
+    // can describe the same reduction, so take the larger, never the sum.
+    const allocated = (
+      Array.isArray(line.discount_allocations) ? line.discount_allocations : []
+    ).reduce((sum, allocation) => sum + (milli(allocation?.amount) ?? 0), 0);
+    const discount = Math.max(
+      allocated,
+      milli(line.total_discount ?? "0") ?? 0,
+    );
     const amount = price === null ? 0 : Math.max(0, price * units - discount);
     const entry = lines.get(id) ?? { units: 0, amount: 0 };
     entry.units += units;

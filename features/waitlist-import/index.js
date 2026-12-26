@@ -387,7 +387,8 @@ export default {
         source TEXT NOT NULL,opted_in_at INTEGER NOT NULL,
         batch TEXT NOT NULL,line INTEGER NOT NULL,imported_at INTEGER NOT NULL);
       -- Which opt-in was already used for a buyer and variant, as a keyed
-      -- hash only, so that a removed request is not enrolled again.
+      -- hash only, so that a removed request is not enrolled again. A row
+      -- with an empty batch remembers a removed request that was not imported.
       CREATE TABLE IF NOT EXISTS waitlist_import_seen(
         shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
         id TEXT NOT NULL,recipient TEXT NOT NULL,opted_in_at INTEGER NOT NULL,
@@ -399,11 +400,21 @@ export default {
       WHEN old.code IS NOT new.code BEGIN
         DELETE FROM waitlist_import_provenance WHERE code=old.code;
       END;
-      -- Remember when a request that an import once created went away,
-      -- whatever removed it. Requests that were never imported match no row.
-      CREATE TRIGGER IF NOT EXISTS waitlist_import_gone BEFORE DELETE ON alerts BEGIN
+      -- Remember when a request went away, whatever removed it (the buyer,
+      -- the owner, a delivery or its expiry) and whether or not an import
+      -- created it: a buyer who signed up on the storefront and withdrew
+      -- must not be enrolled again by an older opt-in in a CSV. Only a
+      -- request whose opt-in could still be imported (90 days) is remembered,
+      -- as the same keyed hash, with an empty batch. On uninstall the store
+      -- row is checked so that nothing is written for a shop being purged.
+      DROP TRIGGER IF EXISTS waitlist_import_gone;
+      CREATE TRIGGER waitlist_import_gone BEFORE DELETE ON alerts BEGIN
         UPDATE waitlist_import_seen SET gone_at=unixepoch()*1000
         WHERE shop=old.shop AND id=old.id AND recipient=old.recipient;
+        INSERT OR IGNORE INTO waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at,gone_at)
+        SELECT old.shop,old.id,old.recipient,old.created,'',unixepoch()*1000,unixepoch()*1000
+        FROM stores WHERE shop=old.shop AND old.recipient IS NOT NULL
+        AND old.created>unixepoch()*1000-${lifetime};
       END;
     `);
   },

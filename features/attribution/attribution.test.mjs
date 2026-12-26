@@ -323,6 +323,82 @@ test("folded totals stay in the report", async (t) => {
   assert.equal(year.variants[0].title, "Blue mug");
 });
 
+test("a discount code or automatic discount reduces the recovered revenue", async (t) => {
+  const f = seeded(t);
+  f.alert("101", "ann@example.test", { sent: Date.now() - day });
+  f.alert("102", "ann@example.test", { sent: Date.now() - day });
+  // What Shopify sends for an ordinary checkout with a code: total_discount
+  // stays "0.00" and the reduction is in discount_allocations.
+  await f
+    .hook("orders/paid", {
+      id: 5101,
+      email: "ann@example.test",
+      currency: "EUR",
+      created_at: new Date().toISOString(),
+      test: false,
+      line_items: [
+        {
+          variant_id: 101,
+          quantity: 2,
+          price: "20.00",
+          total_discount: "0.00",
+          discount_allocations: [
+            { amount: "4.00", discount_application_index: 0 },
+            { amount: "1.50", discount_application_index: 1 },
+          ],
+        },
+        {
+          variant_id: 102,
+          quantity: 1,
+          price: "49.99",
+          total_discount: "0.00",
+          discount_allocations: [],
+        },
+      ],
+    })
+    .expect(200);
+  const report = await f.report();
+  assert.deepEqual(report.totals, [
+    { currency: "EUR", orders: 1, units: 3, amount: 84.49 },
+  ]);
+});
+
+test("line discounts: allocations first, total_discount as the fallback, never both", () => {
+  const amount = (line) =>
+    paidLines({
+      line_items: [{ variant_id: 1, quantity: 2, price: "10.00", ...line }],
+    }).get("1").amount;
+  assert.equal(amount({}), 20000);
+  assert.equal(
+    amount({
+      total_discount: "0.00",
+      discount_allocations: [{ amount: "2.50" }, { amount: "0.25" }],
+    }),
+    17250,
+  );
+  // Absent or empty allocations: the explicitly set field still counts.
+  assert.equal(amount({ total_discount: "3.00" }), 17000);
+  assert.equal(
+    amount({ total_discount: "3.00", discount_allocations: [] }),
+    17000,
+  );
+  // Both describe the same reduction: it is subtracted once.
+  assert.equal(
+    amount({
+      total_discount: "3.00",
+      discount_allocations: [{ amount: "3.00" }],
+    }),
+    17000,
+  );
+  // Malformed input never raises the amount or goes below zero.
+  assert.equal(amount({ discount_allocations: "x" }), 20000);
+  assert.equal(
+    amount({ discount_allocations: [null, { amount: "-1" }, { amount: "1" }] }),
+    19000,
+  );
+  assert.equal(amount({ discount_allocations: [{ amount: "99.00" }] }), 0);
+});
+
 test("amounts are parsed exactly", () => {
   assert.equal(milli("19.99"), 19990);
   assert.equal(milli("1.005"), 1005);
