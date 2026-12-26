@@ -1,0 +1,721 @@
+<section id="markets-panel" hidden aria-labelledby="markets-title">
+  <style>
+    #markets-panel {
+      margin: 1.5rem 0;
+      padding: 1rem;
+      border: 1px solid #cfddd7;
+      border-radius: 0.75rem;
+      background: #fff;
+      overflow-wrap: anywhere;
+    }
+    #markets-panel h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.15rem;
+    }
+    #markets-panel h3 {
+      margin: 1rem 0 0.25rem;
+      font-size: 1rem;
+    }
+    #markets-panel label {
+      display: block;
+      margin: 0.4rem 0;
+    }
+    #markets-panel input[type="text"],
+    #markets-panel input[type="number"],
+    #markets-panel input[type="url"],
+    #markets-panel input[type="date"],
+    #markets-panel select {
+      display: block;
+      width: 100%;
+      max-width: 28rem;
+      min-height: 2.5rem;
+      font: inherit;
+    }
+    #markets-panel button {
+      min-height: 2.75rem;
+      margin: 0.25rem 0.5rem 0.25rem 0;
+      font: inherit;
+    }
+    #markets-panel ul {
+      padding-left: 1.2rem;
+    }
+    #markets-panel [data-m-list] li {
+      margin: 0.35rem 0;
+    }
+    #markets-panel fieldset {
+      margin: 0.75rem 0;
+      border: 1px solid #cfddd7;
+      border-radius: 0.5rem;
+    }
+  </style>
+  <h2 id="markets-title" data-m="title"></h2>
+  <p data-m="intro"></p>
+  <p role="status" aria-live="polite" data-m-status></p>
+
+  <h3 data-m="limits"></h3>
+  <ul>
+    <li data-m="limit_checkout"></li>
+    <li data-m="limit_widget"></li>
+    <li data-m="limit_date"></li>
+    <li data-m="limit_alerts"></li>
+  </ul>
+
+  <h3 data-m="list"></h3>
+  <ul data-m-list></ul>
+  <button type="button" data-m-new data-m="add"></button>
+  <button type="button" data-m-import data-m="import"></button>
+
+  <form data-m-form hidden>
+    <fieldset>
+      <legend data-m="edit"></legend>
+      <label
+        ><span data-m="name"></span
+        ><input type="text" name="name" required maxlength="60"
+      /></label>
+      <label
+        ><span data-m="countries"></span
+        ><input
+          type="text"
+          name="countries"
+          maxlength="1200"
+          autocapitalize="characters"
+          aria-describedby="markets-countries-help"
+      /></label>
+      <small id="markets-countries-help" data-m="countries_help"></small>
+      <label
+        ><span data-m="currency"></span
+        ><input type="text" name="currency" maxlength="3"
+      /></label>
+      <small data-m-pending data-m="pending_alerts"></small>
+      <label
+        ><span data-m="url"></span
+        ><input type="url" name="url" maxlength="200" placeholder="https://"
+      /></label>
+      <small data-m-pending data-m="pending_alerts"></small>
+      <label
+        ><input type="checkbox" name="preorder" />
+        <span data-m="preorder"></span
+      ></label>
+      <label
+        ><span data-m="delay"></span
+        ><input type="number" name="delayDays" min="0" max="365" step="1"
+      /></label>
+      <label
+        ><input type="checkbox" name="signup" /> <span data-m="signup"></span
+      ></label>
+      <label
+        ><input type="checkbox" name="alerts" /> <span data-m="alerts"></span
+      ></label>
+      <small data-m-pending data-m="pending_alerts"></small>
+      <label
+        ><span data-m="language"></span
+        ><select name="language">
+          <option value="" data-m="language_buyer"></option>
+          <option value="en">English</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+        </select></label
+      >
+      <label
+        ><span data-m="note_en"></span
+        ><input type="text" name="note_en" maxlength="160"
+      /></label>
+      <label
+        ><span data-m="note_fr"></span
+        ><input type="text" name="note_fr" maxlength="160"
+      /></label>
+      <label
+        ><span data-m="note_es"></span
+        ><input type="text" name="note_es" maxlength="160"
+      /></label>
+      <button type="submit" data-m="save"></button>
+      <button type="button" data-m-cancel data-m="cancel"></button>
+      <button type="button" data-m-delete data-m="delete"></button>
+    </fieldset>
+  </form>
+
+  <form data-m-offer hidden>
+    <fieldset>
+      <legend data-m="offer"></legend>
+      <p data-m="offer_help"></p>
+      <label
+        ><span data-m="offer_market"></span
+        ><select name="market"></select
+      ></label>
+      <label
+        ><span data-m="offer_variant"></span
+        ><input type="text" name="id" inputmode="numeric" pattern="[0-9]+"
+      /></label>
+      <label
+        ><span data-m="offer_rule"></span
+        ><select name="preorder">
+          <option value="" data-m="offer_inherit"></option>
+          <option value="1" data-m="offer_open"></option>
+          <option value="0" data-m="offer_closed"></option></select
+      ></label>
+      <label
+        ><span data-m="offer_date"></span><input type="date" name="eta"
+      /></label>
+      <button type="submit" data-m="save"></button>
+    </fieldset>
+    <ul data-m-offers></ul>
+  </form>
+
+  <form data-m-settings hidden>
+    <fieldset>
+      <legend data-m="other"></legend>
+      <label
+        ><input type="checkbox" name="preorder" />
+        <span data-m="preorder"></span
+      ></label>
+      <label
+        ><input type="checkbox" name="signup" /> <span data-m="signup"></span
+      ></label>
+      <label
+        ><input type="checkbox" name="alerts" /> <span data-m="alerts"></span
+      ></label>
+      <small data-m-pending data-m="pending_alerts"></small>
+      <label
+        ><span data-m="pos_country"></span
+        ><input
+          type="text"
+          name="posCountry"
+          maxlength="2"
+          pattern="[A-Za-z]{2}"
+          autocomplete="off"
+      /></label>
+      <small data-m="pos_help"></small>
+    </fieldset>
+    <fieldset>
+      <legend data-m="guard"></legend>
+      <label
+        ><input type="checkbox" name="guard" /> <span data-m="guard_on"></span
+      ></label>
+      <p data-m="guard_help"></p>
+      <p data-m-guard></p>
+      <button
+        type="button"
+        data-m-publish
+        hidden
+        data-m="guard_publish"
+      ></button>
+    </fieldset>
+    <button type="submit" data-m="save"></button>
+  </form>
+
+  <script>
+    (() => {
+      const words = {
+        en: {
+          title: "Markets",
+          intro:
+            "Decide, for each Shopify market, whether preorders are offered, when they ship, what buyers read, and who can sign up for restock alerts.",
+          limits: "What is enforced",
+          limit_checkout:
+            "Checkout: with the checkout rule switched on and the PreStockIt market rule active in Settings, Checkout, a buyer whose country or delivery country is excluded cannot complete a preorder, whichever way the item reached the cart.",
+          limit_widget:
+            "Storefront: with “Apply market rules” on in a PreStockIt block, the Preorder block, collection and featured badges, quick cards, the cart review, the waitlist and the text alert block all follow the buyer’s market: its ship date, its wording, and no preorder where the market is closed. Turn the setting on in every block you use. Prices always come from Shopify for the buyer’s market. For purchases this is presentation: only the checkout rule stops a determined buyer.",
+          limit_date:
+            "Ship date: a market date can only be later than the offer's date. Buyers see it on the product page, in the cart and on the order line. Shopify's own purchase option label and fulfillment schedule keep the offer's date. The Cart review block checks the cart against the market date when “Apply market rules” is on in it too.",
+          limit_alerts:
+            "Alerts: signup is refused for closed markets on every route (storefront blocks, text alerts, waitlists, in person, Flow, the API and imports), and each signup records its market. Once any market is closed to signups, a signup whose country is unknown is refused too: storefront blocks need “Apply market rules”, and the API, Flow and imports must state the country. Market-specific links and the per-market alert switch take effect once the alert sender reads them (pending app update).",
+          limit_alerts_on:
+            "Alerts: signup is refused for closed markets on every route (storefront blocks, text alerts, waitlists, in person, Flow, the API and imports), and each signup records its market. Once any market is closed to signups, a signup whose country is unknown is refused too: storefront blocks need “Apply market rules”, and the API, Flow and imports must state the country. Restock emails follow the per-market alert switch and link to the market's storefront address with its currency.",
+          pending_alerts:
+            "Not applied yet. This is saved, but restock emails do not use it until a coming app update.",
+          list: "Your markets",
+          add: "Add a market",
+          import: "Import from Shopify Markets",
+          edit: "Market",
+          name: "Name",
+          countries: "Countries",
+          countries_help:
+            "Two-letter country codes separated by commas, for example CA, US. A country can belong to one market only.",
+          currency: "Currency code (optional)",
+          url: "Storefront address for this market (optional)",
+          preorder: "Offer preorders",
+          delay: "Extra days added to the ship date",
+          signup: "Allow restock alert signup",
+          alerts: "Send restock alerts",
+          language: "Language of alerts and wording",
+          language_buyer: "The buyer's storefront language",
+          note_en: "Wording shown to buyers (English)",
+          note_fr: "Wording shown to buyers (French)",
+          note_es: "Wording shown to buyers (Spanish)",
+          save: "Save",
+          cancel: "Cancel",
+          delete: "Delete market",
+          offer: "Exception for one variant",
+          offer_help:
+            "Open or close one variant in one market, or give it its own later ship date.",
+          offer_market: "Market",
+          offer_variant: "Variant ID",
+          offer_rule: "Preorder",
+          offer_inherit: "Same as the market",
+          offer_open: "Offered",
+          offer_closed: "Not offered",
+          offer_date: "Ship date for this market (optional)",
+          other: "Countries in no market",
+          pos_country: "Country of in-person signups (Shopify POS)",
+          pos_help:
+            "Two letters, for example CA. Restock alerts taken in person follow this country’s market. Leave empty if you take none in person: once a market is closed to signups, in-person signups are then refused.",
+          guard: "Checkout rule",
+          guard_on: "Publish market rules for checkout",
+          guard_help:
+            "PreStockIt publishes the excluded countries to your store. Then activate the PreStockIt market rule in Settings, Checkout, Checkout rules.",
+          guard_publish: "Publish again",
+          guard_off: "Not published.",
+          guard_pending: "Waiting to publish.",
+          guard_sending: "Publishing. Waiting for Shopify to confirm.",
+          guard_confirmed: "Published and confirmed in Shopify.",
+          guard_unconfirmed:
+            "Shopify did not confirm the last publication. Checkout may be using older rules.",
+          guard_failed: "Shopify refused the publication.",
+          guard_oversize:
+            "Too many preorder offers for one checkout rule. The last published rules stay active.",
+          saved: "Saved.",
+          failed: "That did not work. Try again.",
+          country_taken: "This country already belongs to another market:",
+          limit: "The limit has been reached.",
+          missing: "This market no longer exists.",
+          unknown_variant: "This variant is not in your catalog.",
+          date_not_later: "The date must be later than the offer's ship date.",
+          scope:
+            "The app does not have permission to read Shopify Markets. You can still add markets by hand.",
+          unavailable:
+            "Shopify Markets could not be read right now. Try again in a moment. You can still add markets by hand.",
+          imported: "Markets imported:",
+          none: "No markets yet. Every country follows the rules for countries in no market.",
+          closed: "preorders off",
+          open: "preorders on",
+          remove: "Remove",
+        },
+        fr: {
+          title: "Marchés",
+          intro:
+            "Décidez, pour chaque marché Shopify, si les précommandes sont proposées, quand elles sont expédiées, ce que lisent les acheteurs et qui peut s’inscrire aux alertes de retour en stock.",
+          limits: "Ce qui est appliqué",
+          limit_checkout:
+            "Paiement : lorsque la règle de paiement est activée et que la règle de marché PreStockIt est active dans Paramètres, Paiement, un acheteur dont le pays ou le pays de livraison est exclu ne peut pas finaliser une précommande, quelle que soit la façon dont l’article est arrivé dans le panier.",
+          limit_widget:
+            "Boutique : lorsque « Appliquer les règles de marché » est activé dans un bloc PreStockIt, le bloc Précommande, les badges de collection et de produit vedette, les cartes rapides, la vérification du panier, la liste d’attente et le bloc d’alertes par SMS suivent tous le marché de l’acheteur : sa date d’expédition, son texte, et aucune précommande là où le marché est fermé. Activez le réglage dans chaque bloc utilisé. Les prix viennent toujours de Shopify pour le marché de l’acheteur. Pour les achats, il s’agit d’un affichage : seule la règle de paiement arrête un acheteur déterminé.",
+          limit_date:
+            "Date d’expédition : la date d’un marché ne peut être que postérieure à celle de l’offre. Les acheteurs la voient sur la page produit, dans le panier et sur la ligne de commande. Le libellé de l’option d’achat et le calendrier d’expédition de Shopify conservent la date de l’offre. Le bloc de vérification du panier compare le panier à la date du marché lorsque « Appliquer les règles de marché » y est activé aussi.",
+          limit_alerts:
+            "Alertes : l’inscription est refusée pour les marchés fermés sur toutes les voies (blocs de la boutique, alertes par SMS, listes d’attente, en magasin, Flow, API et imports), et chaque inscription enregistre son marché. Dès qu’un marché est fermé aux inscriptions, une inscription dont le pays est inconnu est refusée aussi : les blocs de la boutique ont besoin de « Appliquer les règles de marché », et l’API, Flow et les imports doivent indiquer le pays. Les liens propres au marché et l’interrupteur d’alertes par marché s’appliqueront lorsque l’envoi des alertes les lira (mise à jour à venir).",
+          limit_alerts_on:
+            "Alertes : l’inscription est refusée pour les marchés fermés sur toutes les voies (blocs de la boutique, alertes par SMS, listes d’attente, en magasin, Flow, API et imports), et chaque inscription enregistre son marché. Dès qu’un marché est fermé aux inscriptions, une inscription dont le pays est inconnu est refusée aussi : les blocs de la boutique ont besoin de « Appliquer les règles de marché », et l’API, Flow et les imports doivent indiquer le pays. Les e-mails de retour en stock suivent l’interrupteur d’alertes de chaque marché et renvoient vers l’adresse de la boutique du marché, avec sa devise.",
+          pending_alerts:
+            "Pas encore appliqué. Ce réglage est enregistré, mais les e-mails de retour en stock ne l’utiliseront qu’après une prochaine mise à jour de l’application.",
+          list: "Vos marchés",
+          add: "Ajouter un marché",
+          import: "Importer depuis Shopify Markets",
+          edit: "Marché",
+          name: "Nom",
+          countries: "Pays",
+          countries_help:
+            "Codes pays à deux lettres séparés par des virgules, par exemple CA, US. Un pays n’appartient qu’à un seul marché.",
+          currency: "Code de devise (facultatif)",
+          url: "Adresse de la boutique pour ce marché (facultatif)",
+          preorder: "Proposer les précommandes",
+          delay: "Jours ajoutés à la date d’expédition",
+          signup: "Autoriser l’inscription aux alertes",
+          alerts: "Envoyer les alertes de retour en stock",
+          language: "Langue des alertes et des textes",
+          language_buyer: "La langue de la boutique de l’acheteur",
+          note_en: "Texte affiché aux acheteurs (anglais)",
+          note_fr: "Texte affiché aux acheteurs (français)",
+          note_es: "Texte affiché aux acheteurs (espagnol)",
+          save: "Enregistrer",
+          cancel: "Annuler",
+          delete: "Supprimer le marché",
+          offer: "Exception pour une variante",
+          offer_help:
+            "Ouvrez ou fermez une variante dans un marché, ou donnez-lui sa propre date d’expédition plus tardive.",
+          offer_market: "Marché",
+          offer_variant: "ID de la variante",
+          offer_rule: "Précommande",
+          offer_inherit: "Comme le marché",
+          offer_open: "Proposée",
+          offer_closed: "Non proposée",
+          offer_date: "Date d’expédition pour ce marché (facultatif)",
+          other: "Pays hors marché",
+          pos_country: "Pays des inscriptions en magasin (Shopify POS)",
+          pos_help:
+            "Deux lettres, par exemple CA. Les alertes prises en magasin suivent le marché de ce pays. Laissez vide si vous n’en prenez pas en magasin : dès qu’un marché est fermé aux inscriptions, celles prises en magasin sont alors refusées.",
+          guard: "Règle de paiement",
+          guard_on: "Publier les règles de marché pour le paiement",
+          guard_help:
+            "PreStockIt publie les pays exclus dans votre boutique. Activez ensuite la règle de marché PreStockIt dans Paramètres, Paiement, Règles de paiement.",
+          guard_publish: "Publier à nouveau",
+          guard_off: "Non publié.",
+          guard_pending: "En attente de publication.",
+          guard_sending:
+            "Publication en cours. En attente de la confirmation de Shopify.",
+          guard_confirmed: "Publié et confirmé dans Shopify.",
+          guard_unconfirmed:
+            "Shopify n’a pas confirmé la dernière publication. Le paiement utilise peut-être d’anciennes règles.",
+          guard_failed: "Shopify a refusé la publication.",
+          guard_oversize:
+            "Trop d’offres de précommande pour une seule règle de paiement. Les dernières règles publiées restent actives.",
+          saved: "Enregistré.",
+          failed: "Cela n’a pas fonctionné. Réessayez.",
+          country_taken: "Ce pays appartient déjà à un autre marché :",
+          limit: "La limite est atteinte.",
+          missing: "Ce marché n’existe plus.",
+          unknown_variant: "Cette variante n’est pas dans votre catalogue.",
+          date_not_later:
+            "La date doit être postérieure à la date d’expédition de l’offre.",
+          scope:
+            "L’application n’a pas l’autorisation de lire Shopify Markets. Vous pouvez ajouter des marchés à la main.",
+          unavailable:
+            "Impossible de lire Shopify Markets pour le moment. Réessayez dans un instant. Vous pouvez ajouter des marchés à la main.",
+          imported: "Marchés importés :",
+          none: "Aucun marché. Chaque pays suit les règles des pays hors marché.",
+          closed: "précommandes désactivées",
+          open: "précommandes activées",
+          remove: "Retirer",
+        },
+        es: {
+          title: "Mercados",
+          intro:
+            "Decide, para cada mercado de Shopify, si se ofrecen preventas, cuándo se envían, qué leen los compradores y quién puede suscribirse a los avisos de reposición.",
+          limits: "Qué se aplica",
+          limit_checkout:
+            "Pago: con la regla de pago activada y la regla de mercado de PreStockIt activa en Configuración, Pago, un comprador cuyo país o país de entrega esté excluido no puede completar una preventa, sea cual sea la forma en que el artículo llegó al carrito.",
+          limit_widget:
+            "Tienda: con «Aplicar reglas de mercado» activado en un bloque de PreStockIt, el bloque de Preventa, las insignias de colección y de producto destacado, las tarjetas rápidas, la revisión del carrito, la lista de espera y el bloque de avisos por SMS siguen el mercado del comprador: su fecha de envío, su texto, y ninguna preventa donde el mercado está cerrado. Activa el ajuste en cada bloque que uses. Los precios vienen siempre de Shopify para el mercado del comprador. Para las compras es solo presentación: solo la regla de pago detiene a un comprador decidido.",
+          limit_date:
+            "Fecha de envío: la fecha de un mercado solo puede ser posterior a la de la oferta. Los compradores la ven en la página del producto, en el carrito y en la línea del pedido. La etiqueta de la opción de compra y el calendario de envío de Shopify conservan la fecha de la oferta. El bloque de revisión del carrito compara el carrito con la fecha del mercado cuando «Aplicar reglas de mercado» también está activado en él.",
+          limit_alerts:
+            "Avisos: la suscripción se rechaza en los mercados cerrados por todas las vías (bloques de la tienda, avisos por SMS, listas de espera, en tienda física, Flow, la API e importaciones), y cada suscripción registra su mercado. En cuanto un mercado está cerrado a las suscripciones, también se rechaza una suscripción cuyo país se desconoce: los bloques de la tienda necesitan «Aplicar reglas de mercado», y la API, Flow y las importaciones deben indicar el país. Los enlaces propios del mercado y el interruptor de avisos por mercado se aplicarán cuando el envío de avisos los lea (actualización pendiente).",
+          limit_alerts_on:
+            "Avisos: la suscripción se rechaza en los mercados cerrados por todas las vías (bloques de la tienda, avisos por SMS, listas de espera, en tienda física, Flow, la API e importaciones), y cada suscripción registra su mercado. En cuanto un mercado está cerrado a las suscripciones, también se rechaza una suscripción cuyo país se desconoce: los bloques de la tienda necesitan «Aplicar reglas de mercado», y la API, Flow y las importaciones deben indicar el país. Los correos de reposición siguen el interruptor de avisos de cada mercado y enlazan a la dirección de la tienda del mercado, con su moneda.",
+          pending_alerts:
+            "Aún no se aplica. Este ajuste se guarda, pero los correos de reposición no lo usarán hasta una próxima actualización de la aplicación.",
+          list: "Tus mercados",
+          add: "Añadir un mercado",
+          import: "Importar desde Shopify Markets",
+          edit: "Mercado",
+          name: "Nombre",
+          countries: "Países",
+          countries_help:
+            "Códigos de país de dos letras separados por comas, por ejemplo CA, US. Un país solo puede pertenecer a un mercado.",
+          currency: "Código de moneda (opcional)",
+          url: "Dirección de la tienda para este mercado (opcional)",
+          preorder: "Ofrecer preventas",
+          delay: "Días añadidos a la fecha de envío",
+          signup: "Permitir la suscripción a avisos",
+          alerts: "Enviar avisos de reposición",
+          language: "Idioma de los avisos y los textos",
+          language_buyer: "El idioma de la tienda del comprador",
+          note_en: "Texto mostrado a los compradores (inglés)",
+          note_fr: "Texto mostrado a los compradores (francés)",
+          note_es: "Texto mostrado a los compradores (español)",
+          save: "Guardar",
+          cancel: "Cancelar",
+          delete: "Eliminar mercado",
+          offer: "Excepción para una variante",
+          offer_help:
+            "Abre o cierra una variante en un mercado, o dale su propia fecha de envío posterior.",
+          offer_market: "Mercado",
+          offer_variant: "ID de la variante",
+          offer_rule: "Preventa",
+          offer_inherit: "Igual que el mercado",
+          offer_open: "Ofrecida",
+          offer_closed: "No ofrecida",
+          offer_date: "Fecha de envío para este mercado (opcional)",
+          other: "Países sin mercado",
+          pos_country: "País de los registros en tienda física (Shopify POS)",
+          pos_help:
+            "Dos letras, por ejemplo CA. Los avisos tomados en tienda siguen el mercado de este país. Déjalo vacío si no tomas ninguno en tienda: en cuanto un mercado está cerrado a las suscripciones, los de tienda se rechazan.",
+          guard: "Regla de pago",
+          guard_on: "Publicar las reglas de mercado para el pago",
+          guard_help:
+            "PreStockIt publica los países excluidos en tu tienda. Después activa la regla de mercado de PreStockIt en Configuración, Pago, Reglas de pago.",
+          guard_publish: "Publicar de nuevo",
+          guard_off: "Sin publicar.",
+          guard_pending: "Pendiente de publicar.",
+          guard_sending:
+            "Publicando. A la espera de la confirmación de Shopify.",
+          guard_confirmed: "Publicado y confirmado en Shopify.",
+          guard_unconfirmed:
+            "Shopify no confirmó la última publicación. Puede que el pago use reglas anteriores.",
+          guard_failed: "Shopify rechazó la publicación.",
+          guard_oversize:
+            "Demasiadas ofertas de preventa para una sola regla de pago. Las últimas reglas publicadas siguen activas.",
+          saved: "Guardado.",
+          failed: "No funcionó. Inténtalo de nuevo.",
+          country_taken: "Este país ya pertenece a otro mercado:",
+          limit: "Se alcanzó el límite.",
+          missing: "Este mercado ya no existe.",
+          unknown_variant: "Esta variante no está en tu catálogo.",
+          date_not_later:
+            "La fecha debe ser posterior a la fecha de envío de la oferta.",
+          scope:
+            "La aplicación no tiene permiso para leer Shopify Markets. Puedes añadir mercados a mano.",
+          unavailable:
+            "No se pudo leer Shopify Markets en este momento. Inténtalo de nuevo en un momento. Puedes añadir mercados a mano.",
+          imported: "Mercados importados:",
+          none: "Aún no hay mercados. Cada país sigue las reglas de los países sin mercado.",
+          closed: "preventas desactivadas",
+          open: "preventas activadas",
+          remove: "Quitar",
+        },
+      };
+      const root = document.getElementById("markets-panel");
+      const pick = () =>
+        words[
+          /^(fr|es)\b/i
+            .exec(
+              document.documentElement.lang || navigator.language || "",
+            )?.[1]
+            ?.toLowerCase()
+        ] ?? words.en;
+      const find = (selector) => root.querySelector(selector);
+      const status = find("[data-m-status]");
+      const form = find("[data-m-form]");
+      const offer = find("[data-m-offer]");
+      const settings = find("[data-m-settings]");
+      // The renderer runs on every redraw. Keep the latest view and request
+      // function here and bind the controls once.
+      let state = { markets: [], offers: [] };
+      let call = null;
+      let again = null;
+      let editing = null;
+      let busy = false;
+
+      async function send(body, done) {
+        if (busy || !call) return;
+        const t = pick();
+        busy = true;
+        try {
+          const result = await call(body);
+          if (result?.ok === false)
+            status.textContent =
+              (t[result.reason] ?? t.failed) +
+              (result.country ? " " + result.country : "");
+          else {
+            status.textContent =
+              done?.(result) ??
+              (body.action === "marketsImport"
+                ? t.imported + " " + result.imported
+                : t.saved);
+            form.hidden = true;
+            editing = null;
+            await again?.();
+          }
+        } catch {
+          status.textContent = t.failed;
+        } finally {
+          busy = false;
+        }
+      }
+      function open(market) {
+        editing = market?.key ?? null;
+        const f = form.elements;
+        f.name.value = market?.name ?? "";
+        f.countries.value = (market?.countries ?? []).join(", ");
+        f.currency.value = market?.currency ?? "";
+        f.url.value = market?.url ?? "";
+        f.preorder.checked = market?.preorder ?? true;
+        f.delayDays.value = market?.delayDays ?? 0;
+        f.signup.checked = market?.signup ?? true;
+        f.alerts.checked = market?.alerts ?? true;
+        f.language.value = market?.language ?? "";
+        f.note_en.value = market?.notes.en ?? "";
+        f.note_fr.value = market?.notes.fr ?? "";
+        f.note_es.value = market?.notes.es ?? "";
+        find("[data-m-delete]").hidden = !market;
+        form.hidden = false;
+        f.name.focus();
+      }
+      find("[data-m-new]").onclick = () => open(null);
+      find("[data-m-cancel]").onclick = () => {
+        form.hidden = true;
+        editing = null;
+      };
+      find("[data-m-import]").onclick = () => send({ action: "marketsImport" });
+      find("[data-m-delete]").onclick = () =>
+        editing && send({ action: "marketsDelete", key: editing });
+      find("[data-m-publish]").onclick = () =>
+        send({ action: "marketsGuardPublish" });
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        const f = form.elements;
+        send({
+          action: "marketsSave",
+          ...(editing ? { key: editing } : {}),
+          name: f.name.value,
+          countries: [
+            ...new Set(
+              f.countries.value
+                .toUpperCase()
+                .split(/[^A-Z]+/)
+                .filter(Boolean),
+            ),
+          ],
+          currency: f.currency.value.trim().toUpperCase() || null,
+          url: f.url.value.trim() || null,
+          preorder: f.preorder.checked,
+          delayDays: Number(f.delayDays.value) || 0,
+          signup: f.signup.checked,
+          alerts: f.alerts.checked,
+          language: f.language.value || null,
+          notes: {
+            en: f.note_en.value,
+            fr: f.note_fr.value,
+            es: f.note_es.value,
+          },
+        });
+      };
+      offer.onsubmit = (event) => {
+        event.preventDefault();
+        const f = offer.elements;
+        send({
+          action: "marketsOffer",
+          market: f.market.value,
+          id: f.id.value.trim(),
+          preorder: f.preorder.value === "" ? null : f.preorder.value === "1",
+          eta: f.eta.value || null,
+        });
+      };
+      settings.onsubmit = (event) => {
+        event.preventDefault();
+        const f = settings.elements;
+        send({
+          action: "marketsSettings",
+          guard: f.guard.checked,
+          unknown: {
+            preorder: f.preorder.checked,
+            signup: f.signup.checked,
+            alerts: f.alerts.checked,
+          },
+          posCountry: f.posCountry.value.trim().toUpperCase() || null,
+        });
+      };
+
+      (window.psFeatures ??= {}).markets = (
+        parent,
+        view,
+        data,
+        request,
+        reload,
+      ) => {
+        const t = pick();
+        root.hidden = false;
+        for (const node of root.querySelectorAll("[data-m]"))
+          node.textContent = t[node.dataset.m] ?? "";
+        // Per-market alert rules are stored before the alert sender reads
+        // them. Say so beside each control until the server reports them
+        // as applied.
+        const applied = view?.alertRulesApplied === true;
+        for (const node of root.querySelectorAll("[data-m-pending]"))
+          node.hidden = applied;
+        if (applied)
+          find('[data-m="limit_alerts"]').textContent = t.limit_alerts_on;
+        if (!view || view === true || view.failed) {
+          status.textContent = view?.failed ? t.failed : "";
+          form.hidden = offer.hidden = settings.hidden = true;
+          return;
+        }
+        state = view;
+        call = request;
+        again = reload;
+        const edit = view.canEdit === true;
+        find("[data-m-new]").hidden = find("[data-m-import]").hidden = !edit;
+        const list = find("[data-m-list]");
+        list.replaceChildren();
+        if (!view.markets.length) {
+          const empty = document.createElement("li");
+          empty.textContent = t.none;
+          list.append(empty);
+        }
+        for (const market of view.markets) {
+          const row = document.createElement("li");
+          const text = document.createElement("span");
+          text.textContent =
+            market.name +
+            " · " +
+            (market.countries.join(", ") || "–") +
+            " · " +
+            (market.preorder ? t.open : t.closed) +
+            " ";
+          row.append(text);
+          if (edit) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = t.edit + ": " + market.name;
+            button.onclick = () => open(market);
+            row.append(button);
+          }
+          list.append(row);
+        }
+        offer.hidden = !edit || !view.markets.length;
+        const select = offer.elements.market;
+        const chosen = select.value;
+        select.replaceChildren(
+          ...view.markets.map((market) => {
+            const option = document.createElement("option");
+            option.value = market.key;
+            option.textContent = market.name;
+            return option;
+          }),
+        );
+        if (view.markets.some((market) => market.key === chosen))
+          select.value = chosen;
+        const offers = find("[data-m-offers]");
+        offers.replaceChildren(
+          ...view.offers.map((entry) => {
+            const row = document.createElement("li");
+            const text = document.createElement("span");
+            text.textContent =
+              (view.markets.find((m) => m.key === entry.market)?.name ??
+                entry.market) +
+              " · " +
+              (entry.title ?? entry.id) +
+              " · " +
+              (entry.preorder === null
+                ? t.offer_inherit
+                : entry.preorder
+                  ? t.offer_open
+                  : t.offer_closed) +
+              (entry.eta ? " · " + entry.eta : "") +
+              " ";
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = t.remove;
+            button.hidden = !edit;
+            button.onclick = () =>
+              send({
+                action: "marketsOffer",
+                market: entry.market,
+                id: entry.id,
+                preorder: null,
+                eta: null,
+              });
+            row.append(text, button);
+            return row;
+          }),
+        );
+        settings.hidden = false;
+        const f = settings.elements;
+        if (!busy) {
+          f.guard.checked = view.settings.guard;
+          f.preorder.checked = view.settings.unknown.preorder;
+          f.signup.checked = view.settings.unknown.signup;
+          f.alerts.checked = view.settings.unknown.alerts;
+          f.posCountry.value = view.settings.posCountry ?? "";
+        }
+        for (const control of settings.querySelectorAll(
+          "input,button[type=submit]",
+        ))
+          control.disabled = !edit;
+        find("[data-m-guard]").textContent =
+          t["guard_" + view.guard.state] ?? "";
+        find("[data-m-publish]").hidden =
+          !view.owner || !["unconfirmed", "failed"].includes(view.guard.state);
+      };
+    })();
+  </script>
+</section>

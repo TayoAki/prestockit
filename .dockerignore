@@ -45,3 +45,14 @@
 !document-admin.html
 !migration-admin.html
 !configure-build.cjs
+
+!registry.js
+!feature-kit.js
+# Feature runtime files ship by directory. Tests and fixtures stay out.
+!features
+features/**/*.test.*
+features/**/fixtures
+# Test helpers: they import development dependencies (supertest) that the
+# images do not install, and nothing at runtime imports them.
+features/**/fixture.mjs
+features/**/fake-*.mjs

@@ -1,0 +1,48 @@
+prestockit-sms[hidden] {
+  display: none !important;
+}
+prestockit-sms form {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-block: 1rem;
+}
+prestockit-sms input[type="tel"] {
+  display: block;
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.75rem;
+  margin: 0.5rem 0 0.25rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+prestockit-sms small {
+  display: block;
+  margin-bottom: 1rem;
+}
+prestockit-sms [data-consent-label] {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+  font-size: 0.875em;
+}
+prestockit-sms [data-consent-label] input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
+}
+prestockit-sms button {
+  min-height: 44px;
+}
+prestockit-sms :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+prestockit-sms [role="status"]:empty {
+  display: none;
+}

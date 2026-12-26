@@ -1,0 +1,62 @@
+{
+  "name": "Hantera förbeställning",
+  "heading": "Hantera eller avboka din förbeställning",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Beräknas skickas {{date}}",
+  "shipDateUnknown": "Leveransdatum bekräftas senare",
+  "intro": "Har du ångrat dig? Du kan själv avboka den här förbeställningen tills den börjar skickas.",
+  "cancel": "Avboka förbeställning",
+  "working": "Avbokar…",
+  "retry": "Försök igen",
+  "checkStatus": "Kontrollera status",
+  "portal": "Hantera eller avboka din förbeställning",
+  "confirm": {
+    "heading": "Avboka den här förbeställningen?",
+    "bodyRefund": "Vi avbokar de förbeställda varorna ovan och återbetalar {{amount}} till din ursprungliga betalningsmetod. Detta kan inte ångras.",
+    "bodyNothing": "Vi avbokar de förbeställda varorna ovan. Inget har dragits för dem ännu, så det finns inget att återbetala. Detta kan inte ångras.",
+    "body": "Vi avbokar de förbeställda varorna ovan och återbetalar det du har betalat för dem till din ursprungliga betalningsmetod. Detta kan inte ångras.",
+    "yes": "Ja, avboka förbeställningen",
+    "no": "Behåll min förbeställning"
+  },
+  "cancelled": {
+    "heading": "Förbeställningen är avbokad",
+    "bodyRefund": "Din återbetalning på {{amount}} är på väg till din ursprungliga betalningsmetod. Det brukar ta bankerna några bankdagar att visa den.",
+    "body": "Din återbetalning är på väg till din ursprungliga betalningsmetod. Det brukar ta bankerna några bankdagar att visa den.",
+    "bodyNothing": "Inget hade dragits för dessa varor, så det finns inget att återbetala."
+  },
+  "alreadyCancelled": {
+    "heading": "Den här förbeställningen är redan avbokad",
+    "body": "Du behöver inte göra något mer. En eventuell återbetalning går till din ursprungliga betalningsmetod."
+  },
+  "pending": {
+    "heading": "Avbokning pågår",
+    "body": "Vi har tagit emot din begäran och slutför avbokningen och återbetalningen. Du behöver inte be om det igen."
+  },
+  "ineligible": {
+    "heading": "Den här förbeställningen kan inte längre avbokas här"
+  },
+  "reason": {
+    "fulfilled": "En del av den här förbeställningen har redan skickats. Kontakta butiken om du behöver hjälp med en retur.",
+    "refunded": "Den här förbeställningen har redan återbetalats.",
+    "window_closed": "Tiden för att avboka den här förbeställningen har gått ut. Kontakta butiken om du behöver hjälp.",
+    "try_again": "Vi kunde inte slutföra avbokningen. Inget ändrades. Försök igen.",
+    "unavailable": "Vi kan inte kontrollera den här förbeställningen just nu. Inget ändrades. Försök igen om en stund.",
+    "other": "Kontakta butiken om du behöver hjälp med den här ordern."
+  },
+  "failed": {
+    "heading": "Vi kunde inte avboka din förbeställning",
+    "body": "Inget ändrades i din order. Försök igen om en stund."
+  },
+  "unconfirmed": {
+    "heading": "Vi kunde inte bekräfta din avbokning",
+    "body": "Anslutningen bröts innan vi fick svar. Din förbeställning kan ha avbokats eller inte. Kontrollera statusen innan du försöker igen."
+  },
+  "error": {
+    "heading": "Vi kunde inte läsa in din förbeställning",
+    "body": "Inget ändrades i din order. Försök igen om en stund."
+  },
+  "signin": {
+    "body": "Logga in för att se leveransdatumet eller avboka din förbeställning.",
+    "action": "Logga in"
+  }
+}

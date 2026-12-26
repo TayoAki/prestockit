@@ -1,0 +1,96 @@
+{% comment %}
+  Accept a small declaration list, never CSS. Emit only the fixed tokens
+  defined by stock.css. Split can drop trailing empty segments, so check
+  that both levels reconstruct the original before consuming anything.
+{% endcomment %}
+{%- liquid
+  assign input = declarations | strip
+  assign invalid = false
+  assign radius = ''
+  assign width = ''
+  assign weight = ''
+  if input == blank or input.size > 140
+    assign invalid = true
+  else
+    assign last_char = input | slice: -1
+    if last_char == ';'
+      assign length = input.size | minus: 1
+      assign input = input | slice: 0, length | strip
+    endif
+    assign rules = input | split: ';'
+    assign joined = rules | join: ';'
+    if input == blank or joined != input or rules.size > 3
+      assign invalid = true
+    else
+      for rule in rules
+        assign parts = rule | split: ':'
+        assign joined = parts | join: ':'
+        if parts.size != 2 or joined != rule
+          assign invalid = true
+          break
+        endif
+        assign property = parts.first | strip
+        assign value = parts.last | strip
+        case property
+          when 'border-radius'
+            if radius != blank
+              assign invalid = true
+            endif
+            case value
+              when '0px'
+                assign radius = 'r0'
+              when '4px'
+                assign radius = 'r4'
+              when '8px'
+                assign radius = 'r8'
+              when '16px'
+                assign radius = 'r16'
+              else
+                assign invalid = true
+            endcase
+          when 'border-width'
+            if width != blank
+              assign invalid = true
+            endif
+            case value
+              when '1px'
+                assign width = 'b1'
+              when '2px'
+                assign width = 'b2'
+              when '3px'
+                assign width = 'b3'
+              else
+                assign invalid = true
+            endcase
+          when 'font-weight'
+            if weight != blank
+              assign invalid = true
+            endif
+            case value
+              when '400'
+                assign weight = 'w400'
+              when '500'
+                assign weight = 'w500'
+              when '600'
+                assign weight = 'w600'
+              when '700'
+                assign weight = 'w700'
+              else
+                assign invalid = true
+            endcase
+          else
+            assign invalid = true
+        endcase
+      endfor
+    endif
+  endif
+  if invalid
+    echo 'invalid'
+  else
+    echo radius
+    echo ' '
+    echo width
+    echo ' '
+    echo weight
+  endif
+-%}

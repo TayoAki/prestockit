@@ -1,0 +1,424 @@
+<section id="smsPanel" hidden>
+  <h2 id="smsTitle"></h2>
+  <p id="smsIntro"></p>
+  <p id="smsNotice" role="status"></p>
+  <table id="smsPrices">
+    <caption id="smsPricesCaption"></caption>
+    <tbody></tbody>
+  </table>
+  <form id="smsForm">
+    <label
+      ><input id="smsEnabled" type="checkbox" />
+      <span id="smsEnabledLabel"></span
+    ></label>
+    <label
+      ><input id="smsRestock" type="checkbox" />
+      <span id="smsRestockLabel"></span
+    ></label>
+    <label
+      ><input id="smsConfirm" type="checkbox" />
+      <span id="smsConfirmLabel"></span
+    ></label>
+    <label
+      ><span id="smsBrandLabel"></span>
+      <input id="smsBrand" type="text" maxlength="30" autocomplete="off"
+    /></label>
+    <label
+      ><span id="smsCapLabel"></span>
+      <input
+        id="smsCap"
+        type="number"
+        min="0"
+        max="10000"
+        step="0.01"
+        inputmode="decimal"
+    /></label>
+    <label
+      ><span id="smsLinkLabel"></span>
+      <select id="smsLinkMode">
+        <option value="app"></option>
+        <option value="storefront"></option>
+        <option value="custom"></option>
+      </select>
+    </label>
+    <label id="smsHostRow" hidden
+      ><span id="smsHostLabel"></span>
+      <input
+        id="smsHost"
+        type="text"
+        maxlength="253"
+        autocomplete="off"
+        spellcheck="false"
+    /></label>
+    <p id="smsHostHelp" hidden></p>
+    <button id="smsSave" type="submit"></button>
+  </form>
+  <p id="smsStatus" role="status" aria-live="polite"></p>
+  <h3 id="smsUsageTitle"></h3>
+  <p id="smsUsage"></p>
+  <p id="smsBilling" hidden></p>
+  <p id="smsBilled" hidden></p>
+  <p id="smsReported" hidden></p>
+  <p id="smsStop" role="status" hidden></p>
+  <table id="smsLedger">
+    <tbody></tbody>
+  </table>
+  <p id="smsActivity"></p>
+</section>
+<script>
+  (window.psFeatures ??= {})["sms"] = (parent, view, data, request, reload) => {
+    const text = {
+      en: {
+        title: "Text messages",
+        intro:
+          "Send restock alerts and preorder confirmations by SMS. Buyers must tick a consent box, can reply STOP at any time, and are never texted outside 9:00 to 20:00 in their country.",
+        missing:
+          "Text messaging is not connected yet. Ask PreStockIt support to finish the provider setup.",
+        fault:
+          "The SMS provider refused our last request. Texts are paused and will resume by themselves.",
+        near: "You have used more than 80% of this month's SMS budget.",
+        limit:
+          "This month's SMS budget is used up. No more texts are sent until next month or until you raise it. Your plan is not changed.",
+        prices: "Price per text segment (160 characters), by destination",
+        enabled: "Turn on text messages",
+        restock: "Offer restock alerts by text",
+        confirm:
+          "Text a preorder confirmation to buyers who accepted SMS at checkout",
+        confirmNotices:
+          "Text a preorder confirmation with the cancel link, and a notice when the ship date moves, to buyers who accepted SMS at checkout",
+        brand: "Sender name shown in each text",
+        cap: "Monthly budget in US dollars (nothing is sent beyond it)",
+        link: "Link domain in texts",
+        app: "PreStockIt link",
+        storefront: "Your store's domain",
+        custom: "Your own short domain",
+        host: "Short domain",
+        hostHelp:
+          "Create a CNAME record from this domain to {target}, then save.",
+        save: "Save",
+        saved: "Saved.",
+        error: "Could not save. Try again.",
+        provider_missing: "Text messaging is not connected yet.",
+        budget_required:
+          "Enter a monthly budget above zero to turn on text messages.",
+        domain_invalid: "Enter a domain such as go.example.com.",
+        domain_unverified:
+          "That domain does not point to PreStockIt yet. Add a CNAME record to {target} and try again.",
+        usage: "This month",
+        spent: "{spent} of {cap} US dollars used.",
+        row: "{country}: {messages} texts, {segments} segments, {cost} USD",
+        activity:
+          "{waiting} buyers waiting. Last 30 days: {sent} sent, {delivered} delivered, {undelivered} not delivered, {clicks} link visits.",
+        ownerOnly: "Only the store owner can change these settings.",
+        billingOn:
+          "Texts are billed on your Shopify bill for this app at {price} USD per segment.",
+        billingAccept:
+          "Your plan bills texts through Shopify at {price} USD per segment. Save these settings to accept that price. Texts sent before you do are not billed.",
+        billingTrial: "During your trial, texts are not billed.",
+        billed:
+          "This billing cycle: {billed} segments billed ({billedUsd} USD), {pending} waiting to be billed ({pendingUsd} USD), {unbilled} not billed ({unbilledUsd} USD).",
+        reported:
+          "Shopify reports {quantity} segments and {cost} USD on this meter so far.",
+        stopBudget:
+          "Your SMS budget is used up for this billing cycle. No more texts are sent until the next cycle or until you raise it.",
+        stopCap:
+          "Your spending limit for usage charges is reached. No more texts are sent until the next billing cycle or until you raise the limit in the plan card.",
+      },
+      fr: {
+        title: "SMS",
+        intro:
+          "Envoyez les alertes de retour en stock et les confirmations de précommande par SMS. Les acheteurs doivent cocher une case de consentement, peuvent répondre STOP à tout moment et ne reçoivent jamais de SMS en dehors de 9 h à 20 h dans leur pays.",
+        missing:
+          "Les SMS ne sont pas encore connectés. Demandez à l’assistance PreStockIt de terminer la configuration du fournisseur.",
+        fault:
+          "Le fournisseur de SMS a refusé notre dernière demande. Les envois sont en pause et reprendront automatiquement.",
+        near: "Vous avez utilisé plus de 80 % du budget SMS de ce mois.",
+        limit:
+          "Le budget SMS de ce mois est épuisé. Aucun SMS n’est envoyé avant le mois prochain ou avant que vous l’augmentiez. Votre forfait ne change pas.",
+        prices: "Prix par segment de SMS (160 caractères), par destination",
+        enabled: "Activer les SMS",
+        restock: "Proposer les alertes de retour en stock par SMS",
+        confirm:
+          "Envoyer par SMS une confirmation de précommande aux acheteurs ayant accepté les SMS au paiement",
+        confirmNotices:
+          "Envoyer par SMS une confirmation de précommande avec le lien d’annulation, et un avis lorsque la date d’expédition change, aux acheteurs ayant accepté les SMS au paiement",
+        brand: "Nom d’expéditeur affiché dans chaque SMS",
+        cap: "Budget mensuel en dollars américains (rien n’est envoyé au-delà)",
+        link: "Domaine des liens dans les SMS",
+        app: "Lien PreStockIt",
+        storefront: "Le domaine de votre boutique",
+        custom: "Votre propre domaine court",
+        host: "Domaine court",
+        hostHelp:
+          "Créez un enregistrement CNAME de ce domaine vers {target}, puis enregistrez.",
+        save: "Enregistrer",
+        saved: "Enregistré.",
+        error: "Enregistrement impossible. Réessayez.",
+        provider_missing: "Les SMS ne sont pas encore connectés.",
+        budget_required:
+          "Saisissez un budget mensuel supérieur à zéro pour activer les SMS.",
+        domain_invalid: "Saisissez un domaine tel que go.exemple.com.",
+        domain_unverified:
+          "Ce domaine ne pointe pas encore vers PreStockIt. Ajoutez un enregistrement CNAME vers {target} et réessayez.",
+        usage: "Ce mois-ci",
+        spent: "{spent} dollars américains utilisés sur {cap}.",
+        row: "{country} : {messages} SMS, {segments} segments, {cost} USD",
+        activity:
+          "{waiting} acheteurs en attente. 30 derniers jours : {sent} envoyés, {delivered} remis, {undelivered} non remis, {clicks} visites de liens.",
+        ownerOnly:
+          "Seul le propriétaire de la boutique peut modifier ces réglages.",
+        billingOn:
+          "Les SMS sont facturés sur votre facture Shopify pour cette application, à {price} USD par segment.",
+        billingAccept:
+          "Votre forfait facture les SMS via Shopify à {price} USD par segment. Enregistrez ces réglages pour accepter ce prix. Les SMS envoyés avant ne sont pas facturés.",
+        billingTrial:
+          "Pendant votre période d’essai, les SMS ne sont pas facturés.",
+        billed:
+          "Ce cycle de facturation : {billed} segments facturés ({billedUsd} USD), {pending} en attente de facturation ({pendingUsd} USD), {unbilled} non facturés ({unbilledUsd} USD).",
+        reported:
+          "Shopify indique {quantity} segments et {cost} USD sur ce compteur à ce jour.",
+        stopBudget:
+          "Votre budget SMS est épuisé pour ce cycle de facturation. Aucun SMS n’est envoyé avant le prochain cycle ou avant que vous l’augmentiez.",
+        stopCap:
+          "Votre plafond de dépenses pour les frais d’usage est atteint. Aucun SMS n’est envoyé avant le prochain cycle de facturation ou avant que vous releviez le plafond dans la carte du forfait.",
+      },
+      es: {
+        title: "Mensajes de texto",
+        intro:
+          "Envía avisos de reposición y confirmaciones de pedidos anticipados por SMS. Los compradores deben marcar una casilla de consentimiento, pueden responder STOP en cualquier momento y nunca reciben mensajes fuera de 9:00 a 20:00 en su país.",
+        missing:
+          "Los mensajes de texto aún no están conectados. Pide al soporte de PreStockIt que complete la configuración del proveedor.",
+        fault:
+          "El proveedor de SMS rechazó nuestra última solicitud. Los envíos están en pausa y se reanudarán solos.",
+        near: "Has usado más del 80 % del presupuesto de SMS de este mes.",
+        limit:
+          "El presupuesto de SMS de este mes se ha agotado. No se envían más mensajes hasta el próximo mes o hasta que lo aumentes. Tu plan no cambia.",
+        prices: "Precio por segmento de mensaje (160 caracteres), por destino",
+        enabled: "Activar los mensajes de texto",
+        restock: "Ofrecer avisos de reposición por mensaje de texto",
+        confirm:
+          "Enviar por SMS una confirmación del pedido anticipado a quienes aceptaron SMS en el pago",
+        confirmNotices:
+          "Enviar por SMS una confirmación del pedido anticipado con el enlace de cancelación, y un aviso cuando cambie la fecha de envío, a quienes aceptaron SMS en el pago",
+        brand: "Nombre del remitente en cada mensaje",
+        cap: "Presupuesto mensual en dólares estadounidenses (no se envía nada por encima)",
+        link: "Dominio de los enlaces en los mensajes",
+        app: "Enlace de PreStockIt",
+        storefront: "El dominio de tu tienda",
+        custom: "Tu propio dominio corto",
+        host: "Dominio corto",
+        hostHelp: "Crea un registro CNAME de este dominio a {target} y guarda.",
+        save: "Guardar",
+        saved: "Guardado.",
+        error: "No se pudo guardar. Inténtalo de nuevo.",
+        provider_missing: "Los mensajes de texto aún no están conectados.",
+        budget_required:
+          "Indica un presupuesto mensual superior a cero para activar los mensajes de texto.",
+        domain_invalid: "Indica un dominio como go.ejemplo.com.",
+        domain_unverified:
+          "Ese dominio aún no apunta a PreStockIt. Añade un registro CNAME a {target} e inténtalo de nuevo.",
+        usage: "Este mes",
+        spent: "{spent} de {cap} dólares estadounidenses usados.",
+        row: "{country}: {messages} mensajes, {segments} segmentos, {cost} USD",
+        activity:
+          "{waiting} compradores en espera. Últimos 30 días: {sent} enviados, {delivered} entregados, {undelivered} no entregados, {clicks} visitas a enlaces.",
+        ownerOnly:
+          "Solo el propietario de la tienda puede cambiar estos ajustes.",
+        billingOn:
+          "Los mensajes se cobran en tu factura de Shopify de esta aplicación, a {price} USD por segmento.",
+        billingAccept:
+          "Tu plan cobra los mensajes a través de Shopify a {price} USD por segmento. Guarda estos ajustes para aceptar ese precio. Los mensajes enviados antes no se cobran.",
+        billingTrial:
+          "Durante tu periodo de prueba, los mensajes no se cobran.",
+        billed:
+          "Este ciclo de facturación: {billed} segmentos cobrados ({billedUsd} USD), {pending} pendientes de cobro ({pendingUsd} USD), {unbilled} sin cobrar ({unbilledUsd} USD).",
+        reported:
+          "Shopify indica {quantity} segmentos y {cost} USD en este medidor hasta ahora.",
+        stopBudget:
+          "Tu presupuesto de SMS se ha agotado en este ciclo de facturación. No se envían más mensajes hasta el próximo ciclo o hasta que lo aumentes.",
+        stopCap:
+          "Has alcanzado tu límite de gasto por cargos de uso. No se envían más mensajes hasta el próximo ciclo de facturación o hasta que subas el límite en la tarjeta del plan.",
+      },
+    };
+    const el = (id) => document.getElementById(id);
+    const panel = el("smsPanel");
+    if (!view || view.failed === true) {
+      panel.hidden = true;
+      return;
+    }
+    const chosen = data?.preferences?.tour?.values?.language;
+    const guess = String(chosen || navigator.language || "en").slice(0, 2);
+    const t = text[guess] ?? text.en;
+    const fill = (template, values) =>
+      template.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
+    const money = (value) => Number(value).toFixed(value < 0.1 ? 3 : 2);
+    panel.hidden = false;
+    for (const [id, key] of [
+      ["smsTitle", "title"],
+      ["smsIntro", "intro"],
+      ["smsPricesCaption", "prices"],
+      ["smsEnabledLabel", "enabled"],
+      ["smsRestockLabel", "restock"],
+      ["smsConfirmLabel", view.orderTexts ? "confirmNotices" : "confirm"],
+      ["smsBrandLabel", "brand"],
+      ["smsCapLabel", "cap"],
+      ["smsLinkLabel", "link"],
+      ["smsHostLabel", "host"],
+      ["smsSave", "save"],
+      ["smsUsageTitle", "usage"],
+    ])
+      el(id).textContent = t[key];
+    for (const option of el("smsLinkMode").options)
+      option.textContent = t[option.value];
+    el("smsHostHelp").textContent = fill(t.hostHelp, { target: view.appHost });
+    el("smsNotice").textContent = !view.configured
+      ? t.missing
+      : view.providerFault
+        ? t.fault
+        : view.warning
+          ? t[view.warning]
+          : view.owner
+            ? ""
+            : t.ownerOnly;
+    const rows = (table, items, line) => {
+      const body = table.tBodies[0];
+      body.replaceChildren(
+        ...items.map((item) => {
+          const row = document.createElement("tr");
+          for (const value of line(item)) {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.append(cell);
+          }
+          return row;
+        }),
+      );
+    };
+    rows(el("smsPrices"), view.prices, (p) => [
+      p.country,
+      money(p.usd) + " USD",
+    ]);
+    rows(el("smsLedger"), view.usage, (u) => [
+      fill(t.row, {
+        country: u.country,
+        messages: u.messages,
+        segments: u.segments,
+        cost: money(u.costUsd),
+      }),
+    ]);
+    el("smsUsage").textContent = fill(t.spent, {
+      spent: money(view.spentUsd),
+      cap: money(view.capUsd),
+    });
+    // Billing through Shopify. Nothing is shown unless the plan bills texts
+    // (or would, during a trial).
+    const bill = view.billing;
+    const show = (id, value) => {
+      el(id).hidden = !value;
+      el(id).textContent = value || "";
+    };
+    show(
+      "smsBilling",
+      bill?.active
+        ? fill(bill.accepted ? t.billingOn : t.billingAccept, {
+            price: money(bill.unitUsd),
+          })
+        : bill?.reason === "trial"
+          ? t.billingTrial
+          : "",
+    );
+    show(
+      "smsBilled",
+      bill?.active
+        ? fill(t.billed, {
+            billed: bill.billed.segments,
+            billedUsd: money(bill.billed.usd),
+            pending: bill.pending.segments,
+            pendingUsd: money(bill.pending.usd),
+            unbilled: bill.unbilled.segments,
+            unbilledUsd: money(bill.unbilled.usd),
+          })
+        : "",
+    );
+    show(
+      "smsReported",
+      bill?.active && bill.reported
+        ? fill(t.reported, {
+            quantity: bill.reported.quantity,
+            cost: money(bill.reported.cost),
+          })
+        : "",
+    );
+    show(
+      "smsStop",
+      bill?.stopped === "budget"
+        ? t.stopBudget
+        : bill?.stopped === "cap"
+          ? t.stopCap
+          : "",
+    );
+    el("smsActivity").textContent = fill(t.activity, view);
+    // The renderer runs after every load. Do not overwrite what the owner
+    // is typing: fill the form only when the saved values changed.
+    const saved = JSON.stringify([
+      view.enabled,
+      view.restock,
+      view.confirm,
+      view.brand,
+      view.capUsd,
+      view.linkMode,
+      view.linkHost,
+    ]);
+    if (panel.dataset.saved !== saved) {
+      panel.dataset.saved = saved;
+      el("smsEnabled").checked = view.enabled;
+      el("smsRestock").checked = view.restock;
+      el("smsConfirm").checked = view.confirm;
+      el("smsBrand").value = view.brand;
+      el("smsCap").value = view.capUsd;
+      el("smsLinkMode").value = view.linkMode;
+      el("smsHost").value = view.linkHost;
+    }
+    const custom = () => {
+      const on = el("smsLinkMode").value === "custom";
+      el("smsHostRow").hidden = !on;
+      el("smsHostHelp").hidden = !on;
+    };
+    custom();
+    el("smsLinkMode").onchange = custom;
+    // smsSave requires the store owner. Anyone else would get a 403.
+    for (const control of el("smsForm").elements)
+      control.disabled = !view.owner;
+    el("smsForm").onsubmit = async (event) => {
+      event.preventDefault();
+      if (!view.owner) return;
+      el("smsSave").disabled = true;
+      try {
+        const body = {
+          action: "smsSave",
+          enabled: el("smsEnabled").checked,
+          restock: el("smsRestock").checked,
+          confirm: el("smsConfirm").checked,
+          brand: el("smsBrand").value.trim(),
+          capUsd: Math.round((Number(el("smsCap").value) || 0) * 100) / 100,
+          linkMode: el("smsLinkMode").value,
+        };
+        if (body.linkMode === "custom")
+          body.linkHost = el("smsHost").value.trim();
+        const result = await request(body);
+        if (result.ok) {
+          el("smsStatus").textContent = t.saved;
+          await reload();
+        } else
+          el("smsStatus").textContent = fill(
+            t[result.reason] ?? t.error,
+            result,
+          );
+      } catch {
+        el("smsStatus").textContent = t.error;
+      } finally {
+        el("smsSave").disabled = !view.owner;
+      }
+    };
+  };
+</script>

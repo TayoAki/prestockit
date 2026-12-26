@@ -1,0 +1,121 @@
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Buyer cancellations",
+        intro:
+          "Buyers can cancel a preorder themselves until it is fulfilled. The refund goes to the original payment method. No approval is needed.",
+        empty: "No buyer has cancelled a preorder yet.",
+        noAccess: "Your staff account needs order access to see this list.",
+        failed: "This list could not be loaded. Reload the page to try again.",
+        caption: "The 50 most recent buyer cancellations",
+        order: "Order",
+        date: "Date",
+        scope: "What was cancelled",
+        refund: "Refund",
+        state: "Status",
+        full: "Whole order",
+        partial: "Preorder items only",
+        refunded: "Cancelled and refunded",
+        cancelled: "Cancelled, nothing to refund",
+        refund_pending: "Cancelled, refund in progress",
+        in_progress: "In progress",
+        needs_review: "Check the refund in Shopify admin",
+        not_completed: "Not completed, nothing changed",
+      },
+      fr: {
+        title: "Annulations par les clients",
+        intro:
+          "Les clients peuvent annuler eux-mêmes une précommande tant qu’elle n’est pas expédiée. Le remboursement est effectué sur le moyen de paiement d’origine. Aucune approbation n’est nécessaire.",
+        empty: "Aucun client n’a encore annulé de précommande.",
+        noAccess:
+          "Votre compte employé doit avoir accès aux commandes pour voir cette liste.",
+        failed:
+          "Impossible de charger cette liste. Rechargez la page pour réessayer.",
+        caption: "Les 50 annulations les plus récentes",
+        order: "Commande",
+        date: "Date",
+        scope: "Éléments annulés",
+        refund: "Remboursement",
+        state: "Statut",
+        full: "Commande entière",
+        partial: "Articles en précommande uniquement",
+        refunded: "Annulée et remboursée",
+        cancelled: "Annulée, rien à rembourser",
+        refund_pending: "Annulée, remboursement en cours",
+        in_progress: "En cours",
+        needs_review:
+          "Vérifiez le remboursement dans l’interface administrateur Shopify",
+        not_completed: "Non finalisée, rien n’a été modifié",
+      },
+      es: {
+        title: "Cancelaciones de compradores",
+        intro:
+          "Los compradores pueden cancelar una reserva por su cuenta hasta que se envía. El reembolso va al método de pago original. No hace falta aprobación.",
+        empty: "Ningún comprador ha cancelado una reserva todavía.",
+        noAccess:
+          "Tu cuenta de empleado necesita acceso a pedidos para ver esta lista.",
+        failed:
+          "No se ha podido cargar esta lista. Recarga la página para intentarlo de nuevo.",
+        caption: "Las 50 cancelaciones más recientes",
+        order: "Pedido",
+        date: "Fecha",
+        scope: "Qué se canceló",
+        refund: "Reembolso",
+        state: "Estado",
+        full: "Pedido completo",
+        partial: "Solo artículos reservados",
+        refunded: "Cancelado y reembolsado",
+        cancelled: "Cancelado, nada que reembolsar",
+        refund_pending: "Cancelado, reembolso en curso",
+        in_progress: "En curso",
+        needs_review:
+          "Comprueba el reembolso en el panel de control de Shopify",
+        not_completed: "No completado, no se cambió nada",
+      },
+    };
+    (window.psFeatures ??= {})["cancellation"] = (parent, view) => {
+      const lang = String(navigator.language || "en")
+        .slice(0, 2)
+        .toLowerCase();
+      const t = copy[lang] || copy.en;
+      const add = (root, name, text) => {
+        const e = document.createElement(name);
+        if (text !== undefined) e.textContent = text;
+        root.append(e);
+        return e;
+      };
+      const box = add(parent, "details");
+      box.id = "cancellation-panel";
+      add(box, "summary", t.title);
+      add(box, "p", t.intro);
+      if (!view || view.failed) return void add(box, "p", t.failed);
+      if (!view.canView) return void add(box, "p", t.noAccess);
+      if (!view.rows.length) return void add(box, "p", t.empty);
+      const money = (row) => {
+        try {
+          return new Intl.NumberFormat(lang, {
+            style: "currency",
+            currency: row.currency,
+          }).format(Number(row.amount));
+        } catch {
+          return row.amount + " " + row.currency;
+        }
+      };
+      const table = add(box, "table");
+      add(table, "caption", t.caption);
+      const head = add(add(table, "thead"), "tr");
+      for (const key of ["order", "date", "scope", "refund", "state"])
+        add(head, "th", t[key]).scope = "col";
+      const body = add(table, "tbody");
+      for (const row of view.rows) {
+        const line = add(body, "tr");
+        add(line, "th", row.order).scope = "row";
+        add(line, "td", new Date(row.at).toLocaleDateString(lang));
+        add(line, "td", row.mode === "full" ? t.full : t.partial);
+        add(line, "td", row.status === "not_completed" ? "" : money(row));
+        add(line, "td", t[row.status] || row.status);
+      }
+    };
+  })();
+</script>

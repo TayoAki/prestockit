@@ -1,0 +1,62 @@
+{
+  "name": "Zarządzaj przedsprzedażą",
+  "heading": "Zarządzaj zamówieniem z przedsprzedaży lub je anuluj",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Przewidywana wysyłka: {{date}}",
+  "shipDateUnknown": "Data wysyłki do potwierdzenia",
+  "intro": "Zmiana planów? Możesz samodzielnie anulować to zamówienie z przedsprzedaży, dopóki nie rozpocznie się wysyłka.",
+  "cancel": "Anuluj zamówienie z przedsprzedaży",
+  "working": "Anulowanie…",
+  "retry": "Spróbuj ponownie",
+  "checkStatus": "Sprawdź status",
+  "portal": "Zarządzaj zamówieniem z przedsprzedaży lub je anuluj",
+  "confirm": {
+    "heading": "Anulować to zamówienie z przedsprzedaży?",
+    "bodyRefund": "Anulujemy wymienione wyżej produkty z przedsprzedaży i zwrócimy {{amount}} na pierwotną metodę płatności. Tej operacji nie można cofnąć.",
+    "bodyNothing": "Anulujemy wymienione wyżej produkty z przedsprzedaży. Nic jeszcze za nie nie pobrano, więc nie ma czego zwracać. Tej operacji nie można cofnąć.",
+    "body": "Anulujemy wymienione wyżej produkty z przedsprzedaży i zwrócimy zapłaconą za nie kwotę na pierwotną metodę płatności. Tej operacji nie można cofnąć.",
+    "yes": "Tak, anuluj zamówienie",
+    "no": "Zachowaj moje zamówienie"
+  },
+  "cancelled": {
+    "heading": "Zamówienie z przedsprzedaży anulowane",
+    "bodyRefund": "Zwrot w wysokości {{amount}} jest w drodze na pierwotną metodę płatności. Banki zwykle potrzebują kilku dni roboczych, aby go pokazać.",
+    "body": "Zwrot jest w drodze na pierwotną metodę płatności. Banki zwykle potrzebują kilku dni roboczych, aby go pokazać.",
+    "bodyNothing": "Za te produkty nic nie pobrano, więc nie ma czego zwracać."
+  },
+  "alreadyCancelled": {
+    "heading": "To zamówienie z przedsprzedaży jest już anulowane",
+    "body": "Nie musisz nic więcej robić. Ewentualny zwrot trafi na pierwotną metodę płatności."
+  },
+  "pending": {
+    "heading": "Anulowanie w toku",
+    "body": "Otrzymaliśmy Twoją prośbę i kończymy anulowanie oraz zwrot. Nie musisz wysyłać jej ponownie."
+  },
+  "ineligible": {
+    "heading": "Tego zamówienia z przedsprzedaży nie można już tutaj anulować"
+  },
+  "reason": {
+    "fulfilled": "Część tego zamówienia z przedsprzedaży została już wysłana. Skontaktuj się ze sklepem, jeśli potrzebujesz pomocy przy zwrocie towaru.",
+    "refunded": "Środki za to zamówienie z przedsprzedaży zostały już zwrócone.",
+    "window_closed": "Czas na anulowanie tego zamówienia z przedsprzedaży minął. Skontaktuj się ze sklepem, jeśli potrzebujesz pomocy.",
+    "try_again": "Nie udało się dokończyć anulowania. Nic nie zostało zmienione. Spróbuj ponownie.",
+    "unavailable": "Nie możemy teraz sprawdzić tego zamówienia z przedsprzedaży. Nic nie zostało zmienione. Spróbuj ponownie za chwilę.",
+    "other": "Skontaktuj się ze sklepem, jeśli potrzebujesz pomocy z tym zamówieniem."
+  },
+  "failed": {
+    "heading": "Nie udało się anulować Twojego zamówienia z przedsprzedaży",
+    "body": "W Twoim zamówieniu nic nie zostało zmienione. Spróbuj ponownie za chwilę."
+  },
+  "unconfirmed": {
+    "heading": "Nie udało się potwierdzić anulowania",
+    "body": "Połączenie zostało przerwane, zanim otrzymaliśmy odpowiedź. Twoje zamówienie z przedsprzedaży mogło zostać anulowane albo nie. Sprawdź status, zanim spróbujesz ponownie."
+  },
+  "error": {
+    "heading": "Nie udało się wczytać Twojego zamówienia z przedsprzedaży",
+    "body": "W Twoim zamówieniu nic nie zostało zmienione. Spróbuj ponownie za chwilę."
+  },
+  "signin": {
+    "body": "Zaloguj się, aby zobaczyć datę wysyłki lub anulować zamówienie z przedsprzedaży.",
+    "action": "Zaloguj się"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "developer": {
+    "name": "Modo desarrollador",
+    "about": "Para desarrolladores de temas. Añade atributos de datos, eventos personalizados y propiedades CSS personalizadas a los bloques de PreStockIt. No se modifica ningún archivo de tu tema y, al desactivarlo, vuelven los bloques estándar.",
+    "style": {
+      "label": "Estilo",
+      "info": "Las propiedades personalizadas solo se aplican donde tu tema las define. Sin estilo quita los bordes y espacios propios del bloque para que tu tema lo estilice todo. Los avisos obligatorios y los estados ocultos se mantienen siempre.",
+      "properties": "Aspecto estándar con propiedades personalizadas",
+      "unstyled": "Sin estilo"
+    },
+    "events": {
+      "label": "Enviar eventos personalizados",
+      "info": "Emite eventos prestockit: en los bloques. Nunca contienen una dirección de correo ni un código de baja."
+    }
+  },
+  "quick": {
+    "cards": {
+      "name": "Reserva rápida",
+      "enabled": {
+        "label": "Mostrar botones de reserva y de aviso en las tarjetas de producto",
+        "info": "Añade un botón bajo cada tarjeta de producto con preventa o con una opción agotada con avisos. Los compradores eligen una variante y ven las condiciones en una ventana. Añade primero el bloque Preorder a tu plantilla de producto."
+      },
+      "offer": {
+        "label": "Mostrar botones para",
+        "both": "Preventas y avisos de reposición",
+        "preorder": "Solo preventas",
+        "alert": "Solo avisos de reposición"
+      },
+      "cards": {
+        "label": "Selector de tarjeta de producto",
+        "info": "Funciona con la mayoría de los temas tal cual. Cámbialo solo si no aparece ningún botón: escribe el selector CSS de una tarjeta de producto."
+      },
+      "intercept": {
+        "label": "Abrir esta ventana desde la compra rápida y la vista rápida del tema",
+        "info": "Solo se aplica a productos con una preventa activa, que la compra rápida del tema no puede añadir al carrito."
+      },
+      "after": {
+        "label": "Después de añadir una preventa",
+        "cart": "Ir al carrito",
+        "checkout": "Ir al pago"
+      },
+      "proxy": {
+        "label": "Ruta del proxy de la aplicación"
+      }
+    },
+    "featured": {
+      "name": "Reserva rápida: producto",
+      "product": {
+        "label": "Producto"
+      },
+      "enabled": {
+        "label": "Mostrar un botón de reserva o de aviso para este producto",
+        "info": "Los compradores eligen una variante y ven las condiciones en una ventana sin salir de la página. Añade primero el bloque Preorder a tu plantilla de producto."
+      }
+    }
+  },
+  "waitlist": {
+    "name": "Lista de espera",
+    "mode": {
+      "label": "Tipo de lista de espera",
+      "any": "Vuelve cualquier opción de este producto",
+      "launch": "Próximamente: primera publicación"
+    },
+    "product_id": {
+      "label": "ID del producto próximo",
+      "info": "Solo para el tipo «próximamente». Usa el ID numérico de un producto añadido en «Activadores de avisos» de la aplicación. El bloque puede colocarse en cualquier página."
+    },
+    "proxy": {
+      "label": "Ruta del proxy de la aplicación"
+    }
+  },
+  "signup": {
+    "options": {
+      "label": "Mostrar los campos de registro de la aplicación",
+      "info": "Muestra el campo de nombre y la casilla de consentimiento de marketing cuando están activados en la aplicación. Su texto se gestiona en la aplicación, en inglés, francés y español. El correo de confirmación no depende de este ajuste."
+    }
+  },
+  "sms": {
+    "name": "Avisos por SMS",
+    "proxy": {
+      "label": "Ruta del proxy de la aplicación"
+    },
+    "translate": {
+      "label": "Traducir el texto del comprador al francés y al español"
+    }
+  },
+  "markets": {
+    "rules": {
+      "label": "Aplicar reglas de mercado",
+      "info": "Envía el país del comprador a PreStockIt para que la aplicación aplique tus ajustes de Mercados. Actívalo solo después de activar Mercados en la aplicación, y en cada bloque de PreStockIt que uses, para que todos muestren las mismas fechas y reglas de mercado."
+    }
+  }
+}

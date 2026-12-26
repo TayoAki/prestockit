@@ -1,0 +1,299 @@
+<section id="subscribersPanel" hidden>
+  <h2 id="subscribersTitle"></h2>
+  <p id="subscribersIntro"></p>
+  <div id="subscribersFilters"></div>
+  <div id="subscribersTable"></div>
+  <p id="subscribersStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const text = {
+      en: {
+        title: "Waiting list",
+        intro:
+          "Sort and filter open restock requests. You can correct a request until its email starts sending.",
+        sort: "Sort by",
+        newest: "Newest first",
+        oldest: "Oldest first",
+        item: "Item",
+        demand: "Demand",
+        allItems: "All items",
+        minAge: "Waiting at least (days)",
+        minDemand: "Units requested at least",
+        show: "Show",
+        email: "Email",
+        age: "Days waiting",
+        quantity: "Quantity",
+        language: "Language",
+        auto: "Store default",
+        save: "Save",
+        more: "Show more",
+        none: "No open requests match.",
+        saved: "Saved.",
+        locked: "Sending has started",
+        failed: "Could not complete the request. Try again.",
+        waitingUnits: (n, u) => n + " waiting, " + u + " units",
+        reason: {
+          changed: "This request changed. The list was refreshed.",
+          variant_unknown: "That item is not in the synced catalog.",
+          not_sold_out: "That item is in stock, so it cannot take requests.",
+          waitlist_off: "Restock requests are switched off for that item.",
+          duplicate: "This buyer already has a request for that item.",
+        },
+      },
+      fr: {
+        title: "Liste d’attente",
+        intro:
+          "Triez et filtrez les demandes de réassort ouvertes. Vous pouvez corriger une demande tant que son e-mail n’est pas en cours d’envoi.",
+        sort: "Trier par",
+        newest: "Plus récentes d’abord",
+        oldest: "Plus anciennes d’abord",
+        item: "Article",
+        demand: "Demande",
+        allItems: "Tous les articles",
+        minAge: "En attente depuis au moins (jours)",
+        minDemand: "Unités demandées au minimum",
+        show: "Afficher",
+        email: "E-mail",
+        age: "Jours d’attente",
+        quantity: "Quantité",
+        language: "Langue",
+        auto: "Langue de la boutique",
+        save: "Enregistrer",
+        more: "Afficher plus",
+        none: "Aucune demande ouverte ne correspond.",
+        saved: "Enregistré.",
+        locked: "Envoi commencé",
+        failed: "Impossible de traiter la demande. Réessayez.",
+        waitingUnits: (n, u) => n + " en attente, " + u + " unités",
+        reason: {
+          changed: "Cette demande a changé. La liste a été actualisée.",
+          variant_unknown: "Cet article est absent du catalogue synchronisé.",
+          not_sold_out:
+            "Cet article est en stock et ne peut pas recevoir de demandes.",
+          waitlist_off:
+            "Les demandes de réassort sont désactivées pour cet article.",
+          duplicate: "Cet acheteur a déjà une demande pour cet article.",
+        },
+      },
+      es: {
+        title: "Lista de espera",
+        intro:
+          "Ordena y filtra las solicitudes de reposición abiertas. Puedes corregir una solicitud hasta que empiece el envío de su correo.",
+        sort: "Ordenar por",
+        newest: "Más recientes primero",
+        oldest: "Más antiguas primero",
+        item: "Artículo",
+        demand: "Demanda",
+        allItems: "Todos los artículos",
+        minAge: "En espera al menos (días)",
+        minDemand: "Unidades solicitadas como mínimo",
+        show: "Mostrar",
+        email: "Correo",
+        age: "Días en espera",
+        quantity: "Cantidad",
+        language: "Idioma",
+        auto: "Idioma de la tienda",
+        save: "Guardar",
+        more: "Mostrar más",
+        none: "Ninguna solicitud abierta coincide.",
+        saved: "Guardado.",
+        locked: "El envío ha comenzado",
+        failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
+        waitingUnits: (n, u) => n + " en espera, " + u + " unidades",
+        reason: {
+          changed: "Esta solicitud cambió. La lista se ha actualizado.",
+          variant_unknown: "Ese artículo no está en el catálogo sincronizado.",
+          not_sold_out:
+            "Ese artículo tiene existencias y no admite solicitudes.",
+          waitlist_off:
+            "Las solicitudes de reposición están desactivadas para ese artículo.",
+          duplicate: "Este comprador ya tiene una solicitud para ese artículo.",
+        },
+      },
+    };
+    const t =
+      text[(navigator.language || "en").slice(0, 2).toLowerCase()] || text.en;
+    const el = (id) => document.getElementById(id);
+    const add = (parent, tag, label) => {
+      const node = parent.appendChild(document.createElement(tag));
+      if (label !== undefined) node.textContent = label;
+      return node;
+    };
+    const state = { sort: "newest", records: [], items: [], next: null };
+    let built = false;
+
+    (window.psFeatures ??= {})["subscribers"] = (
+      parent,
+      view,
+      data,
+      request,
+    ) => {
+      // Buyer addresses are for the verified store owner only.
+      el("subscribersPanel").hidden = Boolean(view.failed) || !view.owner;
+      if (view.failed || !view.owner) return;
+      el("subscribersTitle").textContent = t.title;
+      el("subscribersIntro").textContent = t.intro;
+      const status = (message) =>
+        (el("subscribersStatus").textContent = message);
+
+      const query = (offset) => {
+        const body = { action: "subscribersList", sort: state.sort, offset };
+        if (state.variant) body.variant = state.variant;
+        if (state.minAge) body.minAgeDays = state.minAge;
+        if (state.minDemand) body.minDemand = state.minDemand;
+        return body;
+      };
+      const fetchPage = async (offset) => {
+        try {
+          const page = await request(query(offset));
+          state.records = offset
+            ? state.records.concat(page.records)
+            : page.records;
+          state.items = page.items;
+          state.next = page.next;
+          draw();
+        } catch {
+          status(t.failed);
+        }
+      };
+      const save = async (record, changes) => {
+        try {
+          const result = await request({
+            action: "subscribersEdit",
+            ...record.edit,
+            ...changes,
+          });
+          status(result.ok ? t.saved : t.reason[result.reason] || t.failed);
+        } catch {
+          status(t.failed);
+        }
+        await fetchPage(0);
+      };
+
+      function filters() {
+        const box = el("subscribersFilters");
+        box.replaceChildren();
+        const sort = add(add(box, "label", t.sort + " "), "select");
+        for (const key of ["newest", "oldest", "item", "demand"])
+          add(sort, "option", t[key]).value = key;
+        sort.value = state.sort;
+        const item = add(add(box, "label", " " + t.item + " "), "select");
+        add(item, "option", t.allItems).value = "";
+        for (const entry of state.items)
+          add(
+            item,
+            "option",
+            entry.title + " · " + t.waitingUnits(entry.waiting, entry.demand),
+          ).value = entry.id;
+        item.value = state.variant || "";
+        const age = add(add(box, "label", " " + t.minAge + " "), "input");
+        age.type = "number";
+        age.min = "0";
+        age.max = "90";
+        age.value = state.minAge || "";
+        const units = add(add(box, "label", " " + t.minDemand + " "), "input");
+        units.type = "number";
+        units.min = "1";
+        units.value = state.minDemand || "";
+        const go = add(box, "button", t.show);
+        go.type = "button";
+        go.onclick = () => {
+          state.sort = sort.value;
+          state.variant = item.value;
+          state.minAge = Math.min(90, Math.max(0, Math.floor(+age.value) || 0));
+          state.minDemand = Math.max(0, Math.floor(+units.value) || 0);
+          status("");
+          fetchPage(0);
+        };
+      }
+      function draw() {
+        filters();
+        const box = el("subscribersTable");
+        box.replaceChildren();
+        if (!state.records.length) return void add(box, "p", t.none);
+        const table = add(box, "table");
+        const head = add(add(table, "thead"), "tr");
+        for (const key of [
+          "email",
+          "item",
+          "age",
+          "demand",
+          "quantity",
+          "language",
+        ])
+          add(head, "th", t[key]).scope = "col";
+        add(head, "th", "");
+        const body = add(table, "tbody");
+        for (const record of state.records) {
+          const row = add(body, "tr");
+          add(row, "td", record.email ?? "");
+          const itemCell = add(row, "td");
+          const quantityCell = add(row, "td");
+          const languageCell = add(row, "td");
+          row.insertBefore(
+            Object.assign(document.createElement("td"), {
+              textContent: String(record.ageDays),
+            }),
+            quantityCell,
+          );
+          row.insertBefore(
+            Object.assign(document.createElement("td"), {
+              textContent: t.waitingUnits(record.waiting, record.demand),
+            }),
+            quantityCell,
+          );
+          const action = add(row, "td");
+          if (!record.edit) {
+            itemCell.textContent = record.title;
+            quantityCell.textContent = String(record.quantity);
+            languageCell.textContent = record.locale || t.auto;
+            action.textContent = t.locked;
+            continue;
+          }
+          const item = add(itemCell, "select");
+          item.setAttribute("aria-label", t.item);
+          add(item, "option", record.title).value = record.id;
+          for (const entry of state.items)
+            if (entry.id !== record.id)
+              add(item, "option", entry.title).value = entry.id;
+          const quantity = add(quantityCell, "input");
+          quantity.type = "number";
+          quantity.min = "1";
+          quantity.max = "10";
+          quantity.value = record.quantity;
+          quantity.setAttribute("aria-label", t.quantity);
+          const language = add(languageCell, "select");
+          language.setAttribute("aria-label", t.language);
+          if (!record.locale) add(language, "option", t.auto).value = "";
+          for (const code of ["en", "fr", "es"])
+            add(language, "option", code).value = code;
+          language.value = record.locale || "";
+          const button = add(action, "button", t.save);
+          button.type = "button";
+          button.onclick = () => {
+            const changes = {};
+            if (item.value !== record.id) changes.variant = item.value;
+            const units = Math.floor(+quantity.value);
+            if (units >= 1 && units <= 10 && units !== record.quantity)
+              changes.quantity = units;
+            if (language.value && language.value !== record.locale)
+              changes.locale = language.value;
+            if (Object.keys(changes).length) save(record, changes);
+          };
+        }
+        if (state.next !== null) {
+          const more = add(box, "button", t.more);
+          more.type = "button";
+          more.onclick = () => fetchPage(state.next);
+        }
+      }
+      // The renderer runs on every redraw. Load the first page once, then
+      // only repaint what is already here.
+      if (built) return draw();
+      built = true;
+      filters();
+      fetchPage(0);
+    };
+  })();
+</script>

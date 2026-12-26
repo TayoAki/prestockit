@@ -1,0 +1,22 @@
+# Shopify Flow trigger. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Restock alert sent"
+type = "flow_trigger"
+handle = "restock-alert-sent"
+description = "Starts when PreStockIt has emailed a restock alert for a variant. Carries no shopper contact details."
+
+[settings]
+
+  [[settings.fields]]
+  type = "product_reference"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Variant ID"
+  description = "The numeric ID of the product variant."
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Variant title"
+  description = "The variant's display name."

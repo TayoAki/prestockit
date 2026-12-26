@@ -1,0 +1,516 @@
+<section id="htmlTemplatesPanel" hidden>
+  <h2 id="htmlTemplatesTitle"></h2>
+  <p id="htmlTemplatesIntro"></p>
+  <p>
+    <label
+      ><span id="htmlTemplatesKindLabel"></span>
+      <select id="htmlTemplatesKind"></select
+    ></label>
+    <label
+      ><span id="htmlTemplatesLocaleLabel"></span>
+      <select id="htmlTemplatesLocale"></select
+    ></label>
+    <button id="htmlTemplatesOpen" type="button"></button>
+  </p>
+  <p id="htmlTemplatesState"></p>
+  <div id="htmlTemplatesEditor" hidden>
+    <p id="htmlTemplatesVariables"></p>
+    <p id="htmlTemplatesRequired"></p>
+    <label
+      ><span id="htmlTemplatesSubjectLabel"></span>
+      <input id="htmlTemplatesSubject" type="text" maxlength="150"
+    /></label>
+    <label
+      ><span id="htmlTemplatesSourceLabel"></span>
+      <textarea
+        id="htmlTemplatesSource"
+        rows="14"
+        spellcheck="false"
+        style="width: 100%; font-family: monospace"
+      ></textarea>
+    </label>
+    <p>
+      <button id="htmlTemplatesSave" type="button"></button>
+      <button id="htmlTemplatesPublish" type="button"></button>
+      <button id="htmlTemplatesUnpublish" type="button"></button>
+      <button id="htmlTemplatesDelete" type="button"></button>
+    </p>
+    <ul id="htmlTemplatesIssues"></ul>
+    <p id="htmlTemplatesPreviewSubject"></p>
+    <!-- sandbox="" allows no script, no forms and no navigation of the
+         dashboard. The document also carries its own strict policy. -->
+    <iframe
+      id="htmlTemplatesPreview"
+      sandbox=""
+      referrerpolicy="no-referrer"
+      hidden
+      style="
+        width: 100%;
+        height: 420px;
+        border: 1px solid #ccc;
+        background: #fff;
+      "
+    ></iframe>
+  </div>
+  <p id="htmlTemplatesStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "HTML email templates",
+        intro:
+          "Write your own HTML for the back-in-stock, delay and preorder confirmation emails. We remove anything unsafe, keep the required notices, and send the built-in design instead if a template ever fails to render.",
+        kind: "Message",
+        locale: "Language",
+        kinds: {
+          restock: "Back in stock",
+          delay: "Shipping delay",
+          confirmation: "Preorder confirmation",
+        },
+        locales: { en: "English", fr: "French", es: "Spanish" },
+        open: "Open",
+        readOnly: "You can view templates. Editing needs product edit access.",
+        variables: "Placeholders you can use: ",
+        required: "Required in this message: ",
+        requiredLink: "a link to ",
+        subject: "Subject (leave empty to keep the standard subject)",
+        source: "HTML",
+        save: "Check and save draft",
+        publish: "Publish",
+        unpublish: "Use the built-in design",
+        remove: "Delete template",
+        working: "Working…",
+        failed: "That did not work. Try again in a moment.",
+        saved: "Draft saved. Nothing changes for buyers until you publish.",
+        published: "Published. New emails of this kind use your template.",
+        unpublished: "The built-in design is in use again. Your draft is kept.",
+        removed: "Template deleted. The built-in design is in use.",
+        previewSubject: "Subject: ",
+        state: {
+          none: "No template yet. The built-in design is in use.",
+          draft: "Draft saved, not published. The built-in design is in use.",
+          live: "Published and in use.",
+          changed:
+            "Published. The draft has changes that are not published yet.",
+        },
+        reasons: {
+          upload_incomplete:
+            "The upload was interrupted. Choose Check and save draft again.",
+          out_of_order:
+            "The upload was interrupted. Choose Check and save draft again.",
+          too_large:
+            "The template is too large. The limit is 64,000 characters.",
+          nothing_saved: "Save a draft first.",
+          invalid: "The template cannot be used yet. See the list below.",
+        },
+        errors: {
+          missing: "Required and missing: ",
+          unknown_variable:
+            "This placeholder does not exist for this message: ",
+          subject_variable: "This placeholder cannot be used in the subject: ",
+          too_large: "The template is too large after cleaning.",
+        },
+        removedTitle: "Removed for safety: ",
+        removedCodes: {
+          script_removed: "scripts and event handlers",
+          element_removed:
+            "elements that email cannot use safely (such as style, form or iframe)",
+          remote_image_removed:
+            "images not hosted in your store's Shopify files",
+          link_removed: "links that are not https or mailto",
+          style_removed: "style rules that are not allowed or would hide text",
+          attribute_removed: "attributes that are not allowed",
+          comment_removed: "comments",
+          broken_markup: "an unfinished tag at the end",
+        },
+      },
+      fr: {
+        title: "Modèles d’e-mail HTML",
+        intro:
+          "Écrivez votre propre HTML pour les e-mails de retour en stock, de retard et de confirmation de précommande. Nous retirons tout ce qui est dangereux, conservons les mentions obligatoires et envoyons le modèle intégré si un modèle ne peut pas être affiché.",
+        kind: "Message",
+        locale: "Langue",
+        kinds: {
+          restock: "Retour en stock",
+          delay: "Retard d’expédition",
+          confirmation: "Confirmation de précommande",
+        },
+        locales: { en: "Anglais", fr: "Français", es: "Espagnol" },
+        open: "Ouvrir",
+        readOnly:
+          "Vous pouvez consulter les modèles. La modification nécessite l’accès en écriture aux produits.",
+        variables: "Variables disponibles : ",
+        required: "Obligatoire dans ce message : ",
+        requiredLink: "un lien vers ",
+        subject: "Objet (laisser vide pour garder l’objet standard)",
+        source: "HTML",
+        save: "Vérifier et enregistrer le brouillon",
+        publish: "Publier",
+        unpublish: "Utiliser le modèle intégré",
+        remove: "Supprimer le modèle",
+        working: "En cours…",
+        failed: "Cela n’a pas fonctionné. Réessayez dans un instant.",
+        saved:
+          "Brouillon enregistré. Rien ne change pour les clients avant la publication.",
+        published:
+          "Publié. Les nouveaux e-mails de ce type utilisent votre modèle.",
+        unpublished:
+          "Le modèle intégré est de nouveau utilisé. Votre brouillon est conservé.",
+        removed: "Modèle supprimé. Le modèle intégré est utilisé.",
+        previewSubject: "Objet : ",
+        state: {
+          none: "Aucun modèle. Le modèle intégré est utilisé.",
+          draft:
+            "Brouillon enregistré, non publié. Le modèle intégré est utilisé.",
+          live: "Publié et utilisé.",
+          changed: "Publié. Le brouillon contient des changements non publiés.",
+        },
+        reasons: {
+          upload_incomplete:
+            "L’envoi a été interrompu. Choisissez à nouveau Vérifier et enregistrer le brouillon.",
+          out_of_order:
+            "L’envoi a été interrompu. Choisissez à nouveau Vérifier et enregistrer le brouillon.",
+          too_large:
+            "Le modèle est trop volumineux. La limite est de 64 000 caractères.",
+          nothing_saved: "Enregistrez d’abord un brouillon.",
+          invalid:
+            "Le modèle ne peut pas encore être utilisé. Consultez la liste ci-dessous.",
+        },
+        errors: {
+          missing: "Obligatoire et absent : ",
+          unknown_variable: "Cette variable n’existe pas pour ce message : ",
+          subject_variable:
+            "Cette variable ne peut pas être utilisée dans l’objet : ",
+          too_large: "Le modèle est trop volumineux après nettoyage.",
+        },
+        removedTitle: "Retiré par sécurité : ",
+        removedCodes: {
+          script_removed: "scripts et gestionnaires d’événements",
+          element_removed:
+            "éléments que l’e-mail ne peut pas utiliser en toute sécurité (style, form, iframe…)",
+          remote_image_removed:
+            "images non hébergées dans les fichiers Shopify de votre boutique",
+          link_removed: "liens qui ne sont ni https ni mailto",
+          style_removed:
+            "règles de style non autorisées ou qui masqueraient du texte",
+          attribute_removed: "attributs non autorisés",
+          comment_removed: "commentaires",
+          broken_markup: "une balise inachevée à la fin",
+        },
+      },
+      es: {
+        title: "Plantillas de correo HTML",
+        intro:
+          "Escribe tu propio HTML para los correos de reposición, de retraso y de confirmación de pedido anticipado. Eliminamos todo lo que no es seguro, mantenemos los avisos obligatorios y enviamos el diseño integrado si una plantilla no se puede mostrar.",
+        kind: "Mensaje",
+        locale: "Idioma",
+        kinds: {
+          restock: "De nuevo disponible",
+          delay: "Retraso de envío",
+          confirmation: "Confirmación de pedido anticipado",
+        },
+        locales: { en: "Inglés", fr: "Francés", es: "Español" },
+        open: "Abrir",
+        readOnly:
+          "Puedes ver las plantillas. Para editarlas necesitas permiso de edición de productos.",
+        variables: "Variables que puedes usar: ",
+        required: "Obligatorio en este mensaje: ",
+        requiredLink: "un enlace a ",
+        subject: "Asunto (déjalo vacío para mantener el asunto estándar)",
+        source: "HTML",
+        save: "Comprobar y guardar borrador",
+        publish: "Publicar",
+        unpublish: "Usar el diseño integrado",
+        remove: "Eliminar plantilla",
+        working: "En curso…",
+        failed: "No ha funcionado. Inténtalo de nuevo en un momento.",
+        saved:
+          "Borrador guardado. Nada cambia para los clientes hasta que publiques.",
+        published:
+          "Publicado. Los nuevos correos de este tipo usan tu plantilla.",
+        unpublished:
+          "Se vuelve a usar el diseño integrado. Tu borrador se conserva.",
+        removed: "Plantilla eliminada. Se usa el diseño integrado.",
+        previewSubject: "Asunto: ",
+        state: {
+          none: "Aún no hay plantilla. Se usa el diseño integrado.",
+          draft: "Borrador guardado, sin publicar. Se usa el diseño integrado.",
+          live: "Publicada y en uso.",
+          changed: "Publicada. El borrador tiene cambios sin publicar.",
+        },
+        reasons: {
+          upload_incomplete:
+            "La carga se interrumpió. Elige de nuevo Comprobar y guardar borrador.",
+          out_of_order:
+            "La carga se interrumpió. Elige de nuevo Comprobar y guardar borrador.",
+          too_large:
+            "La plantilla es demasiado grande. El límite es de 64 000 caracteres.",
+          nothing_saved: "Guarda primero un borrador.",
+          invalid:
+            "La plantilla aún no se puede usar. Consulta la lista de abajo.",
+        },
+        errors: {
+          missing: "Obligatorio y ausente: ",
+          unknown_variable: "Esta variable no existe para este mensaje: ",
+          subject_variable: "Esta variable no se puede usar en el asunto: ",
+          too_large: "La plantilla es demasiado grande después de la limpieza.",
+        },
+        removedTitle: "Eliminado por seguridad: ",
+        removedCodes: {
+          script_removed: "scripts y controladores de eventos",
+          element_removed:
+            "elementos que el correo no puede usar de forma segura (style, form, iframe…)",
+          remote_image_removed:
+            "imágenes no alojadas en los archivos de Shopify de tu tienda",
+          link_removed: "enlaces que no son https ni mailto",
+          style_removed:
+            "reglas de estilo no permitidas o que ocultarían texto",
+          attribute_removed: "atributos no permitidos",
+          comment_removed: "comentarios",
+          broken_markup: "una etiqueta sin terminar al final",
+        },
+      },
+    };
+    const el = (id) => document.getElementById("htmlTemplates" + id);
+    const language = (data) => {
+      const code = String(
+        data?.language ||
+          document.documentElement.lang ||
+          navigator.language ||
+          "en",
+      )
+        .slice(0, 2)
+        .toLowerCase();
+      return copy[code] ? code : "en";
+    };
+    // Split so that each JSON request stays under the 4 kB admin limit,
+    // whatever the characters are, without cutting a surrogate pair.
+    const split = (text, max) => {
+      const parts = [];
+      let start = 0;
+      const bytes = (s) => new TextEncoder().encode(JSON.stringify(s)).length;
+      while (start < text.length) {
+        let end = Math.min(text.length, start + max);
+        while (end > start + 1 && bytes(text.slice(start, end)) > 3200)
+          end = start + Math.max(1, Math.floor((end - start) * 0.8));
+        const last = text.charCodeAt(end - 1);
+        if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;
+        if (end <= start) end = start + 1;
+        parts.push(text.slice(start, end));
+        start = end;
+      }
+      return parts;
+    };
+    // Kept between redraws: the shell calls the renderer again after reload.
+    const ui = {
+      opened: null,
+      note: "",
+      issues: [],
+      removed: [],
+      preview: null,
+      busy: false,
+    };
+    (window.psFeatures ??= {})["html-templates"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const t = copy[language(data)];
+      const panel = document.getElementById("htmlTemplatesPanel");
+      if (!view || view.failed) {
+        panel.hidden = true;
+        return;
+      }
+      panel.hidden = false;
+      const canEdit = Boolean(view.canEdit);
+      el("Title").textContent = t.title;
+      el("Intro").textContent = t.intro + (canEdit ? "" : " " + t.readOnly);
+      el("KindLabel").textContent = t.kind + " ";
+      el("LocaleLabel").textContent = t.locale + " ";
+      const fillSelect = (select, values, labels) => {
+        if (select.options.length === values.length) {
+          [...select.options].forEach((o) => (o.textContent = labels[o.value]));
+          return;
+        }
+        select.replaceChildren(
+          ...values.map((value) => {
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = labels[value];
+            return option;
+          }),
+        );
+      };
+      fillSelect(el("Kind"), view.kinds, t.kinds);
+      fillSelect(el("Locale"), view.locales, t.locales);
+      el("Open").textContent = t.open;
+      const key = () => ({
+        kind: el("Kind").value,
+        locale: el("Locale").value,
+      });
+      const entry = (k) =>
+        view.templates.find((x) => x.kind === k.kind && x.locale === k.locale);
+      const draw = () => {
+        const k = key();
+        const current = entry(k);
+        const opened =
+          ui.opened &&
+          ui.opened.kind === k.kind &&
+          ui.opened.locale === k.locale
+            ? ui.opened
+            : null;
+        el("State").textContent = !current
+          ? t.state.none
+          : current.live
+            ? opened && !opened.inSync
+              ? t.state.changed
+              : t.state.live
+            : current.draft
+              ? t.state.draft
+              : t.state.none;
+        el("Editor").hidden = !opened;
+        el("Status").textContent = ui.note;
+        if (!opened) return;
+        const names = Object.keys(view.variables[k.kind]);
+        el("Variables").textContent =
+          t.variables + names.map((n) => "{{ " + n + " }}").join(", ");
+        const need = view.required[k.kind];
+        el("Required").textContent =
+          t.required +
+          [
+            ...need.links.map((n) => t.requiredLink + "{{ " + n + " }}"),
+            ...need.tokens.map((n) => "{{ " + n + " }}"),
+          ].join(", ");
+        el("SubjectLabel").textContent = t.subject + " ";
+        el("SourceLabel").textContent = t.source + " ";
+        for (const id of ["Save", "Publish", "Unpublish", "Delete"])
+          el(id).hidden = !canEdit;
+        el("Save").textContent = t.save;
+        el("Publish").textContent = t.publish;
+        el("Unpublish").textContent = t.unpublish;
+        el("Delete").textContent = t.remove;
+        el("Publish").disabled = !current?.draft;
+        el("Unpublish").disabled = !current?.live;
+        el("Source").readOnly = !canEdit;
+        el("Subject").readOnly = !canEdit;
+        const items = [
+          ...ui.issues.map(
+            (issue) => (t.errors[issue.code] ?? "") + (issue.name ?? ""),
+          ),
+          ...(ui.removed.length
+            ? [
+                t.removedTitle +
+                  ui.removed.map((c) => t.removedCodes[c] ?? c).join("; "),
+              ]
+            : []),
+        ];
+        el("Issues").replaceChildren(
+          ...items.map((text) => {
+            const li = document.createElement("li");
+            li.textContent = text;
+            return li;
+          }),
+        );
+        el("Preview").hidden = !ui.preview;
+        el("PreviewSubject").textContent = ui.preview?.subject
+          ? t.previewSubject + ui.preview.subject
+          : "";
+        if (ui.preview && el("Preview").srcdoc !== ui.preview.html)
+          el("Preview").srcdoc = ui.preview.html;
+      };
+      ui.draw = draw;
+      draw();
+      const guard = (work) => async () => {
+        if (ui.busy) return;
+        ui.busy = true;
+        el("Status").textContent = t.working;
+        try {
+          ui.note = (await work()) ?? "";
+        } catch {
+          ui.note = t.failed;
+        }
+        ui.busy = false;
+        // The shell may have redrawn with fresh data in the meantime.
+        ui.draw();
+      };
+      const explain = (result) => t.reasons[result.reason] ?? t.failed;
+      const openTemplate = async () => {
+        const k = key();
+        const result = await request({ action: "htmlTemplatesOpen", ...k });
+        ui.opened = { ...k, inSync: result.inSync };
+        ui.issues = [];
+        ui.removed = [];
+        ui.preview = null;
+        el("Source").value = result.source;
+        el("Subject").value = result.subject;
+        if (result.hasDraft) {
+          const shown = await request({
+            action: "htmlTemplatesPreview",
+            ...k,
+            source: "draft",
+          });
+          if (shown.ok) ui.preview = shown.preview;
+        }
+      };
+      el("Kind").onchange = el("Locale").onchange = () => {
+        ui.note = "";
+        draw();
+      };
+      el("Open").onclick = guard(openTemplate);
+      el("Save").onclick = guard(async () => {
+        const k = key();
+        const parts = split(el("Source").value, view.partSize);
+        if (!parts.length) return t.reasons.nothing_saved;
+        for (let index = 0; index < parts.length; index++) {
+          const sent = await request({
+            action: "htmlTemplatesPart",
+            ...k,
+            index,
+            data: parts[index],
+          });
+          if (!sent.ok) return explain(sent);
+        }
+        const result = await request({
+          action: "htmlTemplatesSave",
+          ...k,
+          parts: parts.length,
+          subject: el("Subject").value,
+        });
+        ui.issues = result.errors ?? [];
+        ui.removed = result.removed ?? [];
+        if (!result.ok) return explain(result);
+        ui.preview = result.preview;
+        ui.opened = { ...k, inSync: false };
+        await reload();
+        return t.saved;
+      });
+      const simple = (action, done, after) =>
+        guard(async () => {
+          const k = key();
+          const result = await request({ action, ...k });
+          if (!result.ok) {
+            ui.issues = result.errors ?? [];
+            return explain(result);
+          }
+          after?.(k);
+          await reload();
+          return done;
+        });
+      el("Publish").onclick = simple(
+        "htmlTemplatesPublish",
+        t.published,
+        (k) => (ui.opened = { ...k, inSync: true }),
+      );
+      el("Unpublish").onclick = simple("htmlTemplatesUnpublish", t.unpublished);
+      el("Delete").onclick = simple("htmlTemplatesDelete", t.removed, () => {
+        ui.opened = null;
+        ui.preview = null;
+        ui.issues = [];
+        ui.removed = [];
+      });
+    };
+  })();
+</script>

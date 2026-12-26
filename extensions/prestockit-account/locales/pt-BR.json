@@ -1,0 +1,62 @@
+{
+  "name": "Gerenciar pré-venda",
+  "heading": "Gerenciar ou cancelar sua pré-venda",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Envio previsto para {{date}}",
+  "shipDateUnknown": "Data de envio a confirmar",
+  "intro": "Mudou de ideia? Você mesmo pode cancelar esta pré-venda até que o envio comece.",
+  "cancel": "Cancelar pré-venda",
+  "working": "Cancelando…",
+  "retry": "Tentar novamente",
+  "checkStatus": "Verificar status",
+  "portal": "Gerenciar ou cancelar sua pré-venda",
+  "confirm": {
+    "heading": "Cancelar esta pré-venda?",
+    "bodyRefund": "Vamos cancelar os itens em pré-venda listados acima e reembolsar {{amount}} na forma de pagamento original. Esta ação não pode ser desfeita.",
+    "bodyNothing": "Vamos cancelar os itens em pré-venda listados acima. Nada foi cobrado por eles ainda, então não há nada a reembolsar. Esta ação não pode ser desfeita.",
+    "body": "Vamos cancelar os itens em pré-venda listados acima e reembolsar o que você pagou por eles na forma de pagamento original. Esta ação não pode ser desfeita.",
+    "yes": "Sim, cancelar pré-venda",
+    "no": "Manter minha pré-venda"
+  },
+  "cancelled": {
+    "heading": "Pré-venda cancelada",
+    "bodyRefund": "Seu reembolso de {{amount}} está a caminho da forma de pagamento original. Os bancos costumam levar alguns dias úteis para exibi-lo.",
+    "body": "Seu reembolso está a caminho da forma de pagamento original. Os bancos costumam levar alguns dias úteis para exibi-lo.",
+    "bodyNothing": "Nada havia sido cobrado por estes itens, então não há nada a reembolsar."
+  },
+  "alreadyCancelled": {
+    "heading": "Esta pré-venda já foi cancelada",
+    "body": "Não há mais nada a fazer. Qualquer reembolso vai para a forma de pagamento original."
+  },
+  "pending": {
+    "heading": "Cancelamento em andamento",
+    "body": "Recebemos sua solicitação e estamos concluindo o cancelamento e o reembolso. Não é preciso pedir de novo."
+  },
+  "ineligible": {
+    "heading": "Esta pré-venda não pode mais ser cancelada aqui"
+  },
+  "reason": {
+    "fulfilled": "Parte desta pré-venda já foi enviada. Entre em contato com a loja se precisar de ajuda com uma devolução.",
+    "refunded": "Esta pré-venda já foi reembolsada.",
+    "window_closed": "O prazo para cancelar esta pré-venda terminou. Entre em contato com a loja se precisar de ajuda.",
+    "try_again": "Não foi possível concluir o cancelamento. Nada foi alterado. Tente novamente.",
+    "unavailable": "Não é possível verificar esta pré-venda agora. Nada foi alterado. Tente novamente em instantes.",
+    "other": "Entre em contato com a loja se precisar de ajuda com este pedido."
+  },
+  "failed": {
+    "heading": "Não foi possível cancelar sua pré-venda",
+    "body": "Nada foi alterado no seu pedido. Tente novamente em instantes."
+  },
+  "unconfirmed": {
+    "heading": "Não foi possível confirmar seu cancelamento",
+    "body": "A conexão caiu antes de recebermos uma resposta. Sua pré-venda pode ou não ter sido cancelada. Verifique o status antes de tentar novamente."
+  },
+  "error": {
+    "heading": "Não foi possível carregar sua pré-venda",
+    "body": "Nada foi alterado no seu pedido. Tente novamente em instantes."
+  },
+  "signin": {
+    "body": "Faça login para ver a data de envio ou cancelar sua pré-venda.",
+    "action": "Fazer login"
+  }
+}

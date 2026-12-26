@@ -1,0 +1,51 @@
+{
+  "name": "Preventas y avisos PreStockIt",
+  "menu": "Enlace de preventa o aviso de reposición",
+  "back": "Elegir otro producto",
+  "loading": "Comprobando el producto…",
+  "email": "Correo del cliente",
+  "none": "Esta variante no tiene una preventa activa ni está agotada, así que no hay nada que registrar.",
+  "noneMail": "El correo no está configurado para esta tienda, así que no se pueden enviar enlaces ni avisos desde la caja.",
+  "tile": {
+    "heading": "Preventas y avisos",
+    "subheading": "Enviar un enlace o registrar un aviso"
+  },
+  "search": {
+    "placeholder": "Nombre del producto o SKU",
+    "action": "Buscar",
+    "empty": "No se encontró ningún producto.",
+    "more": "Más resultados"
+  },
+  "preorder": {
+    "ships": "Preventa. Envío a partir del {{date}}.",
+    "why": "Shopify POS no puede cobrar una preventa. Envía el enlace al cliente para que reserve online.",
+    "consent": "El cliente pidió recibir este enlace por correo",
+    "send": "Enviar enlace de preventa",
+    "scan": "O abre este enlace en el teléfono del cliente:",
+    "done": "Enlace de preventa enviado.",
+    "queued": "El enlace está en cola y se enviará en breve.",
+    "quantity": "Cantidad",
+    "qr": "Mostrar código QR",
+    "qrHelp": "El cliente escanea este código para completar la preventa en su propio teléfono. La cantidad ya está indicada.",
+    "link": "O dicta este enlace:"
+  },
+  "alert": {
+    "intro": "Agotado. Registra al cliente para un único correo cuando vuelva a haber stock.",
+    "consent": "El cliente pidió recibir un único correo cuando vuelva a haber stock",
+    "send": "Registrar aviso de reposición",
+    "done": "Aviso de reposición registrado."
+  },
+  "error": {
+    "config": "Esta extensión aún no está conectada al servidor de la aplicación. Consulta al propietario de la tienda.",
+    "offline": "Sin conexión con la aplicación. Revisa la red e inténtalo de nuevo.",
+    "session": "Tu cuenta no tiene permiso para usar esta aplicación.",
+    "testInbox": "Esta tienda de prueba solo puede enviar a su buzón de pruebas.",
+    "mail": "El correo no está configurado para esta tienda.",
+    "unavailable": "Ya no está disponible para esta variante.",
+    "limit": "Demasiadas solicitudes. Inténtalo de nuevo en un minuto.",
+    "email": "Introduce una dirección de correo válida.",
+    "consent": "Confirma que el cliente pidió este correo.",
+    "generic": "Algo salió mal. No se envió nada.",
+    "quantity": "Introduce una cantidad de 1 a 99."
+  }
+}

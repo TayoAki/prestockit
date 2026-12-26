@@ -1,0 +1,10 @@
+{
+  "name": "prestockit-cap-guard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PreStockIt preorder limit: cart and checkout validation Function",
+  "type": "module",
+  "dependencies": {
+    "@shopify/shopify_function": "^2.0.1"
+  }
+}

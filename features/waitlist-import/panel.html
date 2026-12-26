@@ -1,0 +1,396 @@
+<section id="waitlistImportPanel" hidden>
+  <h2 id="waitlistImportTitle"></h2>
+  <p id="waitlistImportIntro"></p>
+  <p id="waitlistImportColumns"></p>
+  <label id="waitlistImportAttestLabel"
+    ><input id="waitlistImportAttest" type="checkbox" />
+    <span id="waitlistImportAttestText"></span
+  ></label>
+  <p>
+    <label
+      ><span id="waitlistImportFileLabel"></span>
+      <input id="waitlistImportFile" type="file" accept=".csv,text/csv"
+    /></label>
+    <button id="waitlistImportStart" type="button"></button>
+  </p>
+  <p id="waitlistImportStatus" role="status"></p>
+  <div id="waitlistImportResult"></div>
+</section>
+<script>
+  (() => {
+    const text = {
+      en: {
+        title: "Import a waiting list",
+        confirmNote:
+          "Your store requires email confirmation (double opt-in): each imported buyer is first sent one confirmation link and is enrolled only after opening it.",
+        intro:
+          "Enrol restock requests collected by another app. Each row keeps its original source and opt-in time. Rows that are withdrawn, already registered or without clear consent are rejected with a reason. Nothing is emailed until the item is back in stock.",
+        columns:
+          "CSV columns: email, variant_id, restock_opt_in (yes), restock_opt_in_at (ISO time with timezone, within 90 days), restock_source, and optionally status, locale, quantity, country (two letters, needed only when Markets limits restock signups). Up to 5,000 rows.",
+        attest:
+          "Every row is an original one-time restock email request, and I keep the evidence with the original provider.",
+        file: "CSV file",
+        start: "Import",
+        reading: "Reading the file…",
+        progress: (done, total) =>
+          "Imported " + done + " of " + total + " rows…",
+        done: (ok, no) => ok + " enrolled, " + no + " rejected.",
+        failed: "The import stopped. Choose the file again to continue safely.",
+        badFile:
+          "Use a UTF-8 CSV with the listed columns and up to 5,000 rows.",
+        needAttest: "Confirm the statement before importing.",
+        line: "Line",
+        reason: "Reason",
+        download: "Download rejected rows",
+        readOnly: "Importing needs product edit access.",
+        reasons: {
+          email: "Email address is not valid",
+          variant: "Variant ID is not valid",
+          variant_unknown: "Variant is not in the synced catalog",
+          in_stock: "Item is in stock, nothing to wait for",
+          waitlist_off: "Restock requests are off for this item",
+          market_closed:
+            "Your Markets settings take no restock signups for this country, or the row has no country",
+          no_consent: "No affirmative restock opt-in",
+          consent_time:
+            "Opt-in time missing, without timezone or in the future",
+          consent_expired: "Opt-in is older than 90 days",
+          source: "Request source is not supported",
+          withdrawn: "Request was withdrawn",
+          not_waiting: "Status is not waiting",
+          quantity: "Quantity must be 1 to 10",
+          suppressed: "Address bounced or complained recently",
+          duplicate_in_file: "Duplicate row in this file",
+          already_registered: "Buyer already has this request",
+          already_notified: "Buyer was already notified for this item",
+          already_imported:
+            "Imported before and since removed or withdrawn; a newer opt-in is needed",
+          line_reused: "Line number sent twice with different content",
+          batch_full: "More rows than declared for this import",
+          confirmation_sent:
+            "Not enrolled yet: your store requires email confirmation, so the buyer was sent a confirmation link",
+          confirmation_pending:
+            "A confirmation link was already sent to this buyer recently",
+          confirmation_busy:
+            "Too many confirmations in the last hour; import these rows again later",
+        },
+      },
+      fr: {
+        title: "Importer une liste d’attente",
+        confirmNote:
+          "Votre boutique exige une confirmation par e-mail (double opt-in) : chaque acheteur importé reçoit d’abord un lien de confirmation et n’est inscrit qu’après l’avoir ouvert.",
+        intro:
+          "Inscrivez les demandes de réassort collectées par une autre application. Chaque ligne conserve sa source et sa date de consentement d’origine. Les lignes retirées, déjà inscrites ou sans consentement clair sont rejetées avec un motif. Aucun e-mail n’est envoyé avant le retour en stock.",
+        columns:
+          "Colonnes CSV : email, variant_id, restock_opt_in (yes), restock_opt_in_at (date ISO avec fuseau horaire, moins de 90 jours), restock_source, et en option status, locale, quantity, country (deux lettres, nécessaire seulement si Marchés limite les inscriptions). Jusqu’à 5 000 lignes.",
+        attest:
+          "Chaque ligne est une demande d’e-mail de réassort unique et d’origine, et je conserve la preuve auprès du fournisseur d’origine.",
+        file: "Fichier CSV",
+        start: "Importer",
+        reading: "Lecture du fichier…",
+        progress: (done, total) => done + " lignes traitées sur " + total + "…",
+        done: (ok, no) => ok + " inscrites, " + no + " rejetées.",
+        failed:
+          "L’import s’est arrêté. Choisissez à nouveau le fichier pour reprendre sans risque.",
+        badFile:
+          "Utilisez un CSV UTF-8 avec les colonnes indiquées et 5 000 lignes au plus.",
+        needAttest: "Confirmez la déclaration avant d’importer.",
+        line: "Ligne",
+        reason: "Motif",
+        download: "Télécharger les lignes rejetées",
+        readOnly: "L’import nécessite le droit de modifier les produits.",
+        reasons: {
+          email: "Adresse e-mail non valide",
+          variant: "Identifiant de variante non valide",
+          variant_unknown: "Variante absente du catalogue synchronisé",
+          in_stock: "Article en stock, rien à attendre",
+          waitlist_off: "Demandes de réassort désactivées pour cet article",
+          market_closed:
+            "Vos réglages Marchés n’acceptent pas d’inscription pour ce pays, ou la ligne n’a pas de pays",
+          no_consent: "Pas de consentement explicite au réassort",
+          consent_time:
+            "Date de consentement manquante, sans fuseau horaire ou dans le futur",
+          consent_expired: "Consentement de plus de 90 jours",
+          source: "Source de la demande non prise en charge",
+          withdrawn: "Demande retirée",
+          not_waiting: "Le statut n’est pas « en attente »",
+          quantity: "La quantité doit être comprise entre 1 et 10",
+          suppressed: "Adresse récemment en erreur ou signalée",
+          duplicate_in_file: "Ligne en double dans ce fichier",
+          already_registered: "L’acheteur a déjà cette demande",
+          already_notified: "L’acheteur a déjà été prévenu pour cet article",
+          already_imported:
+            "Déjà importée puis supprimée ou retirée ; un consentement plus récent est nécessaire",
+          line_reused:
+            "Numéro de ligne envoyé deux fois avec un contenu différent",
+          batch_full: "Plus de lignes que déclaré pour cet import",
+          confirmation_sent:
+            "Pas encore inscrit : votre boutique exige une confirmation par e-mail, un lien de confirmation a donc été envoyé à l’acheteur",
+          confirmation_pending:
+            "Un lien de confirmation a déjà été envoyé récemment à cet acheteur",
+          confirmation_busy:
+            "Trop de confirmations au cours de la dernière heure ; importez ces lignes plus tard",
+        },
+      },
+      es: {
+        title: "Importar una lista de espera",
+        confirmNote:
+          "Tu tienda exige confirmación por correo (doble opt-in): cada comprador importado recibe primero un enlace de confirmación y solo queda inscrito tras abrirlo.",
+        intro:
+          "Inscribe las solicitudes de reposición recogidas por otra aplicación. Cada fila conserva su origen y su fecha de consentimiento originales. Las filas retiradas, ya inscritas o sin consentimiento claro se rechazan con un motivo. No se envía ningún correo hasta que el artículo vuelva a estar disponible.",
+        columns:
+          "Columnas CSV: email, variant_id, restock_opt_in (yes), restock_opt_in_at (fecha ISO con zona horaria, menos de 90 días), restock_source, y opcionalmente status, locale, quantity, country (dos letras, necesario solo si Mercados limita los registros). Hasta 5.000 filas.",
+        attest:
+          "Cada fila es una solicitud original y única de correo de reposición, y conservo la prueba con el proveedor original.",
+        file: "Archivo CSV",
+        start: "Importar",
+        reading: "Leyendo el archivo…",
+        progress: (done, total) => done + " de " + total + " filas procesadas…",
+        done: (ok, no) => ok + " inscritas, " + no + " rechazadas.",
+        failed:
+          "La importación se detuvo. Elige el archivo de nuevo para continuar con seguridad.",
+        badFile:
+          "Usa un CSV UTF-8 con las columnas indicadas y 5.000 filas como máximo.",
+        needAttest: "Confirma la declaración antes de importar.",
+        line: "Línea",
+        reason: "Motivo",
+        download: "Descargar filas rechazadas",
+        readOnly: "Importar requiere permiso para editar productos.",
+        reasons: {
+          email: "Correo electrónico no válido",
+          variant: "ID de variante no válido",
+          variant_unknown: "La variante no está en el catálogo sincronizado",
+          in_stock: "Artículo con existencias, nada que esperar",
+          waitlist_off:
+            "Solicitudes de reposición desactivadas para este artículo",
+          market_closed:
+            "Tus ajustes de Mercados no aceptan registros para este país, o la fila no tiene país",
+          no_consent: "Sin consentimiento afirmativo de reposición",
+          consent_time:
+            "Fecha de consentimiento ausente, sin zona horaria o en el futuro",
+          consent_expired: "Consentimiento de más de 90 días",
+          source: "Origen de la solicitud no admitido",
+          withdrawn: "Solicitud retirada",
+          not_waiting: "El estado no es «en espera»",
+          quantity: "La cantidad debe estar entre 1 y 10",
+          suppressed: "Dirección con rebote o queja reciente",
+          duplicate_in_file: "Fila duplicada en este archivo",
+          already_registered: "El comprador ya tiene esta solicitud",
+          already_notified: "El comprador ya fue avisado de este artículo",
+          already_imported:
+            "Importada antes y luego eliminada o retirada; se necesita un consentimiento más reciente",
+          line_reused:
+            "Número de línea enviado dos veces con contenido distinto",
+          batch_full: "Más filas de las declaradas para esta importación",
+          confirmation_sent:
+            "Aún sin inscribir: tu tienda exige confirmación por correo, así que se envió un enlace de confirmación al comprador",
+          confirmation_pending:
+            "Ya se envió recientemente un enlace de confirmación a este comprador",
+          confirmation_busy:
+            "Demasiadas confirmaciones en la última hora; importa estas filas más tarde",
+        },
+      },
+    };
+    const t =
+      text[(navigator.language || "en").slice(0, 2).toLowerCase()] || text.en;
+    const el = (id) => document.getElementById(id);
+    const names = {
+      email: ["email", "email address", "$email"],
+      variant: ["variant_id", "variant id", "shopify variant id", "variant"],
+      optIn: ["restock_opt_in", "restock opt in", "back in stock opt in"],
+      optInAt: [
+        "restock_opt_in_at",
+        "restock opt in at",
+        "back in stock requested at",
+      ],
+      source: ["restock_source", "restock source", "back in stock source"],
+      status: ["status", "restock_status", "back in stock status"],
+      locale: ["locale", "language"],
+      quantity: ["quantity", "units"],
+      country: ["country", "country_code", "country code"],
+    };
+    // RFC 4180 records. Returns arrays of fields, or null for a broken quote.
+    function parse(source) {
+      const rows = [];
+      let row = [],
+        field = "",
+        quoted = false;
+      for (let i = 0; i < source.length; i++) {
+        const c = source[i];
+        if (quoted) {
+          if (c !== '"') field += c;
+          else if (source[i + 1] === '"') ((field += '"'), i++);
+          else quoted = false;
+        } else if (c === '"' && field === "") quoted = true;
+        else if (c === ",") (row.push(field), (field = ""));
+        else if (c === "\n" || c === "\r") {
+          if (c === "\r" && source[i + 1] === "\n") i++;
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = "";
+        } else field += c;
+      }
+      if (quoted) return null;
+      if (field !== "" || row.length) (row.push(field), rows.push(row));
+      return rows;
+    }
+    // Exposed for tests of the panel.
+    window.psWaitlistImportRows = function (source) {
+      const records = parse(source.replace(/^\uFEFF/, ""));
+      if (!records || records.length < 2) return null;
+      const header = records[0].map((h) => h.trim().toLowerCase());
+      const at = {};
+      for (const [field, options] of Object.entries(names)) {
+        at[field] = header.findIndex((h) => options.includes(h));
+      }
+      if (
+        ["email", "variant", "optIn", "optInAt", "source"].some(
+          (f) => at[f] < 0,
+        )
+      )
+        return null;
+      const rows = [];
+      records.slice(1).forEach((fields, index) => {
+        if (fields.length === 1 && fields[0].trim() === "") return;
+        const value = (f) => (at[f] < 0 ? "" : (fields[at[f]] ?? "")).trim();
+        const row = {
+          line: index + 2,
+          email: value("email").slice(0, 320),
+          variant: value("variant").slice(0, 80),
+          optIn: /^(yes|true|1|y)$/i.test(value("optIn")),
+          optInAt: value("optInAt").slice(0, 40),
+          source: value("source").slice(0, 60),
+        };
+        if (value("status")) row.status = value("status").slice(0, 40);
+        if (value("locale")) row.locale = value("locale").slice(0, 35);
+        if (value("quantity")) row.quantity = Number(value("quantity"));
+        if (Number.isNaN(row.quantity)) row.quantity = 0;
+        if (value("country"))
+          row.country = value("country").slice(0, 8).toUpperCase();
+        rows.push(row);
+      });
+      return rows.length && rows.length <= 5000 ? rows : null;
+    };
+    // Keep every request well under the 4 kB admin body limit.
+    window.psWaitlistImportChunks = function (rows) {
+      const chunks = [];
+      let chunk = [],
+        size = 0;
+      const bytes = (value) => new TextEncoder().encode(value).length;
+      for (const row of rows) {
+        const cost = bytes(JSON.stringify(row)) + 1;
+        if (chunk.length && (size + cost > 3200 || chunk.length === 50)) {
+          chunks.push(chunk);
+          chunk = [];
+          size = 0;
+        }
+        chunk.push(row);
+        size += cost;
+      }
+      if (chunk.length) chunks.push(chunk);
+      return chunks;
+    };
+
+    (window.psFeatures ??= {})["waitlist-import"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      el("waitlistImportPanel").hidden = Boolean(view.failed) || !view.owner;
+      if (view.failed || !view.owner) return;
+      el("waitlistImportTitle").textContent = t.title;
+      el("waitlistImportIntro").textContent =
+        t.intro + (view.confirm ? " " + t.confirmNote : "");
+      el("waitlistImportColumns").textContent = t.columns;
+      el("waitlistImportAttestText").textContent = t.attest;
+      el("waitlistImportFileLabel").textContent = t.file + " ";
+      const start = el("waitlistImportStart");
+      start.textContent = t.start;
+      start.disabled = !view.canEdit;
+      const status = (message) =>
+        (el("waitlistImportStatus").textContent = message);
+      if (!view.canEdit) status(t.readOnly);
+      const show = (summary, outcomes) => {
+        const box = el("waitlistImportResult");
+        box.replaceChildren();
+        status(t.done(summary.imported, summary.rejected));
+        const rejected = outcomes.filter((o) => o.outcome !== "imported");
+        if (!rejected.length) return;
+        const table = box.appendChild(document.createElement("table"));
+        const head = table.createTHead().insertRow();
+        for (const label of [t.line, t.reason]) {
+          const th = head.appendChild(document.createElement("th"));
+          th.scope = "col";
+          th.textContent = label;
+        }
+        const body = table.createTBody();
+        for (const { line, outcome } of rejected.slice(0, 200)) {
+          const row = body.insertRow();
+          row.insertCell().textContent = String(line);
+          row.insertCell().textContent = t.reasons[outcome] || outcome;
+        }
+        const link = box.appendChild(document.createElement("a"));
+        link.textContent = t.download;
+        link.download = "rejected-rows.csv";
+        link.href = URL.createObjectURL(
+          new Blob(
+            [
+              "line,reason\n" +
+                rejected
+                  .map(({ line, outcome }) => line + "," + outcome)
+                  .join("\n") +
+                "\n",
+            ],
+            { type: "text/csv" },
+          ),
+        );
+      };
+      start.onclick = async () => {
+        const file = el("waitlistImportFile").files[0];
+        if (!el("waitlistImportAttest").checked) return status(t.needAttest);
+        if (!file || file.size > 1048576) return status(t.badFile);
+        status(t.reading);
+        const rows = window.psWaitlistImportRows(await file.text());
+        if (!rows) return status(t.badFile);
+        start.disabled = true;
+        try {
+          const { batch } = await request({
+            action: "waitlistImportBegin",
+            origin: "standard_csv",
+            rows: rows.length,
+            attest: true,
+          });
+          const outcomes = [];
+          for (const chunk of window.psWaitlistImportChunks(rows)) {
+            // The server remembers each line, so repeating a chunk after a
+            // lost answer cannot enrol anyone twice.
+            let results;
+            for (let attempt = 0; !results; attempt++) {
+              try {
+                ({ results } = await request({
+                  action: "waitlistImportRows",
+                  batch,
+                  rows: chunk,
+                }));
+              } catch (error) {
+                if (attempt >= 2) throw error;
+              }
+            }
+            outcomes.push(...results);
+            status(t.progress(outcomes.length, rows.length));
+          }
+          show(
+            await request({ action: "waitlistImportFinish", batch }),
+            outcomes,
+          );
+        } catch {
+          status(t.failed);
+        }
+        start.disabled = false;
+      };
+    };
+  })();
+</script>

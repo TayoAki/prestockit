@@ -1,0 +1,120 @@
+{%- comment -%}
+  Cart payment terms (deposits). Liquid only: no script, no app request.
+  Every amount comes from Shopify's own selling plan allocation, so the
+  block shows exactly what checkout will charge. The balance date is read
+  from the plan description written by the app ("... balance due YYYY-MM-DD").
+  Copy ships in English, French and Spanish, chosen from the storefront locale.
+{%- endcomment -%}
+{%- liquid
+  assign lang = request.locale.iso_code | slice: 0, 2
+  case lang
+    when 'fr'
+      assign t_title = 'Conditions de paiement de la précommande'
+      assign t_today = 'À payer aujourd’hui'
+      assign t_later = 'Solde restant'
+      assign t_on = 'prélevé le'
+      assign t_ship = 'prélevé à l’expédition de votre commande, au plus tard le'
+      assign t_saving = 'Économie précommande'
+      assign t_method = 'Le solde est prélevé sur le moyen de paiement utilisé lors de la commande. Nous vous prévenons par e-mail si le paiement échoue.'
+    when 'es'
+      assign t_title = 'Condiciones de pago del pedido anticipado'
+      assign t_today = 'A pagar hoy'
+      assign t_later = 'Saldo pendiente'
+      assign t_on = 'se cobra el'
+      assign t_ship = 'se cobra cuando se envíe tu pedido, a más tardar el'
+      assign t_saving = 'Ahorro por pedido anticipado'
+      assign t_method = 'El saldo se cobra en el método de pago que uses al comprar. Te avisamos por correo si el pago falla.'
+    else
+      assign t_title = 'Preorder payment terms'
+      assign t_today = 'Due today'
+      assign t_later = 'Remaining balance'
+      assign t_on = 'charged on'
+      assign t_ship = 'charged when your order ships, no later than'
+      assign t_saving = 'Preorder saving'
+      assign t_method = 'The balance is charged to the payment method you use at checkout. We email you if the payment fails.'
+  endcase
+  assign any_terms = false
+  assign any_balance = false
+  for item in cart.items
+    assign allocation = item.selling_plan_allocation
+    if allocation == blank
+      continue
+    endif
+    if allocation.remaining_balance_charge_amount > 0
+      assign any_terms = true
+      assign any_balance = true
+    elsif block.settings.savings and allocation.compare_at_price > allocation.price
+      assign any_terms = true
+    endif
+  endfor
+-%}
+{%- if any_terms -%}
+  <div class="prestockit-cart-terms" {{ block.shopify_attributes }}>
+    <p><strong>{{ t_title | escape }}</strong></p>
+    <ul>
+      {%- for item in cart.items -%}
+        {%- liquid
+          assign allocation = item.selling_plan_allocation
+          if allocation == blank
+            continue
+          endif
+          assign later = allocation.remaining_balance_charge_amount | times: item.quantity
+          assign today = allocation.checkout_charge_amount | times: item.quantity
+          assign saving = 0
+          if block.settings.savings and allocation.compare_at_price > allocation.price
+            assign saving = allocation.compare_at_price | minus: allocation.price | times: item.quantity
+          endif
+          if later == 0 and saving == 0
+            continue
+          endif
+          assign plan_text = allocation.selling_plan.description | default: ''
+          assign due = ''
+          if plan_text contains 'balance due '
+            assign due = plan_text | split: 'balance due ' | last | slice: 0, 10
+          endif
+        -%}
+        <li>
+          <span>{{ item.product.title | escape }}</span>
+          {%- if later > 0 -%}
+            <span>{{ t_today | escape }}: {{ today | money }}</span>
+            <span>
+              {{ t_later | escape }}: {{ later | money }}
+              {%- if due != '' -%}
+                {%- if plan_text contains 'balance at shipping' %} ({{ t_ship | escape }} {{ due | date: format: 'date' }})
+                {%- else %} ({{ t_on | escape }} {{ due | date: format: 'date' }})
+                {%- endif -%}
+              {%- endif -%}
+            </span>
+          {%- endif -%}
+          {%- if saving > 0 -%}
+            <span>{{ t_saving | escape }}: {{ saving | money }}</span>
+          {%- endif -%}
+        </li>
+      {%- endfor -%}
+    </ul>
+    {%- if any_balance -%}
+      <p>{{ t_method | escape }}</p>
+    {%- endif -%}
+  </div>
+  {%- style -%}
+    .prestockit-cart-terms { margin: 1rem 0; overflow-wrap: anywhere; }
+    .prestockit-cart-terms ul { list-style: none; margin: 0; padding: 0; }
+    .prestockit-cart-terms li { margin: 0 0 .5rem; }
+    .prestockit-cart-terms li span { display: block; }
+  {%- endstyle -%}
+{%- endif -%}
+{% schema %}
+{
+  "name": "Cart payment terms",
+  "target": "section",
+  "enabled_on": { "templates": ["cart"] },
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "savings",
+      "label": "Show preorder savings",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

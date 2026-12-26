@@ -1,0 +1,136 @@
+{% comment %}
+  Quick preorder and restock signup for one chosen product, for example the
+  home page featured product. Off by default. Shopify formats each variant's
+  full checkout charge here, so the dialog never computes a price.
+{% endcomment %}
+{% assign item = block.settings.product %}
+{% assign parent_id = section.settings.product.id %}
+{% if block.settings.enabled == false %}
+  {% if request.design_mode %}<p>{{ 'quick.editor_off' | t | escape }}</p>{% endif %}
+{% elsif item.id == blank or item.url == blank %}
+  {% if request.design_mode %}<p>{{ 'quick.editor_product' | t | escape }}</p>{% endif %}
+{% elsif parent_id != blank and item.id != parent_id %}
+  {% if request.design_mode %}<p>{{ 'quick.editor_parent' | t | escape }}</p>{% endif %}
+{% elsif block.settings.enabled %}
+  <prestockit-quick data-scan="self"
+      data-product="{{ item.id }}" data-url="{{ item.url | escape }}"
+      data-root="{{ routes.root_url | escape }}"
+      data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
+      data-after="{{ block.settings.after | escape }}"
+      {% if block.settings.offer != 'both' %}data-offer="{{ block.settings.offer | escape }}"{% endif %}
+      data-t-preorder="{{ 'quick.preorder' | t | escape }}"
+      data-t-notify="{{ 'quick.notify' | t | escape }}"
+      data-t-both="{{ 'quick.both' | t | escape }}"
+      data-t-title="{{ 'quick.title' | t | escape }}"
+      data-t-variant="{{ 'quick.variant' | t | escape }}"
+      data-t-quantity="{{ 'quick.quantity' | t | escape }}"
+      data-t-details="{{ 'quick.details' | t | escape }}"
+      data-t-close="{{ 'quick.close' | t | escape }}"
+      data-t-loading="{{ 'quick.loading' | t | escape }}"
+      data-t-unavailable="{{ 'quick.unavailable' | t | escape }}"
+      data-t-none="{{ 'quick.none' | t | escape }}"
+      data-t-withdraw="{{ 'quick.withdraw' | t | escape }}"
+      data-t-terms="{{ 'preorder.terms' | t | escape }}"
+      data-t-each="{{ 'preorder.each' | t | escape }}"
+      data-t-acknowledge="{{ 'preorder.acknowledge' | t | escape }}"
+      data-t-buy="{{ 'preorder.buy' | t | escape }}"
+      data-t-email="{{ 'preorder.email' | t | escape }}"
+      data-t-disclosure="{{ 'preorder.disclosure' | t | escape }}"
+      data-t-received="{{ 'preorder.received' | t | escape }}"
+      data-t-save="{{ 'preorder.save' | t | escape }}"
+      data-t-changed="{{ 'preorder.changed' | t | escape }}"
+      data-t-cart="{{ 'preorder.cart' | t | escape }}"
+      data-t-unsaved="{{ 'preorder.unsaved' | t | escape }}"
+      data-t-unconfirmed="{{ 'preorder.unconfirmed' | t | escape }}"
+      data-t-amount="{{ 'preorder.quantity' | t | escape }}"
+      {{ block.shopify_attributes }}
+  >
+    {% for variant in item.variants limit: 50 %}
+      {% for allocation in variant.selling_plan_allocations %}
+        {% if allocation.checkout_charge_amount == allocation.price %}
+          <span hidden data-charge="{{ variant.id }}:{{ allocation.selling_plan.id }}">{{ allocation.checkout_charge_amount | money_with_currency | strip_html | escape }}</span>
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+    <button type="button" class="button psi-quick-open" data-psi-quick aria-haspopup="dialog" hidden></button>
+  </prestockit-quick>
+{% endif %}
+{% schema %}
+{
+  "name": "t:quick.featured.name",
+  "target": "section",
+  "enabled_on": {
+    "templates": [
+      "index",
+      "page",
+      "collection"
+    ]
+  },
+  "javascript": "quick.js",
+  "stylesheet": "quick.css",
+  "settings": [
+    {
+      "type": "product",
+      "id": "product",
+      "label": "t:quick.featured.product.label",
+      "autofill": true
+    },
+    {
+      "type": "checkbox",
+      "id": "enabled",
+      "label": "t:quick.featured.enabled.label",
+      "info": "t:quick.featured.enabled.info",
+      "default": false
+    },
+    {
+      "type": "select",
+      "id": "offer",
+      "label": "t:quick.cards.offer.label",
+      "default": "both",
+      "options": [
+        {
+          "value": "both",
+          "label": "t:quick.cards.offer.both"
+        },
+        {
+          "value": "preorder",
+          "label": "t:quick.cards.offer.preorder"
+        },
+        {
+          "value": "alert",
+          "label": "t:quick.cards.offer.alert"
+        }
+      ]
+    },
+    {
+      "type": "select",
+      "id": "after",
+      "label": "t:quick.cards.after.label",
+      "default": "cart",
+      "options": [
+        {
+          "value": "cart",
+          "label": "t:quick.cards.after.cart"
+        },
+        {
+          "value": "checkout",
+          "label": "t:quick.cards.after.checkout"
+        }
+      ]
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
+    },
+    {
+      "type": "text",
+      "id": "proxy",
+      "label": "t:quick.cards.proxy.label",
+      "default": "/apps/stock-options"
+    }
+  ]
+}
+{% endschema %}

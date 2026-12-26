@@ -1,4 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import {
+  legacyLocales,
+  negotiate,
+  pageAttributes,
+  pageLocales,
+  t,
+} from "./features/i18n/t.js";
 
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
 const pattern = new RegExp(
@@ -38,32 +45,22 @@ export function authorizedRemoval(d, env, token) {
 
 // Fixed strings only. Do not interpolate shop, path, code or buyer data.
 // GET, HEAD and POST have the same locale behavior for unknown and used links.
-const translations = {
-  en: [
-    "Remove stock alert",
-    "Remove this one-time restock alert and its saved details? Your other alerts and orders will stay the same.",
-    "Remove alert",
-    "To keep the alert, close this page.",
-    "Request processed",
-    "Any matching alert has been removed. You can close this page.",
-  ],
-  es: [
-    "Eliminar aviso de disponibilidad",
-    "¿Quieres eliminar este aviso y sus datos guardados? Tus otros avisos y pedidos no cambiarán.",
-    "Eliminar aviso",
-    "Para conservar el aviso, cierra esta página.",
-    "Solicitud procesada",
-    "Si existía un aviso asociado, se ha eliminado. Puedes cerrar esta página.",
-  ],
-  fr: [
-    "Supprimer l’alerte de retour en stock",
-    "Supprimer cette alerte unique et ses données enregistrées ? Vos autres alertes et commandes resteront inchangées.",
-    "Supprimer l’alerte",
-    "Pour conserver cette alerte, fermez cette page.",
-    "Demande traitée",
-    "Toute alerte correspondante a été supprimée. Vous pouvez fermer cette page.",
-  ],
-};
+// The strings live in features/i18n/strings/. English, Spanish and French are
+// the original reviewed copy. The other languages are offered only while the
+// i18n feature is on (FEATURE_I18N=1).
+const htmlSafe = (s) =>
+  s.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+  );
+const page = [
+  "withdrawal.title",
+  "withdrawal.description",
+  "withdrawal.button",
+  "withdrawal.keep",
+  "withdrawal.done_title",
+  "withdrawal.done",
+];
 export const withdrawalStyle = `
 *{box-sizing:border-box}
 body{margin:0;background:#f2f6f4;color:#142c36;font:1rem/1.55 system-ui,sans-serif}
@@ -77,14 +74,26 @@ button:hover{background:#0b392b}
 button:focus-visible{outline:3px solid #174da7;outline-offset:4px}
 small{font-size:.925rem;color:#425859}`;
 
-export function withdrawalPage(req, res, done) {
-  const lang = req.acceptsLanguages("en", "fr", "es") || "en";
-  const [question, description, button, keep, completed, receipt] =
-    translations[lang];
+// `env` is the built application's environment. With it the offered
+// languages follow that application's own FEATURE_I18N, however many
+// applications one process has built. Without it they follow the most
+// recently built one, as before.
+export function withdrawalPage(req, res, done, env) {
+  const offered = pageLocales(env);
+  const lang =
+    offered === legacyLocales
+      ? req.acceptsLanguages("en", "fr", "es") || "en"
+      : negotiate(req, offered);
+  const [question, description, button, keep, completed, receipt] = page.map(
+    (key) => htmlSafe(t(lang, key)),
+  );
   const title = done ? completed : question;
   res.vary("Accept-Language");
   res.set("Content-Language", lang);
   res.send(
-    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${title}</h1><p>${done ? receipt : description}</p>${done ? "" : `<form method="post"><button type="submit">${button}</button></form><small>${keep}</small>`}</main></body></html>`,
+    // The wide language list states the text direction too, so a
+    // right-to-left language added later renders correctly. The three
+    // built-in languages keep their exact markup.
+    `<!doctype html><html ${offered === legacyLocales ? `lang="${lang}"` : pageAttributes(lang)}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${title}</h1><p>${done ? receipt : description}</p>${done ? "" : `<form method="post"><button type="submit">${button}</button></form><small>${keep}</small>`}</main></body></html>`,
   );
 }

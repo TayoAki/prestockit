@@ -1,0 +1,51 @@
+{
+  "name": "PreStockIt pre-order & stok",
+  "menu": "Tautan pre-order atau pemberitahuan stok",
+  "back": "Pilih produk lain",
+  "loading": "Memeriksa produk ini…",
+  "email": "Email pelanggan",
+  "none": "Varian ini tidak memiliki pre-order aktif dan belum habis terjual, jadi tidak ada yang perlu didaftarkan.",
+  "noneMail": "Email belum disiapkan untuk toko ini, jadi tautan dan pemberitahuan tidak dapat dikirim dari kasir.",
+  "tile": {
+    "heading": "Pre-order dan pemberitahuan",
+    "subheading": "Kirim tautan atau daftarkan pemberitahuan"
+  },
+  "search": {
+    "placeholder": "Nama produk atau SKU",
+    "action": "Cari",
+    "empty": "Produk tidak ditemukan.",
+    "more": "Hasil lainnya"
+  },
+  "preorder": {
+    "ships": "Pre-order. Dikirim pada atau setelah {{date}}.",
+    "why": "Shopify POS tidak dapat menerima pembayaran untuk pre-order. Kirimkan tautan kepada pelanggan agar mereka dapat melakukan pre-order secara online.",
+    "consent": "Pelanggan meminta untuk menerima tautan ini melalui email",
+    "send": "Kirim tautan pre-order lewat email",
+    "scan": "Atau buka tautan ini di ponsel pelanggan:",
+    "done": "Tautan pre-order terkirim.",
+    "queued": "Tautan masuk antrean dan akan segera dikirim.",
+    "quantity": "Jumlah",
+    "qr": "Tampilkan kode QR",
+    "qrHelp": "Pelanggan memindai kode ini untuk menyelesaikan praorder di ponselnya sendiri. Jumlah sudah terisi.",
+    "link": "Atau bacakan tautan ini:"
+  },
+  "alert": {
+    "intro": "Habis terjual. Daftarkan pelanggan untuk menerima satu email saat item tersedia kembali.",
+    "consent": "Pelanggan meminta dikirimi email satu kali saat item ini tersedia kembali",
+    "send": "Daftarkan pemberitahuan stok",
+    "done": "Pemberitahuan stok terdaftar."
+  },
+  "error": {
+    "config": "Ekstensi ini belum terhubung ke server aplikasi. Tanyakan kepada pemilik toko.",
+    "offline": "Tidak ada koneksi ke aplikasi. Periksa jaringan dan coba lagi.",
+    "session": "Akun Anda tidak memiliki izin untuk menggunakan aplikasi ini.",
+    "testInbox": "Toko uji coba ini hanya dapat mengirim ke kotak masuk ujinya.",
+    "mail": "Email belum disiapkan untuk toko ini.",
+    "unavailable": "Ini tidak lagi tersedia untuk varian ini.",
+    "limit": "Terlalu banyak permintaan. Coba lagi dalam satu menit.",
+    "email": "Masukkan alamat email yang valid.",
+    "consent": "Konfirmasi bahwa pelanggan meminta email ini.",
+    "generic": "Terjadi kesalahan. Tidak ada yang dikirim.",
+    "quantity": "Masukkan jumlah dari 1 sampai 99."
+  }
+}

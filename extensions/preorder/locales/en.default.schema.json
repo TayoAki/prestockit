@@ -1,0 +1,93 @@
+{
+  "developer": {
+    "name": "PreStockIt developer mode",
+    "about": "For theme developers. Adds data attributes, custom events and CSS custom properties to the PreStockIt blocks. Nothing changes in your theme files, and switching this off restores the standard blocks.",
+    "style": {
+      "label": "Styling",
+      "info": "Custom properties only take effect where your theme sets them. Unstyled removes the block's own borders and spacing so your theme can style everything. Required notices and hidden states always stay.",
+      "properties": "Standard look with custom properties",
+      "unstyled": "Unstyled"
+    },
+    "events": {
+      "label": "Send custom events",
+      "info": "Dispatches prestockit: events on the blocks. They never contain an email address or a withdrawal code."
+    }
+  },
+  "quick": {
+    "cards": {
+      "name": "Quick preorder cards",
+      "enabled": {
+        "label": "Show preorder and restock buttons on product cards",
+        "info": "Adds a button under each product card that has a preorder or a sold-out option with alerts. Buyers choose a variant and see the terms in a dialog. Add the Preorder block to your product template first."
+      },
+      "offer": {
+        "label": "Show buttons for",
+        "both": "Preorders and restock alerts",
+        "preorder": "Preorders only",
+        "alert": "Restock alerts only"
+      },
+      "cards": {
+        "label": "Product card selector",
+        "info": "Works with most themes as it is. Change it only if no button appears: enter the CSS selector of one product card."
+      },
+      "intercept": {
+        "label": "Open this dialog from the theme’s quick add and quick view",
+        "info": "Applies only to products with an active preorder, which the theme’s own quick add cannot add to the cart."
+      },
+      "after": {
+        "label": "After adding a preorder",
+        "cart": "Go to the cart",
+        "checkout": "Go to checkout"
+      },
+      "proxy": {
+        "label": "App proxy path"
+      }
+    },
+    "featured": {
+      "name": "Quick preorder product",
+      "product": {
+        "label": "Product"
+      },
+      "enabled": {
+        "label": "Show a preorder or restock button for this product",
+        "info": "Buyers choose a variant and see the terms in a dialog without leaving the page. Add the Preorder block to your product template first."
+      }
+    }
+  },
+  "waitlist": {
+    "name": "Waitlist signup",
+    "mode": {
+      "label": "Waitlist type",
+      "any": "Any option of this product returns",
+      "launch": "Coming soon: first publication"
+    },
+    "product_id": {
+      "label": "Coming-soon product ID",
+      "info": "Only for the coming-soon type. Use the numeric ID of a product added under Alert triggers in the app. The block can sit on any page."
+    },
+    "proxy": {
+      "label": "App proxy path"
+    }
+  },
+  "signup": {
+    "options": {
+      "label": "Show the app’s signup fields",
+      "info": "Shows the first name field and the marketing consent box when they are enabled in the app. Their wording is managed in the app, in English, French and Spanish. The confirmation email does not depend on this setting."
+    }
+  },
+  "sms": {
+    "name": "Restock text alerts",
+    "proxy": {
+      "label": "App proxy path"
+    },
+    "translate": {
+      "label": "Localize buyer text in French and Spanish"
+    }
+  },
+  "markets": {
+    "rules": {
+      "label": "Apply market rules",
+      "info": "Sends the buyer's country to PreStockIt so the app can apply your Markets settings. Turn on only after Markets is enabled in the app, and turn it on in every PreStockIt block you use, so they all show the same market dates and rules."
+    }
+  }
+}

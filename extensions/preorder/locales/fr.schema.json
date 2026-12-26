@@ -1,0 +1,93 @@
+{
+  "developer": {
+    "name": "Mode développeur",
+    "about": "Pour les développeurs de thèmes. Ajoute des attributs de données, des événements personnalisés et des propriétés CSS personnalisées aux blocs PreStockIt. Aucun fichier de votre thème n’est modifié, et la désactivation rétablit les blocs standard.",
+    "style": {
+      "label": "Style",
+      "info": "Les propriétés personnalisées n’ont d’effet que là où votre thème les définit. Sans style retire les bordures et espacements propres au bloc pour que votre thème gère tout. Les mentions obligatoires et les états masqués restent toujours.",
+      "properties": "Apparence standard avec propriétés personnalisées",
+      "unstyled": "Sans style"
+    },
+    "events": {
+      "label": "Envoyer des événements personnalisés",
+      "info": "Déclenche des événements prestockit: sur les blocs. Ils ne contiennent jamais d’adresse e-mail ni de code de retrait."
+    }
+  },
+  "quick": {
+    "cards": {
+      "name": "Précommande rapide",
+      "enabled": {
+        "label": "Afficher les boutons de précommande et d’alerte sur les fiches produit",
+        "info": "Ajoute un bouton sous chaque fiche produit proposant une précommande ou une option épuisée avec alerte. Les clients choisissent une variante et lisent les conditions dans une fenêtre. Ajoutez d’abord le bloc Preorder à votre modèle de produit."
+      },
+      "offer": {
+        "label": "Afficher les boutons pour",
+        "both": "Précommandes et alertes de réassort",
+        "preorder": "Précommandes uniquement",
+        "alert": "Alertes de réassort uniquement"
+      },
+      "cards": {
+        "label": "Sélecteur de fiche produit",
+        "info": "Convient à la plupart des thèmes. Modifiez-le seulement si aucun bouton n’apparaît : saisissez le sélecteur CSS d’une fiche produit."
+      },
+      "intercept": {
+        "label": "Ouvrir cette fenêtre depuis l’ajout rapide et l’aperçu rapide du thème",
+        "info": "Concerne uniquement les produits en précommande active, que l’ajout rapide du thème ne peut pas mettre au panier."
+      },
+      "after": {
+        "label": "Après l’ajout d’une précommande",
+        "cart": "Aller au panier",
+        "checkout": "Passer au paiement"
+      },
+      "proxy": {
+        "label": "Chemin du proxy d’application"
+      }
+    },
+    "featured": {
+      "name": "Précommande : produit",
+      "product": {
+        "label": "Produit"
+      },
+      "enabled": {
+        "label": "Afficher un bouton de précommande ou d’alerte pour ce produit",
+        "info": "Les clients choisissent une variante et lisent les conditions dans une fenêtre, sans quitter la page. Ajoutez d’abord le bloc Preorder à votre modèle de produit."
+      }
+    }
+  },
+  "waitlist": {
+    "name": "Liste d’attente",
+    "mode": {
+      "label": "Type de liste d’attente",
+      "any": "Retour de n’importe quelle option de ce produit",
+      "launch": "Bientôt disponible : première publication"
+    },
+    "product_id": {
+      "label": "ID du produit à venir",
+      "info": "Uniquement pour le type « bientôt disponible ». Saisissez l’ID numérique d’un produit ajouté dans « Déclencheurs d’alertes » de l’application. Le bloc peut se placer sur n’importe quelle page."
+    },
+    "proxy": {
+      "label": "Chemin du proxy d’application"
+    }
+  },
+  "signup": {
+    "options": {
+      "label": "Afficher les champs d’inscription de l’application",
+      "info": "Affiche le champ prénom et la case de consentement marketing lorsqu’ils sont activés dans l’application. Leur texte se gère dans l’application, en anglais, français et espagnol. L’e-mail de confirmation ne dépend pas de ce réglage."
+    }
+  },
+  "sms": {
+    "name": "Alertes de retour par SMS",
+    "proxy": {
+      "label": "Chemin du proxy d’application"
+    },
+    "translate": {
+      "label": "Traduire le texte acheteur en français et en espagnol"
+    }
+  },
+  "markets": {
+    "rules": {
+      "label": "Appliquer les règles de marché",
+      "info": "Envoie le pays de l’acheteur à PreStockIt pour que l’application applique vos réglages Marchés. À activer seulement après avoir activé Marchés dans l’application, et dans chaque bloc PreStockIt utilisé, afin qu’ils affichent tous les mêmes dates et règles de marché."
+    }
+  }
+}

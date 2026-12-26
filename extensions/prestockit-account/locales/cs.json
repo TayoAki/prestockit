@@ -1,0 +1,62 @@
+{
+  "name": "Správa předobjednávky",
+  "heading": "Spravovat nebo zrušit předobjednávku",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Předpokládané odeslání {{date}}",
+  "shipDateUnknown": "Datum odeslání bude upřesněno",
+  "intro": "Rozmysleli jste si to? Tuto předobjednávku můžete zrušit sami, dokud se nezačne odesílat.",
+  "cancel": "Zrušit předobjednávku",
+  "working": "Rušení…",
+  "retry": "Zkusit znovu",
+  "checkStatus": "Zkontrolovat stav",
+  "portal": "Spravovat nebo zrušit předobjednávku",
+  "confirm": {
+    "heading": "Zrušit tuto předobjednávku?",
+    "bodyRefund": "Zrušíme výše uvedené předobjednané položky a vrátíme {{amount}} na původní platební metodu. Tuto akci nelze vrátit zpět.",
+    "bodyNothing": "Zrušíme výše uvedené předobjednané položky. Zatím za ně nebylo nic strženo, takže není co vracet. Tuto akci nelze vrátit zpět.",
+    "body": "Zrušíme výše uvedené předobjednané položky a vrátíme částku, kterou jste za ně zaplatili, na původní platební metodu. Tuto akci nelze vrátit zpět.",
+    "yes": "Ano, zrušit předobjednávku",
+    "no": "Ponechat předobjednávku"
+  },
+  "cancelled": {
+    "heading": "Předobjednávka zrušena",
+    "bodyRefund": "Vrácená částka {{amount}} je na cestě na původní platební metodu. Bankám obvykle trvá několik pracovních dnů, než ji zobrazí.",
+    "body": "Vrácená částka je na cestě na původní platební metodu. Bankám obvykle trvá několik pracovních dnů, než ji zobrazí.",
+    "bodyNothing": "Za tyto položky nebylo nic strženo, takže není co vracet."
+  },
+  "alreadyCancelled": {
+    "heading": "Tato předobjednávka je již zrušena",
+    "body": "Nemusíte dělat nic dalšího. Případné peníze vracíme na původní platební metodu."
+  },
+  "pending": {
+    "heading": "Rušení probíhá",
+    "body": "Vaši žádost jsme přijali a dokončujeme zrušení a vrácení peněz. Nemusíte ji posílat znovu."
+  },
+  "ineligible": {
+    "heading": "Tuto předobjednávku zde už nelze zrušit"
+  },
+  "reason": {
+    "fulfilled": "Část této předobjednávky již byla odeslána. Pokud potřebujete pomoc s vrácením zboží, kontaktujte obchod.",
+    "refunded": "Peníze za tuto předobjednávku již byly vráceny.",
+    "window_closed": "Lhůta pro zrušení této předobjednávky uplynula. Pokud potřebujete pomoc, kontaktujte obchod.",
+    "try_again": "Zrušení se nepodařilo dokončit. Nic se nezměnilo. Zkuste to prosím znovu.",
+    "unavailable": "Tuto předobjednávku nyní nemůžeme ověřit. Nic se nezměnilo. Zkuste to prosím za chvíli znovu.",
+    "other": "Pokud potřebujete s touto objednávkou pomoc, kontaktujte obchod."
+  },
+  "failed": {
+    "heading": "Vaši předobjednávku se nepodařilo zrušit",
+    "body": "Ve vaší objednávce se nic nezměnilo. Zkuste to prosím za chvíli znovu."
+  },
+  "unconfirmed": {
+    "heading": "Zrušení se nepodařilo potvrdit",
+    "body": "Spojení se přerušilo dříve, než jsme dostali odpověď. Vaše předobjednávka mohla, ale nemusela být zrušena. Než to zkusíte znovu, zkontrolujte stav."
+  },
+  "error": {
+    "heading": "Vaši předobjednávku se nepodařilo načíst",
+    "body": "Ve vaší objednávce se nic nezměnilo. Zkuste to prosím za chvíli znovu."
+  },
+  "signin": {
+    "body": "Přihlaste se, abyste viděli datum odeslání nebo mohli předobjednávku zrušit.",
+    "action": "Přihlásit se"
+  }
+}

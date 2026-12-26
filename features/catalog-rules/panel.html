@@ -1,0 +1,1043 @@
+<section id="catalogRulesPanel" class="ps-tools" hidden>
+  <h2 id="catalogRulesTitle"></h2>
+  <p id="catalogRulesIntro"></p>
+  <form id="catalogRulesForm" hidden>
+    <label
+      ><span id="catalogRulesKindLabel"></span>
+      <select id="catalogRulesKind"></select
+    ></label>
+    <label id="catalogRulesValueBox"
+      ><span id="catalogRulesValueLabel"></span>
+      <input id="catalogRulesValue" maxlength="255" autocomplete="off"
+    /></label>
+    <label
+      ><span id="catalogRulesNameLabel"></span>
+      <input id="catalogRulesName" maxlength="120" autocomplete="off"
+    /></label>
+    <label id="catalogRulesDateBox"
+      ><span id="catalogRulesDateLabel"></span>
+      <input id="catalogRulesDate" type="date"
+    /></label>
+    <label id="catalogRulesFileBox" hidden
+      ><span id="catalogRulesFileLabel"></span>
+      <input id="catalogRulesFile" type="file" accept=".csv,text/csv"
+    /></label>
+    <p id="catalogRulesPlanNote" hidden></p>
+    <button id="catalogRulesStart" type="submit"></button>
+  </form>
+  <div id="catalogRulesJob" hidden>
+    <p id="catalogRulesHead"></p>
+    <progress id="catalogRulesBar" max="100" value="0"></progress>
+    <p id="catalogRulesProgress" aria-live="polite"></p>
+    <table id="catalogRulesSummary">
+      <tbody></tbody>
+    </table>
+    <div id="catalogRulesReview" hidden>
+      <label
+        ><span id="catalogRulesViewLabel"></span>
+        <select id="catalogRulesView"></select
+      ></label>
+      <ul id="catalogRulesList"></ul>
+      <button id="catalogRulesMore" type="button" hidden></button>
+      <button id="catalogRulesExport" type="button"></button>
+      <label id="catalogRulesAckBox"
+        ><input id="catalogRulesAck" type="checkbox" />
+        <span id="catalogRulesAckLabel"></span
+      ></label>
+      <button id="catalogRulesConfirm" type="button"></button>
+    </div>
+    <button id="catalogRulesRetry" type="button" hidden></button>
+    <button id="catalogRulesCancel" type="button" hidden></button>
+    <button id="catalogRulesNew" type="button" hidden></button>
+  </div>
+  <p id="catalogRulesStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const text = {
+      en: {
+        title: "Catalog-scale drafts",
+        intro:
+          "Prepare preorder drafts for a vendor, product type, tag, collection, CSV file or the whole catalog. The job runs in the background, and nothing is saved until you review it. Drafts are never published automatically.",
+        kind: "Source",
+        kinds: {
+          vendor: "Vendor",
+          productType: "Product type",
+          tag: "Tag",
+          collection: "Collection",
+          catalog: "Entire catalog",
+          csv: "CSV file",
+        },
+        value: "Exact value",
+        collection: "Collection ID or admin link",
+        name: "Draft name",
+        date: "Dispatch date",
+        file: "CSV with the header variant,sku,dispatch",
+        start: "Start",
+        states: {
+          uploading: "Uploading rows",
+          collecting: "Reading the source",
+          checking: "Checking variants",
+          review: "Ready for review",
+          applying: "Saving drafts",
+          done: "Finished",
+          failed: "Stopped",
+          cancelled: "Cancelled",
+        },
+        waiting: "Waiting for the product sync to finish.",
+        retrying: "Shopify did not answer. Retrying.",
+        other:
+          "Another staff member started this job. You can follow or cancel it.",
+        scanned: "{n} products read",
+        scannedOf: "{n} of about {m} products read",
+        uploaded: "{n} rows uploaded",
+        checked: "{n} of {m} products checked",
+        checkedRows: "{n} of {m} rows checked",
+        applied: "{n} of {m} drafts processed",
+        matched: "Matched products",
+        included: "Variants to draft",
+        includedProducts: "Products to draft",
+        excludedHead: "Excluded",
+        saved: "Drafts saved",
+        skipped: "Skipped because they changed after the review",
+        duplicates: "Duplicate CSV rows ignored",
+        products: "{n} products",
+        variants: "{n} variants",
+        reasons: {
+          unpublished:
+            "Not published online, not fully tracked or not in the last product sync",
+          changed: "Shopify details differ from the last product sync",
+          conflict: "Existing purchase options or checkout restriction",
+          stock: "Not every variant is tracked and sold out",
+          oversell: "Overselling is enabled",
+          drafted: "Existing draft kept",
+          sku: "SKU is longer than 120 characters",
+          facts: "SKU, stock, dispatch date or another plan needs attention",
+          siblings: "Another variant of the product is not eligible",
+          excluded: "Excluded by you",
+          moved: "Changed after the review",
+        },
+        faults: {
+          read: "Shopify could not be read several times in a row. Retry to continue from the last position.",
+          source: "The collection no longer exists.",
+          currency: "The shop currency changed during the job.",
+          too_large: "The source matches more than 100,000 products.",
+          collection_limit:
+            "This collection has more products than Shopify lets an app read in one list (25,000). Use a tag, vendor or product type instead.",
+          reinstalled: "The app was reinstalled. Start a new job.",
+        },
+        refusals: {
+          active: "Another job is still open for this shop.",
+          sync: "Sync products first, then start again.",
+          date: "Choose a future dispatch date.",
+          changed: "The review changed. Check it again before confirming.",
+          stale: "This review is more than a day old. Start a new job.",
+          empty: "Nothing is eligible for a draft.",
+          too_many_rows: "A CSV can contain up to 50,000 rows.",
+          state: "This step is no longer available. The view was refreshed.",
+          missing: "This job no longer exists.",
+          reinstalled: "The app was reinstalled. Start a new job.",
+        },
+        view: "Show",
+        views: { included: "Included", excluded: "Excluded", all: "All" },
+        more: "Show more",
+        exclude: "Exclude",
+        include: "Include again",
+        row: "Line {n}",
+        ack: "I reviewed the inclusions and exclusions.",
+        confirm: "Save {n} drafts",
+        retry: "Retry",
+        cancel: "Cancel job",
+        again: "Start another job",
+        failed: "The request failed. Try again.",
+        uploadRetry: "The connection dropped. Retrying the upload…",
+        uploadStopped:
+          "The upload could not be completed, so the job was cancelled. Start a new job with the same file.",
+        uploadStuck:
+          "The upload could not be completed. Cancel the job, then start again.",
+        csvHeader: "Expected the header variant,sku,dispatch.",
+        csvRow: "Line {n}: expected a variant ID, a SKU and a dispatch date.",
+        csvDate: "Line {n}: use a future dispatch date as YYYY-MM-DD.",
+        csvSize: "Use a CSV under 4 MiB with up to 50,000 rows.",
+        csvQuote: "Line {n}: missing closing quote.",
+        needFile: "Choose a CSV file.",
+        needValue: "Enter a value.",
+        planNote:
+          "Collection and whole-catalog sources need the Lite plan or higher. Vendor, product type, tag and CSV sources are included in every plan.",
+        export: "Download the exclusion list (CSV)",
+        exporting: "Preparing the file… {n} lines",
+        exportEmpty: "Nothing is excluded.",
+        exportHead: {
+          product: "Product ID",
+          variant: "Variant ID",
+          title: "Title",
+          sku: "SKU",
+          line: "CSV line",
+          count: "Variants",
+          code: "Reason code",
+          reason: "Reason",
+        },
+      },
+      fr: {
+        title: "Brouillons à l’échelle du catalogue",
+        intro:
+          "Préparez des brouillons de précommande pour un fournisseur, un type de produit, une balise, une collection, un fichier CSV ou tout le catalogue. La tâche s’exécute en arrière-plan et rien n’est enregistré avant votre vérification. Les brouillons ne sont jamais publiés automatiquement.",
+        kind: "Source",
+        kinds: {
+          vendor: "Fournisseur",
+          productType: "Type de produit",
+          tag: "Balise",
+          collection: "Collection",
+          catalog: "Tout le catalogue",
+          csv: "Fichier CSV",
+        },
+        value: "Valeur exacte",
+        collection: "ID de collection ou lien d’administration",
+        name: "Nom du brouillon",
+        date: "Date d’expédition",
+        file: "CSV avec l’en-tête variant,sku,dispatch",
+        start: "Démarrer",
+        states: {
+          uploading: "Envoi des lignes",
+          collecting: "Lecture de la source",
+          checking: "Vérification des variantes",
+          review: "Prêt pour la vérification",
+          applying: "Enregistrement des brouillons",
+          done: "Terminé",
+          failed: "Arrêté",
+          cancelled: "Annulé",
+        },
+        waiting: "En attente de la fin de la synchronisation des produits.",
+        retrying: "Shopify n’a pas répondu. Nouvelle tentative.",
+        other:
+          "Un autre membre du personnel a lancé cette tâche. Vous pouvez la suivre ou l’annuler.",
+        scanned: "{n} produits lus",
+        scannedOf: "{n} produits lus sur environ {m}",
+        uploaded: "{n} lignes envoyées",
+        checked: "{n} produits vérifiés sur {m}",
+        checkedRows: "{n} lignes vérifiées sur {m}",
+        applied: "{n} brouillons traités sur {m}",
+        matched: "Produits correspondants",
+        included: "Variantes à mettre en brouillon",
+        includedProducts: "Produits à mettre en brouillon",
+        excludedHead: "Exclus",
+        saved: "Brouillons enregistrés",
+        skipped: "Ignorés car modifiés après la vérification",
+        duplicates: "Lignes CSV en double ignorées",
+        products: "{n} produits",
+        variants: "{n} variantes",
+        reasons: {
+          unpublished:
+            "Non publié en ligne, suivi incomplet ou absent de la dernière synchronisation",
+          changed:
+            "Les données Shopify diffèrent de la dernière synchronisation",
+          conflict: "Options d’achat existantes ou restriction de paiement",
+          stock: "Toutes les variantes ne sont pas suivies et épuisées",
+          oversell: "La vente en rupture de stock est activée",
+          drafted: "Brouillon existant conservé",
+          sku: "Le SKU dépasse 120 caractères",
+          facts:
+            "Le SKU, le stock, la date d’expédition ou une autre offre est à vérifier",
+          siblings: "Une autre variante du produit n’est pas admissible",
+          excluded: "Exclu par vous",
+          moved: "Modifié après la vérification",
+        },
+        faults: {
+          read: "Shopify n’a pas pu être lu plusieurs fois de suite. Réessayez pour reprendre à la dernière position.",
+          source: "La collection n’existe plus.",
+          currency: "La devise de la boutique a changé pendant la tâche.",
+          too_large: "La source correspond à plus de 100 000 produits.",
+          collection_limit:
+            "Cette collection contient plus de produits que Shopify ne permet à une application d’en lire dans une liste (25 000). Utilisez plutôt une balise, un fournisseur ou un type de produit.",
+          reinstalled:
+            "L’application a été réinstallée. Lancez une nouvelle tâche.",
+        },
+        refusals: {
+          active: "Une autre tâche est encore ouverte pour cette boutique.",
+          sync: "Synchronisez d’abord les produits, puis recommencez.",
+          date: "Choisissez une date d’expédition future.",
+          changed: "La vérification a changé. Relisez-la avant de confirmer.",
+          stale:
+            "Cette vérification date de plus d’un jour. Lancez une nouvelle tâche.",
+          empty: "Rien n’est admissible pour un brouillon.",
+          too_many_rows: "Un CSV peut contenir jusqu’à 50 000 lignes.",
+          state:
+            "Cette étape n’est plus disponible. L’affichage a été actualisé.",
+          missing: "Cette tâche n’existe plus.",
+          reinstalled:
+            "L’application a été réinstallée. Lancez une nouvelle tâche.",
+        },
+        view: "Afficher",
+        views: { included: "Inclus", excluded: "Exclus", all: "Tous" },
+        more: "Afficher plus",
+        exclude: "Exclure",
+        include: "Inclure à nouveau",
+        row: "Ligne {n}",
+        ack: "J’ai vérifié les inclusions et les exclusions.",
+        confirm: "Enregistrer {n} brouillons",
+        retry: "Réessayer",
+        cancel: "Annuler la tâche",
+        again: "Lancer une autre tâche",
+        failed: "La requête a échoué. Réessayez.",
+        uploadRetry: "La connexion a été interrompue. Nouvel essai d'envoi…",
+        uploadStopped:
+          "L'envoi n'a pas pu aboutir et la tâche a été annulée. Démarrez une nouvelle tâche avec le même fichier.",
+        uploadStuck:
+          "L'envoi n'a pas pu aboutir. Annulez la tâche, puis recommencez.",
+        csvHeader: "En-tête attendu : variant,sku,dispatch.",
+        csvRow:
+          "Ligne {n} : un ID de variante, un SKU et une date d’expédition sont attendus.",
+        csvDate:
+          "Ligne {n} : utilisez une date d’expédition future au format AAAA-MM-JJ.",
+        csvSize:
+          "Utilisez un CSV de moins de 4 Mio et de 50 000 lignes au plus.",
+        csvQuote: "Ligne {n} : guillemet fermant manquant.",
+        needFile: "Choisissez un fichier CSV.",
+        needValue: "Saisissez une valeur.",
+        planNote:
+          "Les sources Collection et Tout le catalogue nécessitent le forfait Lite ou supérieur. Les sources Fournisseur, Type de produit, Balise et CSV sont incluses dans tous les forfaits.",
+        export: "Télécharger la liste des exclusions (CSV)",
+        exporting: "Préparation du fichier… {n} lignes",
+        exportEmpty: "Rien n’est exclu.",
+        exportHead: {
+          product: "ID du produit",
+          variant: "ID de la variante",
+          title: "Titre",
+          sku: "SKU",
+          line: "Ligne du CSV",
+          count: "Variantes",
+          code: "Code du motif",
+          reason: "Motif",
+        },
+      },
+      es: {
+        title: "Borradores a escala de catálogo",
+        intro:
+          "Prepara borradores de preventa para un proveedor, un tipo de producto, una etiqueta, una colección, un archivo CSV o todo el catálogo. La tarea se ejecuta en segundo plano y no se guarda nada hasta que lo revises. Los borradores nunca se publican automáticamente.",
+        kind: "Origen",
+        kinds: {
+          vendor: "Proveedor",
+          productType: "Tipo de producto",
+          tag: "Etiqueta",
+          collection: "Colección",
+          catalog: "Todo el catálogo",
+          csv: "Archivo CSV",
+        },
+        value: "Valor exacto",
+        collection: "ID de colección o enlace del panel",
+        name: "Nombre del borrador",
+        date: "Fecha de envío",
+        file: "CSV con el encabezado variant,sku,dispatch",
+        start: "Iniciar",
+        states: {
+          uploading: "Subiendo filas",
+          collecting: "Leyendo el origen",
+          checking: "Comprobando variantes",
+          review: "Listo para revisar",
+          applying: "Guardando borradores",
+          done: "Finalizado",
+          failed: "Detenido",
+          cancelled: "Cancelado",
+        },
+        waiting: "Esperando a que termine la sincronización de productos.",
+        retrying: "Shopify no respondió. Reintentando.",
+        other:
+          "Otro miembro del personal inició esta tarea. Puedes seguirla o cancelarla.",
+        scanned: "{n} productos leídos",
+        scannedOf: "{n} de unos {m} productos leídos",
+        uploaded: "{n} filas subidas",
+        checked: "{n} de {m} productos comprobados",
+        checkedRows: "{n} de {m} filas comprobadas",
+        applied: "{n} de {m} borradores procesados",
+        matched: "Productos coincidentes",
+        included: "Variantes para borrador",
+        includedProducts: "Productos para borrador",
+        excludedHead: "Excluidos",
+        saved: "Borradores guardados",
+        skipped: "Omitidos porque cambiaron después de la revisión",
+        duplicates: "Filas CSV duplicadas ignoradas",
+        products: "{n} productos",
+        variants: "{n} variantes",
+        reasons: {
+          unpublished:
+            "No publicado en línea, sin seguimiento completo o ausente de la última sincronización",
+          changed: "Los datos de Shopify difieren de la última sincronización",
+          conflict: "Opciones de compra existentes o restricción de pago",
+          stock: "No todas las variantes tienen seguimiento y están agotadas",
+          oversell: "La venta sin existencias está activada",
+          drafted: "Se conserva el borrador existente",
+          sku: "El SKU supera los 120 caracteres",
+          facts:
+            "Hay que revisar el SKU, las existencias, la fecha de envío u otra oferta",
+          siblings: "Otra variante del producto no es apta",
+          excluded: "Excluido por ti",
+          moved: "Cambió después de la revisión",
+        },
+        faults: {
+          read: "No se pudo leer Shopify varias veces seguidas. Reintenta para continuar desde la última posición.",
+          source: "La colección ya no existe.",
+          currency: "La moneda de la tienda cambió durante la tarea.",
+          too_large: "El origen coincide con más de 100 000 productos.",
+          collection_limit:
+            "Esta colección tiene más productos de los que Shopify permite leer a una aplicación en una lista (25 000). Usa una etiqueta, un proveedor o un tipo de producto.",
+          reinstalled: "La aplicación se reinstaló. Inicia una tarea nueva.",
+        },
+        refusals: {
+          active: "Otra tarea sigue abierta para esta tienda.",
+          sync: "Sincroniza primero los productos y vuelve a empezar.",
+          date: "Elige una fecha de envío futura.",
+          changed:
+            "La revisión cambió. Compruébala de nuevo antes de confirmar.",
+          stale: "Esta revisión tiene más de un día. Inicia una tarea nueva.",
+          empty: "Nada es apto para un borrador.",
+          too_many_rows: "Un CSV puede contener hasta 50 000 filas.",
+          state: "Este paso ya no está disponible. La vista se actualizó.",
+          missing: "Esta tarea ya no existe.",
+          reinstalled: "La aplicación se reinstaló. Inicia una tarea nueva.",
+        },
+        view: "Mostrar",
+        views: { included: "Incluidos", excluded: "Excluidos", all: "Todos" },
+        more: "Mostrar más",
+        exclude: "Excluir",
+        include: "Incluir de nuevo",
+        row: "Línea {n}",
+        ack: "He revisado las inclusiones y las exclusiones.",
+        confirm: "Guardar {n} borradores",
+        retry: "Reintentar",
+        cancel: "Cancelar tarea",
+        again: "Iniciar otra tarea",
+        failed: "La solicitud falló. Inténtalo de nuevo.",
+        uploadRetry: "La conexión se interrumpió. Reintentando la subida…",
+        uploadStopped:
+          "No se pudo completar la subida y la tarea se canceló. Inicia una nueva tarea con el mismo archivo.",
+        uploadStuck:
+          "No se pudo completar la subida. Cancela la tarea y vuelve a empezar.",
+        csvHeader: "Se esperaba el encabezado variant,sku,dispatch.",
+        csvRow:
+          "Línea {n}: se esperaba un ID de variante, un SKU y una fecha de envío.",
+        csvDate:
+          "Línea {n}: usa una fecha de envío futura con formato AAAA-MM-DD.",
+        csvSize: "Usa un CSV de menos de 4 MiB con 50 000 filas como máximo.",
+        csvQuote: "Línea {n}: falta la comilla de cierre.",
+        needFile: "Elige un archivo CSV.",
+        needValue: "Introduce un valor.",
+        planNote:
+          "Los orígenes Colección y Todo el catálogo requieren el plan Lite o superior. Los orígenes Proveedor, Tipo de producto, Etiqueta y CSV están incluidos en todos los planes.",
+        export: "Descargar la lista de exclusiones (CSV)",
+        exporting: "Preparando el archivo… {n} líneas",
+        exportEmpty: "No hay nada excluido.",
+        exportHead: {
+          product: "ID del producto",
+          variant: "ID de la variante",
+          title: "Título",
+          sku: "SKU",
+          line: "Línea del CSV",
+          count: "Variantes",
+          code: "Código del motivo",
+          reason: "Motivo",
+        },
+      },
+    };
+    // Shopify passes the staff member's locale to an embedded app. The
+    // browser language is the fallback.
+    const language = String(
+      new URLSearchParams(location.search).get("locale") ||
+        navigator.language ||
+        "en",
+    )
+      .slice(0, 2)
+      .toLowerCase();
+    const t = text[language] ?? text.en;
+    const fill = (s, n, m) =>
+      s
+        .replace("{n}", Number(n).toLocaleString(language))
+        .replace("{m}", Number(m).toLocaleString(language));
+    const el = (id) => document.getElementById("catalogRules" + id);
+    const add = (parent, tag, content) => {
+      const node = parent.appendChild(document.createElement(tag));
+      if (content !== undefined) node.textContent = content;
+      return node;
+    };
+    const kinds = [
+      "vendor",
+      "productType",
+      "tag",
+      "collection",
+      "catalog",
+      "csv",
+    ];
+    const busyStates = ["collecting", "checking", "applying"];
+    // Kept across renderer calls. The shell calls the renderer repeatedly.
+    const state = {
+      job: null,
+      request: null,
+      loop: 0,
+      composing: false,
+      listFor: null,
+      next: null,
+      busy: false,
+      plans: false,
+      exporting: false,
+    };
+    let prepared = false;
+    function prepare() {
+      if (prepared) return;
+      prepared = true;
+      el("Title").textContent = t.title;
+      el("Intro").textContent = t.intro;
+      el("KindLabel").textContent = t.kind;
+      el("NameLabel").textContent = t.name;
+      el("DateLabel").textContent = t.date;
+      el("FileLabel").textContent = t.file;
+      el("Start").textContent = t.start;
+      el("ViewLabel").textContent = t.view;
+      el("More").textContent = t.more;
+      el("Export").textContent = t.export;
+      el("Export").onclick = exportList;
+      el("PlanNote").textContent = t.planNote;
+      el("AckLabel").textContent = t.ack;
+      el("Retry").textContent = t.retry;
+      el("Cancel").textContent = t.cancel;
+      el("New").textContent = t.again;
+      for (const kind of kinds)
+        add(el("Kind"), "option", t.kinds[kind]).value = kind;
+      for (const view of ["included", "excluded", "all"])
+        add(el("View"), "option", t.views[view]).value = view;
+      el("Kind").onchange = shape;
+      el("Form").onsubmit = (event) => {
+        event.preventDefault();
+        start();
+      };
+      el("View").onchange = () => list(true);
+      el("More").onclick = () => list(false);
+      el("Ack").onchange = paint;
+      el("Confirm").onclick = () =>
+        act({
+          action: "catalogRulesConfirm",
+          job: state.job.id,
+          stamp: state.job.stamp,
+          reviewed: true,
+        });
+      el("Cancel").onclick = () =>
+        act({ action: "catalogRulesCancel", job: state.job.id });
+      el("Retry").onclick = () =>
+        act({ action: "catalogRulesRetry", job: state.job.id });
+      el("New").onclick = () => {
+        state.composing = true;
+        paint();
+      };
+      shape();
+    }
+    function shape() {
+      const kind = el("Kind").value;
+      el("ValueBox").hidden = kind === "catalog" || kind === "csv";
+      el("ValueLabel").textContent =
+        kind === "collection" ? t.collection : t.value;
+      el("DateBox").hidden = kind === "csv";
+      el("FileBox").hidden = kind !== "csv";
+      // Shown only where plans are enforced (the plans feature is loaded).
+      el("PlanNote").hidden =
+        !state.plans || (kind !== "collection" && kind !== "catalog");
+    }
+    const say = (message) => (el("Status").textContent = message ?? "");
+    function refusal(result) {
+      say(result?.ok === false ? (t.refusals[result.reason] ?? t.failed) : "");
+    }
+    async function act(body) {
+      if (state.busy) return;
+      state.busy = true;
+      paint();
+      try {
+        const result = await state.request(body);
+        if (result.job !== undefined) state.job = result.job;
+        refusal(result);
+        return result;
+      } catch {
+        say(t.failed);
+      } finally {
+        state.busy = false;
+        paint();
+        drive();
+      }
+    }
+    // An open panel drives the job. The worker continues it otherwise.
+    async function drive() {
+      const turn = ++state.loop;
+      while (
+        turn === state.loop &&
+        state.job &&
+        busyStates.includes(state.job.state) &&
+        el("Panel").isConnected
+      ) {
+        try {
+          const result = await state.request({
+            action: "catalogRulesAdvance",
+            job: state.job.id,
+          });
+          if (turn !== state.loop) return;
+          state.job = result.job;
+          paint();
+        } catch {
+          if (turn !== state.loop) return;
+          say(t.failed);
+        }
+        await new Promise((done) =>
+          setTimeout(
+            done,
+            state.job?.waiting || state.job?.retrying ? 5000 : 400,
+          ),
+        );
+      }
+    }
+    function readRow(line, number) {
+      const columns = [];
+      let value = "",
+        quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (quoted) {
+          if (c === '"' && line[i + 1] === '"') {
+            value += '"';
+            i++;
+          } else if (c === '"') quoted = false;
+          else value += c;
+        } else if (c === '"' && value === "") quoted = true;
+        else if (c === ",") {
+          columns.push(value);
+          value = "";
+        } else value += c;
+      }
+      if (quoted) throw Error(fill(t.csvQuote, number));
+      columns.push(value);
+      return columns;
+    }
+    function parse(source) {
+      const lines = source
+        .replace(/^\uFEFF/, "")
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/);
+      if (readRow(lines.shift() ?? "", 1).join(",") !== "variant,sku,dispatch")
+        throw Error(t.csvHeader);
+      if (!lines.length || lines.length > 50000) throw Error(t.csvSize);
+      const today = new Date().toISOString().slice(0, 10);
+      return lines.map((line, index) => {
+        const number = index + 2;
+        const values = readRow(line, number);
+        const [id, sku, date] = values;
+        if (
+          values.length !== 3 ||
+          !/^[1-9]\d{0,23}$/.test(id) ||
+          sku.length > 120
+        )
+          throw Error(fill(t.csvRow, number));
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          Number.isNaN(Date.parse(date + "T12:00Z")) ||
+          date <= today
+        )
+          throw Error(fill(t.csvDate, number));
+        return [id, sku, date];
+      });
+    }
+    // An admin request carries 4 kB at most, so rows travel in small chunks.
+    function chunks(rows) {
+      const parts = [];
+      let part = [],
+        size = 0;
+      for (const row of rows) {
+        const cost = new TextEncoder().encode(JSON.stringify(row)).length + 1;
+        if (part.length && (part.length === 60 || size + cost > 3000)) {
+          parts.push(part);
+          part = [];
+          size = 0;
+        }
+        part.push(row);
+        size += cost;
+      }
+      parts.push(part);
+      return parts;
+    }
+    // An upload request is safe to repeat: the server stores each row once on
+    // its line. A dropped request is sent again with the same offset and rows.
+    async function persist(body) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const result = await state.request(body);
+          if (attempt) say("");
+          return result;
+        } catch (error) {
+          if (attempt === 4) throw error;
+          say(t.uploadRetry);
+          await new Promise((done) => setTimeout(done, 1000 * 2 ** attempt));
+        }
+      }
+    }
+    async function start() {
+      if (state.busy) return;
+      const kind = el("Kind").value,
+        name = el("Name").value.trim();
+      let value = el("Value").value.trim();
+      if (kind === "collection") value = /(\d+)\D*$/.exec(value)?.[1] ?? value;
+      let rows;
+      try {
+        if (kind === "csv") {
+          const file = el("File").files?.[0];
+          if (!file) return say(t.needFile);
+          if (file.size > 4194304) return say(t.csvSize);
+          rows = parse(await file.text());
+        } else if (kind !== "catalog" && !value) return say(t.needValue);
+      } catch (error) {
+        return say(error.message);
+      }
+      const result = await act({
+        action: "catalogRulesStart",
+        kind,
+        name,
+        ...(kind === "csv"
+          ? {}
+          : {
+              value: kind === "catalog" ? "all" : value,
+              date: el("Date").value,
+            }),
+      });
+      if (!result?.ok) return;
+      state.composing = false;
+      if (kind !== "csv") return paint();
+      const id = result.job.id,
+        parts = chunks(rows);
+      state.busy = true;
+      let complete = false,
+        refused = null;
+      try {
+        let offset = 2;
+        for (let i = 0; i < parts.length; i++) {
+          const sent = await persist({
+            action: "catalogRulesUpload",
+            job: id,
+            offset,
+            rows: parts[i],
+            last: i === parts.length - 1,
+          });
+          if (!sent.ok) {
+            refused = sent;
+            break;
+          }
+          offset += parts[i].length;
+          el("Progress").textContent = fill(t.uploaded, sent.rows);
+        }
+        complete = !refused;
+        state.job = (
+          await persist({ action: "catalogRulesStatus", job: id })
+        ).job;
+      } catch {
+        // An unfinished upload is released below. After a complete one only
+        // the status read failed, and the job continues on the server.
+        if (complete) say(t.failed);
+      }
+      try {
+        // An unfinished upload would block every new job for the shop, so
+        // release it. A job that already moved on is left alone.
+        if (!complete) {
+          let job = (
+            await state.request({ action: "catalogRulesStatus", job: id })
+          ).job;
+          if (job?.state === "uploading")
+            job = (
+              await state.request({ action: "catalogRulesCancel", job: id })
+            ).job;
+          state.job = job;
+          if (refused) refusal(refused);
+          else say(job?.state === "cancelled" ? t.uploadStopped : "");
+        }
+      } catch {
+        say(t.uploadStuck);
+      } finally {
+        state.busy = false;
+        paint();
+        drive();
+      }
+    }
+    async function list(reset) {
+      const job = state.job;
+      if (!job) return;
+      try {
+        const page = await state.request({
+          action: "catalogRulesRows",
+          job: job.id,
+          view: el("View").value,
+          ...(reset || !state.next ? {} : { after: state.next }),
+        });
+        if (!page.ok || state.job?.id !== job.id) return;
+        const box = el("List");
+        if (reset) box.replaceChildren();
+        state.next = page.next;
+        el("More").hidden = !page.next;
+        const editable =
+          job.mine && job.state === "review" && job.kind !== "csv";
+        for (const row of page.rows) {
+          const item = add(box, "li");
+          const reason = row.excluded
+            ? "excluded"
+            : (row.reason ??
+              (row.ready === 0 && row.state !== "pending" ? "drafted" : null));
+          add(
+            item,
+            "span",
+            job.kind === "csv"
+              ? fill(t.row, row.line) + " · " + row.id + " · " + row.sku
+              : row.title + " · " + fill(t.variants, row.variants),
+          );
+          if (reason) add(item, "small", " " + (t.reasons[reason] ?? reason));
+          if (editable && !row.reason && row.ready > 0) {
+            const toggle = add(
+              item,
+              "button",
+              row.excluded ? t.include : t.exclude,
+            );
+            toggle.type = "button";
+            toggle.onclick = async () => {
+              await act({
+                action: "catalogRulesExclude",
+                job: job.id,
+                product: row.id,
+                excluded: !row.excluded,
+              });
+              el("Ack").checked = false;
+              state.listFor = null;
+              paint();
+            };
+          }
+        }
+      } catch {
+        say(t.failed);
+      }
+    }
+    // One spreadsheet cell. Titles and SKUs are merchant text: control
+    // characters become spaces, and a value a spreadsheet would run as a
+    // formula gets a leading apostrophe (the rule of csvCell in reports.js).
+    function cell(raw) {
+      let s = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ");
+      if (/^[\s\p{Cf}]*[=+@\-＝＋＠－]/u.test(s.normalize("NFKC"))) s = "'" + s;
+      return '"' + s.replaceAll('"', '""') + '"';
+    }
+    // The exclusion list as a file. It is read in pages because one job can
+    // exclude tens of thousands of products.
+    async function exportList() {
+      const job = state.job;
+      if (!job || state.exporting) return;
+      state.exporting = true;
+      paint();
+      const h = t.exportHead;
+      const lines = [
+        [
+          h.product,
+          h.variant,
+          h.title,
+          h.sku,
+          h.line,
+          h.count,
+          h.code,
+          h.reason,
+        ]
+          .map(cell)
+          .join(","),
+      ];
+      try {
+        for (const part of job.kind === "csv"
+          ? ["variants"]
+          : ["products", "variants"]) {
+          let after;
+          do {
+            const page = await state.request({
+              action: "catalogRulesExport",
+              job: job.id,
+              part,
+              ...(after ? { after } : {}),
+            });
+            if (!page.ok) throw Error("export");
+            for (const row of page.rows)
+              lines.push(
+                [
+                  row.product,
+                  row.id,
+                  row.title,
+                  row.sku,
+                  row.line,
+                  row.variants,
+                  row.reason,
+                  t.reasons[row.reason] ?? row.reason,
+                ]
+                  .map(cell)
+                  .join(","),
+              );
+            after = page.next;
+            say(fill(t.exporting, lines.length - 1));
+          } while (after);
+        }
+        if (lines.length === 1) return say(t.exportEmpty);
+        // The byte order mark makes spreadsheet software read UTF-8.
+        const href = URL.createObjectURL(
+          new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], {
+            type: "text/csv;charset=utf-8",
+          }),
+        );
+        const link = add(el("Review"), "a");
+        try {
+          link.href = href;
+          link.download = "preorder-draft-exclusions.csv";
+          link.hidden = true;
+          link.click();
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(href), 1000);
+        }
+        say("");
+      } catch {
+        say(t.failed);
+      } finally {
+        state.exporting = false;
+        paint();
+      }
+    }
+    function line(body, label, value) {
+      const row = add(body, "tr");
+      add(row, "th", label).scope = "row";
+      add(row, "td", value);
+    }
+    function paint() {
+      const job = state.job;
+      const form = !job || state.composing;
+      el("Form").hidden = !form;
+      el("Start").disabled = state.busy;
+      el("Job").hidden = !job || form;
+      if (!job || form) return;
+      const csv = job.kind === "csv";
+      el("Head").textContent =
+        t.kinds[job.kind] +
+        (job.label ? " · " + job.label : "") +
+        " · " +
+        job.name +
+        (job.date ? " · " + job.date : "") +
+        " · " +
+        (t.states[job.state] ?? job.state);
+      let done = 0,
+        total = 0,
+        progress = "";
+      if (job.state === "uploading") progress = fill(t.uploaded, job.scanned);
+      else if (job.state === "collecting") {
+        done = job.scanned;
+        total = job.estimate ?? 0;
+        progress = total
+          ? fill(t.scannedOf, done, total)
+          : fill(t.scanned, done);
+      } else if (job.state === "checking") {
+        done = csv ? job.rows.total - job.rows.pending : job.products.checked;
+        total = csv ? job.rows.total : job.products.matched;
+        progress = fill(csv ? t.checkedRows : t.checked, done, total);
+      } else if (job.state === "applying") {
+        done = job.saved + job.skipped;
+        total = done + job.included.variants;
+        progress = fill(t.applied, done, total);
+      }
+      if (job.state === "failed") progress = t.faults[job.fault] ?? t.failed;
+      else if (job.waiting) progress += " " + t.waiting;
+      else if (job.retrying && busyStates.includes(job.state))
+        progress += " " + t.retrying;
+      if (!job.mine) progress += " " + t.other;
+      el("Progress").textContent = progress.trim();
+      const bar = el("Bar");
+      bar.hidden = !busyStates.includes(job.state);
+      if (total) bar.value = Math.min(100, Math.round((done / total) * 100));
+      else bar.removeAttribute("value");
+      const body = el("Summary").tBodies[0];
+      body.replaceChildren();
+      if (!csv)
+        line(
+          body,
+          t.matched,
+          Number(job.products.matched).toLocaleString(language),
+        );
+      if (["review", "applying"].includes(job.state)) {
+        line(
+          body,
+          t.included,
+          Number(job.included.variants).toLocaleString(language),
+        );
+        if (!csv)
+          line(
+            body,
+            t.includedProducts,
+            Number(job.included.products).toLocaleString(language),
+          );
+      }
+      if (job.saved || job.state === "done")
+        line(body, t.saved, Number(job.saved).toLocaleString(language));
+      if (job.skipped)
+        line(body, t.skipped, Number(job.skipped).toLocaleString(language));
+      if (job.duplicates)
+        line(
+          body,
+          t.duplicates,
+          Number(job.duplicates).toLocaleString(language),
+        );
+      for (const [reason, count] of Object.entries(job.reasons))
+        line(
+          body,
+          t.excludedHead + " · " + (t.reasons[reason] ?? reason),
+          (count.products ? fill(t.products, count.products) + " · " : "") +
+            fill(t.variants, count.variants),
+        );
+      const listed = ["review", "applying", "done"].includes(job.state);
+      el("Review").hidden = !listed;
+      const reviewing = job.state === "review" && job.mine;
+      el("AckBox").hidden = !reviewing;
+      el("Confirm").hidden = !reviewing;
+      el("Confirm").textContent = fill(t.confirm, job.included.variants);
+      el("Confirm").disabled =
+        state.busy || !el("Ack").checked || !job.included.variants;
+      el("Export").disabled = state.exporting;
+      const key = job.id + ":" + job.state + ":" + job.stamp;
+      if (listed && state.listFor !== key) {
+        state.listFor = key;
+        list(true);
+      }
+      const openJob = [...busyStates, "uploading", "review"].includes(
+        job.state,
+      );
+      el("Cancel").hidden = !openJob;
+      el("Cancel").disabled = state.busy;
+      el("Retry").hidden = !(job.retryable && job.mine);
+      el("New").hidden = openJob;
+    }
+    (window.psFeatures ??= {})["catalog-rules"] = (
+      parent,
+      view,
+      data,
+      request,
+    ) => {
+      const panel = el("Panel");
+      const usable =
+        view &&
+        !view.failed &&
+        view.available === true &&
+        data?.canEdit === true;
+      panel.hidden = !usable;
+      if (!usable) {
+        state.loop++;
+        return;
+      }
+      prepare();
+      state.request = request;
+      const plans = Boolean(data.features?.plans);
+      if (plans !== state.plans) {
+        state.plans = plans;
+        shape();
+      }
+      // Keep a newer job state from the panel's own polling.
+      if (!state.job || !view.job || view.job.updated >= state.job.updated)
+        state.job = view.job ?? null;
+      paint();
+      if (!state.busy) drive();
+    };
+  })();
+</script>

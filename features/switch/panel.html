@@ -1,0 +1,229 @@
+<style>
+  #switchPanel li {
+    list-style: none;
+    margin-block: 10px;
+  }
+  #switchPanel li small {
+    display: block;
+  }
+  #switchPanel label {
+    display: block;
+    margin-block: 8px;
+  }
+</style>
+<details id="switchPanel" class="ps-tools" hidden></details>
+<script>
+  (() => {
+    const add = (parent, tag, text, className) => {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (className) node.className = className;
+      parent.append(node);
+      return node;
+    };
+    const fill = (text, values) =>
+      String(text).replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
+    const state = {};
+    let ui;
+
+    function build(root, t, lang) {
+      root.replaceChildren();
+      root.lang = lang;
+      add(root, "summary", t.heading);
+      add(root, "p", t.intro);
+      const source = add(add(root, "label", t.source), "select");
+      for (const [value, label] of Object.entries(t.sources))
+        add(source, "option", label).value = value;
+      const count = add(root, "p");
+      const list = add(root, "ol");
+      const status = add(root, "p");
+      status.setAttribute("role", "status");
+      const money = new Intl.NumberFormat(lang, {
+        style: "currency",
+        currency: "USD",
+      });
+
+      let done = new Set();
+      const draw = () => {
+        const { view, data } = state;
+        const auto = new Set(view.detected ?? []);
+        const ids = view.steps?.[source.value] ?? [];
+        list.replaceChildren();
+        let finished = 0;
+        for (const id of ids) {
+          const words = t.steps[id];
+          if (!words) continue;
+          const item = add(list, "li");
+          item.dataset.step = id;
+          const label = add(item, "label");
+          const box = add(label, "input");
+          box.type = "checkbox";
+          box.checked = auto.has(id) || done.has(id);
+          box.disabled = auto.has(id) || data.canEdit !== true;
+          if (box.checked) finished++;
+          add(label, "strong", " " + words.title);
+          if (auto.has(id)) label.append(" (" + t.detected + ")");
+          add(item, "small", words.detail);
+          box.onchange = () => {
+            if (box.checked) done.add(id);
+            else done.delete(id);
+            save();
+          };
+        }
+        count.textContent = fill(t.progress, {
+          done: finished,
+          total: list.children.length,
+        });
+      };
+      let saving = Promise.resolve();
+      const save = () => {
+        draw();
+        if (state.data.canEdit !== true) return;
+        const body = {
+          action: "switchSave",
+          source: source.value,
+          done: [...done],
+        };
+        // One request at a time, in the order the boxes were ticked.
+        saving = saving.then(async () => {
+          try {
+            const result = await state.request(body);
+            status.textContent = result?.ok ? t.saved : t.saveFailed;
+          } catch {
+            status.textContent = t.saveFailed;
+          }
+        });
+      };
+      source.onchange = save;
+
+      add(root, "h3", t.compare);
+      add(root, "p", t.compareIntro);
+      const number = (label, step) => {
+        const input = add(add(root, "label", label), "input");
+        input.type = "number";
+        input.min = "0";
+        input.step = step;
+        input.inputMode = step === "1" ? "numeric" : "decimal";
+        return input;
+      };
+      const orders = number(t.orders, "1");
+      const alerts = number(t.alerts, "1");
+      const current = number(t.current, "0.01");
+      const run = add(root, "button", t.run, "ps-alt");
+      run.type = "button";
+      const result = add(root, "div");
+      result.setAttribute("role", "status");
+      add(root, "small", t.noAutoChange);
+      run.onclick = async () => {
+        const body = {
+          action: "switchCompare",
+          source: source.value,
+          orders: Number(orders.value),
+          alerts: Number(alerts.value),
+          ...(current.value.trim() ? { current: Number(current.value) } : {}),
+        };
+        result.replaceChildren();
+        if (
+          orders.value.trim() === "" ||
+          alerts.value.trim() === "" ||
+          !Number.isSafeInteger(body.orders) ||
+          !Number.isSafeInteger(body.alerts) ||
+          body.orders < 0 ||
+          body.alerts < 0 ||
+          (body.current !== undefined &&
+            !(body.current >= 0 && body.current <= 100000))
+        ) {
+          add(result, "p", t.invalid);
+          return;
+        }
+        run.disabled = true;
+        try {
+          const found = await state.request(body);
+          if (!found?.ok) throw Error();
+          const { ours, theirs, difference } = found;
+          add(
+            result,
+            "p",
+            ours
+              ? fill(t.oursLine, {
+                  amount: money.format(ours.monthly),
+                  plan: ours.plan,
+                })
+              : t.oursMissing,
+          );
+          add(
+            result,
+            "p",
+            !theirs
+              ? t.theirsMissing
+              : theirs.basis === "entered"
+                ? fill(t.theirsEntered, {
+                    amount: money.format(theirs.monthly),
+                  })
+                : fill(t.theirsListed, {
+                    amount: money.format(theirs.monthly),
+                    plan: theirs.plan,
+                    date: theirs.asOf,
+                  }),
+          );
+          if (typeof difference === "number")
+            add(
+              result,
+              "strong",
+              difference > 0
+                ? fill(t.saving, {
+                    amount: money.format(difference),
+                    year: money.format(difference * 12),
+                  })
+                : difference < 0
+                  ? fill(t.costlier, { amount: money.format(-difference) })
+                  : t.same,
+            ).dataset.difference = String(difference);
+        } catch {
+          add(result, "p", t.failed);
+        } finally {
+          run.disabled = false;
+        }
+      };
+      return {
+        lang,
+        update(first) {
+          const { view, data } = state;
+          if (first) {
+            source.value = view.progress?.source ?? "stoq";
+            done = new Set(view.progress?.done ?? []);
+            const whole = (value) =>
+              Number.isSafeInteger(value) && value >= 0 ? String(value) : "";
+            orders.value = whole(data.stats?.orders);
+            alerts.value = whole(view.usage?.alerts);
+            status.textContent = data.canEdit === true ? "" : t.readOnly;
+          }
+          source.disabled = data.canEdit !== true;
+          draw();
+        },
+      };
+    }
+
+    (window.psFeatures ??= {})["switch"] = (parent, view, data, request) => {
+      const root = document.getElementById("switchPanel");
+      if (!view || view.failed || !view.copy) {
+        root.hidden = true;
+        return;
+      }
+      Object.assign(state, { view, data, request });
+      const wanted = data.preferences?.tour?.values?.language;
+      const lang = Object.hasOwn(view.copy, wanted ?? "")
+        ? wanted
+        : Object.hasOwn(view.copy, navigator.language?.slice(0, 2) ?? "")
+          ? navigator.language.slice(0, 2)
+          : "en";
+      const first = !ui || ui.lang !== lang || ui.shop !== data.shop;
+      if (first) {
+        ui = build(root, view.copy[lang], lang);
+        ui.shop = data.shop;
+      }
+      ui.update(first);
+      root.hidden = false;
+    };
+  })();
+</script>

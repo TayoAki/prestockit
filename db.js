@@ -56,7 +56,9 @@ export function vault(key) {
     },
   };
 }
-export function database(file) {
+// extensions are the feature registry's migrations. Each receives the raw
+// handle after every built-in migration has completed.
+export function database(file, extensions = []) {
   const db = new DatabaseSync(file);
   db.exec(`pragma journal_mode=WAL; pragma foreign_keys=ON; pragma busy_timeout=5000;
  create table if not exists stores(shop text primary key, token text, dirty integer default 1);
@@ -155,6 +157,11 @@ export function database(file) {
         WHEN NEW.code IS NOT OLD.code OR NEW.sent IS NOT NULL OR NEW.attempt>=7 BEGIN
         DELETE FROM alert_quantities WHERE code=OLD.code;
       END;
+      -- The merchant's own choice to collect requested units (REQUESTED_UNITS=1).
+      -- A row means on. Without one the server accepts no quantity for the shop.
+      CREATE TABLE IF NOT EXISTS requested_units_shops(
+        shop TEXT PRIMARY KEY NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+        changed INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS alert_sent ON alerts(shop,sent);
       CREATE INDEX IF NOT EXISTS alert_failed ON alerts(shop,failed_at);
       COMMIT;`);
@@ -162,6 +169,7 @@ export function database(file) {
     db.exec("ROLLBACK");
     throw error;
   }
+  for (const migrate of extensions) migrate(db);
   // Catalog sync repeats one bound upsert per variant. Reuse just the
   // preceding write inside its transaction, then drop the reference.
   let batchWrite;

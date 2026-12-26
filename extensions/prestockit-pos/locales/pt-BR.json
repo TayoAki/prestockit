@@ -1,0 +1,51 @@
+{
+  "name": "Pré-vendas e avisos PreStockIt",
+  "menu": "Link de pré-venda ou aviso de reposição",
+  "back": "Escolher outro produto",
+  "loading": "Verificando o produto…",
+  "email": "E-mail do cliente",
+  "none": "Esta variante não tem pré-venda ativa e não está esgotada, então não há nada para registrar.",
+  "noneMail": "O e-mail não está configurado para esta loja, então links e avisos não podem ser enviados pelo caixa.",
+  "tile": {
+    "heading": "Pré-vendas e avisos",
+    "subheading": "Enviar um link ou registrar um aviso"
+  },
+  "search": {
+    "placeholder": "Nome do produto ou SKU",
+    "action": "Buscar",
+    "empty": "Nenhum produto encontrado.",
+    "more": "Mais resultados"
+  },
+  "preorder": {
+    "ships": "Pré-venda. Envio a partir de {{date}}.",
+    "why": "O Shopify POS não pode receber o pagamento de uma pré-venda. Envie o link ao cliente para que ele compre na pré-venda online.",
+    "consent": "O cliente pediu para receber este link por e-mail",
+    "send": "Enviar link de pré-venda por e-mail",
+    "scan": "Ou abra este link no celular do cliente:",
+    "done": "Link de pré-venda enviado.",
+    "queued": "O link está na fila e será enviado em breve.",
+    "quantity": "Quantidade",
+    "qr": "Mostrar código QR",
+    "qrHelp": "O cliente escaneia este código para concluir a pré-venda no próprio celular. A quantidade já está preenchida.",
+    "link": "Ou leia este link em voz alta:"
+  },
+  "alert": {
+    "intro": "Esgotado. Registre o cliente para receber um e-mail quando o item voltar ao estoque.",
+    "consent": "O cliente pediu para receber um único e-mail quando o item voltar ao estoque",
+    "send": "Registrar aviso de reposição",
+    "done": "Aviso de reposição registrado."
+  },
+  "error": {
+    "config": "Esta extensão ainda não está conectada ao servidor do app. Fale com o proprietário da loja.",
+    "offline": "Sem conexão com o app. Verifique a rede e tente novamente.",
+    "session": "Sua conta não tem permissão para usar este app.",
+    "testInbox": "Esta loja de teste só pode enviar para a caixa de entrada de teste.",
+    "mail": "O e-mail não está configurado para esta loja.",
+    "unavailable": "Isso não está mais disponível para esta variante.",
+    "limit": "Muitas solicitações. Tente novamente em um minuto.",
+    "email": "Digite um endereço de e-mail válido.",
+    "consent": "Confirme que o cliente pediu este e-mail.",
+    "generic": "Algo deu errado. Nada foi enviado.",
+    "quantity": "Informe uma quantidade de 1 a 99."
+  }
+}

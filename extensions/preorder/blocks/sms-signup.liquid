@@ -1,0 +1,148 @@
+{% if product and template.name == 'product' %}
+  {% assign sms_lang = request.locale.iso_code | downcase | split: '-' | first %}
+  {% unless block.settings.translate %}{% assign sms_lang = 'en' %}{% endunless %}
+  {% capture sms_out %}{% for variant in product.variants %}{% unless variant.available %}{{ variant.id }} {% endunless %}{% endfor %}{% endcapture %}
+  {% if request.design_mode %}
+    <p>Text alerts appear here for sold-out variants once text messages are turned on in the PreStockIt dashboard. Buyers must tick the consent box.</p>
+  {% endif %}
+  {% assign sms_out = sms_out | strip %}
+  {% if sms_out != blank %}
+  {% case sms_lang %}
+    {% when 'fr' %}
+      {% assign sms_label = 'Numéro de mobile pour un SMS de retour en stock' %}
+      {% assign sms_hint = 'Avec l’indicatif du pays, par exemple +1 555 555 0123.' %}
+      {% assign sms_button = 'M’avertir par SMS' %}
+      {% assign sms_ok = 'Demande reçue. Si ce numéro peut recevoir nos SMS, vous en recevrez un au retour en stock.' %}
+      {% assign sms_phone = 'Saisissez votre numéro avec l’indicatif du pays, par exemple +1 555 555 0123.' %}
+      {% assign sms_country = 'Les SMS ne sont pas encore proposés pour ce pays.' %}
+      {% assign sms_tick = 'Cochez la case pour accepter de recevoir ce SMS.' %}
+      {% assign sms_error = 'Impossible d’enregistrer votre demande. Réessayez plus tard.' %}
+    {% when 'es' %}
+      {% assign sms_label = 'Número de móvil para un SMS de reposición' %}
+      {% assign sms_hint = 'Con el prefijo del país, por ejemplo +1 555 555 0123.' %}
+      {% assign sms_button = 'Avisarme por SMS' %}
+      {% assign sms_ok = 'Solicitud recibida. Si este número puede recibir nuestros mensajes, te enviaremos uno cuando vuelva a estar disponible.' %}
+      {% assign sms_phone = 'Escribe tu número con el prefijo del país, por ejemplo +1 555 555 0123.' %}
+      {% assign sms_country = 'Los mensajes de texto aún no están disponibles para ese país.' %}
+      {% assign sms_tick = 'Marca la casilla para aceptar recibir este mensaje.' %}
+      {% assign sms_error = 'No pudimos guardar tu solicitud. Inténtalo más tarde.' %}
+    {% else %}
+      {% assign sms_label = 'Mobile number for one restock text' %}
+      {% assign sms_hint = 'Include the country code, for example +1 555 555 0123.' %}
+      {% assign sms_button = 'Text me' %}
+      {% assign sms_ok = 'Request received. If this number can receive our texts, you will get one when this item is back.' %}
+      {% assign sms_phone = 'Enter your number with the country code, for example +1 555 555 0123.' %}
+      {% assign sms_country = 'Text alerts are not offered for that country yet.' %}
+      {% assign sms_tick = 'Tick the box to agree to receive this text.' %}
+      {% assign sms_error = 'We could not save your request. Try again later.' %}
+  {% endcase %}
+  <prestockit-sms hidden
+    data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
+    data-section="{{ section.id | escape }}"
+    data-selected="{{ product.selected_or_first_available_variant.id }}"
+    data-out="{{ sms_out | escape }}"
+    data-src="{{ 'sms.js' | asset_url | escape }}"
+    data-locale="{{ request.locale.iso_code | escape }}"
+    data-consent="sms-restock-v1"
+    data-marketing="klaviyo-sms-marketing-v1"
+    data-marketing-lang="{% if sms_lang == 'fr' or sms_lang == 'es' %}{{ sms_lang }}{% else %}en{% endif %}"
+    data-msg-ok="{{ sms_ok | escape }}"
+    data-msg-phone="{{ sms_phone | escape }}"
+    data-msg-country="{{ sms_country | escape }}"
+    data-msg-tick="{{ sms_tick | escape }}"
+    data-msg-error="{{ sms_error | escape }}"
+    {{ block.shopify_attributes }}>
+    <form novalidate>
+      <label for="prestockit-sms-phone-{{ block.id | escape }}">{{ sms_label | escape }}</label>
+      <input id="prestockit-sms-phone-{{ block.id | escape }}" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" required aria-describedby="prestockit-sms-hint-{{ block.id | escape }} prestockit-sms-consent-{{ block.id | escape }}">
+      <small id="prestockit-sms-hint-{{ block.id | escape }}">{{ sms_hint | escape }}</small>
+      <label data-consent-label>
+        <input type="checkbox" required autocomplete="off">
+        <span id="prestockit-sms-consent-{{ block.id | escape }}">
+          {% case sms_lang %}
+            {% when 'fr' %}J’accepte de recevoir un SMS automatique à ce numéro lorsque cet article sera de nouveau en stock. Des frais de messagerie et de données peuvent s’appliquer. Répondez STOP pour vous désabonner, HELP pour obtenir de l’aide. Ce consentement n’est pas une condition d’achat.
+            {% when 'es' %}Acepto recibir un mensaje de texto automático en este número cuando este artículo vuelva a estar disponible. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja o HELP para obtener ayuda. El consentimiento no es una condición de compra.
+            {% else %}I agree to receive one automated text message at this number when this item is back in stock. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase.
+          {% endcase %}
+          {% if shop.privacy_policy.url != blank %}<a href="{{ shop.privacy_policy.url | escape }}">{{ shop.privacy_policy.title | escape }}</a>{% endif %}
+        </span>
+      </label>
+      <label data-marketing-label hidden>
+        <input type="checkbox" data-marketing-box autocomplete="off">
+        <span>
+          {% case sms_lang %}
+            {% when 'fr' %}J’accepte aussi de recevoir des SMS marketing automatiques et récurrents de {{ shop.name | escape }} à ce numéro, y compris des annonces de retour en stock et des offres. Ce consentement n’est pas une condition d’achat. La fréquence des messages varie. Des frais de messagerie et de données peuvent s’appliquer. Répondez STOP pour vous désabonner, HELP pour obtenir de l’aide.
+            {% when 'es' %}También acepto recibir mensajes de texto de marketing automáticos y recurrentes de {{ shop.name | escape }} en este número, incluidos avisos de reposición y ofertas. El consentimiento no es una condición de compra. La frecuencia de los mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja o HELP para obtener ayuda.
+            {% else %}I also agree to receive recurring automated marketing text messages from {{ shop.name | escape }} at this number, including back-in-stock news and offers. Consent is not a condition of purchase. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe, HELP for help.
+          {% endcase %}
+          {% if shop.terms_of_service.url != blank %}<a href="{{ shop.terms_of_service.url | escape }}">{{ shop.terms_of_service.title | escape }}</a>{% endif %}
+          {% if shop.privacy_policy.url != blank %}<a href="{{ shop.privacy_policy.url | escape }}">{{ shop.privacy_policy.title | escape }}</a>{% endif %}
+        </span>
+      </label>
+      <button type="submit" class="button">{{ sms_button | escape }}</button>
+      <p role="status" aria-live="polite"></p>
+    </form>
+  </prestockit-sms>
+  <script>
+    (() => {
+      // One answer per app proxy path and page, shared with sms.js.
+      const answers = (window.PreStockItSms ||= new Map());
+      for (const block of document.querySelectorAll("prestockit-sms:not([data-asked])")) {
+        block.dataset.asked = "1";
+        const proxy = block.dataset.proxy || "/apps/stock-options";
+        if (!answers.has(proxy))
+          answers.set(
+            proxy,
+            fetch(proxy + "/f/sms/config", { headers: { Accept: "application/json" } })
+              .then((response) => (response.ok ? response.json() : {}))
+              .catch(() => ({})),
+          );
+        answers.get(proxy).then((config) => {
+          // Only a store with text messages on, showing the consent wording
+          // the server expects, gets the script. Once per page.
+          if (
+            config.enabled !== true ||
+            config.consent !== block.dataset.consent ||
+            !block.dataset.src ||
+            document.querySelector("script[data-prestockit-sms]")
+          )
+            return;
+          const script = document.createElement("script");
+          script.src = block.dataset.src;
+          script.dataset.prestockitSms = "";
+          document.head.append(script);
+        });
+      }
+    })();
+  </script>
+  {% endif %}
+{% endif %}
+{% schema %}
+{
+  "name": "t:sms.name",
+  "target": "section",
+  "enabled_on": { "templates": ["product"] },
+  "stylesheet": "sms.css",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
+    },
+    {
+      "type": "text",
+      "id": "proxy",
+      "label": "t:sms.proxy.label",
+      "default": "/apps/stock-options"
+    },
+    {
+      "type": "checkbox",
+      "id": "translate",
+      "label": "t:sms.translate.label",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,67 @@
+{
+  "note": "Calling codes, the time zones that bound each country, and optional quiet-hour overrides. Texts are sent only when the local time is inside [start, end) in every listed zone. A country missing here cannot be texted even if it has a price.",
+  "quiet": { "start": "09:00", "end": "20:00" },
+  "callingCodes": {
+    "1": "NANP",
+    "31": "NL",
+    "32": "BE",
+    "33": "FR",
+    "34": "ES",
+    "39": "IT",
+    "41": "CH",
+    "43": "AT",
+    "44": "GB",
+    "45": "DK",
+    "46": "SE",
+    "47": "NO",
+    "48": "PL",
+    "49": "DE",
+    "52": "MX",
+    "61": "AU",
+    "64": "NZ",
+    "351": "PT",
+    "353": "IE",
+    "358": "FI"
+  },
+  "nanp": {
+    "CA": [
+      204, 226, 236, 249, 250, 257, 263, 289, 306, 343, 354, 365, 367, 368, 382,
+      387, 403, 416, 418, 428, 431, 437, 438, 450, 460, 468, 474, 506, 514, 519,
+      548, 579, 581, 584, 587, 604, 613, 639, 647, 672, 683, 705, 709, 742, 753,
+      778, 780, 782, 807, 819, 825, 867, 873, 879, 902, 905, 942
+    ],
+    "other": [
+      242, 246, 264, 268, 284, 340, 345, 441, 473, 649, 658, 664, 670, 671, 684,
+      721, 758, 767, 784, 787, 809, 829, 849, 868, 869, 876, 939
+    ]
+  },
+  "countries": {
+    "US": {
+      "zones": ["America/New_York", "America/Los_Angeles"],
+      "areas": {
+        "907": ["America/Anchorage"],
+        "808": ["Pacific/Honolulu"]
+      }
+    },
+    "CA": { "zones": ["America/St_Johns", "America/Vancouver"] },
+    "MX": { "zones": ["America/Cancun", "America/Tijuana"] },
+    "GB": { "zones": ["Europe/London"] },
+    "IE": { "zones": ["Europe/Dublin"] },
+    "FR": { "zones": ["Europe/Paris"] },
+    "ES": { "zones": ["Europe/Madrid", "Atlantic/Canary"] },
+    "PT": { "zones": ["Europe/Lisbon", "Atlantic/Azores"] },
+    "DE": { "zones": ["Europe/Berlin"] },
+    "IT": { "zones": ["Europe/Rome"] },
+    "NL": { "zones": ["Europe/Amsterdam"] },
+    "BE": { "zones": ["Europe/Brussels"] },
+    "CH": { "zones": ["Europe/Zurich"] },
+    "AT": { "zones": ["Europe/Vienna"] },
+    "DK": { "zones": ["Europe/Copenhagen"] },
+    "SE": { "zones": ["Europe/Stockholm"] },
+    "NO": { "zones": ["Europe/Oslo"] },
+    "FI": { "zones": ["Europe/Helsinki"] },
+    "PL": { "zones": ["Europe/Warsaw"] },
+    "AU": { "zones": ["Australia/Sydney", "Australia/Perth"] },
+    "NZ": { "zones": ["Pacific/Auckland"] }
+  }
+}

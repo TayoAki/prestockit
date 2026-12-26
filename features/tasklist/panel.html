@@ -1,0 +1,470 @@
+<style>
+  .ps-tasklist {
+    border: 1px solid #c9cccf;
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 0 0 16px;
+    background: #fff;
+  }
+  .ps-tasklist h2 {
+    font-size: 1rem;
+    margin: 0 0 8px;
+  }
+  .ps-tasklist ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ps-tasklist li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    align-items: baseline;
+    padding: 8px 0;
+    border-top: 1px solid #e1e3e5;
+  }
+  .ps-tasklist li:first-child {
+    border-top: 0;
+  }
+  .ps-tasklist .ps-tasklist-level {
+    font-size: 0.75rem;
+    font-weight: 600;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .ps-tasklist [data-level="now"] .ps-tasklist-level {
+    color: #8e1f0b;
+  }
+  .ps-tasklist [data-level="soon"] .ps-tasklist-level {
+    color: #5e4200;
+  }
+  .ps-tasklist [data-level="next"] .ps-tasklist-level {
+    color: #2c5f2d;
+  }
+  .ps-tasklist .ps-tasklist-text {
+    flex: 1 1 16rem;
+  }
+  .ps-tasklist p {
+    margin: 8px 0 0;
+  }
+</style>
+<script>
+  (() => {
+    // Shown at once. The rest is summarised in one line so the list stays short.
+    const limit = 5;
+    const day = 86400000;
+    // How long an interrupted timed launch stays on the list if nothing
+    // else resolves it.
+    const launchWindow = 7 * day;
+    // [singular, plural]. {n} is the count.
+    const copy = {
+      en: {
+        title: "What needs attention",
+        clear: "Nothing needs attention right now.",
+        more: ["{n} more item after these.", "{n} more items after these."],
+        level: { now: "Do now", soon: "Do soon", next: "Next step" },
+        show: "Show me",
+        open: "Open in Shopify",
+        plan: "Choose a plan. New preorders stay off until a plan is selected.",
+        planAsk:
+          "Ask the store owner to choose a plan. New preorders stay off until then.",
+        planEnding:
+          "Your plan ends after this billing cycle. Select it again to keep access.",
+        syncFirst:
+          "Sync your products so the app can check which ones can take preorders.",
+        syncAgain:
+          "The last product sync did not finish. Sync again before changing any offer.",
+        unconfirmed: [
+          "{n} change is waiting for Shopify to confirm it. Sync to check it. Nothing is sent twice.",
+          "{n} changes are waiting for Shopify to confirm them. Sync to check them. Nothing is sent twice.",
+        ],
+        mismatch: [
+          "{n} offer no longer matches its purchase option in Shopify. Open it and review it.",
+          "{n} offers no longer match their purchase options in Shopify. Open each one and review it.",
+        ],
+        launchReview: [
+          "{n} timed launch was interrupted and its Shopify write was not confirmed. Sync, then check the purchase option in Shopify before scheduling again.",
+          "{n} timed launches were interrupted and their Shopify writes were not confirmed. Sync, then check the purchase options in Shopify before scheduling again.",
+        ],
+        shipDate: [
+          "{n} preorder is past its ship date. Change the date so buyers are told about the delay.",
+          "{n} preorders are past their ship dates. Change the dates so buyers are told about the delay.",
+        ],
+        placement: [
+          "Check that the Preorder block shows on {n} product with a live offer.",
+          "Check that the Preorder block shows on {n} products with live offers.",
+        ],
+        mailOff:
+          "Restock alert emails are not set up for this store, so shoppers cannot sign up yet. Contact support.",
+        failedAlerts: [
+          "{n} restock alert could not be delivered. Review it in the alert list.",
+          "{n} restock alerts could not be delivered. Review them in the alert list.",
+        ],
+        mailReview: [
+          "{n} email failed or is unconfirmed. Review it in the mail history.",
+          "{n} emails failed or are unconfirmed. Review them in the mail history.",
+        ],
+        report:
+          "The order report could not load. Reload the page to try again.",
+        ending: [
+          "{n} offer stops taking orders within 3 days.",
+          "{n} offers stop taking orders within 3 days.",
+        ],
+        drafts: [
+          "{n} draft is saved and not published yet.",
+          "{n} drafts are saved and not published yet.",
+        ],
+        first:
+          "Create your first preorder draft: pick a sold-out product from the list.",
+      },
+      fr: {
+        title: "Ce qui demande votre attention",
+        clear: "Rien ne demande votre attention pour le moment.",
+        more: [
+          "{n} autre élément après ceux-ci.",
+          "{n} autres éléments après ceux-ci.",
+        ],
+        level: {
+          now: "À faire maintenant",
+          soon: "À faire bientôt",
+          next: "Étape suivante",
+        },
+        show: "Me montrer",
+        open: "Ouvrir dans Shopify",
+        plan: "Choisissez un forfait. Les nouvelles précommandes restent désactivées tant qu’aucun forfait n’est sélectionné.",
+        planAsk:
+          "Demandez au propriétaire de la boutique de choisir un forfait. Les nouvelles précommandes restent désactivées d’ici là.",
+        planEnding:
+          "Votre forfait se termine à la fin de ce cycle de facturation. Sélectionnez-le de nouveau pour conserver l’accès.",
+        syncFirst:
+          "Synchronisez vos produits pour que l’application vérifie lesquels peuvent accepter des précommandes.",
+        syncAgain:
+          "La dernière synchronisation des produits ne s’est pas terminée. Synchronisez de nouveau avant de modifier une offre.",
+        unconfirmed: [
+          "{n} modification attend la confirmation de Shopify. Synchronisez pour la vérifier. Rien n’est envoyé deux fois.",
+          "{n} modifications attendent la confirmation de Shopify. Synchronisez pour les vérifier. Rien n’est envoyé deux fois.",
+        ],
+        mismatch: [
+          "{n} offre ne correspond plus à son option d’achat dans Shopify. Ouvrez-la et vérifiez-la.",
+          "{n} offres ne correspondent plus à leurs options d’achat dans Shopify. Ouvrez-les et vérifiez-les.",
+        ],
+        launchReview: [
+          "{n} lancement programmé a été interrompu et son écriture dans Shopify n’a pas été confirmée. Synchronisez, puis vérifiez l’option d’achat dans Shopify avant de le programmer de nouveau.",
+          "{n} lancements programmés ont été interrompus et leurs écritures dans Shopify n’ont pas été confirmées. Synchronisez, puis vérifiez les options d’achat dans Shopify avant de les programmer de nouveau.",
+        ],
+        shipDate: [
+          "{n} précommande a dépassé sa date d’expédition. Modifiez la date pour que les acheteurs soient informés du retard.",
+          "{n} précommandes ont dépassé leur date d’expédition. Modifiez les dates pour que les acheteurs soient informés du retard.",
+        ],
+        placement: [
+          "Vérifiez que le bloc Précommande s’affiche sur {n} produit dont l’offre est active.",
+          "Vérifiez que le bloc Précommande s’affiche sur {n} produits dont l’offre est active.",
+        ],
+        mailOff:
+          "Les e-mails d’alerte de réapprovisionnement ne sont pas configurés pour cette boutique : les clients ne peuvent pas encore s’inscrire. Contactez l’assistance.",
+        failedAlerts: [
+          "{n} alerte de réapprovisionnement n’a pas pu être remise. Vérifiez-la dans la liste des alertes.",
+          "{n} alertes de réapprovisionnement n’ont pas pu être remises. Vérifiez-les dans la liste des alertes.",
+        ],
+        mailReview: [
+          "{n} e-mail a échoué ou n’est pas confirmé. Vérifiez-le dans l’historique des e-mails.",
+          "{n} e-mails ont échoué ou ne sont pas confirmés. Vérifiez-les dans l’historique des e-mails.",
+        ],
+        report:
+          "Le rapport des commandes n’a pas pu être chargé. Rechargez la page pour réessayer.",
+        ending: [
+          "{n} offre cesse de prendre des commandes d’ici 3 jours.",
+          "{n} offres cessent de prendre des commandes d’ici 3 jours.",
+        ],
+        drafts: [
+          "{n} brouillon est enregistré et pas encore publié.",
+          "{n} brouillons sont enregistrés et pas encore publiés.",
+        ],
+        first:
+          "Créez votre premier brouillon de précommande : choisissez un produit épuisé dans la liste.",
+      },
+      es: {
+        title: "Lo que necesita tu atención",
+        clear: "Nada necesita tu atención por ahora.",
+        more: [
+          "{n} elemento más después de estos.",
+          "{n} elementos más después de estos.",
+        ],
+        level: {
+          now: "Hacer ahora",
+          soon: "Hacer pronto",
+          next: "Siguiente paso",
+        },
+        show: "Mostrar",
+        open: "Abrir en Shopify",
+        plan: "Elige un plan. Las nuevas preventas siguen desactivadas hasta que se seleccione un plan.",
+        planAsk:
+          "Pide al propietario de la tienda que elija un plan. Las nuevas preventas siguen desactivadas hasta entonces.",
+        planEnding:
+          "Tu plan termina al final de este ciclo de facturación. Selecciónalo de nuevo para conservar el acceso.",
+        syncFirst:
+          "Sincroniza tus productos para que la aplicación compruebe cuáles pueden aceptar preventas.",
+        syncAgain:
+          "La última sincronización de productos no terminó. Sincroniza de nuevo antes de cambiar cualquier oferta.",
+        unconfirmed: [
+          "{n} cambio espera la confirmación de Shopify. Sincroniza para comprobarlo. Nada se envía dos veces.",
+          "{n} cambios esperan la confirmación de Shopify. Sincroniza para comprobarlos. Nada se envía dos veces.",
+        ],
+        mismatch: [
+          "{n} oferta ya no coincide con su opción de compra en Shopify. Ábrela y revísala.",
+          "{n} ofertas ya no coinciden con sus opciones de compra en Shopify. Ábrelas y revísalas.",
+        ],
+        launchReview: [
+          "{n} lanzamiento programado se interrumpió y su escritura en Shopify no se confirmó. Sincroniza y comprueba la opción de compra en Shopify antes de programarlo de nuevo.",
+          "{n} lanzamientos programados se interrumpieron y sus escrituras en Shopify no se confirmaron. Sincroniza y comprueba las opciones de compra en Shopify antes de programarlos de nuevo.",
+        ],
+        shipDate: [
+          "{n} preventa ha superado su fecha de envío. Cambia la fecha para que se avise a los compradores del retraso.",
+          "{n} preventas han superado su fecha de envío. Cambia las fechas para que se avise a los compradores del retraso.",
+        ],
+        placement: [
+          "Comprueba que el bloque de Preventa aparece en {n} producto con una oferta activa.",
+          "Comprueba que el bloque de Preventa aparece en {n} productos con ofertas activas.",
+        ],
+        mailOff:
+          "Los correos de aviso de reposición no están configurados para esta tienda, así que los clientes aún no pueden apuntarse. Contacta con soporte.",
+        failedAlerts: [
+          "{n} aviso de reposición no se pudo entregar. Revísalo en la lista de avisos.",
+          "{n} avisos de reposición no se pudieron entregar. Revísalos en la lista de avisos.",
+        ],
+        mailReview: [
+          "{n} correo falló o está sin confirmar. Revísalo en el historial de correos.",
+          "{n} correos fallaron o están sin confirmar. Revísalos en el historial de correos.",
+        ],
+        report:
+          "El informe de pedidos no se pudo cargar. Recarga la página para intentarlo de nuevo.",
+        ending: [
+          "{n} oferta deja de aceptar pedidos en 3 días.",
+          "{n} ofertas dejan de aceptar pedidos en 3 días.",
+        ],
+        drafts: [
+          "{n} borrador está guardado y aún no publicado.",
+          "{n} borradores están guardados y aún no publicados.",
+        ],
+        first:
+          "Crea tu primer borrador de preventa: elige un producto agotado de la lista.",
+      },
+    };
+    const count = (value) =>
+      Number.isSafeInteger(value) && value > 0 ? value : 0;
+    const planPage =
+      /^https:\/\/admin\.shopify\.com\/store\/[a-z0-9-]+\/charges\/[a-z0-9][a-z0-9-]*\/pricing_plans$/;
+    const mailProblems = [
+      "bounced",
+      "suppressed",
+      "complained",
+      "failed",
+      "expired",
+      "uncertain",
+    ];
+
+    // Pure: the dashboard's load response in, an ordered list out. Every
+    // field is optional because the response is trimmed to the staff role.
+    function tasks(data, now = Date.now()) {
+      const list = [];
+      const add = (key, level, extra = {}) =>
+        list.push({ key, level, ...extra });
+      if (!data || typeof data !== "object") return list;
+      const items = Array.isArray(data.items) ? data.items : [];
+      const billing = data.billing;
+      const health = data.catalogHealth;
+      const shipsAt = (i) => Date.parse(i.eta + "T12:00Z");
+      const open = (i) => i.plan && !(i.ends && i.ends <= now);
+
+      // 1. Access: nothing else works without a plan.
+      if (billing && billing.allowed !== true) {
+        if (data.canManagePlan)
+          add("plan", "now", {
+            target: "billing",
+            ...(planPage.test(billing.url) ? { href: billing.url } : {}),
+          });
+        else add("planAsk", "now");
+      }
+      // 2. The catalog snapshot every later check depends on.
+      if (health !== undefined) {
+        if (!health) add("syncFirst", "now", { target: "sync" });
+        else if (
+          health.state !== "ready" ||
+          (health.attempted && health.attempted > health.completed)
+        )
+          add("syncAgain", "now", { target: "sync" });
+      }
+      // 3. Things that can mislead buyers or leave Shopify out of step.
+      const unconfirmed = new Set([
+        ...(data.operations?.needsReview ?? []).map((row) => row.id),
+        ...items.filter((i) => i.pending).map((i) => i.id),
+      ]).size;
+      if (unconfirmed)
+        add("unconfirmed", "now", { n: unconfirmed, target: "sync" });
+      const mismatch = items.filter((i) => i.groupMismatch).length;
+      if (mismatch) add("mismatch", "now", { n: mismatch, target: "list" });
+      // A launch in "review" was interrupted around its Shopify write, so
+      // the offer may or may not be live. The server never moves it out of
+      // that state and keeps listing it for 30 days, so decide here whether
+      // it is still open: not once the product has a purchase option (the
+      // write landed, or the merchant published by hand), not once a later
+      // launch exists for the same product, and not after a week.
+      const launches = (
+        Array.isArray(data.launches) ? data.launches : []
+      ).filter((launch) => launch && typeof launch === "object");
+      const stopped = new Set(
+        launches
+          .filter(
+            (launch) =>
+              launch.state === "review" &&
+              Number.isFinite(launch.starts) &&
+              launch.starts > now - launchWindow &&
+              !items.some((i) => i.id === launch.id && i.plan) &&
+              !launches.some(
+                (later) =>
+                  later.id === launch.id &&
+                  later.run !== launch.run &&
+                  later.starts > launch.starts,
+              ),
+          )
+          .map((launch) => launch.id),
+      ).size;
+      if (stopped) add("launchReview", "now", { n: stopped, target: "sync" });
+      const late = items.filter((i) => open(i) && shipsAt(i) <= now).length;
+      if (late) add("shipDate", "now", { n: late, target: "list" });
+
+      // 4. Problems that are costing sales or signups but can wait a little.
+      const unplaced = items.filter(
+        (i) =>
+          open(i) &&
+          shipsAt(i) > now &&
+          i.url &&
+          i.placement?.outcome !== "verified",
+      ).length;
+      if (unplaced) add("placement", "soon", { n: unplaced, target: "list" });
+      if (billing?.allowed === true && billing.ending)
+        add(data.canManagePlan ? "planEnding" : "planAsk", "soon", {
+          ...(data.canManagePlan ? { target: "billing" } : {}),
+        });
+      if (data.canViewAlerts && data.mail === false) add("mailOff", "soon");
+      const failed = data.canViewAlerts ? count(data.stats?.failed) : 0;
+      if (failed)
+        add("failedAlerts", "soon", { n: failed, target: "alertPanel" });
+      const states = data.notifications?.states ?? {};
+      const mail = mailProblems.reduce(
+        (sum, state) => sum + count(states[state]),
+        0,
+      );
+      // The mail log and the order report are sections of the same page.
+      // "Show me" appears only when the shell has drawn them for this role.
+      if (mail) add("mailReview", "soon", { n: mail, target: "mailCenter" });
+      if (data.reportFailed === true)
+        add("report", "soon", { target: "ps-orders" });
+
+      // 5. Next steps that move the store forward.
+      const ending = items.filter(
+        (i) => open(i) && i.ends && i.ends - now <= 3 * day,
+      ).length;
+      if (ending) add("ending", "next", { n: ending, target: "list" });
+      if (data.canEdit) {
+        const drafts = items.filter((i) => i.draft && !i.plan).length;
+        if (drafts) add("drafts", "next", { n: drafts, target: "list" });
+        else if (
+          billing?.allowed === true &&
+          health?.state === "ready" &&
+          !items.some((i) => i.plan || i.draft)
+        )
+          add("first", "next", { target: "list" });
+      }
+      return list;
+    }
+
+    function language(data) {
+      const wanted = [
+        data?.preferences?.tour?.values?.language,
+        document.documentElement.lang,
+        navigator.language,
+      ];
+      for (const value of wanted) {
+        const short =
+          typeof value === "string" && value.slice(0, 2).toLowerCase();
+        if (short && Object.hasOwn(copy, short)) return short;
+      }
+      return "en";
+    }
+    const sentence = (text, task) => {
+      const form = Array.isArray(text) ? text[task.n === 1 ? 0 : 1] : text;
+      return form.replace("{n}", String(task.n ?? ""));
+    };
+
+    function render(parent, view, data) {
+      const locale = language(data);
+      const text = copy[locale];
+      const all = tasks(data);
+      const section = document.createElement("section");
+      section.className = "ps-tasklist";
+      section.lang = locale;
+      section.setAttribute("aria-labelledby", "ps-tasklist-title");
+      const title = section.appendChild(document.createElement("h2"));
+      title.id = "ps-tasklist-title";
+      title.textContent = text.title;
+      if (!all.length) {
+        section.appendChild(document.createElement("p")).textContent =
+          text.clear;
+      } else {
+        const list = section.appendChild(document.createElement("ol"));
+        for (const task of all.slice(0, limit)) {
+          const row = list.appendChild(document.createElement("li"));
+          row.dataset.task = task.key;
+          row.dataset.level = task.level;
+          const level = row.appendChild(document.createElement("span"));
+          level.className = "ps-tasklist-level";
+          level.textContent = text.level[task.level];
+          const line = row.appendChild(document.createElement("span"));
+          line.className = "ps-tasklist-text";
+          line.textContent = sentence(text[task.key], task);
+          if (task.href) {
+            const link = row.appendChild(document.createElement("a"));
+            link.href = task.href;
+            link.target = "_top";
+            link.rel = "noopener";
+            link.textContent = text.open;
+          } else if (
+            task.target &&
+            document.getElementById(task.target) &&
+            // A section the shell keeps hidden cannot be shown from here.
+            !document.getElementById(task.target).closest("[hidden]")
+          ) {
+            const button = row.appendChild(document.createElement("button"));
+            button.type = "button";
+            button.textContent = text.show;
+            button.onclick = () => {
+              const target = document.getElementById(task.target);
+              if (!target) return;
+              if (target.tagName === "DETAILS") target.open = true;
+              target.scrollIntoView?.({ block: "center" });
+              if (!target.matches("a,button,input,select,textarea,[tabindex]"))
+                target.tabIndex = -1;
+              target.focus?.({ preventScroll: true });
+            };
+          }
+        }
+        if (all.length > limit) {
+          const rest = all.length - limit;
+          section.appendChild(document.createElement("p")).textContent =
+            sentence(text.more, { n: rest });
+        }
+      }
+      // The dashboard container is emptied before each call. Go first so the
+      // list sits above the catalog.
+      parent.querySelector(":scope > .ps-tasklist")?.remove();
+      parent.prepend(section);
+    }
+    // Exposed for the tests beside this file.
+    render.tasks = tasks;
+    render.copy = copy;
+    (window.psFeatures ??= {}).tasklist = render;
+  })();
+</script>

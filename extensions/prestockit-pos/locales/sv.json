@@ -1,0 +1,51 @@
+{
+  "name": "PreStockIt förbeställningar",
+  "menu": "Förbeställningslänk eller lageravisering",
+  "back": "Välj en annan produkt",
+  "loading": "Kontrollerar produkten…",
+  "email": "Kundens e-postadress",
+  "none": "Den här varianten har ingen aktiv förbeställning och är inte slutsåld, så det finns inget att registrera.",
+  "noneMail": "E-post är inte konfigurerad för den här butiken, så länkar och aviseringar kan inte skickas från kassan.",
+  "tile": {
+    "heading": "Förbeställning och avisering",
+    "subheading": "Skicka en länk eller registrera en avisering"
+  },
+  "search": {
+    "placeholder": "Produktnamn eller SKU",
+    "action": "Sök",
+    "empty": "Ingen produkt hittades.",
+    "more": "Fler resultat"
+  },
+  "preorder": {
+    "ships": "Förbeställning. Skickas den {{date}} eller senare.",
+    "why": "Shopify POS kan inte ta betalt för en förbeställning. Skicka länken till kunden så att kunden kan förbeställa online.",
+    "consent": "Kunden har bett om att få den här länken via e-post",
+    "send": "Mejla förbeställningslänk",
+    "scan": "Eller öppna den här länken på kundens telefon:",
+    "done": "Förbeställningslänken har skickats.",
+    "queued": "Länken står i kö och skickas strax.",
+    "quantity": "Antal",
+    "qr": "Visa QR-kod",
+    "qrHelp": "Kunden skannar den här koden för att slutföra förbeställningen på sin egen telefon. Antalet är redan ifyllt.",
+    "link": "Eller läs upp den här länken:"
+  },
+  "alert": {
+    "intro": "Slutsåld. Registrera kunden för ett mejl när varan finns i lager igen.",
+    "consent": "Kunden har bett om att få ett mejl när varan finns i lager igen",
+    "send": "Registrera lageravisering",
+    "done": "Lageraviseringen är registrerad."
+  },
+  "error": {
+    "config": "Det här tillägget är inte anslutet till appservern ännu. Fråga butiksägaren.",
+    "offline": "Ingen anslutning till appen. Kontrollera nätverket och försök igen.",
+    "session": "Ditt konto har inte behörighet att använda den här appen.",
+    "testInbox": "Den här testbutiken kan bara skicka till sin testinkorg.",
+    "mail": "E-post är inte konfigurerad för den här butiken.",
+    "unavailable": "Detta är inte längre tillgängligt för den här varianten.",
+    "limit": "För många förfrågningar. Försök igen om en minut.",
+    "email": "Ange en giltig e-postadress.",
+    "consent": "Bekräfta att kunden har bett om det här mejlet.",
+    "generic": "Något gick fel. Inget skickades.",
+    "quantity": "Ange ett antal från 1 till 99."
+  }
+}

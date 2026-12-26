@@ -1,0 +1,51 @@
+{
+  "name": "PreStockIt ön siparişler",
+  "menu": "Ön sipariş bağlantısı veya stok bildirimi",
+  "back": "Başka bir ürün seç",
+  "loading": "Ürün kontrol ediliyor…",
+  "email": "Müşteri e-postası",
+  "none": "Bu varyantın etkin bir ön siparişi yok ve tükenmiş de değil, bu yüzden kaydedilecek bir şey yok.",
+  "noneMail": "Bu mağaza için e-posta ayarlanmadığından kasadan bağlantı ve bildirim gönderilemiyor.",
+  "tile": {
+    "heading": "Ön sipariş ve bildirimler",
+    "subheading": "Bağlantı gönder veya bildirim kaydet"
+  },
+  "search": {
+    "placeholder": "Ürün adı veya SKU",
+    "action": "Ara",
+    "empty": "Ürün bulunamadı.",
+    "more": "Daha fazla sonuç"
+  },
+  "preorder": {
+    "ships": "Ön sipariş. {{date}} tarihinde veya sonrasında gönderilir.",
+    "why": "Shopify POS bir ön sipariş için ödeme alamaz. Müşterinin çevrimiçi ön sipariş verebilmesi için bağlantıyı gönderin.",
+    "consent": "Müşteri bu bağlantıyı e-postayla almak istedi",
+    "send": "Ön sipariş bağlantısını e-postayla gönder",
+    "scan": "Veya bu bağlantıyı müşterinin telefonunda açın:",
+    "done": "Ön sipariş bağlantısı gönderildi.",
+    "queued": "Bağlantı sıraya alındı ve kısa süre içinde gönderilecek.",
+    "quantity": "Adet",
+    "qr": "QR kodunu göster",
+    "qrHelp": "Müşteri, ön siparişi kendi telefonunda tamamlamak için bu kodu tarar. Adet zaten girilmiştir.",
+    "link": "Veya bu bağlantıyı okuyun:"
+  },
+  "alert": {
+    "intro": "Tükendi. Ürün yeniden stoka girdiğinde tek bir e-posta alması için müşteriyi kaydedin.",
+    "consent": "Müşteri, ürün yeniden stoka girdiğinde bir kez e-posta almak istedi",
+    "send": "Stok bildirimini kaydet",
+    "done": "Stok bildirimi kaydedildi."
+  },
+  "error": {
+    "config": "Bu uzantı henüz uygulama sunucusuna bağlı değil. Mağaza sahibine danışın.",
+    "offline": "Uygulamayla bağlantı yok. Ağı kontrol edip yeniden deneyin.",
+    "session": "Hesabınızın bu uygulamayı kullanma izni yok.",
+    "testInbox": "Bu test mağazası yalnızca kendi test gelen kutusuna gönderebilir.",
+    "mail": "Bu mağaza için e-posta ayarlanmamış.",
+    "unavailable": "Bu, söz konusu varyant için artık kullanılamıyor.",
+    "limit": "Çok fazla istek. Bir dakika sonra yeniden deneyin.",
+    "email": "Geçerli bir e-posta adresi girin.",
+    "consent": "Müşterinin bu e-postayı istediğini onaylayın.",
+    "generic": "Bir sorun oluştu. Hiçbir şey gönderilmedi.",
+    "quantity": "1 ile 99 arasında bir adet girin."
+  }
+}

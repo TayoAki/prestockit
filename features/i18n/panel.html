@@ -1,0 +1,234 @@
+<section id="i18n-panel" hidden aria-labelledby="i18n-title">
+  <h2 id="i18n-title"></h2>
+  <p id="i18n-summary"></p>
+  <p id="i18n-adapt"></p>
+  <ul id="i18n-entries"></ul>
+  <button type="button" id="i18n-sync" hidden></button>
+  <p id="i18n-status" role="status" aria-live="polite"></p>
+</section>
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Languages",
+        summary:
+          "Storefront blocks, emails and buyer pages are available in {n} languages. English, Spanish and French are reviewed. The others are machine translated.",
+        adapt:
+          "To translate your own restock email wording, send it to Shopify Translate & Adapt. It appears there under Store metadata. Translations you save are used for buyers in that language within about an hour.",
+        delay:
+          "Delay emails use the language of the buyer’s order, and their wording can be translated the same way.",
+        not_translatable:
+          "Shopify stored the wording but does not offer it for translation, so it will not appear in Translate & Adapt. Translated restock emails are not available for this store yet. Contact support.",
+        templates:
+          "Publish an email design first. Then you can send its wording to Translate & Adapt.",
+        sync: "Send email wording to Translate & Adapt",
+        working: "Sending…",
+        ok: "Sent. Open Translate & Adapt to add translations.",
+        same: "Nothing to send. Shopify already has the current wording.",
+        awaiting_confirmation:
+          "Shopify has not confirmed the last change yet. Nothing was sent again. Check back in a few minutes.",
+        refused: "Shopify refused the change. Check the wording and try again.",
+        no_design: "Publish an email design first.",
+        templates_off: "Email designs are not enabled for this store.",
+        unavailable:
+          "Shopify could not be reached. Nothing was changed. Try again.",
+        failed:
+          "The request failed. Nothing was sent again. Reload and check the status.",
+        fetch_failed:
+          "Translations could not be read from Shopify. The app may need the translation permissions. Contact support.",
+        invalid:
+          "{n} translation(s) were not used because a required line such as [stock] was changed or removed. Keep those lines exactly as they are.",
+        used: "Translated email wording in use: {list}.",
+        states: {
+          pending: "waiting for Shopify",
+          confirmed: "in Shopify",
+          unconfirmed: "not confirmed, send again",
+          refused: "refused by Shopify",
+          not_translatable: "in Shopify, but not offered for translation",
+        },
+        kinds: { restock: "Restock email", delay: "Delay email" },
+        fields: { subject: "subject", body: "body" },
+      },
+      fr: {
+        title: "Langues",
+        summary:
+          "Les blocs de la boutique, les e-mails et les pages destinées aux acheteurs sont disponibles en {n} langues. L’anglais, l’espagnol et le français sont relus. Les autres sont traduites automatiquement.",
+        adapt:
+          "Pour traduire votre propre texte d’e-mail de réassort, envoyez-le à Shopify Translate & Adapt. Il y apparaît sous Métadonnées de la boutique. Les traductions enregistrées sont utilisées pour les acheteurs de cette langue en une heure environ.",
+        delay:
+          "Les e-mails de retard utilisent la langue de la commande de l’acheteur, et leur texte se traduit de la même façon.",
+        not_translatable:
+          "Shopify a enregistré le texte mais ne le propose pas à la traduction : il n’apparaîtra pas dans Translate & Adapt. Les e-mails de réassort traduits ne sont pas encore disponibles pour cette boutique. Contactez l’assistance.",
+        templates:
+          "Publiez d’abord un modèle d’e-mail. Vous pourrez ensuite envoyer son texte à Translate & Adapt.",
+        sync: "Envoyer le texte des e-mails à Translate & Adapt",
+        working: "Envoi…",
+        ok: "Envoyé. Ouvrez Translate & Adapt pour ajouter des traductions.",
+        same: "Rien à envoyer. Shopify dispose déjà du texte actuel.",
+        awaiting_confirmation:
+          "Shopify n’a pas encore confirmé la dernière modification. Rien n’a été renvoyé. Revenez dans quelques minutes.",
+        refused:
+          "Shopify a refusé la modification. Vérifiez le texte et réessayez.",
+        no_design: "Publiez d’abord un modèle d’e-mail.",
+        templates_off:
+          "Les modèles d’e-mail ne sont pas activés pour cette boutique.",
+        unavailable:
+          "Shopify est injoignable. Rien n’a été modifié. Réessayez.",
+        failed:
+          "La demande a échoué. Rien n’a été renvoyé. Rechargez et vérifiez l’état.",
+        fetch_failed:
+          "Impossible de lire les traductions dans Shopify. L’application a peut-être besoin des autorisations de traduction. Contactez l’assistance.",
+        invalid:
+          "{n} traduction(s) n’ont pas été utilisées, car une ligne obligatoire comme [stock] a été modifiée ou supprimée. Conservez ces lignes telles quelles.",
+        used: "Textes d’e-mail traduits utilisés : {list}.",
+        states: {
+          pending: "en attente de Shopify",
+          confirmed: "dans Shopify",
+          unconfirmed: "non confirmé, à renvoyer",
+          refused: "refusé par Shopify",
+          not_translatable: "dans Shopify, mais non proposé à la traduction",
+        },
+        kinds: { restock: "E-mail de réassort", delay: "E-mail de retard" },
+        fields: { subject: "objet", body: "corps" },
+      },
+      es: {
+        title: "Idiomas",
+        summary:
+          "Los bloques de la tienda, los correos y las páginas para compradores están disponibles en {n} idiomas. El inglés, el español y el francés están revisados. Los demás son traducciones automáticas.",
+        adapt:
+          "Para traducir tu propio texto del correo de reposición, envíalo a Shopify Translate & Adapt. Aparece allí en Metadatos de la tienda. Las traducciones que guardes se usan para los compradores de ese idioma en aproximadamente una hora.",
+        delay:
+          "Los correos de retraso usan el idioma del pedido del comprador, y su texto se traduce de la misma manera.",
+        not_translatable:
+          "Shopify guardó el texto, pero no lo ofrece para traducir, así que no aparecerá en Translate & Adapt. Los correos de reposición traducidos aún no están disponibles para esta tienda. Contacta con soporte.",
+        templates:
+          "Publica primero un diseño de correo. Después podrás enviar su texto a Translate & Adapt.",
+        sync: "Enviar el texto de los correos a Translate & Adapt",
+        working: "Enviando…",
+        ok: "Enviado. Abre Translate & Adapt para añadir traducciones.",
+        same: "No hay nada que enviar. Shopify ya tiene el texto actual.",
+        awaiting_confirmation:
+          "Shopify aún no ha confirmado el último cambio. No se ha vuelto a enviar nada. Vuelve a comprobarlo en unos minutos.",
+        refused:
+          "Shopify rechazó el cambio. Revisa el texto e inténtalo de nuevo.",
+        no_design: "Publica primero un diseño de correo.",
+        templates_off:
+          "Los diseños de correo no están activados para esta tienda.",
+        unavailable:
+          "No se pudo contactar con Shopify. No se cambió nada. Inténtalo de nuevo.",
+        failed:
+          "La solicitud falló. No se ha vuelto a enviar nada. Recarga y comprueba el estado.",
+        fetch_failed:
+          "No se pudieron leer las traducciones de Shopify. Puede que la aplicación necesite los permisos de traducción. Contacta con soporte.",
+        invalid:
+          "{n} traducción(es) no se usaron porque se cambió o eliminó una línea obligatoria como [stock]. Mantén esas líneas tal cual.",
+        used: "Textos de correo traducidos en uso: {list}.",
+        states: {
+          pending: "esperando a Shopify",
+          confirmed: "en Shopify",
+          unconfirmed: "sin confirmar, envíalo de nuevo",
+          refused: "rechazado por Shopify",
+          not_translatable: "en Shopify, pero no se ofrece para traducir",
+        },
+        kinds: { restock: "Correo de reposición", delay: "Correo de retraso" },
+        fields: { subject: "asunto", body: "cuerpo" },
+      },
+    };
+    const $ = (id) => document.getElementById("i18n-" + id);
+    let busy = false,
+      note = "";
+    (window.psFeatures ??= {})["i18n"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const section = $("panel");
+      if (!view || view.failed || view === true) {
+        section.hidden = true;
+        return;
+      }
+      const code = (navigator.language || "en").slice(0, 2).toLowerCase();
+      const c = copy[code] || copy.en;
+      section.lang = copy[code] ? code : "en";
+      section.hidden = false;
+      $("title").textContent = c.title;
+      $("summary").textContent = c.summary.replace("{n}", view.languages);
+      const adapt = view.adapt;
+      const list = $("entries");
+      list.replaceChildren();
+      const sync = $("sync");
+      if (!view.owner || !adapt) {
+        $("adapt").textContent = "";
+        sync.hidden = true;
+        $("status").textContent = "";
+        return;
+      }
+      $("adapt").textContent = adapt.templates
+        ? c.adapt + " " + c.delay
+        : c.templates_off;
+      for (const entry of adapt.entries) {
+        const item = document.createElement("li");
+        item.textContent =
+          c.kinds[entry.kind] +
+          ", " +
+          c.fields[entry.field] +
+          ": " +
+          (entry.translatable === false
+            ? c.states.not_translatable
+            : c.states[entry.state] || entry.state);
+        list.append(item);
+      }
+      const lines = [];
+      if (note) lines.push(note);
+      // Shown on every load, not only after a press: nothing the merchant
+      // sent can be translated in Shopify.
+      if (
+        note !== c.not_translatable &&
+        adapt.entries.some((entry) => entry.translatable === false)
+      )
+        lines.push(c.not_translatable);
+      if (adapt.fetch?.state === "failed") lines.push(c.fetch_failed);
+      if (adapt.fetch?.invalid)
+        lines.push(c.invalid.replace("{n}", adapt.fetch.invalid));
+      if (adapt.translations.length)
+        lines.push(
+          c.used.replace(
+            "{list}",
+            adapt.translations
+              .map((x) => c.kinds[x.kind] + " (" + x.locale + ")")
+              .join(", "),
+          ),
+        );
+      $("status").textContent = lines.join(" ");
+      sync.hidden = !adapt.templates;
+      sync.textContent = busy ? c.working : c.sync;
+      sync.disabled = busy;
+      sync.onclick = async () => {
+        if (busy) return;
+        busy = true;
+        sync.disabled = true;
+        sync.textContent = c.working;
+        try {
+          const result = await request({ action: "i18nAdaptSync" });
+          note = result.ok
+            ? result.written
+              ? c.ok
+              : c.same
+            : c[result.reason] || c.failed;
+        } catch {
+          note = c.failed;
+        }
+        busy = false;
+        try {
+          await reload();
+        } catch {
+          $("status").textContent = note;
+          sync.disabled = false;
+          sync.textContent = c.sync;
+        }
+      };
+    };
+  })();
+</script>

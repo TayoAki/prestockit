@@ -1,0 +1,315 @@
+/* Advanced theme mode. Loaded only by the PreStockIt developer mode embed.
+   Panel properties also apply to the quick dialog and the cart review dialog,
+   input properties to the quick dialog's fields, button properties to every
+   button the blocks add (quick buttons, dialog buttons, cart review buttons).
+   Contract: docs/theme-developer.md. The embed script lists on each element,
+   in data-prestockit-props, the custom properties that are set for it. A rule
+   below applies only then, so an unset property never changes the theme.
+   The doubled attribute selector outranks the block's own button design and
+   button rules: a property set in theme code is the more specific request. */
+stock-options[data-prestockit-props~="panel-border"] [data-panel],
+prestockit-cart[data-prestockit-props~="panel-border"] dialog,
+.psi-quick-dialog[data-prestockit-props~="panel-border"] {
+  border: var(--prestockit-panel-border);
+}
+stock-options[data-prestockit-props~="panel-radius"] [data-panel],
+prestockit-cart[data-prestockit-props~="panel-radius"] dialog,
+.psi-quick-dialog[data-prestockit-props~="panel-radius"] {
+  border-radius: var(--prestockit-panel-radius);
+}
+stock-options[data-prestockit-props~="panel-padding"] [data-panel],
+prestockit-cart[data-prestockit-props~="panel-padding"] dialog,
+.psi-quick-dialog[data-prestockit-props~="panel-padding"] {
+  padding: var(--prestockit-panel-padding);
+}
+stock-options[data-prestockit-props~="panel-background"] [data-panel],
+prestockit-cart[data-prestockit-props~="panel-background"] dialog,
+.psi-quick-dialog[data-prestockit-props~="panel-background"] {
+  background: var(--prestockit-panel-background);
+}
+stock-options[data-prestockit-props~="input-border"]
+  :is(input[type="email"], textarea, select),
+.psi-quick-dialog[data-prestockit-props~="input-border"][data-prestockit-props]
+  :is(input[type="email"], input[type="number"], select) {
+  border: var(--prestockit-input-border);
+}
+stock-options[data-prestockit-props~="input-radius"]
+  :is(input[type="email"], textarea, select),
+.psi-quick-dialog[data-prestockit-props~="input-radius"][data-prestockit-props]
+  :is(input[type="email"], input[type="number"], select) {
+  border-radius: var(--prestockit-input-radius);
+}
+stock-options[data-prestockit-props~="input-background"]
+  :is(input[type="email"], textarea, select),
+.psi-quick-dialog[data-prestockit-props~="input-background"][data-prestockit-props]
+  :is(input[type="email"], input[type="number"], select) {
+  background: var(--prestockit-input-background);
+}
+:is(
+    stock-options,
+    prestockit-cart,
+    .psi-quick-dialog
+  )[data-prestockit-props~="button-background"][data-prestockit-props][data-prestockit-props]
+  button,
+:is(
+    [data-psi-quick],
+    button[data-psi-review]
+  )[data-prestockit-props~="button-background"][data-prestockit-props][data-prestockit-props] {
+  background: var(--prestockit-button-background) !important;
+}
+:is(
+    stock-options,
+    prestockit-cart,
+    .psi-quick-dialog
+  )[data-prestockit-props~="button-color"][data-prestockit-props][data-prestockit-props]
+  button,
+:is(
+    [data-psi-quick],
+    button[data-psi-review]
+  )[data-prestockit-props~="button-color"][data-prestockit-props][data-prestockit-props] {
+  color: var(--prestockit-button-color) !important;
+  -webkit-text-fill-color: var(--prestockit-button-color);
+}
+:is(
+    stock-options,
+    prestockit-cart,
+    .psi-quick-dialog
+  )[data-prestockit-props~="button-border"][data-prestockit-props][data-prestockit-props]
+  button,
+:is(
+    [data-psi-quick],
+    button[data-psi-review]
+  )[data-prestockit-props~="button-border"][data-prestockit-props][data-prestockit-props] {
+  border: var(--prestockit-button-border) !important;
+}
+:is(
+    stock-options,
+    prestockit-cart,
+    .psi-quick-dialog
+  )[data-prestockit-props~="button-radius"][data-prestockit-props][data-prestockit-props]
+  button,
+:is(
+    [data-psi-quick],
+    button[data-psi-review]
+  )[data-prestockit-props~="button-radius"][data-prestockit-props][data-prestockit-props] {
+  border-radius: var(--prestockit-button-radius) !important;
+}
+:is(
+    stock-options,
+    prestockit-cart,
+    .psi-quick-dialog
+  )[data-prestockit-props~="button-font-weight"][data-prestockit-props][data-prestockit-props]
+  button,
+:is(
+    [data-psi-quick],
+    button[data-psi-review]
+  )[data-prestockit-props~="button-font-weight"][data-prestockit-props][data-prestockit-props] {
+  font-weight: var(--prestockit-button-font-weight) !important;
+}
+:is(
+    stock-options,
+    prestockit-cart,
+    .psi-quick-dialog
+  )[data-prestockit-props~="button-padding"][data-prestockit-props][data-prestockit-props]
+  button,
+:is(
+    [data-psi-quick],
+    button[data-psi-review]
+  )[data-prestockit-props~="button-padding"][data-prestockit-props][data-prestockit-props] {
+  padding: var(--prestockit-button-padding);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-border"],
+prestockit-offer[data-prestockit-props~="badge-border"] [data-badge] {
+  border: var(--prestockit-badge-border);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-radius"],
+prestockit-offer[data-prestockit-props~="badge-radius"] [data-badge] {
+  border-radius: var(--prestockit-badge-radius);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-background"],
+prestockit-offer[data-prestockit-props~="badge-background"] [data-badge] {
+  background: var(--prestockit-badge-background);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-color"],
+prestockit-offer[data-prestockit-props~="badge-color"] [data-badge] {
+  color: var(--prestockit-badge-color);
+}
+
+/* Unstyled: remove the blocks' cosmetic rules and leave the look to the
+   theme. Hidden states, purchase-button suppression, 44px targets, focus
+   outlines, dialog sizes and backdrops are not cosmetic and stay as they are.
+   The switch sits inside :where(), so each rule weighs only its block
+   selector plus one element (html): a theme rule that starts with :root or
+   uses a class wins without !important. */
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  stock-options
+  [data-panel] {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-block: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  stock-options
+  :is(input[type="email"], textarea) {
+  border: revert;
+  border-radius: revert;
+  background: revert;
+  color: revert;
+  padding: revert;
+  margin: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  stock-options
+  [data-sale]:not([hidden])
+  + [data-alert]:not([hidden]) {
+  border-block-start: 0;
+  margin-block-start: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  stock-options
+  :is([data-psi-note], [data-psi-image], details) {
+  margin-block: 0;
+}
+/* Badges: product page, collection cards, featured product. */
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  :is(prestockit-cards:not([hidden]), [data-prestockit-card]:not([hidden])),
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-offer
+  [data-badge] {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-block: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"])) prestockit-offer {
+  gap: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  a[data-psi-featured] {
+  gap: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  a[data-psi-featured]
+  > span {
+  text-decoration: inherit;
+}
+/* Quick cards: the button on a card and the dialog it opens. The dialog
+   falls back to the browser's own dialog, so it stays readable. */
+html:where(:has(prestockit-developer[data-style="unstyled"])) .psi-quick-open {
+  margin-block: 0;
+  padding: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog {
+  padding: revert;
+  color: revert;
+  background: revert;
+  border: revert;
+  border-radius: 0;
+  line-height: inherit;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog
+  :is(h2, p, label) {
+  margin: revert;
+  font-size: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog
+  :is(select, input[type="email"], input[type="number"]) {
+  padding: revert;
+  color: revert;
+  background: revert;
+  border: revert;
+  border-radius: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog
+  :is(button, .button) {
+  padding: revert;
+  margin: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog
+  .psi-quick-close {
+  float: none;
+  color: revert;
+  background: revert;
+  border: revert;
+  border-radius: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog
+  code {
+  padding: 0;
+  margin-block: 0;
+  border: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  .psi-quick-dialog[open] {
+  animation: none;
+}
+/* Cart review: the dialog and the review button beside the checkout button. */
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  dialog {
+  color: revert;
+  background: revert;
+  border: revert;
+  border-radius: 0;
+  padding: revert;
+  font: inherit;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  :is(h2, strong, a) {
+  color: inherit;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  ol {
+  padding-inline-start: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  li {
+  border-top: 0;
+  padding-block: 0;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  :is(a, button),
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  button[data-psi-review] {
+  padding: revert;
+}
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  button,
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  prestockit-cart
+  button[data-continue],
+html:where(:has(prestockit-developer[data-style="unstyled"]))
+  button[data-psi-review] {
+  background: revert;
+  color: revert;
+  border: revert;
+  border-radius: revert;
+  margin-block: 0;
+}

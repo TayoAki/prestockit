@@ -9,7 +9,8 @@ import {
   finishOffer,
 } from "./campaigns.js";
 import { entitlement } from "./billing.js";
-import { family, publish, sync } from "./shop.js";
+import { family, fromStock, publish, sync } from "./shop.js";
+import { clearanceState, recheck } from "./features/channels/index.js";
 
 const minute = 60000;
 const id = z.string().regex(/^[1-9]\d{0,23}$/);
@@ -33,6 +34,15 @@ const input = z.discriminatedUnion("mode", [
   }),
 ]);
 export const launchTimezone = `query LaunchTimezone { shop { ianaTimezone } }`;
+// With the channels feature on, the merchant's own channel check stands in
+// for the operator-recorded channel review (campaigns.js): fresh and
+// confirmed when the launch is scheduled, and made again by the worker
+// right before the launch fires. With the feature off the operator review
+// is required exactly as before.
+const selfServe = (env) => env.FEATURE_CHANNELS === "1";
+// Why the worker held a launch instead of publishing it. A held launch
+// published nothing, and the merchant is told (features/channels/launch.js).
+const holds = new Set(["channels_attention", "channels_unavailable"]);
 export function migrateLaunches(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS launches(
  shop TEXT NOT NULL,id TEXT NOT NULL,run TEXT NOT NULL UNIQUE,revision INTEGER NOT NULL,
@@ -42,6 +52,14 @@ export function migrateLaunches(db) {
  FOREIGN KEY(shop,id,revision) REFERENCES draft_history(shop,id,revision) ON DELETE CASCADE);
  CREATE UNIQUE INDEX IF NOT EXISTS one_pending_launch ON launches(shop,id) WHERE state IN ('queued','checking');
  CREATE INDEX IF NOT EXISTS launch_due ON launches(shop,state,starts);`);
+  // 'pending' while the merchant still has to be told about a held launch.
+  if (
+    !db
+      .prepare("pragma table_info(launches)")
+      .all()
+      .some((column) => column.name === "notice")
+  )
+    db.exec("ALTER TABLE launches ADD COLUMN notice TEXT");
 }
 function deny(code) {
   throw new CampaignError(code, 409);
@@ -81,12 +99,17 @@ function generationOf(d, shop) {
     ?.generation;
 }
 function candidate(d, shop, id) {
+  // A variant presold from stock (features/quantity-caps) denies overselling
+  // and holds stock. fromStock is always false without that feature.
+  const terms = fromStock(d, shop, id)
+    ? "i.policy='DENY' and i.stock>0"
+    : "i.policy='CONTINUE' and i.stock<=0";
   return d.one(
     `select i.*,h.revision,h.date,h.fingerprint,c.price,c.currency from items i
    join draft_history h using(shop,id) join catalog_meta c using(shop,id)
    join protections p using(shop,id)
-   where i.shop=? and i.id=? and i.url is not null and i.policy='CONTINUE' and i.planonly=1
-   and i.plan is null and i.has_group=0 and i.stock<=0 order by h.revision desc limit 1`,
+   where i.shop=? and i.id=? and i.url is not null and ${terms} and i.planonly=1
+   and i.plan is null and i.has_group=0 order by h.revision desc limit 1`,
     shop,
     id,
   );
@@ -136,7 +159,10 @@ export async function launchAction(d, shop, subject, agreement, env, g, body) {
     x.start > now + 30 * 86400000
   )
     deny("launch_time");
-  requireChannelReview(d, shop, r, env, null, x.start);
+  if (selfServe(env)) {
+    // Under 24 hours old, made before go-live, warnings confirmed.
+    if (!clearanceState(d, shop, r.id, now).ok) deny("channels_check_required");
+  } else requireChannelReview(d, shop, r, env, null, x.start);
   const count = d.one(
     "select count(*) n from launches where shop=? and state in ('queued','checking')",
     shop,
@@ -150,7 +176,8 @@ export async function launchAction(d, shop, subject, agreement, env, g, body) {
       2 * minute,
     ) ||
     d.one(
-      "select 1 from launches where shop=? and id=? and (revision=? or state in ('queued','checking'))",
+      // A held launch published nothing, so its draft can be scheduled again.
+      "select 1 from launches where shop=? and id=? and ((revision=? and state<>'held') or state in ('queued','checking'))",
       shop,
       x.id,
       x.revision,
@@ -207,19 +234,28 @@ export async function launchAction(d, shop, subject, agreement, env, g, body) {
     eta: r.date,
     confirmed: now,
   };
-  d.run(
-    "insert into launches values(?,?,?,?,?,?,?,?,?,?,'queued',null)",
-    shop,
-    x.id,
-    row.run,
-    r.revision,
-    x.start,
-    zone,
-    r.date,
-    now,
-    binding(env.DATA_KEY, shop, generation, agreement, row),
-    actor,
-  );
+  d.atomic(() => {
+    d.run(
+      "delete from launches where shop=? and id=? and revision=? and state='held'",
+      shop,
+      x.id,
+      r.revision,
+    );
+    d.run(
+      `insert into launches(shop,id,run,revision,starts,zone,eta,confirmed,authorization,actor,state,reason)
+       values(?,?,?,?,?,?,?,?,?,?,'queued',null)`,
+      shop,
+      x.id,
+      row.run,
+      r.revision,
+      x.start,
+      zone,
+      r.date,
+      now,
+      binding(env.DATA_KEY, shop, generation, agreement, row),
+      actor,
+    );
+  });
   return { run: row.run };
 }
 export async function runLaunches(
@@ -306,6 +342,30 @@ export async function runLaunches(
       channels: true,
     };
     fresh();
+    let channelGate;
+    if (selfServe(env)) {
+      // The merchant's check is made again now, with what Shopify says at
+      // launch time. The earlier confirmation only covers exactly the
+      // warnings it was given for, so a new one holds the launch.
+      let state;
+      try {
+        state = await recheck(d, shop, g, item.id, Date.now());
+      } catch {
+        deny("channels_unavailable");
+      }
+      if (!state.ok)
+        deny(
+          state.reason === "attention"
+            ? "channels_attention"
+            : "channels_unavailable",
+        );
+      // Read again inside the guard's transaction, in place of the operator
+      // review: a check that changed while the storefront was inspected
+      // holds the launch too.
+      channelGate = () => {
+        if (!clearanceState(d, shop, item.id).ok) deny("channels_attention");
+      };
+    }
     const guarded = await guardOffer(
       d,
       shop,
@@ -319,6 +379,7 @@ export async function runLaunches(
         fresh();
       },
       r.run,
+      channelGate,
     );
     if (!guarded) deny("draft_conflict");
     const before = family(d, shop, item);
@@ -342,13 +403,19 @@ export async function runLaunches(
       if (!end("published").changes) deny("repair_required");
     });
   } catch (error) {
-    end(
-      writing ? "review" : "skipped",
-      writing
-        ? "check_shopify"
-        : error instanceof CampaignError
-          ? error.message
-          : "unavailable",
-    );
+    const reason =
+      error instanceof CampaignError ? error.message : "unavailable";
+    if (!writing && holds.has(reason)) {
+      // Nothing was written to Shopify. The merchant is told by email and
+      // in the dashboard.
+      d.run(
+        "update launches set state='held',reason=?,notice='pending' where shop=? and run=? and state='checking'",
+        reason,
+        shop,
+        r.run,
+      );
+      return;
+    }
+    end(writing ? "review" : "skipped", writing ? "check_shopify" : reason);
   }
 }

@@ -1,0 +1,40 @@
+# Cart and checkout validation Function for PreStockIt quantity caps.
+# See features/quantity-caps/DESIGN.md. Nothing in the server depends on this
+# extension being deployed, but without it one checkout can still take more
+# units than a cap has left.
+#
+# Checked against https://shopify.dev/docs/api/functions/2026-10 (section
+# "Configuration") and .../2026-10/cart-and-checkout-validation in December
+# 2026. Not yet built or deployed by anyone: see README.md and
+# docs/verification/quantity-caps.md.
+#
+# There is no `uid` line on purpose. The CLI generates one from `handle` and
+# writes it here the first time `shopify app dev` or `shopify app deploy`
+# loads the app. Commit that line. Never add an empty `uid = ""`.
+api_version = "2026-10"
+
+[[extensions]]
+name = "t:name"
+description = "t:description"
+# Never change the handle after the first deploy. The server looks for a
+# validation of the Function with this handle (functionHandle in
+# features/quantity-caps/engine.js).
+handle = "prestockit-cap-guard"
+type = "function"
+
+[[extensions.targeting]]
+target = "cart.validations.generate.run"
+input_query = "src/cart_validations_generate_run.graphql"
+# Kebab-case of the camelCase function that src/index.js exports
+# (cartValidationsGenerateRun). The CLI maps one to the other.
+export = "cart-validations-generate-run"
+
+# A JavaScript Function has no build command: Shopify's Functions
+# configuration reference says to leave `command` out, and the CLI then
+# recognises src/index.js and compiles it with Javy. `path` is where the CLI
+# writes the Wasm file; this is the documented default, stated so that the
+# file to look for after a build is not a guess. The build needs the
+# @shopify/shopify_function package from package.json (run `npm install` in
+# this directory first).
+[extensions.build]
+path = "dist/index.wasm"

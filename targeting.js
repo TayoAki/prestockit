@@ -4,7 +4,7 @@ import { batchDrafts, CampaignError } from "./campaigns.js";
 
 // The tag scan deliberately avoids Shopify search parsing and token matching.
 // Refuse a partial source. A draft review is limited to one small product set.
-const productFields = `id title status handle templateSuffix publishedAt onlineStoreUrl
+export const productFields = `id title status handle templateSuffix publishedAt onlineStoreUrl
   variantsCount{count} requiresSellingPlan`;
 export const targetTags = `query TargetTags {
   shop{currencyCode}
@@ -51,7 +51,8 @@ const input = z.strictObject({
   selection: z.uuid().optional(),
   reviewed: z.literal(true).optional(),
 });
-const normalizeTag = (value) => value.trim().normalize("NFC").toLowerCase();
+export const normalizeTag = (value) =>
+  value.trim().normalize("NFC").toLowerCase();
 const number = (gid) => gid.split("/").at(-1);
 const stale = () => {
   throw new CampaignError("preview_changed", 409);
@@ -76,6 +77,54 @@ async function read(reader, query, variables) {
   }
 }
 
+// Validate one product node and decide whether it belongs to the source.
+// Returns null for a non-member. A malformed node refuses the whole read.
+// The catalog-scale job engine (features/catalog-rules) shares this parser.
+export function targetProduct(p, kind, value) {
+  if (
+    !/^gid:\/\/shopify\/Product\/[1-9]\d{0,23}$/.test(p?.id) ||
+    typeof p.title !== "string"
+  )
+    unavailable();
+  if (kind === "tag") {
+    if (!Array.isArray(p.tags) || p.tags.some((tag) => typeof tag !== "string"))
+      unavailable();
+    if (!p.tags.some((tag) => normalizeTag(tag) === value)) return null;
+  }
+  if (kind === "vendor" || kind === "productType") {
+    if (typeof p[kind] !== "string") unavailable();
+    if (normalizeTag(p[kind]) !== value) return null;
+  }
+  const {
+    id,
+    title,
+    status,
+    handle,
+    templateSuffix,
+    publishedAt,
+    onlineStoreUrl,
+    requiresSellingPlan,
+  } = p;
+  const count = p.variantsCount?.count;
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    typeof requiresSellingPlan !== "boolean"
+  )
+    unavailable();
+  return {
+    id,
+    title,
+    status,
+    handle,
+    templateSuffix,
+    publishedAt,
+    onlineStoreUrl,
+    requiresSellingPlan,
+    count,
+  };
+}
+
 async function membership(reader, kind, value) {
   const byTag = kind === "tag",
     scan = kind !== "collection";
@@ -97,53 +146,10 @@ async function membership(reader, kind, value) {
   const found = [],
     seen = new Set();
   for (const p of source.nodes) {
-    if (
-      !/^gid:\/\/shopify\/Product\/[1-9]\d{0,23}$/.test(p?.id) ||
-      seen.has(p.id) ||
-      typeof p.title !== "string"
-    )
-      unavailable();
+    if (seen.has(p?.id)) unavailable();
+    const product = targetProduct(p, kind, value);
     seen.add(p.id);
-    if (byTag) {
-      if (
-        !Array.isArray(p.tags) ||
-        p.tags.some((tag) => typeof tag !== "string")
-      )
-        unavailable();
-      if (!p.tags.some((tag) => normalizeTag(tag) === value)) continue;
-    }
-    if (kind === "vendor" || kind === "productType") {
-      if (typeof p[kind] !== "string") unavailable();
-      if (normalizeTag(p[kind]) !== value) continue;
-    }
-    const {
-      id,
-      title,
-      status,
-      handle,
-      templateSuffix,
-      publishedAt,
-      onlineStoreUrl,
-      requiresSellingPlan,
-    } = p;
-    const count = p.variantsCount?.count;
-    if (
-      !Number.isSafeInteger(count) ||
-      count < 0 ||
-      typeof requiresSellingPlan !== "boolean"
-    )
-      unavailable();
-    found.push({
-      id,
-      title,
-      status,
-      handle,
-      templateSuffix,
-      publishedAt,
-      onlineStoreUrl,
-      requiresSellingPlan,
-      count,
-    });
+    if (product) found.push(product);
   }
   if (found.length > 25 || found.reduce((n, p) => n + p.count, 0) > 25) limit();
   return {
@@ -166,17 +172,20 @@ function catalog(d, shop) {
   if (!info?.generation || !info.completed) unavailable();
   return info;
 }
-function localFamily(d, shop, product) {
+export function localFamily(d, shop, product, cap = 26) {
+  // Name the family index: with ORDER BY and LIMIT the planner otherwise
+  // walks every variant of the shop, which a catalog-scale job cannot afford.
   return d.all(
     `SELECT i.*,m.sku,m.price,m.currency,m.template,m.handle,m.options,
     (select h.name<>'' from draft_history h where h.shop=i.shop and h.id=i.id
      order by h.revision desc limit 1) drafted,
     exists(select 1 from pending_plans p where p.shop=i.shop and p.id=i.id) pending,
     exists(select 1 from protections x where x.shop=i.shop and x.id=i.id) owned
-    FROM items i JOIN catalog_meta m USING(shop,id)
-    WHERE i.shop=? AND i.product_gid=? AND i.url IS NOT NULL ORDER BY i.id LIMIT 26`,
+    FROM items i INDEXED BY catalog_family JOIN catalog_meta m USING(shop,id)
+    WHERE i.shop=? AND i.product_gid=? AND i.url IS NOT NULL ORDER BY i.id LIMIT ?`,
     shop,
     product,
+    cap,
   );
 }
 function mismatch(row, p, currency, node) {
@@ -201,6 +210,75 @@ function mismatch(row, p, currency, node) {
       row.template
   );
 }
+export const targetReasons = {
+  unpublished: "Publish online, track every variant and sync products.",
+  changed: "Shopify details changed. Sync products and preview again.",
+  conflict: "Review the existing purchase options or checkout restriction.",
+  stock: "Every variant must be tracked and sold out.",
+  oversell: "Disable overselling before applying checkout protection.",
+  drafted: "Existing draft kept.",
+  sku: "SKU exceeds the batch limit.",
+};
+// A product must be active, published and completely present in the local
+// catalog before any of its variants is read from Shopify.
+export function targetStructure(p, items) {
+  return (
+    p.status === "ACTIVE" &&
+    Boolean(p.onlineStoreUrl || p.publishedAt) &&
+    items.length > 0 &&
+    items.length === p.count
+  );
+}
+// Reasons that need only the synced catalog, in their review order.
+export function familyReason(items) {
+  if (
+    items.some(
+      (i) =>
+        i.pending || i.has_group !== 0 || i.plan || (i.planonly && !i.owned),
+    )
+  )
+    return targetReasons.conflict;
+  if (items.some((i) => i.stock == null || i.stock > 0))
+    return targetReasons.stock;
+  if (items.some((i) => !i.planonly && i.policy !== "DENY"))
+    return targetReasons.oversell;
+}
+// The per-product safety checks. `live` maps variant GIDs to the nodes just
+// read from Shopify. `reason` is set when the whole product is excluded.
+export function targetVerdict(p, items, currency, live) {
+  const product = number(p.id);
+  if (!targetStructure(p, items))
+    return {
+      reason: targetReasons.unpublished,
+      rows: [{ product, title: p.title, reason: targetReasons.unpublished }],
+    };
+  const reason = items.some((i) =>
+    mismatch(i, p, currency, live.get("gid://shopify/ProductVariant/" + i.id)),
+  )
+    ? targetReasons.changed
+    : familyReason(items);
+  return {
+    reason,
+    rows: items.map((i) => {
+      const sku = i.sku || "";
+      return {
+        product,
+        id: i.id,
+        title: i.title,
+        sku,
+        price: i.price,
+        currency: i.currency,
+        reason:
+          reason ||
+          (i.drafted
+            ? targetReasons.drafted
+            : sku.length > 120
+              ? targetReasons.sku
+              : undefined),
+      };
+    }),
+  };
+}
 async function candidates(d, shop, reader, source) {
   const groups = source.products.map((p) => ({
     p,
@@ -221,63 +299,8 @@ async function candidates(d, shop, reader, source) {
     unavailable();
   const live = new Map(nodes.map((node, i) => [ids[i], node]));
   const rows = [];
-  for (const { p, items } of groups) {
-    const product = number(p.id);
-    if (
-      p.status !== "ACTIVE" ||
-      !(p.onlineStoreUrl || p.publishedAt) ||
-      !items.length ||
-      items.length !== p.count
-    ) {
-      rows.push({
-        product,
-        title: p.title,
-        reason: "Publish online, track every variant and sync products.",
-      });
-      continue;
-    }
-    let reason;
-    if (
-      items.some((i) =>
-        mismatch(
-          i,
-          p,
-          source.currency,
-          live.get("gid://shopify/ProductVariant/" + i.id),
-        ),
-      )
-    )
-      reason = "Shopify details changed. Sync products and preview again.";
-    else if (
-      items.some(
-        (i) =>
-          i.pending || i.has_group !== 0 || i.plan || (i.planonly && !i.owned),
-      )
-    )
-      reason = "Review the existing purchase options or checkout restriction.";
-    else if (items.some((i) => i.stock == null || i.stock > 0))
-      reason = "Every variant must be tracked and sold out.";
-    else if (items.some((i) => !i.planonly && i.policy !== "DENY"))
-      reason = "Disable overselling before applying checkout protection.";
-    for (const i of items) {
-      const sku = i.sku || "";
-      rows.push({
-        product,
-        id: i.id,
-        title: i.title,
-        sku,
-        price: i.price,
-        currency: i.currency,
-        reason:
-          reason ||
-          (i.drafted
-            ? "Existing draft kept."
-            : sku.length > 120
-              ? "SKU exceeds the batch limit."
-              : undefined),
-      });
-    }
-  }
+  for (const { p, items } of groups)
+    rows.push(...targetVerdict(p, items, source.currency, live).rows);
   return rows;
 }
 

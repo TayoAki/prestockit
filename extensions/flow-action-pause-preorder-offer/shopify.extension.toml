@@ -1,0 +1,18 @@
+# Shopify Flow action. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Pause preorder offer"
+type = "flow_action"
+handle = "pause-preorder-offer"
+description = "Pauses the active PreStockIt preorder offer of a variant. Existing orders are not changed."
+# Resolved against application_url. Served by features/flow (FEATURE_FLOW=1).
+runtime_url = "/f/flow/action"
+
+[settings]
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "variant"
+  name = "Variant ID"
+  description = "The product variant's numeric ID or its GID (gid://shopify/ProductVariant/...)."
+  required = true

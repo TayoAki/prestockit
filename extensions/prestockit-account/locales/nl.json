@@ -1,0 +1,62 @@
+{
+  "name": "Pre-order beheren",
+  "heading": "Je pre-order beheren of annuleren",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Verwachte verzending op {{date}}",
+  "shipDateUnknown": "Verzenddatum wordt nog bevestigd",
+  "intro": "Van gedachten veranderd? Je kunt deze pre-order zelf annuleren totdat de verzending begint.",
+  "cancel": "Pre-order annuleren",
+  "working": "Bezig met annuleren…",
+  "retry": "Opnieuw proberen",
+  "checkStatus": "Status controleren",
+  "portal": "Je pre-order beheren of annuleren",
+  "confirm": {
+    "heading": "Deze pre-order annuleren?",
+    "bodyRefund": "We annuleren de hierboven vermelde pre-orderartikelen en betalen {{amount}} terug naar je oorspronkelijke betaalmethode. Dit kan niet ongedaan worden gemaakt.",
+    "bodyNothing": "We annuleren de hierboven vermelde pre-orderartikelen. Hiervoor is nog niets afgeschreven, dus er valt niets terug te betalen. Dit kan niet ongedaan worden gemaakt.",
+    "body": "We annuleren de hierboven vermelde pre-orderartikelen en betalen wat je ervoor hebt betaald terug naar je oorspronkelijke betaalmethode. Dit kan niet ongedaan worden gemaakt.",
+    "yes": "Ja, pre-order annuleren",
+    "no": "Mijn pre-order behouden"
+  },
+  "cancelled": {
+    "heading": "Pre-order geannuleerd",
+    "bodyRefund": "Je terugbetaling van {{amount}} is onderweg naar je oorspronkelijke betaalmethode. Banken hebben meestal een paar werkdagen nodig om deze te tonen.",
+    "body": "Je terugbetaling is onderweg naar je oorspronkelijke betaalmethode. Banken hebben meestal een paar werkdagen nodig om deze te tonen.",
+    "bodyNothing": "Voor deze artikelen was niets afgeschreven, dus er valt niets terug te betalen."
+  },
+  "alreadyCancelled": {
+    "heading": "Deze pre-order is al geannuleerd",
+    "body": "Je hoeft niets meer te doen. Een eventuele terugbetaling gaat naar je oorspronkelijke betaalmethode."
+  },
+  "pending": {
+    "heading": "Annulering wordt verwerkt",
+    "body": "We hebben je verzoek ontvangen en ronden de annulering en terugbetaling af. Je hoeft het niet opnieuw te vragen."
+  },
+  "ineligible": {
+    "heading": "Deze pre-order kan hier niet meer worden geannuleerd"
+  },
+  "reason": {
+    "fulfilled": "Een deel van deze pre-order is al verzonden. Neem contact op met de winkel als je hulp nodig hebt bij een retour.",
+    "refunded": "Deze pre-order is al terugbetaald.",
+    "window_closed": "De termijn om deze pre-order te annuleren is verstreken. Neem contact op met de winkel als je hulp nodig hebt.",
+    "try_again": "We konden de annulering niet voltooien. Er is niets gewijzigd. Probeer het opnieuw.",
+    "unavailable": "We kunnen deze pre-order nu niet controleren. Er is niets gewijzigd. Probeer het zo meteen opnieuw.",
+    "other": "Neem contact op met de winkel als je hulp nodig hebt bij deze bestelling."
+  },
+  "failed": {
+    "heading": "We konden je pre-order niet annuleren",
+    "body": "Er is niets gewijzigd aan je bestelling. Probeer het zo meteen opnieuw."
+  },
+  "unconfirmed": {
+    "heading": "We konden je annulering niet bevestigen",
+    "body": "De verbinding viel weg voordat we een antwoord kregen. Je pre-order is mogelijk wel of niet geannuleerd. Controleer de status voordat je het opnieuw probeert."
+  },
+  "error": {
+    "heading": "We konden je pre-order niet laden",
+    "body": "Er is niets gewijzigd aan je bestelling. Probeer het zo meteen opnieuw."
+  },
+  "signin": {
+    "body": "Log in om de verzenddatum te zien of je pre-order te annuleren.",
+    "action": "Inloggen"
+  }
+}

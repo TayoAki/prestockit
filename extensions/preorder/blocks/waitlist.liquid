@@ -1,0 +1,183 @@
+{% comment %}
+  Waitlist signup for the alert-triggers feature (FEATURE_ALERT_TRIGGERS).
+  "any": hear when any sold-out option of this product returns.
+  "launch": hear when a coming-soon product is first published.
+  Self-contained on purpose: no shared asset, locale file or theme code changes.
+{% endcomment %}
+{% liquid
+  assign ps_mode = block.settings.mode
+  assign ps_product = product.id
+  if ps_mode == 'launch'
+    assign ps_product = block.settings.product_id | strip
+  endif
+  assign ps_lang = request.locale.iso_code | slice: 0, 2
+  case ps_lang
+    when 'fr'
+      assign ps_any = 'M’avertir du retour de n’importe quelle option'
+      assign ps_launch = 'M’avertir quand ce produit sera disponible'
+      assign ps_email = 'Adresse e-mail'
+      assign ps_button = 'M’avertir'
+      assign ps_note = 'Un seul e-mail. Chaque e-mail contient un lien pour supprimer vos données.'
+      assign ps_done = 'C’est noté. Nous vous écrirons une fois.'
+      assign ps_error = 'Impossible d’enregistrer la demande. Réessayez plus tard.'
+      assign ps_invalid = 'Saisissez une adresse e-mail valide.'
+      assign ps_leave = 'Annuler ma demande'
+      assign ps_left = 'Votre demande a été supprimée.'
+    when 'es'
+      assign ps_any = 'Avisarme cuando vuelva cualquier opción'
+      assign ps_launch = 'Avisarme cuando este producto esté disponible'
+      assign ps_email = 'Correo electrónico'
+      assign ps_button = 'Avisarme'
+      assign ps_note = 'Un solo correo. Cada correo incluye un enlace para eliminar tus datos.'
+      assign ps_done = 'Anotado. Te escribiremos una vez.'
+      assign ps_error = 'No se pudo guardar la solicitud. Inténtalo más tarde.'
+      assign ps_invalid = 'Introduce un correo electrónico válido.'
+      assign ps_leave = 'Cancelar mi solicitud'
+      assign ps_left = 'Tu solicitud se ha eliminado.'
+    else
+      assign ps_any = 'Tell me when any option is back'
+      assign ps_launch = 'Tell me when this product is available'
+      assign ps_email = 'Email address'
+      assign ps_button = 'Notify me'
+      assign ps_note = 'One email only. Every email has a link to remove your details.'
+      assign ps_done = 'Noted. We will email you once.'
+      assign ps_error = 'The request could not be saved. Please try again later.'
+      assign ps_invalid = 'Enter a valid email address.'
+      assign ps_leave = 'Cancel my request'
+      assign ps_left = 'Your request has been removed.'
+  endcase
+  assign ps_show = false
+  if ps_mode == 'launch' and ps_product != blank
+    assign ps_show = true
+  elsif ps_mode == 'any' and product and product.variants.size > 1
+    for variant in product.variants
+      unless variant.available
+        assign ps_show = true
+        break
+      endunless
+    endfor
+  endif
+%}
+{% if request.design_mode and ps_show == false %}
+  <p>Waitlist signup: in “any option” mode this appears on a product with several options when at least one is sold out, including when all of them are. In “coming soon” mode enter the product ID that you added under Alert triggers in the app.</p>
+{% endif %}
+{% if ps_show %}
+  <form class="prestockit-waitlist" novalidate data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}" data-kind="{{ ps_mode | escape }}" data-product="{{ ps_product | escape }}" data-locale="{{ request.locale.iso_code | escape }}" data-country="{{ localization.country.iso_code | escape }}" data-error="{{ ps_error | escape }}" data-invalid="{{ ps_invalid | escape }}" data-done="{{ ps_done | escape }}" data-left="{{ ps_left | escape }}" {{ block.shopify_attributes }}>
+    <p id="psw-title-{{ block.id }}"><strong>{% if ps_mode == 'launch' %}{{ ps_launch | escape }}{% else %}{{ ps_any | escape }}{% endif %}</strong></p>
+    <label for="psw-email-{{ block.id }}">{{ ps_email | escape }}</label>
+    <input id="psw-email-{{ block.id }}" type="email" name="email" autocomplete="email" maxlength="254" required aria-describedby="psw-note-{{ block.id }} psw-status-{{ block.id }}">
+    <button type="submit">{{ ps_button | escape }}</button>
+    <p id="psw-note-{{ block.id }}">{{ ps_note | escape }}</p>
+    <p id="psw-status-{{ block.id }}" role="status" aria-live="polite"></p>
+    <button type="button" data-leave hidden>{{ ps_leave | escape }}</button>
+  </form>
+  <script>
+    (() => {
+      for (const form of document.querySelectorAll("form.prestockit-waitlist:not([data-ready])")) {
+        form.dataset.ready = "1";
+        const status = form.querySelector("[role=status]");
+        const input = form.querySelector("input[type=email]");
+        const leave = form.querySelector("[data-leave]");
+        const base = form.dataset.proxy.replace(/\/+$/, "") + "/f/alert-triggers/";
+        const post = (path, body) =>
+          fetch(base + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ version: 1, ...body }),
+          });
+        let receipt;
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (!input.checkValidity()) {
+            input.setAttribute("aria-invalid", "true");
+            status.textContent = form.dataset.invalid;
+            input.focus();
+            return;
+          }
+          input.removeAttribute("aria-invalid");
+          const button = form.querySelector("button[type=submit]");
+          button.disabled = true;
+          try {
+            const response = await post("join", {
+              kind: form.dataset.kind,
+              product: form.dataset.product,
+              email: input.value.trim(),
+              locale: form.dataset.locale,
+              // Decides whether the shop's double opt-in rule applies. Left
+              // out when unknown: the server then asks for confirmation.
+              country: form.dataset.country || undefined,
+            });
+            if (!response.ok) throw Error();
+            const answer = await response.json();
+            receipt = answer.receipt;
+            input.value = "";
+            // When the shop asks for email confirmation the request is only
+            // held: say "check your inbox", in the server's wording, instead
+            // of promising an email. textContent only: nothing from the
+            // response becomes markup.
+            status.textContent =
+              answer.confirm === true && typeof answer.check === "string" && answer.check
+                ? answer.check
+                : form.dataset.done;
+            leave.hidden = !receipt;
+          } catch {
+            status.textContent = form.dataset.error;
+          } finally {
+            button.disabled = false;
+          }
+        });
+        leave.addEventListener("click", async () => {
+          leave.disabled = true;
+          try {
+            const response = await post("leave", { receipt });
+            if (!response.ok) throw Error();
+            receipt = undefined;
+            leave.hidden = true;
+            status.textContent = form.dataset.left;
+          } catch {
+            status.textContent = form.dataset.error;
+          } finally {
+            leave.disabled = false;
+          }
+        });
+      }
+    })();
+  </script>
+{% endif %}
+{% schema %}
+{
+  "name": "t:waitlist.name",
+  "target": "section",
+  "settings": [
+    {
+      "type": "select",
+      "id": "mode",
+      "label": "t:waitlist.mode.label",
+      "options": [
+        { "value": "any", "label": "t:waitlist.mode.any" },
+        { "value": "launch", "label": "t:waitlist.mode.launch" }
+      ],
+      "default": "any"
+    },
+    {
+      "type": "text",
+      "id": "product_id",
+      "label": "t:waitlist.product_id.label",
+      "info": "t:waitlist.product_id.info"
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
+    },
+    {
+      "type": "text",
+      "id": "proxy",
+      "label": "t:waitlist.proxy.label",
+      "default": "/apps/stock-options"
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,42 @@
+{% comment %}
+  Shopify's B2B checkout does not accept preorder purchase options (docs/channels.md).
+  A wholesale buyer who opens a product that can only be bought as a preorder would
+  otherwise meet a checkout error. This block tells them before they try.
+  Liquid only: no script, no stylesheet, no request to the app, no theme code change.
+{% endcomment %}
+{%- if product and product.requires_selling_plan -%}
+  {%- if customer and customer.b2b? -%}
+    {%- assign notice = block.settings.message | strip -%}
+    {%- if notice == blank -%}
+      {%- assign notice_language = request.locale.iso_code | slice: 0, 2 -%}
+      {%- case notice_language -%}
+        {%- when 'fr' -%}
+          {%- assign notice = 'Ce produit est en précommande. La précommande n’est pas disponible au paiement professionnel. Contactez-nous pour passer une commande en gros.' -%}
+        {%- when 'es' -%}
+          {%- assign notice = 'Este producto está en preventa. La preventa no está disponible en el pago para empresas. Contáctanos para hacer un pedido mayorista.' -%}
+        {%- else -%}
+          {%- assign notice = 'This product is on preorder. Preorder is not available at wholesale checkout. Contact us to place a wholesale order.' -%}
+      {%- endcase -%}
+    {%- endif -%}
+    <p class="prestockit-wholesale-notice" role="note" {{ block.shopify_attributes }}>{{ notice | escape }}</p>
+  {%- elsif request.design_mode -%}
+    <p {{ block.shopify_attributes }}>Wholesale preorder notice: shown only to signed-in B2B customers on products that can only be bought as a preorder.</p>
+  {%- endif -%}
+{%- elsif request.design_mode -%}
+  <p {{ block.shopify_attributes }}>Wholesale preorder notice: shown only to signed-in B2B customers on products that can only be bought as a preorder.</p>
+{%- endif -%}
+{% schema %}
+{
+  "name": "Wholesale preorder notice",
+  "target": "section",
+  "enabled_on": { "templates": ["product"] },
+  "settings": [
+    {
+      "type": "text",
+      "id": "message",
+      "label": "Message for wholesale buyers",
+      "info": "Leave empty to use the built-in English, French or Spanish text. Shown only to signed-in B2B customers when the product can only be bought as a preorder."
+    }
+  ]
+}
+{% endschema %}

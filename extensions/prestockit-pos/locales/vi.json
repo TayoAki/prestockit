@@ -1,0 +1,51 @@
+{
+  "name": "PreStockIt đặt trước, báo hàng",
+  "menu": "Liên kết đặt trước hoặc thông báo có hàng",
+  "back": "Chọn sản phẩm khác",
+  "loading": "Đang kiểm tra sản phẩm…",
+  "email": "Email khách hàng",
+  "none": "Biến thể này không có đợt đặt trước đang mở và chưa hết hàng nên không có gì để đăng ký.",
+  "noneMail": "Cửa hàng này chưa thiết lập email nên không thể gửi liên kết và thông báo từ quầy thu ngân.",
+  "tile": {
+    "heading": "Đặt trước và thông báo",
+    "subheading": "Gửi liên kết hoặc đăng ký thông báo"
+  },
+  "search": {
+    "placeholder": "Tên sản phẩm hoặc SKU",
+    "action": "Tìm kiếm",
+    "empty": "Không tìm thấy sản phẩm.",
+    "more": "Thêm kết quả"
+  },
+  "preorder": {
+    "ships": "Đặt trước. Giao hàng từ ngày {{date}}.",
+    "why": "Shopify POS không thể nhận thanh toán cho đơn đặt trước. Hãy gửi liên kết cho khách để họ đặt trước trực tuyến.",
+    "consent": "Khách hàng đã yêu cầu nhận liên kết này qua email",
+    "send": "Gửi liên kết đặt trước qua email",
+    "scan": "Hoặc mở liên kết này trên điện thoại của khách:",
+    "done": "Đã gửi liên kết đặt trước.",
+    "queued": "Liên kết đang chờ và sẽ được gửi ngay.",
+    "quantity": "Số lượng",
+    "qr": "Hiển thị mã QR",
+    "qrHelp": "Khách hàng quét mã này để hoàn tất đơn đặt trước trên điện thoại của mình. Số lượng đã được điền sẵn.",
+    "link": "Hoặc đọc liên kết này:"
+  },
+  "alert": {
+    "intro": "Hết hàng. Đăng ký để khách nhận một email khi sản phẩm có hàng trở lại.",
+    "consent": "Khách hàng đã yêu cầu nhận một email khi sản phẩm này có hàng trở lại",
+    "send": "Đăng ký thông báo có hàng",
+    "done": "Đã đăng ký thông báo có hàng."
+  },
+  "error": {
+    "config": "Tiện ích mở rộng này chưa được kết nối với máy chủ ứng dụng. Hãy hỏi chủ cửa hàng.",
+    "offline": "Không có kết nối với ứng dụng. Hãy kiểm tra mạng và thử lại.",
+    "session": "Tài khoản của bạn không có quyền sử dụng ứng dụng này.",
+    "testInbox": "Cửa hàng thử nghiệm này chỉ có thể gửi đến hộp thư thử nghiệm của mình.",
+    "mail": "Cửa hàng này chưa thiết lập email.",
+    "unavailable": "Mục này không còn khả dụng cho biến thể này.",
+    "limit": "Quá nhiều yêu cầu. Hãy thử lại sau một phút.",
+    "email": "Nhập địa chỉ email hợp lệ.",
+    "consent": "Xác nhận rằng khách hàng đã yêu cầu email này.",
+    "generic": "Đã xảy ra lỗi. Không có gì được gửi.",
+    "quantity": "Nhập số lượng từ 1 đến 99."
+  }
+}

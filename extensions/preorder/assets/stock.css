@@ -1,0 +1,221 @@
+stock-options [hidden],
+[data-stock-suppressed] {
+  display: none !important;
+}
+stock-options [data-panel] {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-block: 1rem;
+}
+stock-options input[type="email"] {
+  display: block;
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.75rem;
+  margin: 0.5rem 0 1rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+stock-options [data-choice] {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+stock-options [data-choice] legend {
+  white-space: normal;
+  font-weight: 600;
+  padding: 0;
+  max-width: 100%;
+}
+stock-options [data-choice] label,
+stock-options [data-ack-label] {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding-block: 0.75rem;
+  cursor: pointer;
+}
+stock-options [data-choice] input[type="radio"],
+stock-options input[data-ack] {
+  appearance: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  margin: 0;
+}
+stock-options [data-choice] input[type="radio"]:focus-visible,
+stock-options input[data-ack]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+stock-options button,
+stock-options button.button {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+stock-options [role="status"]:empty {
+  display: none;
+}
+form[data-stock-plan]
+  :is(
+    [type="submit"],
+    .shopify-payment-button,
+    shopify-accelerated-checkout,
+    [data-dynamic-checkout]
+  ) {
+  display: none !important;
+}
+/* Keep planless buttons out of the initial render while the signed proxy loads. */
+.shopify-section:has(stock-options[data-plan-required])
+  form[action*="/cart/add"]
+  :is(
+    [name="add"],
+    button[type="submit"],
+    .shopify-payment-button,
+    shopify-accelerated-checkout,
+    [data-dynamic-checkout]
+  ) {
+  display: none !important;
+}
+stock-options {
+  display: block;
+  min-height: 1px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+stock-options button,
+stock-options button.button,
+stock-options summary {
+  min-height: 44px;
+  white-space: normal;
+  cursor: pointer;
+}
+stock-options button:disabled {
+  cursor: wait;
+}
+stock-options details {
+  margin-block: 0.75rem;
+}
+stock-options textarea {
+  display: block;
+  min-height: 44px;
+  width: 100%;
+  padding: 0.5rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+stock-options [data-sale]:not([hidden]) + [data-alert]:not([hidden]) {
+  border-block-start: 1px solid currentColor;
+  margin-block-start: 1rem;
+}
+stock-options [data-receipt] code {
+  display: block;
+  user-select: all;
+}
+stock-options[data-design] button {
+  background: var(--psi-bg) !important;
+  color: var(--psi-fg) !important;
+  -webkit-text-fill-color: var(--psi-fg);
+  opacity: 1;
+  border: 1px solid currentColor;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+stock-options[data-design] button::before,
+stock-options[data-design] button::after {
+  display: none;
+}
+stock-options[data-design="serif"] button {
+  font-family: Georgia, serif;
+}
+stock-options[data-design="sans"] button {
+  font-family: system-ui, sans-serif;
+}
+stock-options[data-design] button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: -5px;
+}
+/* See button-tokens.liquid. No inherited variables or merchant-provided CSS. */
+stock-options[data-design][data-psi-tokens]
+  :is(button[data-buy], button[data-notify]) {
+  box-sizing: border-box;
+  max-width: 100%;
+  height: auto;
+  line-height: 1.4;
+}
+stock-options[data-design][data-psi-tokens~="r0"]
+  :is(button[data-buy], button[data-notify]) {
+  border-radius: 0px !important;
+}
+stock-options[data-design][data-psi-tokens~="r4"]
+  :is(button[data-buy], button[data-notify]) {
+  border-radius: 4px !important;
+}
+stock-options[data-design][data-psi-tokens~="r8"]
+  :is(button[data-buy], button[data-notify]) {
+  border-radius: 8px !important;
+}
+stock-options[data-design][data-psi-tokens~="r16"]
+  :is(button[data-buy], button[data-notify]) {
+  border-radius: 16px !important;
+}
+stock-options[data-design][data-psi-tokens~="b1"]
+  :is(button[data-buy], button[data-notify]) {
+  border-width: 1px !important;
+}
+stock-options[data-design][data-psi-tokens~="b2"]
+  :is(button[data-buy], button[data-notify]) {
+  border-width: 2px !important;
+}
+stock-options[data-design][data-psi-tokens~="b3"]
+  :is(button[data-buy], button[data-notify]) {
+  border-width: 3px !important;
+}
+stock-options[data-design][data-psi-tokens~="w400"]
+  :is(button[data-buy], button[data-notify]) {
+  font-weight: 400 !important;
+}
+stock-options[data-design][data-psi-tokens~="w500"]
+  :is(button[data-buy], button[data-notify]) {
+  font-weight: 500 !important;
+}
+stock-options[data-design][data-psi-tokens~="w600"]
+  :is(button[data-buy], button[data-notify]) {
+  font-weight: 600 !important;
+}
+stock-options[data-design][data-psi-tokens~="w700"]
+  :is(button[data-buy], button[data-notify]) {
+  font-weight: 700 !important;
+}
+
+/* Supplemental messages inherit the theme palette and leave terms visible. */
+stock-options [data-psi-note] {
+  margin-block: 0.75rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+stock-options[data-psi-accent] [data-psi-note] {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 0.75rem;
+}
+stock-options [data-psi-image] {
+  display: block;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  margin-block: 0.75rem;
+}

@@ -1,3 +1,4 @@
+import { resolveSender } from "./features/sender/resolve.js";
 import { eraseOrderTags } from "./order-tags.js";
 import { forgetPaidOrder } from "./tag-inbox.js";
 import { randomUUID, createHmac } from "node:crypto";
@@ -16,15 +17,68 @@ import {
 import { privateAlertLink } from "./alert-link.js";
 import { sync } from "./shop.js";
 import { z } from "zod";
+import {
+  confirmationNeeded,
+  holdSignup,
+  recordSignup,
+  signupExtras,
+  signupPolicy,
+  withRejoin,
+} from "./features/signup/core.js";
+import { alertPlan } from "./features/markets/index.js";
 const pendingLifetime = 90 * 86400000;
 export const confirmAvailability = `query ConfirmAvailability($ids:[ID!]!){nodes(ids:$ids){... on ProductVariant{id sellableOnlineQuantity inventoryItem{tracked} product{status requiresSellingPlan onlineStoreUrl publishedAt}}}}`;
+// EXTENSION POINT (features/alert-triggers). A feature may withhold a
+// built-in restock email by leasing a row here: code '' holds every request
+// for the variant, any other value holds that one request. A hold only
+// applies while until_ms is in the future, so a feature that is switched off
+// or stops running can never block alerts for good. Nothing else in this
+// file reads or writes the table.
+export const alertHolds = `CREATE TABLE IF NOT EXISTS alert_holds(
+  shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+  id TEXT NOT NULL,code TEXT NOT NULL DEFAULT '',until_ms INTEGER NOT NULL,
+  PRIMARY KEY(shop,id,code))`;
+// Market rules apply only with the markets feature switched on and its
+// tables present. Otherwise the sender is exactly what it was without it.
+const marketRules = (d, env) =>
+  env.FEATURE_MARKETS === "1" &&
+  Boolean(
+    d.one(
+      "select 1 from sqlite_master where type='table' and name='markets_signups'",
+    ),
+  );
+const requestNumber = (value) => {
+  const number =
+    typeof value === "string" ? value.replace(/[\s().-]/g, "") : "";
+  return /^\+[1-9]\d{6,14}$/.test(number) ? number : null;
+};
+// Text message records exist only through features/sms. The request keeps
+// the number when that feature is on, or when rows it wrote for this shop
+// are still stored (written while it was on, exportable after it is off).
+function hasTextRecords(d, env, shop) {
+  if (env.FEATURE_SMS === "1") return true;
+  const stored = (table, where, ...values) =>
+    d.one("select 1 from sqlite_master where type='table' and name=?", table) &&
+    d.one("select 1 from " + table + where + " limit 1", ...values);
+  return Boolean(
+    ["sms_subs", "sms_messages", "sms_orders"].some((table) =>
+      stored(table, " where shop=?", shop),
+    ) ||
+    // Opt-outs are kept by number for every shop, not per shop.
+    stored("sms_optouts", ""),
+  );
+}
 export function recipientDigest(key, shop, email) {
   return createHmac("sha256", key)
     .update(shop + "|" + email.trim().toLowerCase())
     .digest("hex");
 }
-export function notifications(d, v, env, deliver = fetch) {
+// hooks.channel(shop, "restock") may return another transport for one shop
+// (Klaviyo delivery, features/klaviyo/events.js). It is called like fetch
+// and answers like Resend, or returns null for the normal transport.
+export function notifications(d, v, env, deliver = fetch, hooks = {}) {
   const waitingForCheck = new Map();
+  d.run(alertHolds);
   const digest = (shop, email) => recipientDigest(env.DATA_KEY, shop, email);
   function suppressed(shop, recipient) {
     // Do not send another stored request to an address that just hard-bounced.
@@ -53,8 +107,12 @@ export function notifications(d, v, env, deliver = fetch) {
     publicRequest = false,
     previousReceipt,
     requestedUnits,
+    // Prepared by signupExtras or by a signed link: { name, consent,
+    // confirmed }. Ignored while FEATURE_SIGNUP is off.
+    extras,
   ) {
     if (!waitlistEnabled(d, shop, id)) return false;
+    const policy = signupPolicy(d, env, shop);
     const email = z.email().max(254).parse(address.trim());
     // A shop-wide limit must affect all recipients equally, including anyone
     // already registered or suppressed by an earlier provider event.
@@ -108,8 +166,23 @@ export function notifications(d, v, env, deliver = fetch) {
           code,
           requestedUnits,
         );
-      if (result.changes && env.MAIL_TEMPLATES === "1")
+      // The language is recorded for the email designs, and with
+      // FEATURE_I18N for the built-in messages too.
+      if (
+        result.changes &&
+        (env.MAIL_TEMPLATES === "1" || env.FEATURE_I18N === "1")
+      )
         rememberLocale(d, shop, code, locale);
+      // Name, consent record and the Shopify customer intent belong to this
+      // generation of the alert only. See features/signup.
+      if (result.changes && policy)
+        recordSignup(d, v, policy, shop, {
+          id,
+          recipient,
+          code,
+          email,
+          extras,
+        });
       if (withReceipt)
         result.receipt = makeReceipt(d, code, result.changes, {
           shop,
@@ -120,6 +193,44 @@ export function notifications(d, v, env, deliver = fetch) {
     });
     return result;
   }
+  function hold(shop, id, address, locale, units, extras, market) {
+    if (!waitlistEnabled(d, shop, id)) return false;
+    const email = z.email().max(254).parse(address.trim());
+    if (shopAtLimit(shop)) return false;
+    const recipient = digest(shop, email);
+    if (suppressed(shop, recipient)) return null;
+    return holdSignup(d, v, shop, {
+      id,
+      recipient,
+      email,
+      locale,
+      units,
+      extras,
+      market,
+    });
+  }
+  // For a caller that adds an address on someone else's word (the Flow
+  // action). The answers are those of subscribe. With double opt-in on
+  // (features/signup) nothing becomes an alert: the request is held like a
+  // storefront one from an unknown country, and the buyer is mailed the
+  // link by that feature's worker.
+  // market: { key, country } from the market gate (features/markets), kept
+  // with a held request. Set by the server only.
+  function subscribeOnBehalf(shop, id, address, market) {
+    const policy = signupPolicy(d, env, shop);
+    if (!policy || !confirmationNeeded(policy))
+      return subscribe(shop, id, address);
+    const held = hold(
+      shop,
+      id,
+      address,
+      undefined,
+      undefined,
+      signupExtras(policy),
+      market,
+    );
+    return held === false ? false : { changes: 0, confirm: true };
+  }
   function subscribePublic(
     shop,
     id,
@@ -128,7 +239,40 @@ export function notifications(d, v, env, deliver = fetch) {
     locale,
     previousReceipt,
     requestedUnits,
+    // Unverified storefront input: { name, consent, country }. The built-in
+    // /proxy/subscribe route sends none, which counts as an unknown country.
+    // The country can only skip confirmation for a plain alert: a signup
+    // with marketing consent is always held unless confirmation is off.
+    // signup.market is set by the server only (features/markets): { key,
+    // country } of a request that came through a market path.
+    signup,
   ) {
+    const policy = signupPolicy(d, env, shop);
+    const extras = policy ? signupExtras(policy, signup, locale) : undefined;
+    if (
+      policy &&
+      confirmationNeeded(policy, signup?.country, Boolean(extras.consent))
+    ) {
+      // Double opt-in. Nothing becomes an alert until the buyer opens the
+      // signed link. The answer never depends on the address.
+      const held = hold(
+        shop,
+        id,
+        address,
+        locale,
+        requestedUnits,
+        extras,
+        signup?.market,
+      );
+      if (held === false) return false;
+      return {
+        accepted: true,
+        confirm: true,
+        ...(withReceipt ? { receipt: makeReceipt(d, null, false) } : {}),
+        // For the caller that mails the link. Never send it to the buyer.
+        ...(held ? { confirmation: held } : {}),
+      };
+    }
     const result = subscribe(
       shop,
       id,
@@ -138,6 +282,7 @@ export function notifications(d, v, env, deliver = fetch) {
       true,
       previousReceipt,
       requestedUnits,
+      extras,
     );
     if (result === false) return false;
     // Never reveal an address-specific quota, bounce, or previous request.
@@ -172,6 +317,8 @@ export function notifications(d, v, env, deliver = fetch) {
       and (coalesce(limited,0)=0 or stock_ticket=cycle or used<stock)
       and coalesce(email_enabled,1)=1 and (last_claim is null or last_claim+gap_minutes*60000<=?)
       and stock>=coalesce(minimum,1) and planonly=0 and url is not null and not exists(select 1 from pending_plans p where p.shop=alerts.shop and p.id=alerts.id) and sent is null and retry<=? and attempt<7 and created>?
+      and not exists(select 1 from alert_holds h where h.shop=alerts.shop and h.id=alerts.id
+       and h.code in ('',alerts.code) and h.until_ms>?)
       and not exists(select 1 from mail_jobs j where j.shop=alerts.shop and j.alert_code=alerts.code
        and (j.state not in ('retry','queued') or j.provider_tag is not null or j.started<=?))
       order by max(retry,created,case when limited=1 and stock_ticket is not cycle
@@ -180,8 +327,30 @@ export function notifications(d, v, env, deliver = fetch) {
       Date.now(),
       Date.now(),
       Date.now() - pendingLifetime,
+      Date.now(),
       Date.now() - retryWindow,
     );
+    // Per-market alert rules (features/markets, FEATURE_MARKETS=1). An alert
+    // whose market no longer receives alerts is not sent and not consumed: it
+    // only moves behind the waiting recipients, without spending an attempt,
+    // so it is sent if the merchant switches that market on again. Every
+    // other alert links to its market's storefront and currency.
+    if (marketRules(d, env))
+      rows = rows.filter((row) => {
+        const plan = alertPlan(d, shop, row.code);
+        if (plan.send) {
+          if (plan.url) row.url = plan.url;
+          return true;
+        }
+        d.run(
+          "update alerts set retry=? where shop=? and code=? and sent is null and attempt=?",
+          Date.now(),
+          shop,
+          row.code,
+          row.attempt,
+        );
+        return false;
+      });
     // Online quantity can lag an inventory webhook. Wait one worker cycle and
     // read only the candidate variants again before claiming any delivery.
     let freshStock;
@@ -411,30 +580,41 @@ export function notifications(d, v, env, deliver = fetch) {
           throw Error("Unsupported storefront destination");
         }
         variantLink.searchParams.set("variant", id);
+        const address = prior ? null : v.open(shop, row.email);
+        // The rejoin link (features/signup) is added once, before the body
+        // is stored, so a retry repeats the identical message.
         const message =
           prior?.message ??
-          applyMailDesign(
+          withRejoin(
             d,
-            shop,
+            v,
             env,
-            "restock",
-            {
-              code,
-              title,
-              variantLink: variantLink.href,
-              forget: privateAlertLink(env, shop, code),
-            },
-            {
-              from: env.MAIL_FROM,
-              to: [v.open(shop, row.email)],
-              subject: "Back in stock at " + shop,
-              text:
-                title +
-                " is available again. Stock may change.\n" +
-                variantLink.href +
-                "\n\nThis is your one-time stock alert. Remove your details at " +
-                privateAlertLink(env, shop, code),
-            },
+            shop,
+            row,
+            address,
+            applyMailDesign(
+              d,
+              shop,
+              env,
+              "restock",
+              {
+                code,
+                title,
+                variantLink: variantLink.href,
+                forget: privateAlertLink(env, shop, code),
+              },
+              {
+                ...resolveSender(d, env, shop),
+                to: [address],
+                subject: "Back in stock at " + shop,
+                text:
+                  title +
+                  " is available again. Stock may change.\n" +
+                  variantLink.href +
+                  "\n\nThis is your one-time stock alert. Remove your details at " +
+                  privateAlertLink(env, shop, code),
+              },
+            ),
           );
         if (env.localInbox) {
           if (
@@ -650,7 +830,17 @@ export function notifications(d, v, env, deliver = fetch) {
         v.seal(shop, {
           _reference: id,
           shop_domain: shop,
-          customer: { id: p.customer?.id, email: p.customer?.email },
+          customer: {
+            id: p.customer?.id,
+            email: p.customer?.email,
+            // Text message records are keyed by the number (features/sms).
+            // Kept only when it is a full international number and such
+            // records can exist for this shop. Otherwise the number would
+            // be personal data stored for no purpose.
+            ...(requestNumber(p.customer?.phone) && hasTextRecords(d, env, shop)
+              ? { phone: requestNumber(p.customer.phone) }
+              : {}),
+          },
           orders_requested: [
             ...new Set((p.orders_requested ?? []).map(String)),
           ],
@@ -683,9 +873,9 @@ export function notifications(d, v, env, deliver = fetch) {
       }
     }
     if (env.localInbox || (env.RESEND_API_KEY && env.MAIL_FROM))
-      await send(shop, deliver, g);
+      await send(shop, hooks.channel?.(shop, "restock") ?? deliver, g);
   }
-  return { subscribe, subscribePublic, hook, tick, send };
+  return { subscribe, subscribePublic, subscribeOnBehalf, hook, tick, send };
 }
 
 export function alertStats(d, shop) {

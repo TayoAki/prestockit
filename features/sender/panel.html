@@ -1,0 +1,570 @@
+<section id="senderPanel" hidden>
+  <h2 id="senderTitle"></h2>
+  <p id="senderIntro"></p>
+  <p id="senderCurrent"></p>
+  <div id="senderOwner" hidden>
+    <label
+      ><span id="senderReplyLabel"></span>
+      <input id="senderReply" type="email" maxlength="254" autocomplete="off"
+    /></label>
+    <label
+      ><span id="senderDomainLabel"></span>
+      <input
+        id="senderDomain"
+        type="text"
+        maxlength="190"
+        autocomplete="off"
+        placeholder="mail.example.com"
+    /></label>
+    <label
+      ><span id="senderLocalLabel"></span>
+      <input
+        id="senderLocal"
+        type="text"
+        maxlength="64"
+        autocomplete="off"
+        placeholder="hello"
+    /></label>
+    <label
+      ><span id="senderNameLabel"></span>
+      <input id="senderName" type="text" maxlength="64" autocomplete="off"
+    /></label>
+    <p>
+      <button id="senderSave" type="button"></button>
+      <button id="senderVerify" type="button" hidden></button>
+      <button id="senderTest" type="button"></button>
+      <button id="senderRemove" type="button" hidden></button>
+    </p>
+    <div id="senderDns" hidden>
+      <h3 id="senderDnsTitle"></h3>
+      <p id="senderDnsHelp"></p>
+      <table>
+        <thead>
+          <tr id="senderDnsHead"></tr>
+        </thead>
+        <tbody id="senderDnsRows"></tbody>
+      </table>
+    </div>
+    <ol id="senderSteps" hidden></ol>
+  </div>
+  <p id="senderStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Sender address",
+        intro:
+          "Send alert and order mail from your own address, so buyers recognise it and it is less likely to land in spam. Until your domain is verified, mail is sent from the PreStockIt address and replies go to your reply-to address.",
+        ownerOnly: "Only the store owner can change the sender address.",
+        current: "Mail is currently sent from: ",
+        reply: "Reply-to address",
+        domain: "Sending domain (optional)",
+        local: "Address before the @",
+        name: "Sender name shown to buyers",
+        save: "Save",
+        verify: "Check DNS records again",
+        test: "Send me a test",
+        remove: "Remove sender settings",
+        dnsTitle: "DNS records to add",
+        dnsHelp:
+          "Add every record below at your domain provider, exactly as shown. Changes can take up to a few hours to be visible. Then choose Check DNS records again.",
+        head: ["Purpose", "Type", "Name", "Value", "Priority", "Status"],
+        ownership: "Ownership",
+        dmarc: "DMARC (recommended, skip if you already have one)",
+        working: "Working…",
+        saved: "Saved.",
+        failed: "That did not work. Try again in a moment.",
+        states: {
+          none: "No sender settings saved yet.",
+          reply_only:
+            "Replies go to your address. Mail is sent from the PreStockIt address.",
+          registering:
+            "We are registering your domain. Check again in a minute.",
+          pending:
+            "Waiting for your DNS records. Mail still uses the PreStockIt address.",
+          verified: "Verified. Your store's mail is sent from your address.",
+          failed:
+            "Your DNS records could not be verified. Mail has fallen back to the PreStockIt address. Compare the records below with your domain provider.",
+        },
+        status: {
+          verified: "Found",
+          pending: "Waiting",
+          not_started: "Not checked yet",
+          failed: "Not found or wrong",
+          temporary_failure: "Temporarily unavailable",
+          found: "Found",
+          recommended: "Recommended",
+          missing: "Not found",
+        },
+        reasons: {
+          local: "Enter the part of the address before the @.",
+          nothing_to_save: "Enter a reply-to address or a sending domain.",
+          domain_reserved: "This domain cannot be used. Use a domain you own.",
+          no_domain: "Save a sending domain first.",
+          domain_unavailable:
+            "This domain is already registered with our mail provider under another account, so we cannot add it. Use a subdomain such as mail.yourstore.com.",
+          domain_rejected:
+            "The mail provider did not accept this domain name. Check the spelling.",
+          provider_key:
+            "Sender domains are not switched on for this app yet. Your settings are saved; contact support.",
+          provider_not_configured:
+            "Mail is not set up for this app yet. Your settings are saved; contact support.",
+          provider_busy:
+            "The mail provider is busy. Your settings are saved; try again in a minute.",
+          provider_unreachable:
+            "We could not reach the mail provider. Your settings are saved; try again in a minute.",
+          dns_unreachable:
+            "We could not look up your DNS just now. Try again in a minute.",
+        },
+        steps: {
+          settings_saved: "Your sender settings are saved.",
+          settings_missing:
+            "No sender settings are saved, so the test uses the PreStockIt address.",
+          service_ready: "The mail service is connected.",
+          service_missing:
+            "The mail service is not connected for this app. Contact support.",
+          dns_verified: "All mail records for your domain were found.",
+          dns_pending:
+            "Some DNS records have not been found yet. Add the records below and check again.",
+          dns_failed:
+            "At least one DNS record is missing or wrong. Compare the records below with your domain provider.",
+          dns_not_checked: "Your DNS records have not been checked yet.",
+          ownership_found: "The ownership record for your store was found.",
+          ownership_missing:
+            "The ownership record for your store was not found. Add the TXT record marked Ownership.",
+          dns_unreachable: "We could not look up your DNS just now.",
+          identity_own: "Mail is sent from your own address.",
+          identity_global_reply:
+            "Mail is sent from the PreStockIt address, and replies go to your address.",
+          identity_global:
+            "Mail is sent from the PreStockIt address. Replies do not reach you yet: add a reply-to address.",
+          send_accepted:
+            "The test message was accepted for delivery. Check the inbox, and the spam folder, of: ",
+          send_retry:
+            "The mail provider is busy. Choose Send me a test again in a minute.",
+          send_uncertain:
+            "We could not confirm that the test was sent. Choose Send me a test again in a minute.",
+          send_failed:
+            "The mail provider refused the test message. If you just changed DNS records, check them again.",
+          send_changed:
+            "A test was already sent a moment ago. Wait ten minutes for the next one.",
+          send_blocked:
+            "This test environment can only send to its own test inbox.",
+          send_unavailable:
+            "The test could not be sent because the mail service is not connected.",
+          send_no_recipient:
+            "Add a reply-to address first. The test is sent to that address.",
+        },
+      },
+      fr: {
+        title: "Adresse d’expéditeur",
+        intro:
+          "Envoyez les alertes et les e-mails de commande depuis votre propre adresse : vos clients la reconnaissent et les messages risquent moins d’arriver en spam. Tant que votre domaine n’est pas vérifié, les e-mails partent de l’adresse PreStockIt et les réponses arrivent à votre adresse de réponse.",
+        ownerOnly:
+          "Seul le propriétaire de la boutique peut modifier l’adresse d’expéditeur.",
+        current: "Les e-mails sont actuellement envoyés depuis : ",
+        reply: "Adresse de réponse",
+        domain: "Domaine d’envoi (facultatif)",
+        local: "Partie de l’adresse avant le @",
+        name: "Nom d’expéditeur affiché aux clients",
+        save: "Enregistrer",
+        verify: "Vérifier à nouveau les enregistrements DNS",
+        test: "M’envoyer un test",
+        remove: "Supprimer les paramètres d’expéditeur",
+        dnsTitle: "Enregistrements DNS à ajouter",
+        dnsHelp:
+          "Ajoutez chaque enregistrement ci-dessous chez le fournisseur de votre domaine, exactement comme indiqué. Les changements peuvent mettre quelques heures à être visibles. Choisissez ensuite Vérifier à nouveau les enregistrements DNS.",
+        head: ["Rôle", "Type", "Nom", "Valeur", "Priorité", "État"],
+        ownership: "Propriété",
+        dmarc: "DMARC (recommandé, inutile si vous en avez déjà un)",
+        working: "En cours…",
+        saved: "Enregistré.",
+        failed: "Cela n’a pas fonctionné. Réessayez dans un instant.",
+        states: {
+          none: "Aucun paramètre d’expéditeur enregistré.",
+          reply_only:
+            "Les réponses arrivent à votre adresse. Les e-mails partent de l’adresse PreStockIt.",
+          registering:
+            "Nous enregistrons votre domaine. Vérifiez à nouveau dans une minute.",
+          pending:
+            "En attente de vos enregistrements DNS. Les e-mails utilisent encore l’adresse PreStockIt.",
+          verified:
+            "Vérifié. Les e-mails de votre boutique partent de votre adresse.",
+          failed:
+            "Vos enregistrements DNS n’ont pas pu être vérifiés. Les e-mails repartent de l’adresse PreStockIt. Comparez les enregistrements ci-dessous avec ceux de votre fournisseur de domaine.",
+        },
+        status: {
+          verified: "Trouvé",
+          pending: "En attente",
+          not_started: "Pas encore vérifié",
+          failed: "Introuvable ou incorrect",
+          temporary_failure: "Temporairement indisponible",
+          found: "Trouvé",
+          recommended: "Recommandé",
+          missing: "Introuvable",
+        },
+        reasons: {
+          local: "Saisissez la partie de l’adresse avant le @.",
+          nothing_to_save:
+            "Saisissez une adresse de réponse ou un domaine d’envoi.",
+          domain_reserved:
+            "Ce domaine ne peut pas être utilisé. Utilisez un domaine qui vous appartient.",
+          no_domain: "Enregistrez d’abord un domaine d’envoi.",
+          domain_unavailable:
+            "Ce domaine est déjà enregistré chez notre fournisseur d’e-mail sous un autre compte ; nous ne pouvons pas l’ajouter. Utilisez un sous-domaine comme mail.votreboutique.com.",
+          domain_rejected:
+            "Le fournisseur d’e-mail n’a pas accepté ce nom de domaine. Vérifiez l’orthographe.",
+          provider_key:
+            "Les domaines d’envoi ne sont pas encore activés pour cette application. Vos paramètres sont enregistrés ; contactez l’assistance.",
+          provider_not_configured:
+            "L’e-mail n’est pas encore configuré pour cette application. Vos paramètres sont enregistrés ; contactez l’assistance.",
+          provider_busy:
+            "Le fournisseur d’e-mail est occupé. Vos paramètres sont enregistrés ; réessayez dans une minute.",
+          provider_unreachable:
+            "Impossible de joindre le fournisseur d’e-mail. Vos paramètres sont enregistrés ; réessayez dans une minute.",
+          dns_unreachable:
+            "Impossible de consulter votre DNS pour le moment. Réessayez dans une minute.",
+        },
+        steps: {
+          settings_saved: "Vos paramètres d’expéditeur sont enregistrés.",
+          settings_missing:
+            "Aucun paramètre d’expéditeur n’est enregistré : le test utilise l’adresse PreStockIt.",
+          service_ready: "Le service d’e-mail est connecté.",
+          service_missing:
+            "Le service d’e-mail n’est pas connecté pour cette application. Contactez l’assistance.",
+          dns_verified:
+            "Tous les enregistrements d’e-mail de votre domaine ont été trouvés.",
+          dns_pending:
+            "Certains enregistrements DNS n’ont pas encore été trouvés. Ajoutez les enregistrements ci-dessous et vérifiez à nouveau.",
+          dns_failed:
+            "Au moins un enregistrement DNS est manquant ou incorrect. Comparez les enregistrements ci-dessous avec ceux de votre fournisseur de domaine.",
+          dns_not_checked:
+            "Vos enregistrements DNS n’ont pas encore été vérifiés.",
+          ownership_found:
+            "L’enregistrement de propriété de votre boutique a été trouvé.",
+          ownership_missing:
+            "L’enregistrement de propriété de votre boutique est introuvable. Ajoutez l’enregistrement TXT marqué Propriété.",
+          dns_unreachable: "Impossible de consulter votre DNS pour le moment.",
+          identity_own: "Les e-mails partent de votre propre adresse.",
+          identity_global_reply:
+            "Les e-mails partent de l’adresse PreStockIt et les réponses arrivent à votre adresse.",
+          identity_global:
+            "Les e-mails partent de l’adresse PreStockIt. Les réponses ne vous parviennent pas encore : ajoutez une adresse de réponse.",
+          send_accepted:
+            "Le message de test a été accepté pour livraison. Vérifiez la boîte de réception, et le dossier spam, de : ",
+          send_retry:
+            "Le fournisseur d’e-mail est occupé. Choisissez à nouveau M’envoyer un test dans une minute.",
+          send_uncertain:
+            "Nous n’avons pas pu confirmer l’envoi du test. Choisissez à nouveau M’envoyer un test dans une minute.",
+          send_failed:
+            "Le fournisseur d’e-mail a refusé le message de test. Si vous venez de modifier des enregistrements DNS, vérifiez-les à nouveau.",
+          send_changed:
+            "Un test vient d’être envoyé. Attendez dix minutes avant le suivant.",
+          send_blocked:
+            "Cet environnement de test ne peut envoyer qu’à sa propre boîte de test.",
+          send_unavailable:
+            "Le test n’a pas pu être envoyé car le service d’e-mail n’est pas connecté.",
+          send_no_recipient:
+            "Ajoutez d’abord une adresse de réponse. Le test est envoyé à cette adresse.",
+        },
+      },
+      es: {
+        title: "Dirección del remitente",
+        intro:
+          "Envía los avisos y los correos de pedido desde tu propia dirección: tus clientes la reconocen y es menos probable que acaben en spam. Hasta que tu dominio esté verificado, el correo sale de la dirección de PreStockIt y las respuestas llegan a tu dirección de respuesta.",
+        ownerOnly:
+          "Solo el propietario de la tienda puede cambiar la dirección del remitente.",
+        current: "El correo se envía actualmente desde: ",
+        reply: "Dirección de respuesta",
+        domain: "Dominio de envío (opcional)",
+        local: "Parte de la dirección antes de la @",
+        name: "Nombre del remitente que ven los clientes",
+        save: "Guardar",
+        verify: "Comprobar de nuevo los registros DNS",
+        test: "Enviarme una prueba",
+        remove: "Eliminar la configuración del remitente",
+        dnsTitle: "Registros DNS que debes añadir",
+        dnsHelp:
+          "Añade cada registro de abajo en tu proveedor de dominio, exactamente como se muestra. Los cambios pueden tardar unas horas en verse. Después elige Comprobar de nuevo los registros DNS.",
+        head: ["Función", "Tipo", "Nombre", "Valor", "Prioridad", "Estado"],
+        ownership: "Propiedad",
+        dmarc: "DMARC (recomendado, omítelo si ya tienes uno)",
+        working: "En curso…",
+        saved: "Guardado.",
+        failed: "No ha funcionado. Inténtalo de nuevo en un momento.",
+        states: {
+          none: "Aún no hay configuración de remitente guardada.",
+          reply_only:
+            "Las respuestas llegan a tu dirección. El correo sale de la dirección de PreStockIt.",
+          registering:
+            "Estamos registrando tu dominio. Compruébalo de nuevo en un minuto.",
+          pending:
+            "Esperando tus registros DNS. El correo sigue usando la dirección de PreStockIt.",
+          verified: "Verificado. El correo de tu tienda sale de tu dirección.",
+          failed:
+            "No se han podido verificar tus registros DNS. El correo ha vuelto a la dirección de PreStockIt. Compara los registros de abajo con los de tu proveedor de dominio.",
+        },
+        status: {
+          verified: "Encontrado",
+          pending: "En espera",
+          not_started: "Aún sin comprobar",
+          failed: "No encontrado o incorrecto",
+          temporary_failure: "No disponible temporalmente",
+          found: "Encontrado",
+          recommended: "Recomendado",
+          missing: "No encontrado",
+        },
+        reasons: {
+          local: "Escribe la parte de la dirección antes de la @.",
+          nothing_to_save:
+            "Escribe una dirección de respuesta o un dominio de envío.",
+          domain_reserved:
+            "Este dominio no se puede usar. Usa un dominio que te pertenezca.",
+          no_domain: "Guarda primero un dominio de envío.",
+          domain_unavailable:
+            "Este dominio ya está registrado en nuestro proveedor de correo con otra cuenta, así que no podemos añadirlo. Usa un subdominio como mail.tutienda.com.",
+          domain_rejected:
+            "El proveedor de correo no ha aceptado este nombre de dominio. Revisa cómo está escrito.",
+          provider_key:
+            "Los dominios de envío aún no están activados para esta aplicación. Tu configuración está guardada; contacta con soporte.",
+          provider_not_configured:
+            "El correo aún no está configurado para esta aplicación. Tu configuración está guardada; contacta con soporte.",
+          provider_busy:
+            "El proveedor de correo está ocupado. Tu configuración está guardada; inténtalo de nuevo en un minuto.",
+          provider_unreachable:
+            "No hemos podido contactar con el proveedor de correo. Tu configuración está guardada; inténtalo de nuevo en un minuto.",
+          dns_unreachable:
+            "No hemos podido consultar tu DNS ahora mismo. Inténtalo de nuevo en un minuto.",
+        },
+        steps: {
+          settings_saved: "Tu configuración de remitente está guardada.",
+          settings_missing:
+            "No hay configuración de remitente guardada: la prueba usa la dirección de PreStockIt.",
+          service_ready: "El servicio de correo está conectado.",
+          service_missing:
+            "El servicio de correo no está conectado para esta aplicación. Contacta con soporte.",
+          dns_verified:
+            "Se han encontrado todos los registros de correo de tu dominio.",
+          dns_pending:
+            "Algunos registros DNS aún no se han encontrado. Añade los registros de abajo y compruébalo de nuevo.",
+          dns_failed:
+            "Falta al menos un registro DNS o es incorrecto. Compara los registros de abajo con los de tu proveedor de dominio.",
+          dns_not_checked: "Tus registros DNS aún no se han comprobado.",
+          ownership_found:
+            "Se ha encontrado el registro de propiedad de tu tienda.",
+          ownership_missing:
+            "No se ha encontrado el registro de propiedad de tu tienda. Añade el registro TXT marcado como Propiedad.",
+          dns_unreachable: "No hemos podido consultar tu DNS ahora mismo.",
+          identity_own: "El correo sale de tu propia dirección.",
+          identity_global_reply:
+            "El correo sale de la dirección de PreStockIt y las respuestas llegan a tu dirección.",
+          identity_global:
+            "El correo sale de la dirección de PreStockIt. Las respuestas aún no te llegan: añade una dirección de respuesta.",
+          send_accepted:
+            "El mensaje de prueba se ha aceptado para su entrega. Revisa la bandeja de entrada, y la carpeta de spam, de: ",
+          send_retry:
+            "El proveedor de correo está ocupado. Elige de nuevo Enviarme una prueba en un minuto.",
+          send_uncertain:
+            "No hemos podido confirmar el envío de la prueba. Elige de nuevo Enviarme una prueba en un minuto.",
+          send_failed:
+            "El proveedor de correo ha rechazado el mensaje de prueba. Si acabas de cambiar registros DNS, compruébalos de nuevo.",
+          send_changed:
+            "Ya se envió una prueba hace un momento. Espera diez minutos para la siguiente.",
+          send_blocked:
+            "Este entorno de pruebas solo puede enviar a su propio buzón de pruebas.",
+          send_unavailable:
+            "No se ha podido enviar la prueba porque el servicio de correo no está conectado.",
+          send_no_recipient:
+            "Añade primero una dirección de respuesta. La prueba se envía a esa dirección.",
+        },
+      },
+    };
+    const el = (id) => document.getElementById(id);
+    const language = (data) => {
+      const code = String(
+        data?.language ||
+          document.documentElement.lang ||
+          navigator.language ||
+          "en",
+      )
+        .slice(0, 2)
+        .toLowerCase();
+      return copy[code] ? code : "en";
+    };
+    // Kept between redraws so a result is not wiped by the reload.
+    let note = "";
+    let steps = null;
+    let draft = null;
+    (window.psFeatures ??= {})["sender"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const code = language(data);
+      const t = copy[code];
+      const panel = el("senderPanel");
+      if (!view || view.failed) {
+        panel.hidden = true;
+        return;
+      }
+      panel.hidden = false;
+      el("senderTitle").textContent = t.title;
+      el("senderIntro").textContent = t.intro;
+      el("senderOwner").hidden = !view.owner;
+      const state = t.states[view.state] ?? t.states.none;
+      el("senderCurrent").textContent = view.owner
+        ? state + (view.from ? " " + t.current + view.from : "")
+        : state + " " + t.ownerOnly;
+      el("senderStatus").textContent = note;
+      if (!view.owner) return;
+      const fields = {
+        senderReply: ["replyTo", t.reply],
+        senderDomain: ["domain", t.domain],
+        senderLocal: ["local", t.local],
+        senderName: ["name", t.name],
+      };
+      for (const [id, [key, label]] of Object.entries(fields)) {
+        el(id + "Label").textContent = label + " ";
+        // Do not overwrite what the merchant is typing on a redraw.
+        if (document.activeElement !== el(id))
+          el(id).value = draft?.[key] ?? view[key] ?? "";
+        el(id).oninput = () => {
+          draft = { ...(draft ?? {}), [key]: el(id).value };
+        };
+      }
+      el("senderSave").textContent = t.save;
+      el("senderVerify").textContent = t.verify;
+      el("senderTest").textContent = t.test;
+      el("senderRemove").textContent = t.remove;
+      el("senderVerify").hidden = !view.domain;
+      el("senderRemove").hidden = view.state === "none";
+      const rows = [
+        ...(view.records ?? []),
+        ...(view.ownership
+          ? [
+              {
+                purpose: t.ownership,
+                type: view.ownership.type,
+                name: view.ownership.host,
+                value: view.ownership.value,
+                status: view.ownership.found ? "found" : "missing",
+              },
+            ]
+          : []),
+        ...(view.dmarc
+          ? [
+              {
+                purpose: t.dmarc,
+                type: view.dmarc.type,
+                name: view.dmarc.host,
+                value: view.dmarc.value,
+                status: "recommended",
+              },
+            ]
+          : []),
+      ];
+      el("senderDns").hidden = !view.domain;
+      el("senderDnsTitle").textContent = t.dnsTitle;
+      el("senderDnsHelp").textContent = t.dnsHelp;
+      el("senderDnsHead").replaceChildren(
+        ...t.head.map((text) => {
+          const th = document.createElement("th");
+          th.scope = "col";
+          th.textContent = text;
+          return th;
+        }),
+      );
+      el("senderDnsRows").replaceChildren(
+        ...rows.map((r) => {
+          const tr = document.createElement("tr");
+          for (const [text, mono] of [
+            [r.purpose],
+            [r.type],
+            [r.name, true],
+            [r.value, true],
+            [r.priority ?? ""],
+            [t.status[r.status] ?? t.status.pending],
+          ]) {
+            const td = document.createElement("td");
+            if (mono) {
+              const c = document.createElement("code");
+              c.textContent = text;
+              c.style.wordBreak = "break-all";
+              td.append(c);
+            } else td.textContent = String(text);
+            tr.append(td);
+          }
+          return tr;
+        }),
+      );
+      const list = el("senderSteps");
+      list.hidden = !steps;
+      list.replaceChildren(
+        ...(steps?.steps ?? []).map((s) => {
+          const li = document.createElement("li");
+          li.dataset.status = s.status;
+          li.textContent =
+            (s.status === "ok" ? "✓ " : s.status === "warn" ? "! " : "✗ ") +
+            (t.steps[s.code] ?? t.reasons[s.code] ?? t.failed) +
+            (s.code === "send_accepted" ? steps.to : "");
+          return li;
+        }),
+      );
+      const run = (body, after) => async () => {
+        el("senderStatus").textContent = t.working;
+        try {
+          const result = await request(body());
+          note = after(result) ?? "";
+          if (result.ok && body().action !== "senderTest") draft = null;
+          await reload();
+        } catch {
+          note = t.failed;
+          el("senderStatus").textContent = note;
+        }
+      };
+      const explain = (result) =>
+        result.ok
+          ? result.issue
+            ? (t.reasons[result.issue] ?? t.failed)
+            : t.saved
+          : (t.reasons[result.reason] ?? t.failed);
+      el("senderSave").onclick = run(
+        () => ({
+          action: "senderSave",
+          domain: el("senderDomain").value.trim().toLowerCase(),
+          local: el("senderLocal").value.trim().toLowerCase(),
+          name: el("senderName").value.trim(),
+          replyTo: el("senderReply").value.trim(),
+        }),
+        (result) => {
+          steps = null;
+          return explain(result);
+        },
+      );
+      el("senderVerify").onclick = run(
+        () => ({ action: "senderVerify" }),
+        (result) => {
+          steps = null;
+          return result.ok && !result.issue ? "" : explain(result);
+        },
+      );
+      el("senderRemove").onclick = run(
+        () => ({ action: "senderRemove" }),
+        (result) => {
+          steps = null;
+          return explain(result);
+        },
+      );
+      el("senderTest").onclick = run(
+        () => ({ action: "senderTest", locale: code }),
+        (result) => {
+          steps = result;
+          return "";
+        },
+      );
+    };
+  })();
+</script>

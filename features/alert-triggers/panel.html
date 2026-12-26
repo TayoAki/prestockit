@@ -1,0 +1,561 @@
+<section id="alertTriggersPanel" hidden>
+  <h2 data-at="title"></h2>
+  <p data-at="intro"></p>
+  <p id="atMail" hidden data-at="mailOff"></p>
+  <p id="atCounts"></p>
+  <form id="atShop">
+    <fieldset>
+      <legend data-at="reminders"></legend>
+      <label
+        ><span data-at="reminderCount"></span>
+        <input id="atFollowupMax" type="number" min="0" max="3" required
+      /></label>
+      <label
+        ><span data-at="reminderHours"></span>
+        <input id="atFollowupHours" type="number" min="1" max="168" required
+      /></label>
+      <p data-at="reminderNote"></p>
+    </fieldset>
+    <fieldset>
+      <legend data-at="locations"></legend>
+      <label
+        ><span data-at="locationIds"></span>
+        <input
+          id="atLocations"
+          type="text"
+          inputmode="numeric"
+          maxlength="1300"
+      /></label>
+      <p data-at="locationNote"></p>
+    </fieldset>
+    <fieldset>
+      <legend data-at="groups"></legend>
+      <label
+        ><span data-at="groupSize"></span>
+        <input id="atGroupSize" type="number" min="0" max="1000" required
+      /></label>
+      <label
+        ><span data-at="groupMinutes"></span>
+        <input id="atGroupMinutes" type="number" min="1" max="1440" required
+      /></label>
+    </fieldset>
+    <fieldset>
+      <legend data-at="anyOption"></legend>
+      <label
+        ><input id="atAnyOption" type="checkbox" />
+        <span data-at="anyOptionLabel"></span
+      ></label>
+    </fieldset>
+    <button type="submit" data-at="save"></button>
+  </form>
+
+  <h3 data-at="variantTitle"></h3>
+  <p data-at="variantNote"></p>
+  <form id="atVariant">
+    <label
+      ><span data-at="variantId"></span>
+      <input
+        id="atVariantId"
+        type="text"
+        inputmode="numeric"
+        pattern="[1-9][0-9]{0,23}"
+        required
+    /></label>
+    <label
+      ><span data-at="reminderCount"></span>
+      <input id="atVFollowupMax" type="number" min="0" max="3"
+    /></label>
+    <label
+      ><span data-at="reminderHours"></span>
+      <input id="atVFollowupHours" type="number" min="1" max="168"
+    /></label>
+    <label
+      ><span data-at="variantLocations"></span>
+      <input id="atVLocations" type="text" maxlength="1300"
+    /></label>
+    <label
+      ><span data-at="groupSize"></span>
+      <input id="atVGroupSize" type="number" min="0" max="1000"
+    /></label>
+    <label
+      ><span data-at="groupMinutes"></span>
+      <input id="atVGroupMinutes" type="number" min="1" max="1440"
+    /></label>
+    <button type="submit" data-at="saveVariant"></button>
+    <button type="button" id="atVariantReset" data-at="resetVariant"></button>
+    <button type="button" id="atSourceCheck" data-at="checkSource"></button>
+  </form>
+  <div id="atSource" role="region" aria-live="polite"></div>
+  <table id="atVariants" hidden>
+    <thead>
+      <tr>
+        <th scope="col" data-at="colVariant"></th>
+        <th scope="col" data-at="colRules"></th>
+        <th scope="col" data-at="colSource"></th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <h3 data-at="launchTitle"></h3>
+  <p data-at="launchNote"></p>
+  <form id="atLaunch">
+    <label
+      ><span data-at="productId"></span>
+      <input
+        id="atLaunchProduct"
+        type="text"
+        inputmode="numeric"
+        pattern="[1-9][0-9]{0,23}"
+        required
+    /></label>
+    <button type="submit" data-at="addLaunch"></button>
+  </form>
+  <ul id="atLaunches"></ul>
+  <p id="atStatus" role="status"></p>
+</section>
+<script>
+  (window.psFeatures ??= {})["alert-triggers"] = (
+    parent,
+    view,
+    data,
+    request,
+    reload,
+  ) => {
+    const strings = {
+      en: {
+        title: "Alert triggers",
+        intro:
+          "Decide when back-in-stock alerts go out, which stock counts, and who else hears about a product.",
+        mailOff:
+          "Email is not configured for this environment, so nothing here sends yet.",
+        counts: (w) =>
+          `${w.reminders} reminders scheduled · ${w.anyOption} any-option requests · ${w.heldVariants} variants held by location · ${w.queued} alerts queued in groups · ${w.unconfirmed ?? 0} waitlist requests awaiting email confirmation`,
+        reminders: "Follow-up reminders",
+        reminderCount: "Reminders per subscriber (0 turns them off, 3 at most)",
+        reminderHours: "Hours between the alert and each reminder",
+        reminderNote:
+          "A reminder goes only to a subscriber who has not bought, while the variant is still in stock, and never after they remove their request.",
+        locations: "Inventory locations that count",
+        locationIds: "Location IDs, separated by commas (empty counts all)",
+        locationNote:
+          "An alert goes out only when the chosen locations hold enough stock. Use “Check inventory source” to see the stock at each location.",
+        groups: "Release alerts in groups",
+        groupSize: "Alerts per group (0 sends everything as it becomes due)",
+        groupMinutes: "Minutes between groups",
+        anyOption: "Any option returns",
+        anyOptionLabel:
+          "Let shoppers ask to hear when any option of a product is back",
+        save: "Save",
+        saved: "Saved.",
+        failed: "That did not work. Check the values and try again.",
+        variantTitle: "Rules for one variant",
+        variantNote:
+          "Leave a field empty to use the shop setting. For locations, enter “all” to count every location for this variant.",
+        variantId: "Variant ID",
+        variantLocations: "Location IDs, “all”, or empty",
+        saveVariant: "Save variant rules",
+        resetVariant: "Use shop settings",
+        checkSource: "Check inventory source",
+        unknownVariant: "This variant is not in the synced catalog.",
+        colVariant: "Variant",
+        colRules: "Rules",
+        colSource: "Inventory source",
+        inherit: "shop setting",
+        ruleReminders: (n, h) => `reminders ${n} / ${h} h`,
+        ruleGroups: (n, m) => `groups of ${n} / ${m} min`,
+        ruleLocations: (l) => `locations ${l}`,
+        all: "all",
+        sourceLine: (r) =>
+          `${r.title}: ${r.online} online, ${r.counted} at counted locations (needs ${r.minimum}).`,
+        sourceOk: "Alerts can go out.",
+        sourceShort: "Alerts are held until the counted locations have stock.",
+        sourceUnknown:
+          "Shopify did not return a complete answer. Alerts stay held until it does.",
+        counted: "counted",
+        ignored: "not counted",
+        location: "Location",
+        available: "Available",
+        held: "held",
+        launchTitle: "Coming-soon products",
+        launchNote:
+          "Add an unpublished product. Shoppers who join its waitlist are emailed once, when it is first published to the online store. Removing a product deletes its waiting signups.",
+        productId: "Product ID",
+        addLaunch: "Add product",
+        remove: "Remove",
+        unknownProduct: "Shopify has no product with this ID.",
+        alreadyPublished:
+          "This product is already published, so there is no first publication to wait for.",
+        launchWaiting: (n) => `${n} waiting`,
+        launchSent: (n, when) => `published ${when}, ${n} emailed`,
+      },
+      fr: {
+        title: "Déclencheurs d’alertes",
+        intro:
+          "Choisissez quand les alertes de retour en stock partent, quel stock compte et qui d’autre est averti.",
+        mailOff:
+          "L’e-mail n’est pas configuré dans cet environnement : rien n’est encore envoyé d’ici.",
+        counts: (w) =>
+          `${w.reminders} rappels planifiés · ${w.anyOption} demandes « toute option » · ${w.heldVariants} variantes retenues par emplacement · ${w.queued} alertes en file par groupes · ${w.unconfirmed ?? 0} demandes de liste d’attente en attente de confirmation par e-mail`,
+        reminders: "Rappels de suivi",
+        reminderCount: "Rappels par abonné (0 les désactive, 3 au maximum)",
+        reminderHours: "Heures entre l’alerte et chaque rappel",
+        reminderNote:
+          "Un rappel n’est envoyé qu’à un abonné qui n’a pas acheté, tant que la variante est en stock, et jamais après la suppression de sa demande.",
+        locations: "Emplacements de stock pris en compte",
+        locationIds:
+          "ID d’emplacements, séparés par des virgules (vide = tous)",
+        locationNote:
+          "Une alerte ne part que si les emplacements choisis ont assez de stock. « Vérifier la source du stock » affiche le stock par emplacement.",
+        groups: "Envoyer les alertes par groupes",
+        groupSize: "Alertes par groupe (0 envoie tout dès que possible)",
+        groupMinutes: "Minutes entre les groupes",
+        anyOption: "Retour de n’importe quelle option",
+        anyOptionLabel:
+          "Permettre aux clients d’être avertis du retour de n’importe quelle option d’un produit",
+        save: "Enregistrer",
+        saved: "Enregistré.",
+        failed: "Échec. Vérifiez les valeurs et réessayez.",
+        variantTitle: "Règles pour une variante",
+        variantNote:
+          "Laissez un champ vide pour utiliser le réglage de la boutique. Pour les emplacements, saisissez « all » pour tous les compter.",
+        variantId: "ID de variante",
+        variantLocations: "ID d’emplacements, « all » ou vide",
+        saveVariant: "Enregistrer les règles",
+        resetVariant: "Utiliser les réglages de la boutique",
+        checkSource: "Vérifier la source du stock",
+        unknownVariant:
+          "Cette variante n’est pas dans le catalogue synchronisé.",
+        colVariant: "Variante",
+        colRules: "Règles",
+        colSource: "Source du stock",
+        inherit: "réglage boutique",
+        ruleReminders: (n, h) => `rappels ${n} / ${h} h`,
+        ruleGroups: (n, m) => `groupes de ${n} / ${m} min`,
+        ruleLocations: (l) => `emplacements ${l}`,
+        all: "tous",
+        sourceLine: (r) =>
+          `${r.title} : ${r.online} en ligne, ${r.counted} aux emplacements comptés (minimum ${r.minimum}).`,
+        sourceOk: "Les alertes peuvent partir.",
+        sourceShort:
+          "Les alertes sont retenues tant que les emplacements comptés n’ont pas de stock.",
+        sourceUnknown:
+          "Shopify n’a pas renvoyé de réponse complète. Les alertes restent retenues.",
+        counted: "compté",
+        ignored: "non compté",
+        location: "Emplacement",
+        available: "Disponible",
+        held: "retenue",
+        launchTitle: "Produits à venir",
+        launchNote:
+          "Ajoutez un produit non publié. Les inscrits sont avertis une fois, lors de sa première publication sur la boutique en ligne. Retirer un produit supprime ses inscriptions en attente.",
+        productId: "ID de produit",
+        addLaunch: "Ajouter le produit",
+        remove: "Retirer",
+        unknownProduct: "Shopify n’a aucun produit avec cet ID.",
+        alreadyPublished:
+          "Ce produit est déjà publié : il n’y a pas de première publication à attendre.",
+        launchWaiting: (n) => `${n} en attente`,
+        launchSent: (n, when) => `publié le ${when}, ${n} avertis`,
+      },
+      es: {
+        title: "Activadores de avisos",
+        intro:
+          "Decide cuándo salen los avisos de disponibilidad, qué stock cuenta y quién más recibe noticias.",
+        mailOff:
+          "El correo no está configurado en este entorno, así que aquí aún no se envía nada.",
+        counts: (w) =>
+          `${w.reminders} recordatorios programados · ${w.anyOption} solicitudes de cualquier opción · ${w.heldVariants} variantes retenidas por ubicación · ${w.queued} avisos en cola por grupos · ${w.unconfirmed ?? 0} solicitudes de lista de espera pendientes de confirmación por correo`,
+        reminders: "Recordatorios de seguimiento",
+        reminderCount:
+          "Recordatorios por suscriptor (0 los desactiva, 3 como máximo)",
+        reminderHours: "Horas entre el aviso y cada recordatorio",
+        reminderNote:
+          "Un recordatorio solo llega a quien no ha comprado, mientras la variante siga en stock, y nunca después de que elimine su solicitud.",
+        locations: "Ubicaciones de inventario que cuentan",
+        locationIds:
+          "ID de ubicaciones, separados por comas (vacío cuenta todas)",
+        locationNote:
+          "Un aviso solo sale cuando las ubicaciones elegidas tienen stock suficiente. «Comprobar origen del inventario» muestra el stock por ubicación.",
+        groups: "Enviar avisos por grupos",
+        groupSize: "Avisos por grupo (0 envía todo en cuanto corresponde)",
+        groupMinutes: "Minutos entre grupos",
+        anyOption: "Vuelve cualquier opción",
+        anyOptionLabel:
+          "Permitir que los clientes pidan aviso cuando vuelva cualquier opción de un producto",
+        save: "Guardar",
+        saved: "Guardado.",
+        failed: "No ha funcionado. Revisa los valores e inténtalo de nuevo.",
+        variantTitle: "Reglas para una variante",
+        variantNote:
+          "Deja un campo vacío para usar el ajuste de la tienda. En ubicaciones, escribe «all» para contar todas.",
+        variantId: "ID de variante",
+        variantLocations: "ID de ubicaciones, «all» o vacío",
+        saveVariant: "Guardar reglas",
+        resetVariant: "Usar ajustes de la tienda",
+        checkSource: "Comprobar origen del inventario",
+        unknownVariant: "Esta variante no está en el catálogo sincronizado.",
+        colVariant: "Variante",
+        colRules: "Reglas",
+        colSource: "Origen del inventario",
+        inherit: "ajuste de la tienda",
+        ruleReminders: (n, h) => `recordatorios ${n} / ${h} h`,
+        ruleGroups: (n, m) => `grupos de ${n} / ${m} min`,
+        ruleLocations: (l) => `ubicaciones ${l}`,
+        all: "todas",
+        sourceLine: (r) =>
+          `${r.title}: ${r.online} en línea, ${r.counted} en ubicaciones contadas (mínimo ${r.minimum}).`,
+        sourceOk: "Los avisos pueden salir.",
+        sourceShort:
+          "Los avisos se retienen hasta que las ubicaciones contadas tengan stock.",
+        sourceUnknown:
+          "Shopify no devolvió una respuesta completa. Los avisos siguen retenidos.",
+        counted: "cuenta",
+        ignored: "no cuenta",
+        location: "Ubicación",
+        available: "Disponible",
+        held: "retenida",
+        launchTitle: "Productos próximos",
+        launchNote:
+          "Añade un producto sin publicar. Quienes se apunten reciben un correo una vez, cuando se publique por primera vez en la tienda online. Quitar un producto elimina sus inscripciones en espera.",
+        productId: "ID de producto",
+        addLaunch: "Añadir producto",
+        remove: "Quitar",
+        unknownProduct: "Shopify no tiene ningún producto con este ID.",
+        alreadyPublished:
+          "Este producto ya está publicado, así que no hay primera publicación que esperar.",
+        launchWaiting: (n) => `${n} en espera`,
+        launchSent: (n, when) => `publicado el ${when}, ${n} avisados`,
+      },
+    };
+    const el = (id) => document.getElementById(id);
+    const panel = el("alertTriggersPanel");
+    panel.hidden = Boolean(view.failed) || view === true;
+    if (panel.hidden) return;
+    const code = String(
+      data.language || document.documentElement.lang || navigator.language,
+    )
+      .toLowerCase()
+      .slice(0, 2);
+    const t = strings[code] || strings.en;
+    for (const node of panel.querySelectorAll("[data-at]"))
+      node.textContent = t[node.dataset.at];
+    const s = view.settings;
+    const editable = Boolean(view.canEdit);
+    el("atMail").hidden = view.mail;
+    el("atCounts").textContent = t.counts(view.waiting);
+    el("atFollowupMax").value = s.followupMax;
+    el("atFollowupHours").value = s.followupHours;
+    el("atLocations").value = (s.locations || []).join(", ");
+    el("atGroupSize").value = s.groupSize;
+    el("atGroupMinutes").value = s.groupMinutes;
+    el("atAnyOption").checked = s.anyOption;
+    // Saving needs edit access. Hide the controls so nobody without it
+    // triggers a refusal. The read-only source check stays available.
+    for (const node of panel.querySelectorAll(
+      "#atShop button,#atShop input,#atVariant button[type=submit],#atVariantReset,#atLaunch button,#atLaunch input",
+    ))
+      node.disabled = !editable;
+    const status = (text) => (el("atStatus").textContent = text);
+    const ids = (text) =>
+      text
+        .split(/[\s,]+/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+    const run = async (body, after) => {
+      status("");
+      try {
+        const result = await request(body);
+        if (after) return after(result);
+        status(t.saved);
+        await reload();
+      } catch {
+        status(t.failed);
+      }
+    };
+    el("atShop").onsubmit = (event) => {
+      event.preventDefault();
+      const chosen = ids(el("atLocations").value);
+      run({
+        action: "alertTriggersSave",
+        followupMax: Number(el("atFollowupMax").value),
+        followupHours: Number(el("atFollowupHours").value),
+        locations: chosen.length ? chosen : null,
+        groupSize: Number(el("atGroupSize").value),
+        groupMinutes: Number(el("atGroupMinutes").value),
+        anyOption: el("atAnyOption").checked,
+      });
+    };
+    const optional = (id) =>
+      el(id).value === "" ? null : Number(el(id).value);
+    const variantResult = async (result) => {
+      if (!result.ok) return status(t.unknownVariant);
+      status(t.saved);
+      await reload();
+    };
+    el("atVariant").onsubmit = (event) => {
+      event.preventDefault();
+      const chosen = ids(el("atVLocations").value);
+      run(
+        {
+          action: "alertTriggersVariant",
+          id: el("atVariantId").value.trim(),
+          followupMax: optional("atVFollowupMax"),
+          followupHours: optional("atVFollowupHours"),
+          locations:
+            chosen.length === 1 && chosen[0].toLowerCase() === "all"
+              ? "all"
+              : chosen.length
+                ? chosen
+                : null,
+          groupSize: optional("atVGroupSize"),
+          groupMinutes: optional("atVGroupMinutes"),
+        },
+        variantResult,
+      );
+    };
+    el("atVariantReset").onclick = () =>
+      run(
+        {
+          action: "alertTriggersVariant",
+          id: el("atVariantId").value.trim(),
+          reset: true,
+        },
+        variantResult,
+      );
+    const cell = (row, text) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      row.append(td);
+      return td;
+    };
+    el("atSourceCheck").onclick = () =>
+      run(
+        { action: "alertTriggersSource", id: el("atVariantId").value.trim() },
+        (r) => {
+          const box = el("atSource");
+          box.replaceChildren();
+          if (!r.ok) return status(t.unknownVariant);
+          const summary = document.createElement("p");
+          summary.textContent =
+            (r.state === "unknown" ? r.title + ". " : t.sourceLine(r) + " ") +
+            { ok: t.sourceOk, short: t.sourceShort, unknown: t.sourceUnknown }[
+              r.state
+            ];
+          box.append(summary);
+          if (!r.levels.length) return;
+          const table = document.createElement("table");
+          const head = table.createTHead().insertRow();
+          for (const label of [t.location, t.available, t.counted]) {
+            const th = document.createElement("th");
+            th.scope = "col";
+            th.textContent = label;
+            head.append(th);
+          }
+          const body = table.createTBody();
+          for (const level of r.levels) {
+            const row = body.insertRow();
+            cell(
+              row,
+              level.name ? `${level.name} (${level.location})` : level.location,
+            );
+            cell(row, String(level.available));
+            cell(row, level.counts ? t.counted : t.ignored);
+          }
+          box.append(table);
+        },
+      );
+    const rows = el("atVariants").tBodies[0];
+    rows.replaceChildren();
+    el("atVariants").hidden = !view.variants.length;
+    for (const v of view.variants) {
+      const row = rows.insertRow();
+      cell(row, (v.title || "") + " (" + v.id + ")");
+      const rules = [];
+      if (v.followupMax != null || v.followupHours != null)
+        rules.push(
+          t.ruleReminders(
+            v.followupMax ?? s.followupMax,
+            v.followupHours ?? s.followupHours,
+          ),
+        );
+      if (v.groupSize != null || v.groupMinutes != null)
+        rules.push(
+          t.ruleGroups(
+            v.groupSize ?? s.groupSize,
+            v.groupMinutes ?? s.groupMinutes,
+          ),
+        );
+      if (v.locations != null)
+        rules.push(
+          t.ruleLocations(
+            v.locations === "all" ? t.all : v.locations.join(", "),
+          ),
+        );
+      cell(row, rules.join(" · ") || t.inherit);
+      cell(
+        row,
+        (v.source
+          ? {
+              ok: t.sourceOk,
+              short: t.sourceShort,
+              unknown: t.sourceUnknown,
+            }[v.source.state] +
+            (v.source.state === "unknown"
+              ? ""
+              : ` (${v.source.counted} / ${v.source.online})`)
+          : "") + (v.held ? " · " + t.held : ""),
+      );
+    }
+    el("atLaunch").onsubmit = (event) => {
+      event.preventDefault();
+      run(
+        {
+          action: "alertTriggersLaunch",
+          product: el("atLaunchProduct").value.trim(),
+          enabled: true,
+        },
+        async (r) => {
+          if (!r.ok)
+            return status(
+              r.reason === "already_published"
+                ? t.alreadyPublished
+                : t.unknownProduct,
+            );
+          status(t.saved);
+          await reload();
+        },
+      );
+    };
+    const list = el("atLaunches");
+    list.replaceChildren();
+    for (const item of view.launches) {
+      const li = document.createElement("li");
+      li.textContent =
+        item.title +
+        " (" +
+        item.product +
+        ") · " +
+        (item.published
+          ? t.launchSent(
+              item.sent,
+              new Date(item.published).toLocaleDateString(code),
+            )
+          : t.launchWaiting(item.waiting)) +
+        " ";
+      if (editable) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = t.remove;
+        button.onclick = () =>
+          run({
+            action: "alertTriggersLaunch",
+            product: item.product,
+            enabled: false,
+          });
+        li.append(button);
+      }
+      list.append(li);
+    }
+  };
+</script>

@@ -1,0 +1,51 @@
+{
+  "name": "PreStockIt: przedsprzedaż",
+  "menu": "Link do przedsprzedaży lub powiadomienie o dostępności",
+  "back": "Wybierz inny produkt",
+  "loading": "Sprawdzanie produktu…",
+  "email": "E-mail klienta",
+  "none": "Ten wariant nie ma aktywnej przedsprzedaży i nie jest wyprzedany, więc nie ma czego rejestrować.",
+  "noneMail": "Poczta e-mail nie jest skonfigurowana dla tego sklepu, więc z kasy nie można wysyłać linków ani powiadomień.",
+  "tile": {
+    "heading": "Przedsprzedaż i powiadomienia",
+    "subheading": "Wyślij link lub zarejestruj powiadomienie"
+  },
+  "search": {
+    "placeholder": "Nazwa produktu lub SKU",
+    "action": "Szukaj",
+    "empty": "Nie znaleziono produktu.",
+    "more": "Więcej wyników"
+  },
+  "preorder": {
+    "ships": "Przedsprzedaż. Wysyłka {{date}} lub później.",
+    "why": "Shopify POS nie może przyjąć płatności za zamówienie z przedsprzedaży. Wyślij klientowi link, aby mógł złożyć zamówienie online.",
+    "consent": "Klient poprosił o przesłanie tego linku e-mailem",
+    "send": "Wyślij link do przedsprzedaży e-mailem",
+    "scan": "Albo otwórz ten link na telefonie klienta:",
+    "done": "Link do przedsprzedaży wysłany.",
+    "queued": "Link jest w kolejce i zostanie wkrótce wysłany.",
+    "quantity": "Ilość",
+    "qr": "Pokaż kod QR",
+    "qrHelp": "Klient skanuje ten kod, aby dokończyć przedsprzedaż na własnym telefonie. Ilość jest już wpisana.",
+    "link": "Lub odczytaj ten link:"
+  },
+  "alert": {
+    "intro": "Wyprzedane. Zarejestruj klienta, aby otrzymał jedną wiadomość e-mail, gdy produkt znów będzie dostępny.",
+    "consent": "Klient poprosił o jedną wiadomość e-mail, gdy produkt znów będzie dostępny",
+    "send": "Zarejestruj powiadomienie o dostępności",
+    "done": "Powiadomienie o dostępności zarejestrowane."
+  },
+  "error": {
+    "config": "To rozszerzenie nie jest jeszcze połączone z serwerem aplikacji. Zapytaj właściciela sklepu.",
+    "offline": "Brak połączenia z aplikacją. Sprawdź sieć i spróbuj ponownie.",
+    "session": "Twoje konto nie ma uprawnień do korzystania z tej aplikacji.",
+    "testInbox": "Ten sklep testowy może wysyłać wiadomości tylko do swojej testowej skrzynki.",
+    "mail": "Poczta e-mail nie jest skonfigurowana dla tego sklepu.",
+    "unavailable": "To nie jest już dostępne dla tego wariantu.",
+    "limit": "Zbyt wiele żądań. Spróbuj ponownie za minutę.",
+    "email": "Podaj prawidłowy adres e-mail.",
+    "consent": "Potwierdź, że klient poprosił o tę wiadomość.",
+    "generic": "Coś poszło nie tak. Nic nie zostało wysłane.",
+    "quantity": "Wpisz ilość od 1 do 99."
+  }
+}

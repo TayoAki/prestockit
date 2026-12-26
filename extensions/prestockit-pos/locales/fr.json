@@ -1,0 +1,51 @@
+{
+  "name": "Précommandes PreStockIt",
+  "menu": "Lien de précommande ou alerte de retour en stock",
+  "back": "Choisir un autre produit",
+  "loading": "Vérification du produit…",
+  "email": "E-mail du client",
+  "none": "Cette variante n'a pas de précommande en cours et n'est pas épuisée : il n'y a rien à enregistrer.",
+  "noneMail": "L'e-mail n'est pas configuré pour cette boutique : les liens et les alertes ne peuvent pas être envoyés depuis la caisse.",
+  "tile": {
+    "heading": "Précommandes et alertes",
+    "subheading": "Envoyer un lien ou enregistrer une alerte"
+  },
+  "search": {
+    "placeholder": "Nom du produit ou SKU",
+    "action": "Rechercher",
+    "empty": "Aucun produit trouvé.",
+    "more": "Plus de résultats"
+  },
+  "preorder": {
+    "ships": "Précommande. Expédition à partir du {{date}}.",
+    "why": "Shopify POS ne peut pas encaisser une précommande. Envoyez le lien au client pour qu'il précommande en ligne.",
+    "consent": "Le client a demandé à recevoir ce lien par e-mail",
+    "send": "Envoyer le lien de précommande",
+    "scan": "Ou ouvrez ce lien sur le téléphone du client :",
+    "done": "Lien de précommande envoyé.",
+    "queued": "Le lien est en file d'attente et sera envoyé sous peu.",
+    "quantity": "Quantité",
+    "qr": "Afficher le code QR",
+    "qrHelp": "Le client scanne ce code pour finaliser la précommande sur son propre téléphone. La quantité est déjà renseignée.",
+    "link": "Ou dictez ce lien :"
+  },
+  "alert": {
+    "intro": "Épuisé. Inscrivez le client pour un seul e-mail au retour en stock.",
+    "consent": "Le client a demandé à recevoir un e-mail unique au retour en stock",
+    "send": "Enregistrer l'alerte de retour en stock",
+    "done": "Alerte de retour en stock enregistrée."
+  },
+  "error": {
+    "config": "Cette extension n'est pas encore reliée au serveur de l'application. Contactez le propriétaire de la boutique.",
+    "offline": "Pas de connexion à l'application. Vérifiez le réseau et réessayez.",
+    "session": "Votre compte n'a pas l'autorisation d'utiliser cette application.",
+    "testInbox": "Cette boutique de test ne peut envoyer qu'à sa boîte de test.",
+    "mail": "L'e-mail n'est pas configuré pour cette boutique.",
+    "unavailable": "Ce n'est plus disponible pour cette variante.",
+    "limit": "Trop de demandes. Réessayez dans une minute.",
+    "email": "Saisissez une adresse e-mail valide.",
+    "consent": "Confirmez que le client a demandé cet e-mail.",
+    "generic": "Une erreur s'est produite. Rien n'a été envoyé.",
+    "quantity": "Saisissez une quantité de 1 à 99."
+  }
+}

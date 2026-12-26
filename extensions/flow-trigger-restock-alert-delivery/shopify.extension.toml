@@ -1,0 +1,42 @@
+# Shopify Flow trigger. Keep name, handle and field keys equal to
+# features/flow/definitions.js (features/flow/extensions.test.mjs checks this).
+[[extensions]]
+name = "Restock alert ready to deliver"
+type = "flow_trigger"
+handle = "restock-alert-delivery"
+description = "Starts once per waiting shopper when a variant is back and the store uses Shopify Flow to deliver restock alerts. Send exactly one message and include the removal URL."
+
+[settings]
+
+  [[settings.fields]]
+  type = "product_reference"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Variant ID"
+  description = "The numeric ID of the product variant."
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Variant title"
+  description = "The variant's display name."
+
+  [[settings.fields]]
+  type = "email"
+  key = "Customer email"
+  description = "The address that asked for this one alert. Use it for this alert only."
+
+  [[settings.fields]]
+  type = "url"
+  key = "Product URL"
+  description = "Link to the variant on the online store."
+
+  [[settings.fields]]
+  type = "url"
+  key = "Removal URL"
+  description = "Link that lets the shopper remove their alert details. Include it in the message."
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Language"
+  description = "The language the shopper signed up in, for example en, fr or es."

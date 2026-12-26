@@ -1,0 +1,21 @@
+# NOT ACTIVE. Rename to shopify.extension.toml to make the Shopify CLI
+# discover this function. Read README.md first: the build needs the
+# @shopify/shopify_function package and the layout below was written from
+# the 2026-10 reference without a CLI run.
+api_version = "2026-10"
+
+[[extensions]]
+name = "t:name"
+description = "t:description"
+handle = "prestockit-market-guard"
+type = "function"
+
+  [[extensions.targeting]]
+  target = "cart.validations.generate.run"
+  input_query = "src/cart_validations_generate_run.graphql"
+  export = "cart-validations-generate-run"
+
+  # No `command` for a JavaScript function (the CLI builds src/index.js with
+  # Javy). `path` is the documented default output.
+  [extensions.build]
+  path = "dist/index.wasm"

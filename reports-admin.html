@@ -746,7 +746,11 @@
       if (panel.hidden || shop !== data?.shop) panel.open = false;
       if (panel.hidden) return;
       title.textContent =
-        (usage.beta ? "Free beta plan" : "Free plan") +
+        (usage.beta
+          ? "Free beta plan"
+          : ["lite", "pro", "unlimited"].includes(usage.tier)
+            ? usage.tier[0].toUpperCase() + usage.tier.slice(1) + " plan"
+            : "Free plan") +
         " activity · last 30 days";
       const stamp = (t) =>
         validUnits(t) && Number.isFinite(new Date(t).valueOf())

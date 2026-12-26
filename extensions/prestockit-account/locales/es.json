@@ -1,0 +1,62 @@
+{
+  "name": "Gestionar la reserva",
+  "heading": "Gestionar o cancelar tu reserva",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Envío previsto el {{date}}",
+  "shipDateUnknown": "Fecha de envío por confirmar",
+  "intro": "¿Has cambiado de opinión? Puedes cancelar esta reserva por tu cuenta hasta que empiece a enviarse.",
+  "cancel": "Cancelar la reserva",
+  "working": "Cancelando…",
+  "retry": "Intentar de nuevo",
+  "checkStatus": "Comprobar el estado",
+  "portal": "Gestionar o cancelar tu reserva",
+  "confirm": {
+    "heading": "¿Cancelar esta reserva?",
+    "bodyRefund": "Cancelaremos los artículos reservados indicados arriba y reembolsaremos {{amount}} a tu método de pago original. Esta acción no se puede deshacer.",
+    "bodyNothing": "Cancelaremos los artículos reservados indicados arriba. Todavía no se ha cobrado nada por ellos, así que no hay nada que reembolsar. Esta acción no se puede deshacer.",
+    "body": "Cancelaremos los artículos reservados indicados arriba y reembolsaremos lo que pagaste por ellos a tu método de pago original. Esta acción no se puede deshacer.",
+    "yes": "Sí, cancelar la reserva",
+    "no": "Conservar la reserva"
+  },
+  "cancelled": {
+    "heading": "Reserva cancelada",
+    "bodyRefund": "Tu reembolso de {{amount}} va de camino a tu método de pago original. Los bancos suelen tardar unos días hábiles en mostrarlo.",
+    "body": "Tu reembolso va de camino a tu método de pago original. Los bancos suelen tardar unos días hábiles en mostrarlo.",
+    "bodyNothing": "No se había cobrado nada por estos artículos, así que no hay nada que reembolsar."
+  },
+  "alreadyCancelled": {
+    "heading": "Esta reserva ya está cancelada",
+    "body": "No tienes que hacer nada más. Cualquier reembolso se envía a tu método de pago original."
+  },
+  "pending": {
+    "heading": "Cancelación en curso",
+    "body": "Hemos recibido tu solicitud y estamos terminando la cancelación y el reembolso. No hace falta que la envíes otra vez."
+  },
+  "ineligible": {
+    "heading": "Esta reserva ya no se puede cancelar aquí"
+  },
+  "reason": {
+    "fulfilled": "Parte de esta reserva ya se ha enviado. Contacta con la tienda si necesitas ayuda con una devolución.",
+    "refunded": "Esta reserva ya se ha reembolsado.",
+    "window_closed": "El plazo para cancelar esta reserva ha terminado. Contacta con la tienda si necesitas ayuda.",
+    "try_again": "No pudimos completar la cancelación. No se ha cambiado nada. Inténtalo de nuevo.",
+    "unavailable": "No podemos comprobar esta reserva en este momento. No se ha cambiado nada. Inténtalo de nuevo en un momento.",
+    "other": "Contacta con la tienda si necesitas ayuda con este pedido."
+  },
+  "failed": {
+    "heading": "No pudimos cancelar tu reserva",
+    "body": "No se ha cambiado nada en tu pedido. Inténtalo de nuevo en un momento."
+  },
+  "unconfirmed": {
+    "heading": "No pudimos confirmar tu cancelación",
+    "body": "La conexión se interrumpió antes de recibir la respuesta. Puede que tu reserva se haya cancelado o no. Comprueba el estado antes de intentarlo de nuevo."
+  },
+  "error": {
+    "heading": "No pudimos cargar tu reserva",
+    "body": "No ha cambiado nada en tu pedido. Inténtalo de nuevo en un momento."
+  },
+  "signin": {
+    "body": "Inicia sesión para ver la fecha de envío o cancelar tu reserva.",
+    "action": "Iniciar sesión"
+  }
+}
