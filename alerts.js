@@ -37,6 +37,11 @@ export const alertHolds = `CREATE TABLE IF NOT EXISTS alert_holds(
   shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
   id TEXT NOT NULL,code TEXT NOT NULL DEFAULT '',until_ms INTEGER NOT NULL,
   PRIMARY KEY(shop,id,code))`;
+const requestNumber = (value) => {
+  const number =
+    typeof value === "string" ? value.replace(/[\s().-]/g, "") : "";
+  return /^\+[1-9]\d{6,14}$/.test(number) ? number : null;
+};
 export function recipientDigest(key, shop, email) {
   return createHmac("sha256", key)
     .update(shop + "|" + email.trim().toLowerCase())
@@ -740,7 +745,15 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
         v.seal(shop, {
           _reference: id,
           shop_domain: shop,
-          customer: { id: p.customer?.id, email: p.customer?.email },
+          customer: {
+            id: p.customer?.id,
+            email: p.customer?.email,
+            // Text message records are keyed by the number (features/sms).
+            // Kept only when it is a full international number.
+            ...(requestNumber(p.customer?.phone)
+              ? { phone: requestNumber(p.customer.phone) }
+              : {}),
+          },
           orders_requested: [
             ...new Set((p.orders_requested ?? []).map(String)),
           ],

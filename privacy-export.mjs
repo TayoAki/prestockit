@@ -5,6 +5,7 @@ import { database, confirmHandoff, vault } from "./db.js";
 import { recipientDigest } from "./alerts.js";
 import { delayOrderTag } from "./mail.js";
 import { domain } from "./shop.js";
+import { featureRecords } from "./features/_privacy/export.js";
 
 export function tagActivity(db, key, shop, ids) {
   const available = (name) =>
@@ -142,6 +143,13 @@ export function privacyExport(file, key, shop, requestId, output) {
     ];
     const orders = requested.map((id) => lookup.get(shop, id)).filter(Boolean);
     const orderTagging = tagActivity(db, key, shop, requested);
+    // What the feature modules hold (features/_privacy/export.js).
+    const features = featureRecords(db, key, shop, {
+      email,
+      phone: request.customer?.phone,
+      customerId: request.customer?.id,
+      orders: requested,
+    });
     const result = {
       shop,
       requestId,
@@ -153,6 +161,14 @@ export function privacyExport(file, key, shop, requestId, output) {
       orders,
       notifications: notificationRecords(db, key, shop, email, requested),
       ...(orderTagging.length ? { orderTagging } : {}),
+      ...(Object.keys(features.records).length
+        ? { features: features.records }
+        : {}),
+      // Sections that could not be read. Review these by hand before the
+      // export is handed over: a missing section is not "nothing held".
+      ...(features.incomplete.length
+        ? { incompleteFeatureSections: features.incomplete }
+        : {}),
     };
     db.exec("COMMIT");
     writeFileSync(output, JSON.stringify(result, null, 2) + "\n", {
