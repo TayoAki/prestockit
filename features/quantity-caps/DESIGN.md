@@ -77,7 +77,51 @@ preorders, provided each in-stock variant is declared `stock`. Sold-out
 siblings keep the `backorder` terms beside it. The product is still plan-only
 (`requiresSellingPlan`), so **every** variant of it is bought as a preorder.
 In-stock variants that should keep selling as ordinary ship-now items on the
-same product are not supported: see "Not built".
+same product are not supported, and that is a decision, not a gap left open:
+see "Ordinary siblings are refused" below and "Not built".
+
+### The merchant's path (dashboard)
+
+1. **Declare.** In the Preorder limits panel the merchant picks the variant
+   (the list shows what each holds), chooses "Stock on hand" and optionally a
+   limit. `quantityCapsSave` refuses a new declaration unless the variant
+   denies overselling (`stock_policy`) and holds stock (`no_stock`), and
+   refuses a limit that promises more than the stock holds
+   (`cap_over_stock`: the limit less the units already counted must fit in
+   the stock Shopify reports). An existing declaration can still be edited
+   after the stock is gone; drift, not the form, deals with a changed variant.
+2. **Draft, protect, publish.** The feature's `load` returns `presold`, the
+   IDs of the declared variants (the same list the server checks use). The
+   built-in dashboard reads it in one helper, `presold(i)` in `admin.html`,
+   and treats a declared variant the way the server does: its stock does not
+   make the product "in stock", it is ready to publish when it is `DENY` and
+   holds stock (instead of `CONTINUE`), and a live one is neither "stock has
+   returned" nor an unsafe family. Without the feature the load has no such
+   list, the helper answers false for every variant and each check reads as
+   it did before (`dashboard.test.mjs` asserts both).
+3. The rule card says which step is open (`next`: `policy`, `empty`,
+   `siblings`, `protect`, `publish`) and, when the product is ready, shows
+   the variant in the catalog list (`window.psFindVariant`, set by the
+   shell).
+
+### Ordinary siblings are refused
+
+A product with a presale is plan-only: Shopify's `requiresSellingPlan` is a
+product setting, so no variant of it can be bought without a plan. An
+in-stock sibling can therefore not keep selling as an ordinary item. Selling
+it "as a preorder that ships now" silently would misdescribe the purchase to
+the buyer, and lifting plan-only would undo the ownership proofs the rest of
+the app relies on. So the case is refused, at three places that agree:
+
+- the server: `protect`, `publish`, the family editor and the batch import
+  refuse a product with an undeclared in-stock variant (`ineligible`), as
+  before this feature;
+- the panel: a declared variant whose product has such siblings shows
+  `next: "siblings"` with their names, and says to declare each of them as
+  stock on hand too (then the whole product is presold from stock) or to
+  move them to a product of their own;
+- the catalog list: the product is not a draft candidate, and every size
+  says why.
 
 A `stock` offer is only a hard limit while Shopify's settings hold. The worker
 reads the variant's policy and the plan's reserve every ten minutes. If either
@@ -341,8 +385,9 @@ creation time and units per variant. No customer ID, email, name or address.
 
 ## Not built
 
-- **Ship-now siblings on a preorder product.** That needs the product to stop
-  being plan-only, with the Function also requiring the plan on the preorder
+- **Ship-now siblings on a preorder product.** Refused with an explanation
+  (see "Ordinary siblings are refused"). Supporting it needs the product to
+  stop being plan-only, with the Function also requiring the plan on the preorder
   variants. The storefront block (`product.requires_selling_plan`), the
   ownership proofs (`protections`, `planonly`) and the reconciliation in
   `campaigns.js` all assume plan-only today.

@@ -42,6 +42,7 @@
         step="1"
         value="0"
     /></label>
+    <p id="quantity-caps-hint" role="note" hidden></p>
     <button type="submit" data-t="save"></button>
   </form>
   <p id="quantity-caps-status" role="status" aria-live="polite"></p>
@@ -100,6 +101,32 @@
         hold_back: "The safety margin must be smaller than the limit.",
         too_many_stock:
           "This store already presells the largest supported number of variants from stock on hand.",
+        inStock: (n) => n + " in stock",
+        stockHint: (n) =>
+          n +
+          " in stock. A limit cannot be higher than that. Leave it empty to sell all of it: Shopify stops at zero.",
+        wholeProduct:
+          "A presale from stock covers the whole product: once the selling plan is required, every variant of the product is sold as a preorder only. Variants in stock cannot keep selling as ordinary items beside it. Declare each in-stock variant here as well, or move it to a product of its own.",
+        stock_policy:
+          "This variant continues selling when out of stock, so Shopify would not stop at zero. Turn that off in Shopify, sync, then save again.",
+        no_stock:
+          "This variant has no stock on hand. Add the units in Shopify and sync, or choose incoming stock.",
+        cap_over_stock: (n) =>
+          "Only " +
+          n +
+          " units are in stock. Lower the limit, or leave it empty: Shopify stops at zero.",
+        nextEmpty:
+          "No stock on hand. Nothing can be presold until the units are in Shopify.",
+        nextSiblings: (names, more) =>
+          "Cannot be published yet. In stock on the same product and not declared: " +
+          names +
+          (more ? " and more" : "") +
+          ". They would keep selling as ordinary items beside the presale, which is not supported. Declare each of them as stock on hand too, or move them to a product of their own.",
+        nextProtect:
+          "Ready for a draft. Open the variant in the catalog, save a draft, then require the selling plan and publish.",
+        nextPublish:
+          "Ready to publish. Open the variant in the catalog and publish the preorder.",
+        open: "Show in catalog",
         checkoutMissing:
           "The checkout rule for these limits is not switched on in this store. In your Shopify admin, open Settings, Checkout, Checkout rules, add the rule “PreStockIt preorder limit” and activate it. Until then, the most units per order is not enforced, and a single order can take more units than a limit has left. Orders are still counted and the offer still pauses by itself when the limit is reached.",
       },
@@ -158,6 +185,32 @@
         hold_back: "La marge de sécurité doit être inférieure à la limite.",
         too_many_stock:
           "Cette boutique vend déjà depuis le stock disponible le plus grand nombre de variantes pris en charge.",
+        inStock: (n) => n + " en stock",
+        stockHint: (n) =>
+          n +
+          " en stock. Une limite ne peut pas dépasser ce nombre. Laissez-la vide pour tout vendre : Shopify s’arrête à zéro.",
+        wholeProduct:
+          "Une prévente depuis le stock concerne tout le produit : une fois l’option d’achat exigée, chaque variante du produit se vend uniquement en précommande. Les variantes en stock ne peuvent pas continuer à se vendre comme articles ordinaires à côté. Déclarez ici aussi chaque variante en stock, ou déplacez-la dans un produit à part.",
+        stock_policy:
+          "Cette variante continue à se vendre en rupture de stock : Shopify ne s’arrêterait pas à zéro. Désactivez ce réglage dans Shopify, synchronisez, puis enregistrez de nouveau.",
+        no_stock:
+          "Cette variante n’a aucun stock disponible. Ajoutez les unités dans Shopify et synchronisez, ou choisissez le stock à venir.",
+        cap_over_stock: (n) =>
+          "Seulement " +
+          n +
+          " unités sont en stock. Baissez la limite ou laissez-la vide : Shopify s’arrête à zéro.",
+        nextEmpty:
+          "Aucun stock disponible. Rien ne peut être vendu en prévente tant que les unités ne sont pas dans Shopify.",
+        nextSiblings: (names, more) =>
+          "Publication impossible pour l’instant. En stock sur le même produit et non déclarées : " +
+          names +
+          (more ? " et d’autres" : "") +
+          ". Elles continueraient à se vendre comme articles ordinaires à côté de la prévente, ce qui n’est pas pris en charge. Déclarez chacune d’elles en stock disponible, ou déplacez-les dans un produit à part.",
+        nextProtect:
+          "Prête pour un brouillon. Ouvrez la variante dans le catalogue, enregistrez un brouillon, puis exigez l’option d’achat et publiez.",
+        nextPublish:
+          "Prête à publier. Ouvrez la variante dans le catalogue et publiez la précommande.",
+        open: "Afficher dans le catalogue",
         checkoutMissing:
           "La règle de paiement pour ces limites n’est pas activée dans cette boutique. Dans votre interface administrateur Shopify, ouvrez Paramètres, Paiement, Règles de paiement, ajoutez la règle « Limite précommande PreStockIt » et activez-la. En attendant, le maximum d’unités par commande n’est pas appliqué, et une seule commande peut prendre plus d’unités qu’il n’en reste dans une limite. Les commandes sont toujours comptées et l’offre se met toujours en pause d’elle-même quand la limite est atteinte.",
       },
@@ -214,6 +267,32 @@
         hold_back: "El margen de seguridad debe ser menor que el límite.",
         too_many_stock:
           "Esta tienda ya vende desde existencias disponibles el mayor número de variantes admitido.",
+        inStock: (n) => n + " en existencias",
+        stockHint: (n) =>
+          n +
+          " en existencias. Un límite no puede ser mayor. Déjalo vacío para venderlas todas: Shopify se detiene en cero.",
+        wholeProduct:
+          "Una preventa desde existencias afecta a todo el producto: cuando se exige la opción de compra, cada variante del producto se vende solo como reserva. Las variantes con existencias no pueden seguir vendiéndose como artículos normales junto a ella. Declara aquí también cada variante con existencias, o muévela a un producto propio.",
+        stock_policy:
+          "Esta variante sigue vendiéndose sin existencias, así que Shopify no se detendría en cero. Desactívalo en Shopify, sincroniza y guarda de nuevo.",
+        no_stock:
+          "Esta variante no tiene existencias disponibles. Añade las unidades en Shopify y sincroniza, o elige existencias por llegar.",
+        cap_over_stock: (n) =>
+          "Solo hay " +
+          n +
+          " unidades en existencias. Reduce el límite o déjalo vacío: Shopify se detiene en cero.",
+        nextEmpty:
+          "Sin existencias disponibles. No se puede prevender nada hasta que las unidades estén en Shopify.",
+        nextSiblings: (names, more) =>
+          "Aún no se puede publicar. Con existencias en el mismo producto y sin declarar: " +
+          names +
+          (more ? " y otras" : "") +
+          ". Seguirían vendiéndose como artículos normales junto a la preventa, lo que no se admite. Declara cada una como existencias disponibles, o muévelas a un producto propio.",
+        nextProtect:
+          "Lista para un borrador. Abre la variante en el catálogo, guarda un borrador, exige la opción de compra y publica.",
+        nextPublish:
+          "Lista para publicar. Abre la variante en el catálogo y publica la reserva.",
+        open: "Mostrar en el catálogo",
         checkoutMissing:
           "La regla de pago para estos límites no está activada en esta tienda. En tu panel de control de Shopify, abre Configuración, Pantalla de pago, Reglas de pago, añade la regla «Límite de reserva PreStockIt» y actívala. Hasta entonces, el máximo de unidades por pedido no se aplica, y un solo pedido puede llevarse más unidades de las que quedan en un límite. Los pedidos se siguen contando y la oferta se sigue pausando sola cuando se alcanza el límite.",
       },
@@ -259,7 +338,11 @@
         try {
           const result = await request(body);
           if (result?.ok === false) {
-            status.textContent = t[result.reason] ?? t.failed;
+            const reason = t[result.reason];
+            status.textContent =
+              typeof reason === "function"
+                ? reason(result.stock)
+                : (reason ?? t.failed);
             return;
           }
           const message = typeof done === "function" ? done(result) : done;
@@ -314,6 +397,35 @@
                 ? t.driftReserve
                 : t.driftGuard,
           );
+        // A declared stock source that is not live yet: what is still open,
+        // and a way to the variant in the main catalog list.
+        if (rule.source === "stock" && rule.next) {
+          add(
+            facts,
+            "li",
+            rule.next === "policy"
+              ? t.driftPolicy
+              : rule.next === "empty"
+                ? t.nextEmpty
+                : rule.next === "siblings"
+                  ? t.nextSiblings(
+                      (rule.siblings ?? [])
+                        .map((row) => row.title || row.id)
+                        .join(", "),
+                      rule.moreSiblings === true,
+                    )
+                  : rule.next === "publish"
+                    ? t.nextPublish
+                    : t.nextProtect,
+          );
+          if (
+            view.canEdit &&
+            ["protect", "publish"].includes(rule.next) &&
+            typeof window.psFindVariant === "function"
+          )
+            add(card, "button", t.open).onclick = () =>
+              window.psFindVariant(rule.id);
+        }
         if (view.canEdit) {
           add(card, "button", t.edit).onclick = () => {
             el("variant").value = rule.id;
@@ -321,6 +433,7 @@
             el("cap").value = rule.cap ?? "";
             el("per-order").value = rule.perOrder ?? "";
             el("hold-back").value = rule.holdBack;
+            hint();
             el("cap").focus();
           };
           add(card, "button", t.restart).onclick = () =>
@@ -351,11 +464,36 @@
       const select = el("variant");
       const before = select.value;
       select.replaceChildren();
+      const items = new Map();
       for (const item of data?.items ?? []) {
-        const option = add(select, "option", item.title || item.id);
+        items.set(item.id, item);
+        const option = add(
+          select,
+          "option",
+          (item.title || item.id) +
+            (item.stock > 0 ? " · " + t.inStock(item.stock) : ""),
+        );
         option.value = item.id;
       }
       if (before) select.value = before;
+      // Under "stock on hand": how many units the chosen variant holds, what
+      // would refuse the declaration, and that it covers the whole product.
+      function hint() {
+        const note = el("hint");
+        const item = items.get(select.value);
+        note.hidden = el("source").value !== "stock" || !item;
+        if (note.hidden) return;
+        note.textContent =
+          (item.policy !== undefined && item.policy !== "DENY"
+            ? t.stock_policy
+            : item.stock > 0
+              ? t.stockHint(item.stock)
+              : t.no_stock) +
+          " " +
+          t.wholeProduct;
+      }
+      select.onchange = el("source").onchange = hint;
+      hint();
       handlers = { run, t };
       if (!form.dataset.bound) {
         form.dataset.bound = "1";
