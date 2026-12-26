@@ -3,7 +3,15 @@
 // Bundle compatibility table: docs/compatibility.md.
 import { z } from "zod";
 import { recipientDigest } from "../../alerts.js";
-import { deliverHandoff, mailReady, posRoutes } from "./pos.js";
+import {
+  attributeOrder,
+  deliverHandoff,
+  mailReady,
+  migrateHandoffs,
+  orderTag,
+  posReport,
+  posRoutes,
+} from "./pos.js";
 import {
   companiesQuery,
   createDraft,
@@ -12,6 +20,17 @@ import {
   reconcileDraft,
 } from "./shopify.js";
 import { language, strings } from "./strings.js";
+import {
+  cancelDraft,
+  eraseCustomer,
+  eraseOrder,
+  expireWholesale,
+  markOrder,
+  markTags,
+  migrateWholesale,
+  wholesaleReport,
+  wholesaleTick,
+} from "./wholesale.js";
 
 const day = 86400000;
 const denied = (error) => error?.name === "ShopifyScopeDenied";
@@ -38,6 +57,10 @@ const draftInput = z.strictObject({
   quantity: z.int().min(1).max(9999),
   location: z.string().regex(/^gid:\/\/shopify\/CompanyLocation\/\d{1,20}$/),
   locale: z.string().max(35).optional(),
+});
+const cancelInput = z.strictObject({
+  action: z.literal("channelsWholesaleCancel"),
+  key: z.uuid(),
 });
 
 const item = (ctx, variant) =>
@@ -158,6 +181,8 @@ export default {
       CREATE INDEX IF NOT EXISTS channels_handoffs_age ON channels_handoffs(shop,created);
       CREATE INDEX IF NOT EXISTS channels_handoffs_person ON channels_handoffs(shop,recipient);
     `);
+    migrateHandoffs(db);
+    migrateWholesale(db);
   },
   actions: {
     // Read-only towards Shopify, so any staff member with app access may run it.
@@ -253,21 +278,70 @@ export default {
           quantity: input.quantity,
           location: input.location,
           locale: language(input.locale),
+          v: ctx.v,
+          env: ctx.env,
         });
+      },
+    },
+    // Before the buyer completed the draft, cancelling a wholesale preorder
+    // deletes the draft order. Afterwards it is an order, and the buyer (or
+    // the merchant, through the order tools) cancels it like any preorder.
+    // The staff member's own token is used, so Shopify applies their
+    // permission to delete draft orders.
+    channelsWholesaleCancel: {
+      handler(ctx) {
+        const input = cancelInput.parse(ctx.body);
+        return cancelDraft(ctx, input.key, ctx.g);
       },
     },
   },
   routes: posRoutes,
+  // Webhooks only mark or record. The worker reads Shopify.
+  webhooks: {
+    "orders/create"(ctx, payload) {
+      markTags(ctx.d, ctx.shop, payload?.tags);
+      attributeOrder(ctx, payload);
+    },
+    "orders/cancelled": (ctx, payload) =>
+      markOrder(ctx.d, ctx.shop, payload?.id),
+    "orders/edited": (ctx, payload) =>
+      markOrder(ctx.d, ctx.shop, payload?.order_edit?.order_id),
+  },
+  events: {
+    // A buyer cancelled through the cancellation feature. The units leave
+    // the count at once; the next read confirms what is left.
+    "preorder.cancelled"(ctx, event) {
+      if (!/^\d{1,24}$/.test(String(event?.orderId ?? ""))) return;
+      if (event.whole)
+        ctx.d.run(
+          "UPDATE channels_wholesale SET state='cancelled',recheck=0,updated=? WHERE shop=? AND order_id=? AND state IN('ordered','fulfilled')",
+          Date.now(),
+          ctx.shop,
+          String(event.orderId),
+        );
+      else markOrder(ctx.d, ctx.shop, event.orderId);
+    },
+  },
   erase: {
     // customers/redact. A handoff row is found by the same keyed digest
     // the built-in alerts use, so no address has to be decrypted.
     customer(ctx, payload) {
+      // Wholesale preorders are found by the contact's customer ID.
+      eraseCustomer(ctx, payload?.customer?.id);
       const email = payload?.customer?.email;
       if (typeof email !== "string" || !email) return;
       ctx.d.run(
         "DELETE FROM channels_handoffs WHERE shop=? AND recipient=?",
         ctx.shop,
         recipientDigest(ctx.env.DATA_KEY, ctx.shop, email),
+      );
+    },
+    order(ctx, orderId) {
+      eraseOrder(ctx, orderId);
+      ctx.d.run(
+        "DELETE FROM channels_pos_orders WHERE shop=? AND order_tag=?",
+        ctx.shop,
+        orderTag(ctx.env, ctx.shop, orderId),
       );
     },
   },
@@ -306,6 +380,15 @@ export default {
         shop,
         now - 90 * day,
       ),
+      bounded(
+        d,
+        `DELETE FROM channels_pos_orders WHERE shop=? AND rowid IN(
+         SELECT rowid FROM channels_pos_orders WHERE shop=? AND created<=? LIMIT 500)`,
+        shop,
+        shop,
+        now - 400 * day,
+      ),
+      expireWholesale(ctx),
     ];
     return more.some(Boolean);
   },
@@ -330,7 +413,10 @@ export default {
         // Without the scope the create was refused too. Nothing to find.
         if (!denied(error)) throw error;
       }
-    // 3. Keep the warnings fresh without anyone pressing a button.
+    // 3. Wholesale preorders: follow each draft into its order, tell buyers
+    // about a moved ship date, send what is due.
+    await wholesaleTick(ctx);
+    // 4. Keep the warnings fresh without anyone pressing a button.
     // Live offers: a merchant can lift the purchase-option requirement in
     // Shopify at any time. Saved drafts that are not live yet: the warning
     // has to be on the dashboard before the offer is published. A stored
@@ -420,6 +506,9 @@ export default {
           shop,
         )
         .map(draftView),
+      // Wholesale preorders, for the report and the dashboard line.
+      wholesale: wholesaleReport(ctx),
+      pos: posReport(d, shop, ctx.now),
     };
   },
 };

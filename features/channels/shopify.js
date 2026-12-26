@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { assess, bundleApps, classify } from "./assess.js";
 import { fill, strings } from "./strings.js";
+import { capLeft, eligibility, follow, recordIntent } from "./wholesale.js";
 
 // read_products is enough for this one.
 export const inspectQuery = `query ChannelsInspect($id:ID!){productVariant(id:$id){id requiresComponents productVariantComponents(first:1){nodes{id}} productParents(first:10){nodes{id} pageInfo{hasNextPage}} product{id requiresSellingPlan hasVariantsThatRequiresComponents bundleComponents(first:1){nodes{componentProduct{id}}} tags productType metafields(first:50){nodes{namespace}}}}}`;
@@ -96,7 +97,11 @@ export async function inspect(g, item, b2bMode) {
 // no selling plan field in 2026-10. So a wholesale preorder is a draft order
 // whose line carries the ship date as attributes. No selling plan is ever
 // attached, and nothing here may say one was.
-export const locationQuery = `query ChannelsLocation($id:ID!){companyLocation(id:$id){id company{id mainContact{id}}}}`;
+// One read answers who may buy and whether they may buy this product: the
+// contacts with a role at the location, the location's catalogs, and the
+// product's publications to company location catalogs (wholesale.js,
+// eligibility).
+export const locationQuery = `query ChannelsLocation($id:ID!,$variant:ID!){companyLocation(id:$id){id name company{id name mainContact{id customer{id}}} roleAssignments(first:25){nodes{companyContact{id customer{id}}}} catalogs(first:50){pageInfo{hasNextPage} nodes{id status publication{id}}}} productVariant(id:$variant){product{id resourcePublicationsV2(first:100,onlyPublished:true,catalogType:COMPANY_LOCATION){pageInfo{hasNextPage} nodes{isPublished publication{id}}}}}}`;
 export const companiesQuery = `query ChannelsCompanies($query:String){companyLocations(first:10,query:$query){nodes{id name company{name}}}}`;
 export const draftCreate = `mutation ChannelsDraft($input:DraftOrderInput!){draftOrderCreate(input:$input){draftOrder{id name} userErrors{field message}}}`;
 export const draftRead = `query ChannelsDraftRead($id:ID!){draftOrder(id:$id){id name tags}}`;
@@ -120,6 +125,8 @@ function settle(d, shop, key, state, draft) {
     shop,
     key,
   );
+  // The wholesale preorder exists from the moment the draft is confirmed.
+  follow(d, shop, key);
 }
 
 // Look for the draft by the unique tag recorded with the intent. A pending
@@ -144,7 +151,7 @@ export async function reconcileDraft(d, shop, g, row, now = Date.now()) {
 }
 
 export async function createDraft(d, shop, g, input) {
-  const { key, item, quantity, location, locale } = input;
+  const { key, item, quantity, location, locale, v, env } = input;
   const row = () =>
     d.one("SELECT * FROM channels_drafts WHERE shop=? AND key=?", shop, key);
   // Reading only. Without the scope nothing can be looked up, and the row
@@ -187,27 +194,52 @@ export async function createDraft(d, shop, g, input) {
       ? { ok: false, reason: "pending", draft: view(waiting) }
       : { ok: false, reason: "earlier", draft: view(now.at(-1)) };
   }
-  let place;
+  // The units of a wholesale preorder come out of the same cap as every
+  // other preorder of the variant (features/quantity-caps).
+  const remaining = capLeft(d, env, shop, item.id);
+  if (remaining != null && quantity > remaining)
+    return { ok: false, reason: "cap", left: Math.max(0, remaining) };
+  let place, product;
   try {
-    place = (await g(locationQuery, { id: location })).companyLocation;
+    const data = await g(locationQuery, {
+      id: location,
+      variant: "gid://shopify/ProductVariant/" + item.id,
+    });
+    place = data.companyLocation;
+    product = data.productVariant?.product;
   } catch (error) {
     if (denied(error)) return { ok: false, reason: "scope" };
     throw error;
   }
-  if (!place?.company?.id) return { ok: false, reason: "company" };
-  if (!place.company.mainContact?.id) return { ok: false, reason: "contact" };
+  const buyer = eligibility(place, product);
+  if (buyer.reason) return { ok: false, reason: buyer.reason };
   const tag = "psk-" + randomUUID().replaceAll("-", "").slice(0, 24);
   const text = strings[locale].draft;
-  d.run(
-    "INSERT INTO channels_drafts(shop,key,id,quantity,tag,state,created,updated) VALUES(?,?,?,?,?,'pending',?,?)",
-    shop,
-    key,
-    item.id,
-    quantity,
-    tag,
-    Date.now(),
-    Date.now(),
-  );
+  d.atomic(() => {
+    d.run(
+      "INSERT INTO channels_drafts(shop,key,id,quantity,tag,state,created,updated) VALUES(?,?,?,?,?,'pending',?,?)",
+      shop,
+      key,
+      item.id,
+      quantity,
+      tag,
+      Date.now(),
+      Date.now(),
+    );
+    // Tracked as a preorder from the intent on, so its units count against
+    // a cap even while Shopify's answer is open.
+    recordIntent(d, v, env, shop, {
+      key,
+      id: item.id,
+      quantity,
+      eta: item.eta,
+      locale,
+      tag,
+      company: place.company.name,
+      location: place.name,
+      customer: buyer.customer,
+    });
+  });
   let result;
   try {
     result = (
@@ -216,7 +248,7 @@ export async function createDraft(d, shop, g, input) {
           purchasingEntity: {
             purchasingCompany: {
               companyId: place.company.id,
-              companyContactId: place.company.mainContact.id,
+              companyContactId: buyer.contact,
               companyLocationId: place.id,
             },
           },
@@ -244,6 +276,7 @@ export async function createDraft(d, shop, g, input) {
     if (denied(error)) {
       // Shopify refused before running anything. Nothing was written.
       d.run("DELETE FROM channels_drafts WHERE shop=? AND key=?", shop, key);
+      follow(d, shop, key);
       return { ok: false, reason: "scope" };
     }
     // No proof either way. The row stays pending for reconciliation.

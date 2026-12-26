@@ -6,7 +6,14 @@
     <h3 id="channelsDraftsHeading"></h3>
     <ul id="channelsDraftsList"></ul>
   </div>
+  <div id="channelsWholesale" hidden>
+    <h3 id="channelsWholesaleHeading"></h3>
+    <p id="channelsWholesaleSummary"></p>
+    <ul id="channelsWholesaleList"></ul>
+  </div>
   <p id="channelsPos"></p>
+  <p id="channelsPosReport" hidden></p>
+  <ul id="channelsPosPlaces"></ul>
   <p id="channelsStatus" role="status" aria-live="polite"></p>
 </section>
 <style>
@@ -24,6 +31,16 @@
   }
   #channelsPanel li[data-severity="warning"] {
     color: #6b4100;
+  }
+  #channelsPanel .channelsMarker,
+  #report .channelsMarker {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 0 6px;
+    border: 1px solid #5b6b7b;
+    border-radius: 4px;
+    font-size: 0.85em;
+    font-weight: 600;
   }
   #channelsPanel .channelsControls {
     display: flex;
@@ -265,7 +282,11 @@
                 earlier: t.draftEarlier,
                 scope: t.draftScope,
                 contact: t.draftContact,
+                company: t.draftContact,
                 absent: t.draftAbsent,
+                cap: fill(t.draftCap, { left: result.left }),
+                catalog: t.draftCatalog,
+                eligibility: t.draftEligibility,
               }[result.reason] ?? t.draftRejected
             );
           });
@@ -291,6 +312,95 @@
             .filter(Boolean)
             .join(" · "),
           { "data-state": draft.state },
+        );
+      // Wholesale preorders: the report, with its marker, and the one
+      // action a draft still allows.
+      const wholesale = view.wholesale ?? { totals: {}, rows: [] };
+      const totals = wholesale.totals ?? {};
+      const any =
+        (totals.drafts ?? 0) + (totals.orders ?? 0) + (totals.tests ?? 0) > 0 ||
+        (wholesale.rows ?? []).length > 0;
+      el("channelsWholesale").hidden = !any;
+      el("channelsWholesaleHeading").textContent = t.wholesaleHeading;
+      const summary = fill(t.wholesaleSummary, totals);
+      el("channelsWholesaleSummary").textContent =
+        summary + (wholesale.canView === false ? " " + t.wholesaleHidden : "");
+      const report = el("channelsWholesaleList");
+      report.replaceChildren();
+      for (const entry of wholesale.rows ?? []) {
+        const line = make(report, "li", undefined, {
+          "data-state": entry.state,
+        });
+        make(line, "span", t.wholesaleMarker, { class: "channelsMarker" });
+        make(
+          line,
+          "span",
+          [
+            entry.name,
+            entry.company || t.wholesaleUnnamed,
+            entry.title,
+            t.draftQuantity + ": " + entry.quantity,
+            entry.eta ? fill(t.wholesaleShips, { date: entry.eta }) : "",
+            t.wholesaleStates[entry.state] ?? entry.state,
+            entry.test ? t.wholesaleTest : "",
+            when(entry.created, code),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+        if (memory.notes["w:" + entry.key])
+          make(line, "p", memory.notes["w:" + entry.key]);
+        if (!view.canEdit || entry.state !== "draft") continue;
+        if (entry.removing) {
+          make(line, "p", t.wholesaleCancelPending);
+          continue;
+        }
+        make(line, "button", t.wholesaleCancel, { type: "button" }).onclick =
+          () =>
+            run("w:" + entry.key, async () => {
+              const result = await request({
+                action: "channelsWholesaleCancel",
+                key: entry.key,
+              });
+              if (result.ok) return t.wholesaleCancelDone;
+              return (
+                {
+                  pending: t.wholesaleCancelPending,
+                  ordered: t.wholesaleCancelOrdered,
+                  scope: t.draftScope,
+                }[result.reason] ?? t.wholesaleCancelRefused
+              );
+            });
+      }
+      // The same figures beside the dashboard's order report, marked, so
+      // the preorder totals there are never read as including wholesale.
+      const host = document.getElementById("report");
+      if (host) {
+        host.querySelector("[data-channels-wholesale]")?.remove();
+        if (any) {
+          const note = make(host, "span", undefined, {
+            "data-channels-wholesale": "",
+          });
+          note.append(" ");
+          make(note, "span", t.wholesaleMarker, { class: "channelsMarker" });
+          note.append(summary);
+        }
+      }
+      // In-store hand-offs and the online orders they led to.
+      const pos = view.pos ?? { links: 0, places: [] };
+      el("channelsPosReport").hidden = !pos.links;
+      el("channelsPosReport").textContent = fill(t.posReportSummary, pos);
+      const places = el("channelsPosPlaces");
+      places.replaceChildren();
+      for (const place of pos.places ?? [])
+        make(
+          places,
+          "li",
+          fill(t.posReportPlace, {
+            ...place,
+            location: place.location ?? t.posReportUnknown,
+            staff: place.staff ?? t.posReportUnknown,
+          }),
         );
     };
   })();

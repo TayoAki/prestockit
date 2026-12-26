@@ -23,7 +23,11 @@
     "send": "Email preorder link",
     "scan": "Or open this link on the customer's phone:",
     "done": "Preorder link sent.",
-    "queued": "The link is queued and will be sent shortly."
+    "queued": "The link is queued and will be sent shortly.",
+    "quantity": "Quantity",
+    "qr": "Show QR code",
+    "qrHelp": "The customer scans this code to complete the preorder on their own phone. The quantity is already filled in.",
+    "link": "Or read out this link:"
   },
   "alert": {
     "intro": "Sold out. Register the customer for one email when it is back in stock.",
@@ -41,6 +45,7 @@
     "limit": "Too many requests. Try again in a minute.",
     "email": "Enter a valid email address.",
     "consent": "Confirm that the customer asked for this email.",
-    "generic": "Something went wrong. Nothing was sent."
+    "generic": "Something went wrong. Nothing was sent.",
+    "quantity": "Enter a quantity from 1 to 99."
   }
 }

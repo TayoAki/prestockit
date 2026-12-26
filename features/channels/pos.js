@@ -4,12 +4,13 @@
 // checked for us. Every request is authorized from the POS session token:
 // a Shopify ID token signed with the app's client secret. The shop comes
 // from the token's `dest` claim and never from the body.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
 import { waitlistEnabled } from "../../mail.js";
 import { domain } from "../../shop.js";
+import { qrPng } from "./qr.js";
 import { fill, language, strings } from "./strings.js";
 
 const decode = (part) =>
@@ -74,7 +75,134 @@ const alertInput = z.strictObject({
   consent: z.literal(true),
   locale: z.string().max(35).optional(),
 });
-const handoffInput = alertInput.extend({ key: z.uuid() });
+// What staff chose at the till, and where. The location and the pinned
+// staff member are reported by the device (POS Session API) and are used
+// for attribution only: nothing is authorized from them.
+const numeric = z.string().regex(/^\d{1,20}$/);
+const choice = {
+  quantity: z.int().min(1).max(99).default(1),
+  location: numeric.optional(),
+  staff: numeric.optional(),
+};
+const handoffInput = alertInput.extend({ key: z.uuid(), ...choice });
+const linkInput = z.strictObject({
+  key: z.uuid(),
+  variant,
+  locale: z.string().max(35).optional(),
+  ...choice,
+});
+const codePattern = /^[A-Za-z0-9_-]{16}$/;
+// The line item property that carries the hand-off into the order. The
+// underscore keeps it out of most themes' carts; Shopify shows it on the
+// order. It is a random code and says nothing about the buyer.
+export const property = "_prestockit_pos";
+const linkAge = 30 * 86400000;
+
+export function migrateHandoffs(db) {
+  const columns = new Set(
+    db
+      .prepare("SELECT name FROM pragma_table_info('channels_handoffs')")
+      .all()
+      .map(({ name }) => name),
+  );
+  for (const [name, type] of [
+    // The public code of the hand-off link (/f/channels/h/<code>).
+    ["code", "TEXT"],
+    ["quantity", "INTEGER NOT NULL DEFAULT 1"],
+    // POS location and pinned staff member as the device reported them,
+    // and the signed-in account from the session token.
+    ["location", "TEXT"],
+    ["staff", "TEXT"],
+    ["subject", "TEXT"],
+    ["mode", "TEXT NOT NULL DEFAULT 'email'"],
+    ["opened", "INTEGER"],
+  ])
+    if (!columns.has(name))
+      db.exec(`ALTER TABLE channels_handoffs ADD COLUMN ${name} ${type}`);
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS channels_handoffs_code ON channels_handoffs(code) WHERE code IS NOT NULL;
+    -- An online order that came from a POS hand-off. No buyer value: the
+    -- order is a keyed digest.
+    CREATE TABLE IF NOT EXISTS channels_pos_orders(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      order_tag TEXT NOT NULL,code TEXT NOT NULL,location TEXT,staff TEXT,
+      units INTEGER NOT NULL,created INTEGER NOT NULL,
+      PRIMARY KEY(shop,order_tag));
+    CREATE INDEX IF NOT EXISTS channels_pos_orders_age ON channels_pos_orders(shop,created);
+  `);
+}
+
+export function orderTag(env, shop, order) {
+  if (!env.DATA_KEY) throw Error("Missing data key");
+  return createHmac("sha256", env.DATA_KEY)
+    .update(JSON.stringify(["channels-pos-v1", shop, String(order)]))
+    .digest("hex");
+}
+
+const handoffUrl = (env, code) =>
+  env.APP_URL.replace(/\/+$/, "") + "/f/channels/h/" + code;
+const linkReady = (env) => /^https:\/\/[^\s/]+/.test(env.APP_URL ?? "");
+
+// orders/create: an order whose line carries a hand-off code is attributed
+// to the POS location and staff member of that hand-off. Idempotent.
+export function attributeOrder(ctx, payload) {
+  const { d, env, shop } = ctx;
+  const order = /^\d{1,24}$/.exec(String(payload?.id ?? ""))?.[0];
+  if (!order || !Array.isArray(payload.line_items)) return;
+  const units = new Map();
+  for (const line of payload.line_items.slice(0, 250)) {
+    const properties = Array.isArray(line?.properties) ? line.properties : [];
+    const code = properties.find((entry) => entry?.name === property)?.value;
+    if (typeof code !== "string" || !codePattern.test(code)) continue;
+    const count = Number.isSafeInteger(line.quantity) ? line.quantity : 0;
+    units.set(code, (units.get(code) ?? 0) + count);
+  }
+  for (const [code, count] of units) {
+    const row = d.one(
+      "SELECT location,staff FROM channels_handoffs WHERE shop=? AND code=?",
+      shop,
+      code,
+    );
+    if (!row) continue;
+    d.run(
+      "INSERT OR IGNORE INTO channels_pos_orders(shop,order_tag,code,location,staff,units,created) VALUES(?,?,?,?,?,?,?)",
+      shop,
+      orderTag(env, shop, order),
+      code,
+      row.location,
+      row.staff,
+      count,
+      Date.now(),
+    );
+    // One order per hand-off is the rule; a second one keeps the first.
+    break;
+  }
+}
+
+// What the hand-offs of the last 30 days led to, per POS location and
+// staff member. IDs only.
+export function posReport(d, shop, now = Date.now()) {
+  const since = now - linkAge;
+  const places = d.all(
+    `SELECT h.location,h.staff,count(*) links,
+       coalesce(sum(h.opened IS NOT NULL),0) opened,
+       coalesce(sum((SELECT count(*) FROM channels_pos_orders o WHERE o.shop=h.shop AND o.code=h.code)),0) orders,
+       coalesce(sum((SELECT coalesce(sum(o.units),0) FROM channels_pos_orders o WHERE o.shop=h.shop AND o.code=h.code)),0) units
+     FROM channels_handoffs h
+     WHERE h.shop=? AND h.created>? AND h.code IS NOT NULL
+     GROUP BY h.location,h.staff ORDER BY links DESC LIMIT 50`,
+    shop,
+    since,
+  );
+  const sum = (name) => places.reduce((total, row) => total + row[name], 0);
+  return {
+    links: sum("links"),
+    opened: sum("opened"),
+    orders: sum("orders"),
+    units: sum("units"),
+    places,
+  };
+}
 
 export const mailReady = (env) =>
   Boolean(
@@ -114,6 +242,16 @@ export async function deliverHandoff(ctx, shop, row) {
   return result === "blocked" || result === "unavailable" ? result : state;
 }
 
+const newCode = () => randomBytes(12).toString("base64url");
+const escape = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+
 export function posRoutes(router, ctx) {
   const { d, env } = ctx;
   const alerts = notifications(d, ctx.v, env);
@@ -148,6 +286,7 @@ export function posRoutes(router, ctx) {
     if (!ctx.accepted(shop))
       return res.status(403).json({ error: "agreement" });
     req.posShop = shop;
+    req.posSubject = session.subject;
     next();
   });
   router.use(
@@ -196,6 +335,9 @@ export function posRoutes(router, ctx) {
         eta: row?.plan ? row.eta : null,
         url: row?.plan ? row.url + "?variant=" + row.id : null,
         mail: mailReady(env),
+        // Whether a hand-off link (and its QR code) can be made here.
+        link: Boolean(row?.plan && row.eta) && linkReady(env),
+        max: 99,
       });
     }),
   );
@@ -288,16 +430,20 @@ export function posRoutes(router, ctx) {
       )
         return res.status(429).json({ error: "limit" });
       const text = strings[language(input.locale)].mail;
+      // The link carries the variant and quantity staff chose into the
+      // online preorder (the page at /h/<code> below).
+      const code = linkReady(env) ? newCode() : null;
       const values = {
         title: row.title,
         date: row.eta,
-        url: row.url + "?variant=" + row.id,
+        quantity: input.quantity,
+        url: code ? handoffUrl(env, code) : row.url + "?variant=" + row.id,
       };
       const subject = fill(text.subject, values)
         .replace(/[\x00-\x1f\x7f]+/g, " ")
         .slice(0, 200);
       d.run(
-        "INSERT INTO channels_handoffs(shop,key,id,recipient,payload,state,created,updated) VALUES(?,?,?,?,?,'pending',?,?)",
+        "INSERT INTO channels_handoffs(shop,key,id,recipient,payload,state,created,updated,code,quantity,location,staff,subject,mode) VALUES(?,?,?,?,?,'pending',?,?,?,?,?,?,?,'email')",
         shop,
         input.key,
         row.id,
@@ -309,6 +455,11 @@ export function posRoutes(router, ctx) {
         }),
         Date.now(),
         Date.now(),
+        code,
+        input.quantity,
+        input.location ?? null,
+        input.staff ?? null,
+        req.posSubject || null,
       );
       const state = await ctx.serial(shop, () =>
         deliverHandoff(ctx, shop, find()),
@@ -320,4 +471,181 @@ export function posRoutes(router, ctx) {
       res.status(state === "pending" ? 202 : 200).json({ state });
     }),
   );
+
+  // The same hand-off without an address: staff show the link, or its QR
+  // code, and the customer opens it on their own phone. No mail is sent
+  // and nothing about the customer is stored.
+  router.post(
+    "/pos/link",
+    guard((req, res) => {
+      const shop = req.posShop;
+      const input = linkInput.parse(req.body);
+      if (!linkReady(env)) return res.status(503).json({ error: "config" });
+      const answer = (code) =>
+        res.json({
+          url: handoffUrl(env, code),
+          qr: handoffUrl(env, code).replace("/h/", "/q/") + ".png",
+        });
+      const prior = d.one(
+        "SELECT code,mode FROM channels_handoffs WHERE shop=? AND key=?",
+        shop,
+        input.key,
+      );
+      // A repeated key shows the first link again.
+      if (prior)
+        return prior.code && prior.mode === "qr"
+          ? answer(prior.code)
+          : res.status(409).json({ error: "unavailable" });
+      const row = item(shop, input.variant);
+      if (!row?.plan || !row.eta)
+        return res.status(409).json({ error: "unavailable" });
+      if (
+        d.one(
+          "SELECT 1 FROM channels_handoffs WHERE shop=? AND created>? LIMIT 1 OFFSET 199",
+          shop,
+          Date.now() - 86400000,
+        )
+      )
+        return res.status(429).json({ error: "limit" });
+      const code = newCode();
+      d.run(
+        "INSERT INTO channels_handoffs(shop,key,id,recipient,payload,state,created,updated,code,quantity,location,staff,subject,mode) VALUES(?,?,?,'',NULL,'sent',?,?,?,?,?,?,?,'qr')",
+        shop,
+        input.key,
+        row.id,
+        Date.now(),
+        Date.now(),
+        code,
+        input.quantity,
+        input.location ?? null,
+        input.staff ?? null,
+        req.posSubject || null,
+      );
+      answer(code);
+    }),
+  );
+
+  // Public: what the link and the QR code open. The code is the whole
+  // capability, and all it gives is a page that leads to the shop's own
+  // cart. Limits are per code, never per caller address.
+  const open = rateLimit({
+    windowMs: 60000,
+    limit: 60,
+    keyGenerator: (req) => "h:" + String(req.params.code).slice(0, 16),
+  });
+  const handoff = (code) => {
+    if (!codePattern.test(code ?? "")) return null;
+    const row = d.one(
+      "SELECT shop,id,quantity,created FROM channels_handoffs WHERE code=?",
+      code,
+    );
+    if (
+      !row ||
+      Date.now() - row.created > linkAge ||
+      !ctx.permitted(row.shop) ||
+      !ctx.accepted(row.shop) ||
+      !d.one("SELECT 1 FROM stores WHERE shop=?", row.shop)
+    )
+      return null;
+    return row;
+  };
+  const headers = (res, form = "'none'") =>
+    res.set({
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action " +
+        form,
+      "X-Robots-Tag": "noindex",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    });
+  router.get("/h/:code", open, (req, res) => {
+    const text =
+      strings[language(req.acceptsLanguages()[0] ?? "en")].handoffPage;
+    const page = (status, body, extra) =>
+      headers(res, extra)
+        .status(status)
+        .type("html")
+        .send(
+          '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
+            escape(text.title) +
+            "</title><style>body{font:17px/1.5 system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f2933}button,a.b{display:block;width:100%;box-sizing:border-box;margin:16px 0;padding:14px;border:0;border-radius:8px;background:#173933;color:#fff;font:inherit;font-weight:600;text-align:center;text-decoration:none}</style></head><body>" +
+            body +
+            "</body></html>",
+        );
+    const row = handoff(req.params.code);
+    if (!row) return page(404, "<p>" + escape(text.gone) + "</p>");
+    const offer = item(row.shop, row.id);
+    let origin;
+    try {
+      origin = new URL(offer?.url).origin;
+    } catch {
+      origin = null;
+    }
+    if (!offer || !origin?.startsWith("https://"))
+      return page(404, "<p>" + escape(text.gone) + "</p>");
+    const product = escape(offer.url + "?variant=" + offer.id);
+    if (!offer.plan || !offer.eta)
+      // The offer ended since the link was made. The product page says
+      // what applies now.
+      return page(
+        410,
+        "<h1>" +
+          escape(offer.title) +
+          "</h1><p>" +
+          escape(text.ended) +
+          '</p><a class="b" href="' +
+          product +
+          '">' +
+          escape(text.view) +
+          "</a>",
+      );
+    d.run(
+      "UPDATE channels_handoffs SET opened=coalesce(opened,?) WHERE code=?",
+      Date.now(),
+      req.params.code,
+    );
+    const hidden = (name, value) =>
+      '<input type="hidden" name="' +
+      escape(name) +
+      '" value="' +
+      escape(value) +
+      '">';
+    // The theme's own product form contract: POST /cart/add with the
+    // variant, the quantity and the preorder selling plan. Shopify then
+    // shows the cart, and the ship date and terms again at checkout.
+    page(
+      200,
+      "<h1>" +
+        escape(offer.title) +
+        "</h1><p>" +
+        escape(fill(text.quantity, { count: row.quantity })) +
+        "<br>" +
+        escape(fill(text.ships, { date: offer.eta })) +
+        "</p><p>" +
+        escape(text.terms) +
+        '</p><form method="post" action="' +
+        escape(origin + "/cart/add") +
+        '">' +
+        hidden("id", offer.id) +
+        hidden("quantity", row.quantity) +
+        hidden("selling_plan", offer.plan) +
+        hidden("properties[" + property + "]", req.params.code) +
+        "<button>" +
+        escape(text.continue) +
+        '</button></form><p><a href="' +
+        product +
+        '">' +
+        escape(text.view) +
+        "</a></p>",
+      origin,
+    );
+  });
+  router.get("/q/:code.png", open, (req, res) => {
+    if (!handoff(req.params.code) || !linkReady(env))
+      return headers(res).sendStatus(404);
+    headers(res)
+      .type("png")
+      .send(qrPng(handoffUrl(env, req.params.code), 6));
+  });
 }

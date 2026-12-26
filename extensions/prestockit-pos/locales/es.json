@@ -23,7 +23,11 @@
     "send": "Enviar enlace de preventa",
     "scan": "O abre este enlace en el teléfono del cliente:",
     "done": "Enlace de preventa enviado.",
-    "queued": "El enlace está en cola y se enviará en breve."
+    "queued": "El enlace está en cola y se enviará en breve.",
+    "quantity": "Cantidad",
+    "qr": "Mostrar código QR",
+    "qrHelp": "El cliente escanea este código para completar la preventa en su propio teléfono. La cantidad ya está indicada.",
+    "link": "O dicta este enlace:"
   },
   "alert": {
     "intro": "Agotado. Registra al cliente para un único correo cuando vuelva a haber stock.",
@@ -41,6 +45,7 @@
     "limit": "Demasiadas solicitudes. Inténtalo de nuevo en un minuto.",
     "email": "Introduce una dirección de correo válida.",
     "consent": "Confirma que el cliente pidió este correo.",
-    "generic": "Algo salió mal. No se envió nada."
+    "generic": "Algo salió mal. No se envió nada.",
+    "quantity": "Introduce una cantidad de 1 a 99."
   }
 }

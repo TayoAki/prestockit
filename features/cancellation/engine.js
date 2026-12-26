@@ -12,6 +12,7 @@
 // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/refundCreate
 import { randomUUID } from "node:crypto";
 import { collecting } from "../deposits/collect.js";
+import { wholesaleLines } from "../channels/units.js";
 
 const money = "{presentmentMoney{amount currencyCode}}";
 export const queries = Object.freeze({
@@ -252,14 +253,23 @@ export function assess(d, env, shop, order) {
     };
   const currencyCode = order.presentmentCurrencyCode;
   const current = order.lines.filter((line) => line.currentQuantity > 0);
+  // A wholesale preorder has no selling plan (Shopify allows none in B2B).
+  // Its lines are the ones features/channels recorded for this order.
+  const wholesale = wholesaleLines(d, shop, order.id);
   const ours = current
-    .map((line) => ({ line, plan: ownedPlan(d, shop, line) }))
-    .filter(({ plan }) => plan);
+    .map((line) => ({
+      line,
+      plan: ownedPlan(d, shop, line),
+      wholesale: wholesale.has(line.id),
+    }))
+    .filter((entry) => entry.plan || entry.wholesale);
   const view = (list) =>
     list.map(({ line, plan }) => ({
       title: String(line.name ?? ""),
       quantity: line.currentQuantity,
-      shipDate: shipDate(d, shop, line, plan),
+      shipDate: plan
+        ? shipDate(d, shop, line, plan)
+        : (wholesale.get(line.id) ?? null),
     }));
   const base = {
     name: String(order.name ?? ""),

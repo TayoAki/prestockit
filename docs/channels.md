@@ -202,12 +202,23 @@ catalogs that have no publication, and no longer requests the deprecated
   `pos.product-details.action.render`.
   Sources: <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/targets/home-screen>,
   <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/targets/product-details>
-- **QR code: not available.** The supported-component lists of the home
-  modal and the product-details action modal (34 components each) contain no
-  QR code component, and no QR code page exists under
+- **QR code: no component, so an image.** The supported-component lists of
+  the home modal and the product-details action modal (34 components each)
+  contain no QR code component, and no QR code page exists under
   `web-components/` in 2026-10. The installed type definitions declare one
-  for the receipt targets only. The preorder link is therefore shown as
-  text.
+  for the receipt targets only. `Image` (`s-image`, "remote URL or local
+  file resource") is in the standard component list of the installed types
+  (`@shopify/ui-extensions` 2026.10.3, `StandardComponents`), so the QR
+  code of the hand-off link is a PNG the app server draws
+  (`features/channels/qr.js`) and the extension shows with `s-image`. That
+  POS loads a remote image in these modals has not been seen on a device:
+  verification step 14.
+- Session API: `currentSession` has `shopId`, `userId`, `shopDomain`,
+  `locationId`, `currency`, `posVersion`; `staffMember` is a signal with the
+  staff member "currently pinned into POS" (`{ id }`), `undefined` when
+  nobody is pinned in (installed types, `types/session.d.ts`,
+  `api/session-api`). The extension sends `locationId` and the pinned staff
+  member's `id` with a hand-off, for attribution only.
 - Session token: `shopify.session.getSessionToken()` "Returns `undefined`
   when the authenticated user lacks proper app permissions. The token is a
   Shopify OpenID Connect ID Token that should be used in `Authorization`
@@ -323,10 +334,58 @@ Per product the merchant records one of:
   prices and sends the invoice from Shopify.
 
 **No selling plan is attached to that draft order, and none can be.** The
-panel says so next to the form in all three languages. The resulting order
-does not appear in PreStockIt's preorder reports, gets no delay notice and
-no buyer self-cancellation link, and Shopify does not hold its fulfillment
-until the ship date.
+panel says so next to the form in all three languages. What the plan would
+have given the buyer is done by the app instead (`wholesale.js`):
+
+- **Tracked.** Each draft is one row of `channels_wholesale`, written with
+  the draft order intent and before the mutation: variant, quantity, the
+  ship date promised, the state (`pending`, `draft`, `ordered`,
+  `fulfilled`, `cancelled`, `deleted`), the company and location names
+  sealed with the vault, and a keyed digest of the contact's customer ID.
+  The worker reads each open draft (every ten minutes in its first week,
+  then hourly) and each order (every six hours, and after
+  `orders/cancelled`, `orders/edited` and `orders/create`), so a draft the
+  buyer completed becomes `ordered` with its order and line IDs, a changed
+  quantity is recounted, and a deleted draft or cancelled order ends it.
+- **Eligible buyers only.** One read (`ChannelsLocation`) returns the
+  contacts with a role at the company location
+  (`CompanyLocation.roleAssignments`), the location's catalogs
+  (`CompanyLocation.catalogs`: "The list of catalogs associated with the
+  company location") and the product's publications to company location
+  catalogs. The draft is created for the main contact when it has a role
+  there, otherwise for a contact that has, and only when an **active**
+  catalog of that location sells the product: a catalog without a
+  publication sells what the channel sells, any other only what is
+  published to it. No such catalog: refused (`catalog`). More catalogs than
+  one page, or an unreadable answer: refused (`eligibility`).
+- **Quantity cap.** With `FEATURE_QUANTITY_CAPS=1` the units of every
+  wholesale preorder that exists or may exist count against the variant's
+  cap (`wholesaleUnits`, used by `sold()` in `features/quantity-caps`), and
+  a draft that would pass the cap is refused before anything is sent.
+- **Reports.** The channels panel lists wholesale preorders with a
+  "Wholesale" marker (company, quantity, ship date, state), and puts the
+  same totals, marked, beside the dashboard's order figures. Company names
+  are shown only to staff with order access, and the access is audited.
+  They are **not** in the detailed order report or its CSV export
+  (`reports.js` reads orders by selling plan).
+- **Delay notices.** When the ship date of the live offer differs from the
+  date a wholesale buyer was told, the worker records the new date and one
+  notice (old date, new date) and sends it to the draft's or the order's
+  email address, in the draft's or the buyer's language. The draft order in
+  Shopify keeps the old date on its line: the app does not rewrite a draft.
+- **Confirmation and cancellation.** Once the draft became an order the
+  buyer gets the same preorder confirmation as every other buyer, with the
+  "Manage or cancel your preorder" link. `features/cancellation` treats the
+  recorded lines of that order as preorder lines (`wholesaleLines`), so the
+  link, and the customer account block, cancel through the existing engine:
+  the whole order, or only the wholesale line of a mixed order. Before the
+  buyer completed the draft, the merchant cancels from the panel, which
+  deletes the draft order (`draftOrderDelete`: intent first, one mutation,
+  confirmed by reading; "Draft order cannot be deleted while a checkout is
+  in progress" is reported and changes nothing).
+
+Shopify still does not hold the fulfillment of such an order until the ship
+date, because no plan says so.
 
 Safety (README rule 3, the `pending_plans` pattern), each point tested:
 
@@ -341,7 +400,8 @@ Safety (README rule 3, the `pending_plans` pattern), each point tested:
   removes the intent, because Shopify ran nothing;
 - while a request for a variant is unanswered, no other request for that
   variant is sent, whatever key it carries;
-- the row stores no company, contact or buyer value.
+- the draft intent row (`channels_drafts`) stores no company, contact or
+  buyer value; the sealed company label is on the wholesale preorder row.
 
 Roles: `channelsCheck` is open to any staff member with app access (it only
 reads). Every other action needs product and purchase-option write access,
@@ -357,10 +417,25 @@ shop must be permitted, installed (a `stores` row) and have accepted the
 merchant agreement. The shop comes from `dest` only; a body field cannot
 name it. Requests are limited to 60 a minute per shop.
 
-- **Live preorder → hand-off.** Staff enter the customer's email and confirm
-  the customer asked for it. The customer receives one plain-text email with
-  the product link and completes the preorder online. The link is also shown
-  on screen as text.
+- **Live preorder → hand-off.** Staff choose the quantity (1 to 99) and
+  hand the customer a link, either by email (staff confirm the customer
+  asked for it; one plain-text email) or on screen as a QR code and as text
+  (`/pos/link`: no address, nothing about the customer stored). The link is
+  `APP_URL/f/channels/h/<code>` with a random 16-character code. It opens a
+  page with the product, the quantity and the ship date, in the customer's
+  language, whose button posts `id`, `quantity`, `selling_plan` and the line
+  property `_prestockit_pos=<code>` to the shop's own `/cart/add` (the
+  theme product form's contract), so the customer lands in the shop's cart
+  with the preorder already chosen. A link works for 30 days and only while
+  the offer is live; afterwards the page points to the product.
+- **Attribution.** The hand-off records the POS location and the pinned
+  staff member the device reported, and the signed-in account from the
+  token. When `orders/create` delivers an order whose line carries the
+  code, the order (as a keyed digest), its units, the location and the
+  staff member are recorded in `channels_pos_orders`. The channels panel
+  shows links handed over, links opened, orders and units per location and
+  staff member for the last 30 days. Nothing is authorized from the
+  reported location or staff member.
 - **Sold out → restock alert (row 84).** The address is registered through
   the built-in alert store (`alerts.js`), so sending, the removal link,
   retention, erasure and the data export already cover it.
@@ -385,4 +460,6 @@ Everything in [`verification/channels.md`](verification/channels.md). In
 short: the POS token's claims on a device, the extension bundled and run in
 POS, the B2B catalog read on a store with B2B, a draft order line for a
 plan-only product, whether a plan-only product stays in B2B catalogs, the
-handles of Shopify's own channels, and the Shop channel.
+handles of Shopify's own channels, the Shop channel, the whole wholesale
+preorder life cycle (steps 10 to 13) and the POS hand-off link, QR image
+and order attribution on a device (step 14).
