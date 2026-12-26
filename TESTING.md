@@ -31,6 +31,12 @@ The embedded cancellation table showed the correct scope and amount on both rows
 
 After the server update for pending account refunds, both original links still displayed the settled amount. Replaying each completed confirmation returned 303, with the same request identifier, timestamp and refund attempt count. Neither produced an extra credit. Unauthenticated account status, cancellation, webhook and admin requests returned 401. An invalid buyer link returned 404.
 
+## Delayed verification and cleanup
+
+The five-minute and ten-minute Shopify checks each showed exactly one successful refund transaction per order. The remaining two standard items were still open and paid at the ten-minute check. For cleanup only, the operator then cancelled those two units with restocking enabled and the extra notification disabled. Shopify recorded a separate $4.36 credit. Both test orders ended fully refunded, with zero net payment, nothing due and all three fulfillment orders closed. PreStockIt retained the $13.07 amount for the buyer action on each order.
+
+The 194-file staging package matched the local source. The deployed contents of the 186 unchanged runtime files matched their local hashes. The other eight files comprise build inputs and files configured during the Docker build. The public branch excludes the private rehearsal PDF, credentials, live app configuration and buyer links.
+
 ## Limits
 
 These were synthetic USD orders with immediate settlement. Uncertain gateway statuses, retries, agreement rollover and customer-account responses were exercised in automated tests. The signed-in order status block, real merchant notices, live deposits and App Store approval remain unverified. See [remaining work](TASKS.md).

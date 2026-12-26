@@ -5,6 +5,7 @@
 - [x] Release the approved version, check network access, effective order permissions, the IP allowlist and webhook configuration.
 - [x] Use the unpublished Dawn preview for one fully prepaid preorder and a second variant in a mixed cart. Verify the scheduled fulfillments, signed confirmation emails, self-cancellation, refund transactions and the two dashboard rows. See [test evidence](TESTING.md).
 - [x] Reopen the two buyer links and replay both completed requests on the updated server. Compare Shopify's ledger and app attempt counts.
+- [x] Check the Shopify transaction histories again after ten minutes. Refund the remaining standard items separately for cleanup and verify that both test orders have zero balances and closed fulfillment.
 
 ## Still required before wider release
 
