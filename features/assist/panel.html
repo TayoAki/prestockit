@@ -34,6 +34,18 @@
       display: inline;
       margin: 0;
     }
+    #assistPanel .assistDiff table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0;
+    }
+    #assistPanel .assistDiff th,
+    #assistPanel .assistDiff td {
+      text-align: start;
+      vertical-align: top;
+      padding: 4px 8px;
+      border: 1px solid #d5dbdd;
+    }
     #assistPanel .assistCount {
       font-size: 0.85em;
       opacity: 0.75;
@@ -76,7 +88,7 @@
           "This is a proposal. Edit anything, then confirm. Confirming keeps this wording in the app. It does not change your storefront, your offers or your emails. After confirming you can create an offer draft from it.",
         confirmedTitle: "Confirmed wording",
         confirmedNote:
-          "Create an offer draft from the name and ship date below. Copy each message into the Preorder block in the theme editor. Email wording can be saved as a template draft, which you preview and publish in Waitlists and notifications.",
+          "Apply the name and ship date to an offer draft below, and the messages and button labels to your storefront. Each shows what would change first and can be undone. The proposed block settings stay in the theme editor. Email wording can be saved as a template draft, which you preview and publish in Waitlists and notifications.",
         summary: "Why these settings",
         offer: "Offer",
         name: "Offer name",
@@ -134,6 +146,48 @@
           "Offer draft saved. Storefront unchanged. Review and publish it in the product list.",
         offerFailed:
           "Could not save the offer draft. Nothing was changed. Reload and try again, or create the draft in the product list.",
+        compareOffer: "Compare with the current draft",
+        compareStorefront: "Compare with the storefront",
+        storefrontApply: "Apply wording to the storefront",
+        storefrontNote:
+          "Uses the confirmed messages and button labels in the Preorder block on your storefront, in place of the block’s own text settings. A field left empty keeps the block setting. Nothing changes until you compare and apply.",
+        field: "Field",
+        before: "Now",
+        after: "After applying",
+        noChange: "Nothing would change.",
+        applyNow: "Apply these changes",
+        cancel: "Cancel",
+        themeValue: "Block setting",
+        noDraft: "No draft",
+        storefrontApplied:
+          "Applied. Your storefront now uses this wording. You can undo it here.",
+        undoOffer: "Undo: restore the previous draft",
+        undoStorefront: "Undo: restore the previous wording",
+        undone: "Undone. The previous values are back.",
+        wordingPending:
+          "A storefront change is still being confirmed with Shopify. Try again in a minute.",
+        applyReasons: {
+          conflict: "Something changed since you compared. Compare again.",
+          draft_conflict:
+            "Something changed since you compared. Compare again.",
+          pending:
+            "A storefront change is still being confirmed with Shopify. Try again in a minute.",
+          not_saved:
+            "Shopify did not save the change. Nothing was changed. Try again.",
+          refused: "Shopify refused the change. Nothing was changed.",
+          shopify:
+            "Shopify could not be reached. Nothing was changed. Try again.",
+          unconfirmed: "Confirm the wording first.",
+          changed:
+            "The draft was edited after it was applied, so it was left as it is.",
+          nothing: "There is nothing to undo.",
+          elapsed_date: "Choose a ship date in the future.",
+          no_date:
+            "Add an estimated ship date in the future before creating an offer draft.",
+          gone: "This no longer exists. Reload and try again.",
+          draft_locked:
+            "This draft can no longer be removed because the offer has moved on.",
+        },
         failed: "Something went wrong. Nothing was saved. Try again.",
         reasons: {
           unavailable:
@@ -175,7 +229,7 @@
           "Ceci est une proposition. Modifiez ce que vous voulez, puis confirmez. La confirmation conserve ce texte dans l’application. Elle ne modifie ni votre boutique, ni vos offres, ni vos e-mails. Après confirmation, vous pouvez en créer un brouillon d’offre.",
         confirmedTitle: "Texte confirmé",
         confirmedNote:
-          "Créez un brouillon d’offre à partir du nom et de la date d’expédition ci-dessous. Copiez chaque message dans le bloc Précommande de l’éditeur de thème. Le texte des e-mails peut être enregistré comme brouillon de modèle, à prévisualiser et publier dans Listes d’attente et notifications.",
+          "Appliquez ci-dessous le nom et la date d’expédition à un brouillon d’offre, et les messages et libellés de boutons à votre boutique. Chaque action montre d’abord ce qui changerait et peut être annulée. Les réglages de bloc proposés restent dans l’éditeur de thème. Le texte des e-mails peut être enregistré comme brouillon de modèle, à prévisualiser et publier dans Listes d’attente et notifications.",
         summary: "Pourquoi ces réglages",
         offer: "Offre",
         name: "Nom de l’offre",
@@ -233,6 +287,48 @@
           "Brouillon d’offre enregistré. Boutique inchangée. Relisez-le et publiez-le dans la liste des produits.",
         offerFailed:
           "Impossible d’enregistrer le brouillon d’offre. Rien n’a été modifié. Rechargez et réessayez, ou créez le brouillon dans la liste des produits.",
+        compareOffer: "Comparer avec le brouillon actuel",
+        compareStorefront: "Comparer avec la boutique",
+        storefrontApply: "Appliquer le texte à la boutique",
+        storefrontNote:
+          "Utilise les messages et les libellés de boutons confirmés dans le bloc Précommande de votre boutique, à la place des réglages de texte du bloc. Un champ laissé vide conserve le réglage du bloc. Rien ne change tant que vous n’avez pas comparé puis appliqué.",
+        field: "Champ",
+        before: "Actuellement",
+        after: "Après application",
+        noChange: "Rien ne changerait.",
+        applyNow: "Appliquer ces changements",
+        cancel: "Annuler",
+        themeValue: "Réglage du bloc",
+        noDraft: "Aucun brouillon",
+        storefrontApplied:
+          "Appliqué. Votre boutique utilise maintenant ce texte. Vous pouvez l’annuler ici.",
+        undoOffer: "Annuler : rétablir le brouillon précédent",
+        undoStorefront: "Annuler : rétablir le texte précédent",
+        undone: "Annulé. Les valeurs précédentes sont rétablies.",
+        wordingPending:
+          "Un changement de la boutique est encore en cours de confirmation auprès de Shopify. Réessayez dans une minute.",
+        applyReasons: {
+          conflict:
+            "Quelque chose a changé depuis la comparaison. Comparez à nouveau.",
+          draft_conflict:
+            "Quelque chose a changé depuis la comparaison. Comparez à nouveau.",
+          pending:
+            "Un changement de la boutique est encore en cours de confirmation auprès de Shopify. Réessayez dans une minute.",
+          not_saved:
+            "Shopify n’a pas enregistré le changement. Rien n’a été modifié. Réessayez.",
+          refused: "Shopify a refusé le changement. Rien n’a été modifié.",
+          shopify: "Shopify est injoignable. Rien n’a été modifié. Réessayez.",
+          unconfirmed: "Confirmez d’abord le texte.",
+          changed:
+            "Le brouillon a été modifié après l’application : il a été laissé tel quel.",
+          nothing: "Il n’y a rien à annuler.",
+          elapsed_date: "Choisissez une date d’expédition future.",
+          no_date:
+            "Ajoutez une date d’expédition estimée future avant de créer un brouillon d’offre.",
+          gone: "Cet élément n’existe plus. Rechargez et réessayez.",
+          draft_locked:
+            "Ce brouillon ne peut plus être supprimé, car l’offre a évolué.",
+        },
         failed:
           "Une erreur s’est produite. Rien n’a été enregistré. Réessayez.",
         reasons: {
@@ -275,7 +371,7 @@
           "Esto es una propuesta. Edita lo que quieras y confirma. Al confirmar, el texto se conserva en la aplicación. No cambia tu tienda, tus ofertas ni tus correos. Después de confirmar puedes crear un borrador de oferta.",
         confirmedTitle: "Texto confirmado",
         confirmedNote:
-          "Crea un borrador de oferta con el nombre y la fecha de envío de abajo. Copia cada mensaje en el bloque Preventa del editor de temas. El texto de los correos puede guardarse como borrador de plantilla, que se previsualiza y publica en Listas de espera y notificaciones.",
+          "Aplica abajo el nombre y la fecha de envío a un borrador de oferta, y los mensajes y las etiquetas de los botones a tu tienda. Cada acción muestra primero qué cambiaría y se puede deshacer. Los ajustes de bloque propuestos siguen en el editor de temas. El texto de los correos puede guardarse como borrador de plantilla, que se previsualiza y publica en Listas de espera y notificaciones.",
         summary: "Por qué estos ajustes",
         offer: "Oferta",
         name: "Nombre de la oferta",
@@ -333,6 +429,47 @@
           "Borrador de oferta guardado. Tienda sin cambios. Revísalo y publícalo en la lista de productos.",
         offerFailed:
           "No se pudo guardar el borrador de oferta. No se cambió nada. Recarga e inténtalo de nuevo, o crea el borrador en la lista de productos.",
+        compareOffer: "Comparar con el borrador actual",
+        compareStorefront: "Comparar con la tienda",
+        storefrontApply: "Aplicar el texto a la tienda",
+        storefrontNote:
+          "Usa los mensajes y las etiquetas de botones confirmados en el bloque Preventa de tu tienda, en lugar de los ajustes de texto del bloque. Un campo vacío conserva el ajuste del bloque. Nada cambia hasta que compares y apliques.",
+        field: "Campo",
+        before: "Ahora",
+        after: "Después de aplicar",
+        noChange: "No cambiaría nada.",
+        applyNow: "Aplicar estos cambios",
+        cancel: "Cancelar",
+        themeValue: "Ajuste del bloque",
+        noDraft: "Sin borrador",
+        storefrontApplied:
+          "Aplicado. Tu tienda usa ahora este texto. Puedes deshacerlo aquí.",
+        undoOffer: "Deshacer: restaurar el borrador anterior",
+        undoStorefront: "Deshacer: restaurar el texto anterior",
+        undone: "Deshecho. Los valores anteriores han vuelto.",
+        wordingPending:
+          "Un cambio de la tienda aún se está confirmando con Shopify. Inténtalo de nuevo en un minuto.",
+        applyReasons: {
+          conflict: "Algo cambió desde la comparación. Compara de nuevo.",
+          draft_conflict: "Algo cambió desde la comparación. Compara de nuevo.",
+          pending:
+            "Un cambio de la tienda aún se está confirmando con Shopify. Inténtalo de nuevo en un minuto.",
+          not_saved:
+            "Shopify no guardó el cambio. No se modificó nada. Inténtalo de nuevo.",
+          refused: "Shopify rechazó el cambio. No se modificó nada.",
+          shopify:
+            "No se pudo contactar con Shopify. No se modificó nada. Inténtalo de nuevo.",
+          unconfirmed: "Confirma primero el texto.",
+          changed:
+            "El borrador se editó después de aplicarlo, así que se dejó como está.",
+          nothing: "No hay nada que deshacer.",
+          elapsed_date: "Elige una fecha de envío futura.",
+          no_date:
+            "Añade una fecha de envío estimada futura antes de crear un borrador de oferta.",
+          gone: "Esto ya no existe. Recarga e inténtalo de nuevo.",
+          draft_locked:
+            "Este borrador ya no se puede eliminar porque la oferta ha avanzado.",
+        },
         failed: "Algo salió mal. No se guardó nada. Inténtalo de nuevo.",
         reasons: {
           unavailable:
@@ -371,6 +508,9 @@
       editing: false,
       busy: false,
       requestId: null,
+      // The comparison the merchant asked for: { target, item, result }.
+      compare: null,
+      item: "",
       picked: new Set(["en"]),
       status: "",
     };
@@ -505,6 +645,108 @@
       const lock = () => {
         for (const control of panel.querySelectorAll("button"))
           control.disabled = state.busy;
+      };
+      // What is applied right now. Updated from each answer, so the card is
+      // right before the next load arrives.
+      const local = {
+        wording: view.wording ?? { version: 0, pending: false, canUndo: false },
+        applied: new Set(view.applied ?? []),
+      };
+      // Compare, apply and undo. Unlike run, a refusal is explained with the
+      // apply wording and the comparison is dropped: it is no longer current.
+      const act = async (body, done) => {
+        if (state.busy) return;
+        state.busy = true;
+        lock();
+        let result = null;
+        try {
+          result = await request(body);
+        } catch {
+          say(t.failed);
+        }
+        state.busy = false;
+        lock();
+        if (!result) return;
+        if (result.wording) local.wording = result.wording;
+        if (!result.ok) {
+          state.compare = null;
+          say(t.applyReasons[result.reason] ?? t.failed);
+          drawReview();
+          return;
+        }
+        await done(result);
+      };
+      const confirmedRef = () => ({
+        id: state.shown.id,
+        revision: state.shown.revision,
+      });
+      // The before/after table and the one button that applies it.
+      function compareBox(set, target, item, labelOf, blank, applied) {
+        const shown = state.compare;
+        if (!shown || shown.target !== target || shown.item !== item) return;
+        const box = make(set, "div");
+        box.className = "assistDiff";
+        const { changes } = shown.result;
+        if (!changes.length) return make(box, "p", t.noChange);
+        const table = make(box, "table");
+        const head = make(make(table, "thead"), "tr");
+        for (const title of [t.field, t.before, t.after])
+          make(head, "th", title).scope = "col";
+        const body = make(table, "tbody");
+        for (const change of changes) {
+          const line = make(body, "tr");
+          make(line, "th", labelOf(change)).scope = "row";
+          make(line, "td", change.before || blank).dir = "auto";
+          make(line, "td", change.after || blank).dir = "auto";
+        }
+        const row = make(box, "div");
+        row.className = "assistRow";
+        const apply = make(row, "button", t.applyNow);
+        apply.type = "button";
+        apply.onclick = () =>
+          act(
+            {
+              action: "assistApply",
+              target,
+              ...confirmedRef(),
+              ...(target === "offer"
+                ? { item, base: shown.result.base }
+                : { expect: shown.result.expect }),
+            },
+            async (result) => {
+              state.compare = null;
+              if (target === "offer") local.applied.add(item);
+              say(applied);
+              drawReview();
+              await reload().catch(() => {});
+            },
+          );
+        const cancel = make(row, "button", t.cancel);
+        cancel.type = "button";
+        cancel.onclick = () => {
+          state.compare = null;
+          drawReview();
+        };
+      }
+      const compare = (target, item) =>
+        act(
+          {
+            action: "assistPreview",
+            target,
+            ...confirmedRef(),
+            ...(target === "offer" ? { item } : {}),
+          },
+          (result) => {
+            state.compare = { target, item, result };
+            say("");
+            drawReview();
+          },
+        );
+      const undone = async (result) => {
+        state.compare = null;
+        say(t.undone);
+        drawReview();
+        await reload().catch(() => {});
       };
 
       // Language choices.
@@ -737,6 +979,7 @@
         }
 
         if (locked) offerStep(box, kit.offer);
+        if (locked) storefrontStep(box);
 
         const actions = make(box, "div");
         actions.className = "assistRow";
@@ -772,10 +1015,50 @@
         lock();
       }
 
-      // The step after confirmation: the merchant picks a variant and the
-      // confirmed name and date become an offer draft through the existing
-      // saveDraft action, with its own validation and revision check. A
-      // draft is local to the app. Publishing stays in the product list.
+      // The confirmed notes and button labels, applied to the wording the
+      // Preorder block reads from the app. Compare first, then one click.
+      function storefrontStep(box) {
+        const set = make(box, "fieldset");
+        set.id = "assistStorefront";
+        make(set, "legend", t.storefrontApply);
+        make(set, "p", t.storefrontNote);
+        if (local.wording.pending) make(set, "p", t.wordingPending);
+        const row = make(set, "div");
+        row.className = "assistRow";
+        const look = make(row, "button", t.compareStorefront);
+        look.type = "button";
+        look.onclick = () => compare("storefront");
+        if (local.wording.canUndo) {
+          const back = make(row, "button", t.undoStorefront);
+          back.type = "button";
+          back.onclick = () =>
+            act(
+              {
+                action: "assistUndo",
+                target: "storefront",
+                expect: local.wording.version,
+              },
+              undone,
+            );
+        }
+        compareBox(
+          set,
+          "storefront",
+          undefined,
+          (change) =>
+            change.group === "labels"
+              ? t[change.key + "Label"]
+              : t[change.key] + " · " + t[change.group],
+          t.themeValue,
+          t.storefrontApplied,
+        );
+      }
+
+      // The step after confirmation: the merchant picks a variant, compares
+      // the confirmed name and date with its current draft, and applies them
+      // through the built-in saveDraft, with its own validation and revision
+      // check. A draft is local to the app. Publishing stays in the product
+      // list.
       function offerStep(box, offer) {
         const set = make(box, "fieldset");
         set.id = "assistOffer";
@@ -810,33 +1093,37 @@
         };
         filter.oninput = fill;
         fill();
-        const create = make(set, "button", t.createOffer);
-        create.type = "button";
-        create.onclick = async () => {
-          const item = items.find((entry) => entry.id === select.value);
-          if (!item || state.busy) return;
-          state.busy = true;
-          lock();
-          try {
-            const saved = await request({
-              action: "saveDraft",
-              id: item.id,
-              date: offer.shipDate,
-              revision: item.draft?.revision ?? item.deletedRevision ?? 0,
-              name: offer.name,
-            });
-            if (!saved?.draft) throw Error("unsaved");
-            say(t.offerCreated);
-          } catch {
-            say(t.offerFailed);
-            return;
-          } finally {
-            state.busy = false;
-            lock();
-          }
-          // The product list shows the new draft after a fresh load.
-          await reload().catch(() => {});
+        if (items.some((item) => item.id === state.item))
+          select.value = state.item;
+        state.item = select.value;
+        select.onchange = () => {
+          state.item = select.value;
+          state.compare = null;
+          drawReview();
         };
+        const row = make(set, "div");
+        row.className = "assistRow";
+        const look = make(row, "button", t.compareOffer);
+        look.type = "button";
+        look.onclick = () => select.value && compare("offer", select.value);
+        if (local.applied.has(select.value)) {
+          const item = select.value;
+          const back = make(row, "button", t.undoOffer);
+          back.type = "button";
+          back.onclick = () =>
+            act({ action: "assistUndo", target: "offer", item }, (result) => {
+              local.applied.delete(item);
+              return undone(result);
+            });
+        }
+        compareBox(
+          set,
+          "offer",
+          select.value,
+          (change) => (change.key === "name" ? t.name : t.shipDate),
+          t.noDraft,
+          t.offerCreated,
+        );
       }
 
       // Uses the existing template editor action, with its own validation,

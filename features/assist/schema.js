@@ -203,3 +203,25 @@ export function acceptKit(raw, wanted, today) {
 function ahead(today) {
   return String(Number(today.slice(0, 4)) + 2) + today.slice(4);
 }
+
+// App-owned storefront wording (apply.js). It is what the Preorder block
+// reads from the app's own metafield, so it goes through the same rules as
+// the kit: the same sanitiser, the same lengths. A missing field means "use
+// the theme setting". Labels apply to every language, like the block's own.
+const notes = z.strictObject({
+  preorderNote: text(LIMITS.note, 1).optional(),
+  alertNote: text(LIMITS.note, 1).optional(),
+  signupNote: text(LIMITS.note, 1).optional(),
+});
+export const wording = z.strictObject({
+  v: z.literal(1),
+  labels: z
+    .strictObject({
+      buy: text(LIMITS.label, 1).optional(),
+      notify: text(LIMITS.label, 1).optional(),
+    })
+    .optional(),
+  en: notes.optional(),
+  fr: notes.optional(),
+  es: notes.optional(),
+});
