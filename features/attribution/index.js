@@ -106,6 +106,7 @@ function paid(ctx, payload) {
     ? payload.currency
     : "XXX";
   const tag = orderTag(ctx, order);
+  let matched = 0;
   d.atomic(() => {
     for (const [id, line] of lines) {
       const alert = d.one(
@@ -123,7 +124,7 @@ function paid(ctx, payload) {
       if (!alert) continue;
       // Both keys ignore a repeat: the same order line again (a redelivered
       // webhook) and a second order claiming an alert already credited.
-      d.run(
+      matched += d.run(
         `INSERT OR IGNORE INTO attribution_matches
          (shop,order_tag,id,recipient,alert_tag,units,amount,currency,alert_sent,ordered,created)
          SELECT shop,?,?,?,?,?,?,?,?,?,? FROM stores WHERE shop=?`,
@@ -138,9 +139,12 @@ function paid(ctx, payload) {
         ordered,
         now,
         shop,
-      );
+      ).changes;
     }
   });
+  // An order followed a restock alert (registry "events"). The milestones
+  // feature records the shop's first recovered sale from this. Only a time.
+  if (matched) ctx.emit?.(shop, "sale.recovered", { at: ordered });
 }
 
 function cancelled(ctx, payload) {

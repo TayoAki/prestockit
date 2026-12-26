@@ -8,6 +8,7 @@ import { z } from "zod";
 import { domain } from "../../shop.js";
 import { manageLink, resolveLink } from "./link.js";
 import {
+  announce,
   assess,
   cancelOrder,
   queries,
@@ -80,7 +81,13 @@ async function inspect(ctx, shop, orderId, g) {
   if (row?.state === "pending")
     row = await ctx.serial(shop, async () => {
       const fresh = request(ctx.d, shop, orderId);
-      return fresh?.state === "pending" ? reconcile(ctx, fresh, g) : fresh;
+      try {
+        return fresh?.state === "pending"
+          ? await reconcile(ctx, fresh, g)
+          : fresh;
+      } finally {
+        announce(ctx, shop);
+      }
     });
   if (row && row.state !== "failed") return { row };
   return {

@@ -488,6 +488,31 @@ export default {
     "orders/create": queue,
     "orders/paid": queue,
   },
+  // Alerts that left through another channel than the built-in mailer
+  // (registry "events"). A text message counts one alert per segment the
+  // carrier billed, each keyed by the message and the segment number, so a
+  // repeated event lands on the same rows. Emailed alerts, including those
+  // handed to Klaviyo, are read from the mail log in tick.
+  events: {
+    "alert.sent"(ctx, event) {
+      if (event?.channel !== "sms") return;
+      const key = String(event.key ?? "");
+      const segments = Number.isSafeInteger(event.segments)
+        ? Math.min(Math.max(event.segments, 1), 20)
+        : 1;
+      if (!/^[A-Za-z0-9_-]{1,60}$/.test(key)) return;
+      const at = Number.isSafeInteger(event.at) ? event.at : ctx.now;
+      for (let part = 1; part <= segments; part++)
+        meter.recordUsage(
+          ctx.d,
+          ctx.shop,
+          "alerts",
+          "sms:" + key + ":" + part,
+          at,
+          ctx.now,
+        );
+    },
+  },
   erase: {
     // Alert units are keyed by a random mail job ID whose row the built-in
     // erasure removes, so only order IDs need forgetting here.

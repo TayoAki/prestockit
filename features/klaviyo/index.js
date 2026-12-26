@@ -19,6 +19,7 @@ import {
   signupEvents,
 } from "./events.js";
 import {
+  events,
   expireOrders,
   migrateOrders,
   processOrders,
@@ -49,6 +50,7 @@ export default marketingFeature({
     view: (ctx) => ({ deliveryAvailable: ctx.env.KLAVIYO_DELIVERY === "1" }),
     migrate: migrateOrders,
     webhooks,
+    events,
     signup: signupEvents,
     // Under "consented", an event is only sent while the buyer still has a
     // consent record. Unknown settings count as "consented".

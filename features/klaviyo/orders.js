@@ -64,6 +64,18 @@ export const webhooks = {
   },
 };
 
+// Events from other features (registry "events"). A buyer who cancels only
+// the preorder lines of a mixed order leaves the order open, so Shopify
+// sends no orders/cancelled. The cancellation feature reports it instead.
+// A whole-order cancellation arrives through the webhook above.
+export const events = {
+  "preorder.cancelled"(ctx, event) {
+    const id = String(event?.orderId ?? "");
+    if (event?.whole || !/^[1-9]\d*$/.test(id)) return;
+    record(ctx, "preorder/cancelled", "gid://shopify/Order/" + id, 0, id);
+  },
+};
+
 function preorderLines(d, shop, o) {
   const lines = [];
   for (const l of o.lineItems?.nodes ?? []) {
@@ -146,6 +158,12 @@ async function handle(ctx, row) {
       "placed-" + base.orderId,
       Date.parse(o.createdAt),
     );
+  // The lines listed are the ones sold as preorders: exactly what the buyer
+  // removed. Shopify keeps a removed line's original quantity.
+  if (row.topic === "preorder/cancelled")
+    return send(metrics.cancelled, "cancelled-" + base.orderId, Date.now(), {
+      WholeOrder: false,
+    });
   if (row.topic === "orders/cancelled") {
     if (!o.cancelledAt) return;
     return send(

@@ -25,6 +25,7 @@
 // number. The buyer's address is read from Shopify when a notice is sent.
 import { balanceDay, minor, money, termsInput } from "./plan.js";
 import { notice } from "./strings.js";
+import { cancelling } from "../cancellation/engine.js";
 
 export const maxAttempts = 4;
 // Wait after the first, second and third failed attempt.
@@ -72,7 +73,7 @@ export function migrate(db) {
     db.exec("ALTER TABLE deposits_orders ADD COLUMN baseline TEXT");
 }
 
-export const orderState = `query DepositsOrder($id:ID!){order(id:$id){id cancelledAt totalPriceSet{shopMoney{amount currencyCode} presentmentMoney{amount currencyCode}} totalReceivedSet{shopMoney{amount} presentmentMoney{amount}} totalRefundedSet{shopMoney{amount} presentmentMoney{amount}} totalOutstandingSet{shopMoney{amount} presentmentMoney{amount}} paymentTerms{paymentSchedules(first:5){nodes{id dueAt completedAt}}} lineItems(first:100){nodes{sellingPlan{sellingPlanId}}} transactions(first:100){id kind status createdAt errorCode}}}`;
+export const orderState = `query DepositsOrder($id:ID!){order(id:$id){id cancelledAt totalPriceSet{shopMoney{amount currencyCode} presentmentMoney{amount currencyCode}} totalReceivedSet{shopMoney{amount} presentmentMoney{amount}} totalRefundedSet{shopMoney{amount} presentmentMoney{amount}} totalOutstandingSet{shopMoney{amount} presentmentMoney{amount}} paymentTerms{paymentSchedules(first:5){nodes{id dueAt completedAt}}} lineItems(first:100){nodes{currentQuantity sellingPlan{sellingPlanId}}} transactions(first:100){id kind status createdAt errorCode}}}`;
 // Kept apart from the order read: it needs the payment mandate scope, and a
 // missing scope must not stop the timeline from updating.
 export const orderMandate = `query DepositsMandate($id:ID!){order(id:$id){paymentCollectionDetails{vaultedPaymentMethods{id}}}}`;
@@ -81,6 +82,41 @@ export const collectBalance = `mutation DepositsCollect($id:ID!,$mandateId:ID!,$
 export const orderBuyer = `query DepositsBuyer($id:ID!){order(id:$id){name email customerLocale statusPageUrl totalOutstandingSet{presentmentMoney{amount currencyCode}}}}`;
 
 const gid = (order) => "gid://shopify/Order/" + order;
+
+// True while this feature has a balance charge in flight for the order: the
+// money may still arrive. The cancellation feature asks before it decides
+// what to refund. Safe to call when this feature is not installed.
+const installed = new WeakSet();
+export function collecting(d, shop, order) {
+  if (!installed.has(d)) {
+    if (
+      !d.one(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='deposits_orders'",
+      )
+    )
+      return false;
+    installed.add(d);
+  }
+  return Boolean(
+    d.one(
+      "SELECT 1 FROM deposits_orders WHERE shop=? AND order_id=? AND state='charging'",
+      shop,
+      String(order),
+    ),
+  );
+}
+// The buyer removed every line that was sold on the order's deposit plan
+// (a buyer cancellation of the preorder lines of a mixed order). The order
+// lives on, but nothing of the deposit sale is left to collect. A read that
+// does not report line quantities proves nothing.
+function linesRemoved(current, order) {
+  if (!current.plan) return false;
+  const lines = (order.lineItems?.nodes ?? []).filter(
+    (line) =>
+      line?.sellingPlan?.sellingPlanId?.split("/").pop() === current.plan,
+  );
+  return lines.length > 0 && lines.every((line) => line.currentQuantity === 0);
+}
 const row = (ctx, order) =>
   ctx.d.one(
     "SELECT * FROM deposits_orders WHERE shop=? AND order_id=?",
@@ -169,6 +205,8 @@ function unreadable(ctx, current) {
 function settle(ctx, current, order) {
   const seen = figures(order);
   const id = current.order_id;
+  // A charge in flight is judged by confirm(), never closed from here.
+  const removed = current.state !== "charging" && linesRemoved(current, order);
   const close = (state, kind, detail) => {
     set(ctx, id, { state, reason: null, notice: null, closed: ctx.now });
     if (kind) event(ctx, id, kind, detail);
@@ -179,7 +217,11 @@ function settle(ctx, current, order) {
       dirty: 0,
       ...(current.blocked === "order_unreadable" ? { blocked: null } : {}),
     });
-    if (order.cancelledAt) {
+    if (!order.cancelledAt && removed) {
+      // Whatever was paid for those lines is the cancellation's to refund.
+      if (!["paid", "cancelled"].includes(current.state))
+        close("cancelled", "cancelled", { paid: seen.paid, lines: true });
+    } else if (order.cancelledAt) {
       const net = held(seen);
       // Money that arrived since the last look, on an order we charged.
       const arrived =
@@ -223,7 +265,7 @@ function settle(ctx, current, order) {
       });
     }
   });
-  return Boolean(order.cancelledAt) || minor(seen.owed) === 0n;
+  return Boolean(order.cancelledAt) || removed || minor(seen.owed) === 0n;
 }
 
 // Every plan this shop has put terms on, confirmed or still being confirmed.
@@ -357,6 +399,13 @@ export async function charge(ctx, g, order, manual = false) {
     current.reason === "refund_due"
   )
     return "not_collectable";
+  // The buyer is cancelling this order right now (features/cancellation).
+  // Shopify may not show it yet, so the fresh read below would not stop the
+  // charge. Wait for the cancellation to settle, whoever asks.
+  if (cancelling(ctx.d, ctx.shop, order)) {
+    if (!manual) set(ctx, order, { next: ctx.now + 600000 });
+    return "cancelling";
+  }
   const seen = await read(ctx, g, order);
   if (!seen) return unreadable(ctx, current);
   if (settle(ctx, current, seen)) return row(ctx, order).state;

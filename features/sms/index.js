@@ -146,6 +146,11 @@ function migrate(db) {
     db.exec("ALTER TABLE sms_messages ADD counted INTEGER NOT NULL DEFAULT 0");
   if (!columns.includes("count_at"))
     db.exec("ALTER TABLE sms_messages ADD count_at INTEGER");
+  // 1 once the other features were told about a sent text (see announce).
+  if (!columns.includes("announced"))
+    db.exec(
+      "ALTER TABLE sms_messages ADD announced INTEGER NOT NULL DEFAULT 0",
+    );
   db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_count
     ON sms_messages(shop,count_at) WHERE charged=1 AND counted=0`);
 }
@@ -598,6 +603,39 @@ export function createSms({
       charge(d, { ...row, segments, cost_micros: cost }, 1);
     }
     d.run("UPDATE sms_messages SET counted=1,count_at=NULL WHERE mid=?", mid);
+  }
+  // Tell the other features about each text the provider accepted, once,
+  // when its segment count is final (registry "events"): the plans feature
+  // meters a restock text as one alert per segment, and Shopify Flow starts
+  // "Restock alert sent". The row is marked first, so nothing is announced
+  // twice. The event carries no number and no message text.
+  function announce(ctx) {
+    if (typeof ctx.emit !== "function") return;
+    for (const row of ctx.d.all(
+      `SELECT mid,kind,ref,segments,started FROM sms_messages
+       WHERE shop=? AND charged=1 AND counted IN(1,2) AND announced=0
+       ORDER BY started LIMIT 100`,
+      ctx.shop,
+    )) {
+      if (
+        !ctx.d.run(
+          "UPDATE sms_messages SET announced=1 WHERE mid=? AND announced=0",
+          row.mid,
+        ).changes
+      )
+        continue;
+      ctx.emit(
+        ctx.shop,
+        row.kind === "restock" ? "alert.sent" : "confirmation.sent",
+        {
+          channel: "sms",
+          key: row.mid,
+          variantId: row.kind === "restock" ? String(row.ref) : null,
+          segments: row.segments,
+          at: row.started,
+        },
+      );
+    }
   }
   async function reconcile(ctx, api) {
     const now = clock();
@@ -1183,6 +1221,7 @@ export function createSms({
       // Reconciliation runs even when the merchant has switched SMS off.
       await recover(ctx, api, settings);
       await reconcile(ctx, api);
+      announce(ctx);
       if (!settings.enabled) return;
       await confirmations(ctx, api, settings);
       if (settings.restock) await restocks(ctx, api, settings);

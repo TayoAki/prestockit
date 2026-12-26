@@ -11,6 +11,7 @@
 // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/orderEditCommit
 // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/refundCreate
 import { randomUUID } from "node:crypto";
+import { collecting } from "../deposits/collect.js";
 
 const money = "{presentmentMoney{amount currencyCode}}";
 export const queries = Object.freeze({
@@ -124,6 +125,8 @@ export function migrateRequests(db) {
     ["refunded_before", "TEXT NOT NULL DEFAULT '0'"],
     ["total_before", "TEXT"],
     ["removed", "TEXT"],
+    // 1 once the other features were told (see announce below).
+    ["announced", "INTEGER NOT NULL DEFAULT 0"],
   ])
     if (!columns.has(name))
       db.exec(`ALTER TABLE cancellation_requests ADD COLUMN ${name} ${type}`);
@@ -337,10 +340,22 @@ export function outcome(row) {
 // is reconciled, never started again. Only a request that definitely changed
 // nothing ("failed") can be replaced by a new deliberate one.
 export async function cancelOrder(ctx, shop, orderId, source, g) {
+  try {
+    return await begin(ctx, shop, orderId, source, g);
+  } finally {
+    announce(ctx, shop);
+  }
+}
+async function begin(ctx, shop, orderId, source, g) {
   const { d, env, v } = ctx;
   let row = request(d, shop, orderId);
   if (row?.state === "pending") row = await reconcile(ctx, row, g);
   if (row && row.state !== "failed") return outcome(row);
+  // A balance charge for this order is in flight (features/deposits). Its
+  // money may still arrive, so the amount paid is not known yet. Nothing is
+  // changed and the buyer is asked to try again in a moment.
+  if (collecting(d, shop, orderId))
+    return { state: "ineligible", reason: "try_again" };
   const verdict = assess(d, env, shop, await readOrder(g, orderId));
   if (verdict.state === "cancelled") return { state: "already_cancelled" };
   if (verdict.state !== "eligible")
@@ -703,6 +718,72 @@ export async function reconcile(ctx, row, g) {
   return row;
 }
 
+// True while a buyer cancellation of this order is being carried out. Other
+// features ask before they act on the order (features/deposits never charges
+// a balance meanwhile). Safe to call when this feature is not installed.
+const installed = new WeakSet();
+export function cancelling(d, shop, orderId) {
+  if (!installed.has(d)) {
+    if (
+      !d.one(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cancellation_requests'",
+      )
+    )
+      return false;
+    installed.add(d);
+  }
+  return Boolean(
+    d.one(
+      "SELECT 1 FROM cancellation_requests WHERE shop=? AND order_id=? AND state='pending'",
+      shop,
+      String(orderId),
+    ),
+  );
+}
+
+// Tell the other features, once per request, that a buyer cancellation took
+// effect in Shopify: the order is cancelled, or its preorder lines are
+// removed. The refund may still be on its way. Listeners (registry "events")
+// release capacity, stop balance collection and start Flow and Klaviyo
+// events. The row is marked first, so an event is never announced twice.
+// The payload carries no buyer data:
+//   { orderId, whole, units, source, request }
+export function announce(ctx, shop) {
+  if (typeof ctx.emit !== "function") return;
+  const { d } = ctx;
+  for (const row of d.all(
+    `SELECT order_id,id,mode,source,targets FROM cancellation_requests
+     WHERE shop=? AND announced=0 AND (state IN('done','review')
+       OR (state='pending' AND step IN('committed','refund_sent','complete')))
+     ORDER BY created LIMIT 50`,
+    shop,
+  )) {
+    if (
+      !d.run(
+        "UPDATE cancellation_requests SET announced=1 WHERE shop=? AND order_id=? AND id=? AND announced=0",
+        shop,
+        row.order_id,
+        row.id,
+      ).changes
+    )
+      continue;
+    let count = 0;
+    try {
+      for (const target of JSON.parse(row.targets))
+        count += Number.isSafeInteger(target?.quantity) ? target.quantity : 0;
+    } catch {
+      // The count stays zero. Listeners that need it skip the event.
+    }
+    ctx.emit(shop, "preorder.cancelled", {
+      orderId: row.order_id,
+      whole: row.mode === "full",
+      units: count,
+      source: row.source,
+      request: row.id,
+    });
+  }
+}
+
 // Webhooks only mark the order for a fresh read. The worker does the rest.
 export function mark(d, shop, orderId) {
   if (!/^\d{1,24}$/.test(String(orderId ?? ""))) return;
@@ -739,5 +820,6 @@ export async function reconcileShop(ctx, g, now = Date.now()) {
       );
     }
   }
+  announce(ctx, shop);
   return ok;
 }

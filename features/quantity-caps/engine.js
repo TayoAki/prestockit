@@ -586,10 +586,11 @@ function forget(d, shop, item) {
 
 // Automatic pause. The offer's selling plan group is deleted, exactly as the
 // merchant's own Pause does, so on a plan-only product nothing can be bought.
-async function autoPause(ctx, item, reason) {
+// first runs once per offer, when the decision to pause it is recorded.
+async function autoPause(ctx, item, reason, first) {
   const { d, shop, g, now } = ctx;
   if (!item?.plan || !item.groupid || item.pending) return;
-  d.run(
+  const decided = d.run(
     `INSERT OR IGNORE INTO quantity_caps_pauses(shop,id,plan,groupid,reason,state,created,updated)
      VALUES(?,?,?,?,?,'pending',?,?)`,
     shop,
@@ -599,7 +600,8 @@ async function autoPause(ctx, item, reason) {
     reason,
     now,
     now,
-  );
+  ).changes;
+  if (decided) first?.();
   const row = d.one(
     "SELECT state,attempts,updated FROM quantity_caps_pauses WHERE shop=? AND id=? AND plan=?",
     shop,
@@ -749,7 +751,16 @@ export async function enforce(ctx, verifyEvery = 600000) {
       }
       reached = left(rule, sold(d, shop, rule, true)) <= 0;
     }
-    if (reached) await autoPause(ctx, item, "cap");
+    if (reached)
+      // Other features hear about it once per offer (registry "events"):
+      // Shopify Flow starts "Preorder cap reached" from this.
+      await autoPause(ctx, item, "cap", () =>
+        ctx.emit?.(shop, "cap.reached", {
+          variantId: String(id),
+          cap: rule.cap,
+          units: sold(d, shop, rule, true),
+        }),
+      );
     else if (item?.plan && (drift === "policy" || drift === "reserve"))
       await autoPause(ctx, item, "drift");
     item = liveItem(d, shop, id);

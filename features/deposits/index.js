@@ -285,6 +285,11 @@ export default {
     },
     "orders/paid": (ctx, payload) => mark(ctx, payload, ""),
     "orders/cancelled": (ctx, payload) => mark(ctx, payload, ""),
+    // An edit can remove the deposit lines, a refund can settle a balance.
+    "orders/edited": (ctx, payload) =>
+      mark(ctx, { id: payload?.order_edit?.order_id }, ""),
+    "refunds/create": (ctx, payload) =>
+      mark(ctx, { id: payload?.order_id }, ""),
     // A shipped order's balance is due now when it was sold "at fulfillment".
     "orders/fulfilled": (ctx, payload) =>
       mark(
@@ -292,6 +297,15 @@ export default {
         payload,
         ",fulfilled=1,next=CASE WHEN mode='fulfillment' AND state='scheduled' THEN 0 ELSE next END",
       ),
+  },
+
+  events: {
+    // A buyer cancellation took effect (features/cancellation). Read the
+    // order on the next pass, ahead of any scheduled charge: a cancelled
+    // order, or one whose deposit lines are gone, is closed and never
+    // charged. Until then charge() refuses through cancelling().
+    "preorder.cancelled": (ctx, event) =>
+      mark(ctx, { id: event?.orderId }, ",next=0"),
   },
 
   async tick(ctx) {

@@ -19,10 +19,10 @@ export { recordMilestone, summary } from "./record.js";
 
 const day = 86400000;
 const hour = 3600000;
-// Milestones nothing in the app can detect yet. "recovered_sale" needs the
-// order-to-alert attribution (parity row 93) to call recordMilestone(). An
-// open goal the app cannot observe is not shown to the merchant. Remove
-// the kind from this list when its reporter is wired.
+// Milestones this feature cannot detect by itself. "recovered_sale" comes
+// from the attribution feature (parity row 93) through the "sale.recovered"
+// event below, so it is only observable while FEATURE_ATTRIBUTION is on. An
+// open goal the app cannot observe is not shown to the merchant.
 export const undetected = ["recovered_sale"];
 
 // No order ID, customer or address is requested: only when it was created,
@@ -191,6 +191,18 @@ export default {
   name: "milestones",
   flag: "FEATURE_MILESTONES",
   migrate,
+  // The attribution feature matched a paid order to a restock alert
+  // (registry "events"). recordMilestone keeps the first one only.
+  events: {
+    "sale.recovered"(ctx, event) {
+      recordMilestone(
+        ctx.d,
+        ctx.shop,
+        "recovered_sale",
+        Number.isSafeInteger(event?.at) ? event.at : ctx.now,
+      );
+    },
+  },
   async tick(ctx) {
     const row = state(ctx);
     if (!row) return;
@@ -251,7 +263,14 @@ export default {
   load(ctx) {
     return {
       milestones: milestones(ctx.d, ctx.shop)
-        .filter(({ kind, reached }) => reached || !undetected.includes(kind))
+        // "recovered_sale" is reported by the attribution feature. Without
+        // it the goal cannot be observed and is not shown as open.
+        .filter(
+          ({ kind, reached }) =>
+            reached ||
+            !undetected.includes(kind) ||
+            ctx.env.FEATURE_ATTRIBUTION === "1",
+        )
         .map(({ kind, reached, days }) => ({ kind, reached, days })),
       review: { ask: review(ctx).ask },
       copy,

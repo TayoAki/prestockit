@@ -1146,8 +1146,67 @@ function load(ctx) {
   };
 }
 
+// Events from other features (registry "events"). Each is turned into the
+// trigger a merchant's workflow starts from. emit() records and returns.
+const productOfItem = (d, shop, variant) => {
+  const row = d.one(
+    "SELECT id,title,product_gid FROM items WHERE shop=? AND id=?",
+    shop,
+    String(variant ?? ""),
+  );
+  const productId = /^gid:\/\/shopify\/Product\/([1-9]\d*)$/.exec(
+    row?.product_gid ?? "",
+  )?.[1];
+  return productId
+    ? { productId, variantId: row.id, variantTitle: titleOf(row) }
+    : null;
+};
+const events = {
+  // The cancellation feature finished a buyer's cancellation. The key is
+  // the one this feature uses for Shopify's own orders/cancelled webhook,
+  // so a whole-order cancellation that both report starts one workflow run.
+  "preorder.cancelled"(ctx, event) {
+    if (!(event?.units > 0)) return;
+    emit(
+      ctx,
+      ctx.shop,
+      "preorder_cancelled_by_buyer",
+      {
+        orderId: String(event.orderId),
+        units: event.units,
+        wholeOrder: event.whole === true,
+      },
+      { key: "cancelled:" + event.orderId },
+    );
+  },
+  // The quantity-caps feature decided to pause an offer at its cap.
+  "cap.reached"(ctx, event) {
+    const variant = productOfItem(ctx.d, ctx.shop, event?.variantId);
+    if (!variant || !(event.cap >= 1)) return;
+    emit(
+      ctx,
+      ctx.shop,
+      "preorder_cap_reached",
+      { ...variant, cap: event.cap, units: Math.max(0, event.units ?? 0) },
+      { key: ["cap", variant.variantId, ctx.now].join(":") },
+    );
+  },
+  // A restock alert left through a channel other than the built-in email,
+  // which this feature already reads from the alerts table.
+  "alert.sent"(ctx, event) {
+    if (event?.channel === "email") return;
+    const variant = productOfItem(ctx.d, ctx.shop, event?.variantId);
+    if (!variant || !/^[A-Za-z0-9_-]{1,60}$/.test(String(event.key ?? "")))
+      return;
+    emit(ctx, ctx.shop, "restock_alert_sent", variant, {
+      key: ["sent", event.channel, event.key].join(":"),
+    });
+  },
+};
+
 export default {
   name: "flow",
+  events,
   flag,
   migrate,
   routes,

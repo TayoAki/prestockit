@@ -330,6 +330,21 @@ export default {
     },
   },
 
+  events: {
+    // A buyer cancellation took effect (features/cancellation). Capacity is
+    // an absolute count per order, never a running total, so this, the
+    // Shopify webhooks for the same change and the confirming read can
+    // arrive in any order and any number of times: the units of a cancelled
+    // order are released exactly once. A whole order is released at once.
+    // Removed lines are released by the read this asks for.
+    "preorder.cancelled"(ctx, event) {
+      const changed = event?.whole
+        ? recordCancelled(ctx, { id: event.orderId })
+        : recordTouched(ctx, event?.orderId);
+      if (changed) kick(ctx);
+    },
+  },
+
   async tick(ctx) {
     const { d, shop } = ctx;
     if (!d.one("SELECT 1 FROM quantity_caps_rules WHERE shop=?", shop)) return;
