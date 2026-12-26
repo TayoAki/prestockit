@@ -38,6 +38,16 @@ export const strings = {
     draftContact:
       "This company has no main contact. Add one in Shopify, then try again.",
     draftAbsent: "Shopify never created this draft order. You can try again.",
+    draftEarlier:
+      "An earlier draft order request for this product was still open, so nothing new was sent. Check its outcome in the list below before creating another.",
+    draftsHeading: "Wholesale draft order requests",
+    draftUnnamed: "No draft order number",
+    draftStates: {
+      pending: "Waiting for Shopify to confirm",
+      created: "Created",
+      rejected: "Rejected by Shopify",
+      absent: "Never created",
+    },
     draftNote:
       "A draft order cannot carry a Shopify purchase option. The ship date is written on the line as an attribute, and the order will not appear in preorder reports, delay notices or buyer self-cancellation.",
     posHeading: "In store (Shopify POS)",
@@ -114,6 +124,16 @@ export const strings = {
       "Cette entreprise n'a pas de contact principal. Ajoutez-en un dans Shopify, puis réessayez.",
     draftAbsent:
       "Shopify n'a jamais créé cette commande provisoire. Vous pouvez réessayer.",
+    draftEarlier:
+      "Une demande de commande provisoire antérieure pour ce produit était encore ouverte : rien de nouveau n'a été envoyé. Vérifiez son résultat dans la liste ci-dessous avant d'en créer une autre.",
+    draftsHeading: "Demandes de commandes provisoires en gros",
+    draftUnnamed: "Pas de numéro de commande provisoire",
+    draftStates: {
+      pending: "En attente de confirmation par Shopify",
+      created: "Créée",
+      rejected: "Refusée par Shopify",
+      absent: "Jamais créée",
+    },
     draftNote:
       "Une commande provisoire ne peut pas porter une option d'achat Shopify. La date d'expédition est inscrite sur la ligne comme attribut, et la commande n'apparaîtra pas dans les rapports de précommande, les avis de retard ni l'annulation par l'acheteur.",
     posHeading: "En magasin (Shopify POS)",
@@ -189,6 +209,16 @@ export const strings = {
       "Esta empresa no tiene contacto principal. Añade uno en Shopify e inténtalo de nuevo.",
     draftAbsent:
       "Shopify nunca creó este pedido preliminar. Puedes intentarlo de nuevo.",
+    draftEarlier:
+      "Una solicitud anterior de pedido preliminar para este producto seguía abierta, así que no se envió nada nuevo. Comprueba su resultado en la lista de abajo antes de crear otra.",
+    draftsHeading: "Solicitudes de pedidos preliminares mayoristas",
+    draftUnnamed: "Sin número de pedido preliminar",
+    draftStates: {
+      pending: "A la espera de la confirmación de Shopify",
+      created: "Creado",
+      rejected: "Rechazado por Shopify",
+      absent: "Nunca creado",
+    },
     draftNote:
       "Un pedido preliminar no puede llevar una opción de compra de Shopify. La fecha de envío se escribe en la línea como atributo, y el pedido no aparecerá en los informes de preventa, los avisos de retraso ni la cancelación por el comprador.",
     posHeading: "En tienda (Shopify POS)",

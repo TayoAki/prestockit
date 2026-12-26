@@ -128,18 +128,23 @@ All of it is behind `FEATURE_CHANNELS` (off by default), in
 
 `channelsCheck` reads `Product.resourcePublicationsV2` and the bundle fields
 with the signed-in staff member's token and turns them into warnings
-(`assess.js`). The worker repeats the check every six hours for live offers.
+(`assess.js`). The worker runs the same check with the offline token, a few
+variants per pass and every six hours per variant, for live offers and for
+saved drafts that are not live yet (latest `draft_history` revision with a
+name, no plan). The stored result therefore shows on the dashboard without
+anyone pressing Check. A result from the other phase (a draft that went
+live, a paused offer) is replaced on the next pass.
 
-| Code                                              | Severity | When                                                                      |
-| ------------------------------------------------- | -------- | ------------------------------------------------------------------------- |
-| `channel_loss`                                    | warning  | Not live yet, and the product is published on POS, Shop or an app channel |
-| `sold_without_terms`                              | critical | Live, the product is no longer plan-only, and it is published elsewhere   |
-| `pos_handoff`                                     | info     | The product is on POS                                                     |
-| `b2b_undecided`                                   | warning  | The product is in a B2B catalog and no wholesale decision is recorded     |
-| `b2b_excluded`, `b2b_draft`                       | info     | Same, with the decision recorded                                          |
-| `publications_unknown`                            | info     | The app lacks `read_publications`                                         |
-| `publications_truncated`                          | info     | More than 50 publications                                                 |
-| `bundle_parent`, `bundle_component`, `bundle_app` | warning  | See `compatibility.md`                                                    |
+| Code                                              | Severity | When                                                                                                                                                  |
+| ------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `channel_loss`                                    | warning  | Not live yet, and the product is published on POS, Shop or an app channel                                                                             |
+| `sold_without_terms`                              | critical | Live, the product is no longer plan-only, and it is published on POS, Shop, an app channel or a B2B catalog (whatever wholesale decision is recorded) |
+| `pos_handoff`                                     | info     | The product is on POS                                                                                                                                 |
+| `b2b_undecided`                                   | warning  | The product is in a B2B catalog and no wholesale decision is recorded                                                                                 |
+| `b2b_excluded`, `b2b_draft`                       | info     | Same, with the decision recorded                                                                                                                      |
+| `publications_unknown`                            | info     | The app lacks `read_publications`                                                                                                                     |
+| `publications_truncated`                          | info     | More than 50 publications                                                                                                                             |
+| `bundle_parent`, `bundle_component`, `bundle_app` | warning  | See `compatibility.md`                                                                                                                                |
 
 The merchant acknowledges exactly the warnings shown (`channelsAcknowledge`
 binds to a digest of them). `clearance(d, shop, variant)` exported from
@@ -148,7 +153,8 @@ clean or acknowledged.
 
 **Limit.** The feature cannot stop the built-in publish action: that code is
 in `server.js` and `shop.js`, which a feature may not edit. Today the
-warning is shown in the dashboard panel and the merchant runs the check.
+warning is shown in the dashboard panel, from the worker's check or the
+merchant's own.
 To make it a hard gate, the integrator calls `clearance()` in the publish
 path (listed under shared edits in the hand-over).
 
@@ -173,6 +179,15 @@ first with the unique tag; the mutation is sent once; the result is confirmed
 by reading the draft; a lost answer is resolved by searching for the tag
 (on the next click and in the worker) and never by sending again. A row
 stores no company, contact or buyer value.
+
+While a request for a variant is unanswered, no other request for that
+variant is sent, whatever idempotency key it carries (a reloaded page has a
+new key): the open request is reconciled by reading and returned instead
+(`pending`, or `earlier` once it is settled). The same key with another
+quantity answers `changed` and stays open. The panel keeps the form values
+and the key across redraws, and lists the last ten requests (unanswered
+ones first) with their state, so a pending or created draft is still visible
+after a reload.
 
 **What a draft-order preorder is not.** The resulting order has no selling
 plan. It does not appear in PreStockIt's preorder reports, gets no delay

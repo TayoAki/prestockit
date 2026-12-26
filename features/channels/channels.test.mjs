@@ -372,6 +372,46 @@ test("rules: what each channel, catalog and bundle fact turns into", () => {
     "critical:sold_without_terms info:pos_handoff",
   );
   assert.equal(codes({ phase: "live", planOnly: true, ...listed(online) }), "");
+  // A B2B catalog sells it as an ordinary purchase too, and a recorded
+  // wholesale decision does not make that go away.
+  for (const b2bMode of [null, "excluded", "draft"]) {
+    const open = assess({
+      phase: "live",
+      planOnly: false,
+      bundle: {},
+      b2bMode,
+      ...listed(online, b2b),
+    });
+    assert.deepEqual(open.warnings[0], {
+      code: "sold_without_terms",
+      severity: "critical",
+      names: ["Wholesale EU"],
+    });
+    assert.equal(open.attention, true, String(b2bMode));
+  }
+  assert.deepEqual(
+    assess({
+      phase: "live",
+      planOnly: false,
+      bundle: {},
+      ...listed(online, pos, b2b),
+    }).warnings[0].names,
+    ["Point of Sale", "Wholesale EU"],
+  );
+  // While Shopify limits the product to its purchase option, a decided
+  // catalog needs no attention.
+  const limited = assess({
+    phase: "live",
+    planOnly: true,
+    bundle: {},
+    b2bMode: "excluded",
+    ...listed(online, b2b),
+  });
+  assert.deepEqual(
+    limited.warnings.map(({ code }) => code),
+    ["b2b_excluded"],
+  );
+  assert.equal(limited.attention, false);
   // B2B needs a decision, and a recorded decision turns it into a note.
   assert.equal(codes(listed(online, b2b)), "warning:b2b_undecided");
   assert.equal(
@@ -589,6 +629,74 @@ test("a live offer sold elsewhere without terms is flagged by the worker", async
   );
 });
 
+test("a saved draft is checked by the worker before it goes live", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  f.shopify.publications = [
+    app("Online Store", "online_store"),
+    app("Point of Sale", "pos"),
+    company("Wholesale EU"),
+  ];
+  const save = (id, revision, name) =>
+    f.d.run(
+      "insert into draft_history(shop,id,revision,name,date,saved,fingerprint) values(?,?,?,?,'2027-03-01',?,'x')",
+      shop,
+      id,
+      revision,
+      name,
+      Date.now(),
+    );
+  save("11", 1, "Spring preorder");
+  // A deleted draft (its latest revision has no name) is not an offer.
+  save("13", 1, "Old");
+  save("13", 2, "");
+  f.d.run("update items set plan=null,eta=null where id='12'");
+  await f.work();
+  const inspected = () =>
+    f.calls
+      .filter(({ name }) => name === "ChannelsInspect")
+      .map(({ variables }) => variables.id);
+  assert.deepEqual(inspected(), ["gid://shopify/ProductVariant/11"]);
+  // Nobody pressed Check: the warning is already on the dashboard.
+  const load = (await f.admin({ action: "load" })).body.features.channels;
+  assert.deepEqual(
+    load.checks.map(({ id }) => id),
+    ["11"],
+  );
+  assert.equal(load.checks[0].check.phase, "before");
+  assert.equal(load.checks[0].check.acknowledged, false);
+  assert.deepEqual(
+    load.checks[0].check.warnings.map(({ code }) => code),
+    ["channel_loss", "pos_handoff", "b2b_undecided"],
+  );
+  assert.equal(clearance(f.d, shop, "11"), false);
+  // Fresh results are not requested again.
+  await f.work();
+  assert.equal(inspected().length, 1);
+  // Once the offer is live, the stored "before" result is replaced on the
+  // next pass instead of after six hours.
+  f.d.run("update items set plan='901',eta='2027-03-01' where id='11'");
+  await f.work();
+  assert.equal(inspected().length, 2);
+  assert.equal(
+    (await f.admin({ action: "load" })).body.features.channels.offers[0].check
+      .warnings[0].code,
+    "sold_without_terms",
+  );
+  // A variant Shopify no longer has is recorded once, in its own phase.
+  save("13", 3, "Again");
+  f.shopify.variant = null;
+  await f.work();
+  await f.work();
+  assert.equal(inspected().length, 3);
+  assert.equal(
+    JSON.parse(
+      f.d.one("select result from channels_checks where id='13'").result,
+    ).phase,
+    "before",
+  );
+});
+
 test("B2B: a wholesale preorder becomes one draft order with the ship date", async (t) => {
   silence(t);
   const f = fixture(t);
@@ -624,7 +732,7 @@ test("B2B: a wholesale preorder becomes one draft order with the ship date", asy
   assert.equal(body.ok, true);
   assert.deepEqual(
     { ...body.draft, created: 0 },
-    { key, state: "created", name: "#D1", quantity: 6, created: 0 },
+    { key, id: "12", state: "created", name: "#D1", quantity: 6, created: 0 },
   );
   const sentDraft = f.calls.find(({ name }) => name === "ChannelsDraft");
   const input = sentDraft.variables.input;
@@ -657,7 +765,9 @@ test("B2B: a wholesale preorder becomes one draft order with the ship date", asy
   assert.doesNotMatch(JSON.stringify(row), /Company|Contact/);
   // The same key answers again without a second write.
   assert.equal((await draft().expect(200)).body.draft.name, "#D1");
-  await draft({ quantity: 7 }).expect(200, { ok: false, reason: "changed" });
+  const changed = (await draft({ quantity: 7 }).expect(200)).body;
+  assert.equal(changed.reason, "changed");
+  assert.equal(changed.draft.name, "#D1");
   assert.equal(f.shopify.drafts.length, 1);
   const load = (await f.admin({ action: "load" })).body.features.channels;
   assert.equal(load.offers[0].b2b, "draft");
@@ -732,7 +842,58 @@ test("B2B: an unconfirmed draft order write is never repeated", async (t) => {
   assert.equal((await draft(never)).body.reason, "absent");
   assert.equal(writes(), 2);
 
-  // 3. A definite refusal leaves nothing behind.
+  // 3. A reloaded page has lost its key. A new key for the same variant
+  //    does not get past the unanswered request: it is reconciled by
+  //    reading and reported, and nothing is written.
+  const open = randomUUID();
+  f.shopify.draftAnswer = "lost";
+  await draft(open);
+  assert.equal(writes(), 3);
+  f.shopify.draftAnswer = "ok";
+  const hidden = f.shopify.drafts.pop(); // not in Shopify's search yet
+  const blocked = (await draft(randomUUID()).expect(200)).body;
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "pending");
+  assert.equal(blocked.draft.key, open);
+  assert.equal(writes(), 3);
+  // The dashboard lists the unanswered request first.
+  const listed = (await f.admin({ action: "load" })).body.features.channels
+    .drafts;
+  assert.deepEqual(
+    [listed[0].key, listed[0].state, listed[0].id, listed[0].quantity],
+    [open, "pending", "12", 2],
+  );
+  // The same key with another quantity is refused and stays open.
+  const other = (
+    await f
+      .admin({
+        action: "channelsDraftCreate",
+        key: open,
+        id: "12",
+        quantity: 1,
+        location: "gid://shopify/CompanyLocation/5",
+      })
+      .expect(200)
+  ).body;
+  assert.equal(other.reason, "changed");
+  assert.equal(other.draft.state, "pending");
+  assert.equal(writes(), 3);
+  // Shopify's index catches up: the earlier draft is reported, not a new one.
+  f.shopify.drafts.push(hidden);
+  const fresh = randomUUID();
+  const earlier = (await draft(fresh).expect(200)).body;
+  assert.equal(earlier.ok, false);
+  assert.equal(earlier.reason, "earlier");
+  assert.deepEqual(
+    [earlier.draft.key, earlier.draft.state, earlier.draft.name],
+    [open, "created", hidden.name],
+  );
+  assert.equal(writes(), 3);
+  // With nothing open, a deliberate second draft goes through.
+  assert.equal((await draft(fresh).expect(200)).body.ok, true);
+  assert.equal(writes(), 4);
+
+  // 4. A definite refusal leaves nothing behind.
   f.shopify.draftAnswer = "rejected";
   const rejected = randomUUID();
   assert.equal((await draft(rejected)).body.reason, "rejected");
@@ -1182,4 +1343,144 @@ test("the panel shows warnings in the merchant's language", async (t) => {
   // A failed load hides the panel.
   draw({ failed: true });
   assert.ok(panel.hidden);
+});
+
+test("the panel never turns a lost draft answer into a second request", async (t) => {
+  const html = readFileSync(new URL("./panel.html", import.meta.url), "utf8");
+  const w = new JSDOM(
+    `<!doctype html><html lang="en"><body><div id="wrap"></div>${html}</body></html>`,
+    { runScripts: "dangerously" },
+  ).window;
+  t.after(() => w.close());
+  const panel = w.document.getElementById("channelsPanel");
+  const place = "gid://shopify/CompanyLocation/5";
+  const view = {
+    canEdit: true,
+    text: strings,
+    offers: [
+      {
+        id: "12",
+        title: "Lamp 12",
+        eta: "2027-03-01",
+        b2b: "draft",
+        check: null,
+      },
+    ],
+    checks: [],
+    drafts: [],
+  };
+  const sent = [];
+  const answers = [];
+  const draw = () =>
+    w.psFeatures.channels(
+      w.document.getElementById("wrap"),
+      view,
+      { items: [] },
+      async (body) => {
+        if (body.action === "channelsCompanies")
+          return { ok: true, locations: [{ id: place, label: "Atelier" }] };
+        sent.push([body.key, body.quantity, body.location]);
+        return answers.shift();
+      },
+      // The shell reloads and redraws, as after every action.
+      async () => draw(),
+    );
+  const button = (label) =>
+    [...panel.querySelectorAll("button")].find(
+      (node) => node.textContent === label,
+    );
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const quantity = () => panel.querySelector('input[type="number"]');
+  const pending = (key, amount) => ({
+    key,
+    id: "12",
+    state: "pending",
+    name: null,
+    quantity: amount,
+    created: Date.now(),
+  });
+  draw();
+  assert.ok(w.document.getElementById("channelsDrafts").hidden);
+  button(strings.en.draftSearch).click();
+  await settle();
+  quantity().value = "5";
+  quantity().dispatchEvent(new w.Event("input"));
+  // A redraw without any request (the shell rebuilding its cards) keeps
+  // what the merchant typed.
+  draw();
+  assert.equal(quantity().value, "5");
+
+  // 1. Shopify's answer is lost.
+  answers.push({ ok: false, reason: "pending", draft: pending("?", 5) });
+  button(strings.en.draftCreate).click();
+  await settle();
+  assert.match(panel.textContent, /Do not create it again/);
+  assert.equal(quantity().value, "5");
+  // 2. The next click repeats exactly the same request.
+  answers.push({ ok: false, reason: "pending", draft: pending("?", 5) });
+  button(strings.en.draftCreate).click();
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], sent[0]);
+  assert.equal(sent[0][1], 5);
+  // 3. The merchant edits the quantity while the first request is open:
+  //    the server refuses, and the key is kept, not replaced.
+  quantity().value = "1";
+  quantity().dispatchEvent(new w.Event("input"));
+  answers.push({ ok: false, reason: "changed", draft: pending("?", 5) });
+  button(strings.en.draftCreate).click();
+  await settle();
+  assert.match(panel.textContent, /Do not create it again/);
+  assert.doesNotMatch(panel.textContent, /rejected/);
+  answers.push({ ok: false, reason: "pending", draft: pending("?", 5) });
+  button(strings.en.draftCreate).click();
+  await settle();
+  assert.deepEqual(
+    sent.map(([key]) => key),
+    Array(4).fill(sent[0][0]),
+  );
+  // 4. Another key's request for this product was open and is now settled.
+  answers.push({
+    ok: false,
+    reason: "earlier",
+    draft: { ...pending("other", 5), state: "created", name: "#D7" },
+  });
+  button(strings.en.draftCreate).click();
+  await settle();
+  assert.match(panel.textContent, /earlier draft order request/);
+  // Only now does a click start a new attempt.
+  answers.push({
+    ok: true,
+    draft: { ...pending("?", 1), state: "created", name: "#D8" },
+  });
+  button(strings.en.draftCreate).click();
+  await settle();
+  assert.notEqual(sent[5][0], sent[0][0]);
+  assert.match(panel.textContent, /Draft order #D8 created/);
+
+  // After a page reload the page memory is gone, but the requests are
+  // listed from the server, pending ones included.
+  view.drafts = [
+    pending("a", 5),
+    { ...pending("b", 2), state: "created", name: "#D<i>7</i>" },
+  ];
+  draw();
+  const list = w.document.getElementById("channelsDrafts");
+  assert.ok(!list.hidden);
+  const lines = [...list.querySelectorAll("li")].map(
+    (node) => node.textContent,
+  );
+  assert.equal(lines.length, 2);
+  assert.match(
+    lines[0],
+    /No draft order number · Lamp 12 · Quantity: 5 · Waiting for Shopify to confirm/,
+  );
+  assert.match(lines[1], /#D<i>7<\/i> · Lamp 12 · Quantity: 2 · Created/);
+  assert.equal(list.querySelector("i"), null);
+  assert.equal(list.querySelector("li").dataset.state, "pending");
+  draw();
+  assert.equal(list.querySelectorAll("li").length, 2);
+  view.drafts = [];
+  draw();
+  assert.ok(list.hidden);
 });

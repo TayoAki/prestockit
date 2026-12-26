@@ -2,6 +2,10 @@
   <h2 id="channelsHeading"></h2>
   <p id="channelsIntro"></p>
   <div id="channelsList"></div>
+  <div id="channelsDrafts" hidden>
+    <h3 id="channelsDraftsHeading"></h3>
+    <ul id="channelsDraftsList"></ul>
+  </div>
   <p id="channelsPos"></p>
   <p id="channelsStatus" role="status" aria-live="polite"></p>
 </section>
@@ -31,7 +35,18 @@
 <script>
   (() => {
     // State that must survive the shell redrawing the dashboard.
-    const memory = { busy: false, notes: {}, keys: {}, found: {}, pick: {} };
+    // The draft form (search text, chosen company location, quantity) is
+    // part of it: a retry after an unanswered request must send exactly
+    // what the first click sent.
+    const memory = {
+      busy: false,
+      notes: {},
+      keys: {},
+      found: {},
+      pick: {},
+      quantity: {},
+      search: {},
+    };
     const el = (id) => document.getElementById(id);
     const fill = (template, values) =>
       String(template ?? "").replace(/\{(\w+)\}/g, (_, key) =>
@@ -174,6 +189,8 @@
           type: "search",
           maxlength: "60",
         });
+        search.value = memory.search[row.id] ?? "";
+        search.oninput = () => (memory.search[row.id] = search.value);
         make(form, "button", t.draftSearch, { type: "button" }).onclick = () =>
           run(row.id, async () => {
             const result = await request({
@@ -188,7 +205,12 @@
         });
         for (const place of memory.found[row.id] ?? [])
           make(choice, "option", place.label, { value: place.id });
-        if (memory.pick[row.id]) choice.value = memory.pick[row.id];
+        if (
+          (memory.found[row.id] ?? []).some(
+            (place) => place.id === memory.pick[row.id],
+          )
+        )
+          choice.value = memory.pick[row.id];
         choice.onchange = () => (memory.pick[row.id] = choice.value);
         const quantityLabel = make(form, "label", t.draftQuantity + " ");
         const quantity = make(quantityLabel, "input", undefined, {
@@ -197,9 +219,13 @@
           max: "9999",
           value: "1",
         });
+        quantity.value = memory.quantity[row.id] ?? "1";
+        quantity.oninput = () => (memory.quantity[row.id] = quantity.value);
         make(form, "button", t.draftCreate, { type: "button" }).onclick = () =>
           run(row.id, async () => {
             if (!choice.value) return "";
+            memory.pick[row.id] = choice.value;
+            memory.quantity[row.id] = quantity.value;
             // One key per attempt. It is kept while Shopify's answer is
             // open, so a second click reconciles instead of creating twice.
             const key = (memory.keys[row.id] ??= crypto.randomUUID());
@@ -211,13 +237,24 @@
               location: choice.value,
               locale: code,
             });
-            if (result.ok || result.reason !== "pending")
-              delete memory.keys[row.id];
-            if (result.ok)
+            // The answer may describe an earlier request that is still
+            // unanswered (a different quantity under the same key, or
+            // another key for this product). The key is only dropped once
+            // nothing is open any more.
+            const open =
+              !result.ok &&
+              (result.reason === "pending" ||
+                result.draft?.state === "pending");
+            if (!open) delete memory.keys[row.id];
+            if (result.ok) {
+              delete memory.quantity[row.id];
               return fill(t.draftCreated, { name: result.draft.name });
+            }
+            if (open) return t.draftPending;
             return (
               {
-                pending: t.draftPending,
+                changed: t.draftEarlier,
+                earlier: t.draftEarlier,
                 scope: t.draftScope,
                 contact: t.draftContact,
                 absent: t.draftAbsent,
@@ -225,6 +262,28 @@
             );
           });
       }
+      // Every recent wholesale draft request, so a pending or created one
+      // is still visible after the page was reloaded.
+      const drafts = Array.isArray(view.drafts) ? view.drafts : [];
+      el("channelsDrafts").hidden = !drafts.length;
+      el("channelsDraftsHeading").textContent = t.draftsHeading;
+      const log = el("channelsDraftsList");
+      log.replaceChildren();
+      for (const draft of drafts)
+        make(
+          log,
+          "li",
+          [
+            draft.name || t.draftUnnamed,
+            rows.get(String(draft.id))?.title,
+            t.draftQuantity + ": " + draft.quantity,
+            t.draftStates[draft.state] ?? draft.state,
+            new Date(draft.created).toLocaleString(code),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          { "data-state": draft.state },
+        );
     };
   })();
 </script>

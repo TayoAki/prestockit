@@ -303,16 +303,37 @@ export default {
         // Without the scope the create was refused too. Nothing to find.
         if (!denied(error)) throw error;
       }
-    // 3. Keep the warnings of live offers fresh: a merchant can lift the
-    // purchase-option requirement in Shopify at any time.
-    for (const row of d.all(
-      `SELECT i.id,i.title,i.plan,i.eta FROM items i
-       LEFT JOIN channels_checks c ON c.shop=i.shop AND c.id=i.id
-       WHERE i.shop=? AND i.plan IS NOT NULL AND i.url IS NOT NULL
-         AND coalesce(c.checked,0)<=? ORDER BY coalesce(c.checked,0) LIMIT 3`,
-      shop,
-      ctx.now - 6 * 3600000,
-    ))
+    // 3. Keep the warnings fresh without anyone pressing a button.
+    // Live offers: a merchant can lift the purchase-option requirement in
+    // Shopify at any time. Saved drafts that are not live yet: the warning
+    // has to be on the dashboard before the offer is published. A stored
+    // result from the other phase (a draft that went live, an offer that
+    // was paused) is replaced on the next pass.
+    const stale = ctx.now - 6 * 3600000;
+    const due = [
+      ...d.all(
+        `SELECT i.id,i.title,i.plan,i.eta FROM items i
+         LEFT JOIN channels_checks c ON c.shop=i.shop AND c.id=i.id
+         WHERE i.shop=? AND i.plan IS NOT NULL AND i.url IS NOT NULL
+           AND (coalesce(c.checked,0)<=? OR json_extract(c.result,'$.phase')<>'live')
+         ORDER BY coalesce(c.checked,0) LIMIT 3`,
+        shop,
+        stale,
+      ),
+      ...d.all(
+        `SELECT i.id,i.title,i.plan,i.eta FROM items i
+         JOIN draft_history h ON h.shop=i.shop AND h.id=i.id AND h.name<>''
+           AND h.revision=(SELECT max(revision) FROM draft_history
+             WHERE shop=i.shop AND id=i.id)
+         LEFT JOIN channels_checks c ON c.shop=i.shop AND c.id=i.id
+         WHERE i.shop=? AND i.plan IS NULL AND i.url IS NOT NULL
+           AND (coalesce(c.checked,0)<=? OR json_extract(c.result,'$.phase')<>'before')
+         ORDER BY coalesce(c.checked,0) LIMIT 3`,
+        shop,
+        stale,
+      ),
+    ];
+    for (const row of due)
       try {
         if (!(await check(d, shop, g, row, ctx.now)))
           // Shopify no longer has the variant. Do not ask again every pass.
@@ -323,7 +344,7 @@ export default {
             row.id,
             ctx.now,
             JSON.stringify({
-              phase: "live",
+              phase: row.plan ? "live" : "before",
               warnings: [],
               attention: false,
               digest: "",
@@ -365,7 +386,8 @@ export default {
         })),
       drafts: d
         .all(
-          "SELECT * FROM channels_drafts WHERE shop=? ORDER BY created DESC LIMIT 10",
+          // Unanswered requests first, so one can never scroll out of view.
+          "SELECT * FROM channels_drafts WHERE shop=? ORDER BY state='pending' DESC,created DESC LIMIT 10",
           shop,
         )
         .map(draftView),

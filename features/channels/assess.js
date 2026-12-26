@@ -83,18 +83,20 @@ export function assess(facts) {
       ),
     ];
     const elsewhere = names(["pos", "shop", "app"]);
-    if (elsewhere.length) {
-      if (facts.phase === "live" && !facts.planOnly)
-        // Buyable there right now, as an ordinary sale with no ship date.
-        add("sold_without_terms", "critical", { names: elsewhere });
-      else if (facts.phase !== "live")
-        // Shopify unpublishes a plan-only product everywhere but the
-        // Online Store the moment the offer is published.
-        add("channel_loss", "warning", { names: elsewhere });
-    }
+    const catalogs = names(["b2b"]);
+    if (facts.phase === "live" && !facts.planOnly) {
+      // Buyable there right now, as an ordinary sale with no ship date.
+      // That includes B2B checkout, whatever the merchant decided for
+      // wholesale buyers: the decision only holds while Shopify limits the
+      // product to its purchase option.
+      const open = [...new Set([...elsewhere, ...catalogs])];
+      if (open.length) add("sold_without_terms", "critical", { names: open });
+    } else if (facts.phase !== "live" && elsewhere.length)
+      // Shopify unpublishes a plan-only product everywhere but the
+      // Online Store the moment the offer is published.
+      add("channel_loss", "warning", { names: elsewhere });
     if (listed.entries.some(({ kind }) => kind === "pos"))
       add("pos_handoff", "info");
-    const catalogs = names(["b2b"]);
     if (catalogs.length)
       add(
         facts.b2bMode === "excluded"

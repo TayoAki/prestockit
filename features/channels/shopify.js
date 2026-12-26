@@ -63,6 +63,7 @@ export const draftFind = `query ChannelsDraftFind($query:String!){draftOrders(fi
 
 const view = (row) => ({
   key: row.key,
+  id: row.id,
   state: row.state,
   name: row.name ?? null,
   quantity: row.quantity,
@@ -103,16 +104,45 @@ export async function createDraft(d, shop, g, input) {
   const { key, item, quantity, location, locale } = input;
   const row = () =>
     d.one("SELECT * FROM channels_drafts WHERE shop=? AND key=?", shop, key);
+  // Reading only. Without the scope nothing can be looked up, and the row
+  // simply stays as it is.
+  const settled = async (entry) => {
+    try {
+      await reconcileDraft(d, shop, g, entry);
+    } catch (error) {
+      if (!denied(error)) throw error;
+    }
+    return d.one(
+      "SELECT * FROM channels_drafts WHERE shop=? AND key=?",
+      shop,
+      entry.key,
+    );
+  };
   const prior = row();
   if (prior) {
     // The same key never sends a second mutation.
+    const current = await settled(prior);
     if (prior.id !== item.id || prior.quantity !== quantity)
-      return { ok: false, reason: "changed" };
-    await reconcileDraft(d, shop, g, prior);
-    const current = row();
+      return { ok: false, reason: "changed", draft: view(current) };
     return current.state === "created"
       ? { ok: true, draft: view(current) }
       : { ok: false, reason: current.state, draft: view(current) };
+  }
+  // A new key does not get past an unanswered write for the same variant:
+  // the page that held the first key may have been reloaded. The earlier
+  // request is resolved by reading and reported instead. Nothing is sent.
+  const open = d.all(
+    "SELECT * FROM channels_drafts WHERE shop=? AND id=? AND state='pending' ORDER BY created LIMIT 5",
+    shop,
+    item.id,
+  );
+  if (open.length) {
+    const now = [];
+    for (const entry of open) now.push(await settled(entry));
+    const waiting = now.find(({ state }) => state === "pending");
+    return waiting
+      ? { ok: false, reason: "pending", draft: view(waiting) }
+      : { ok: false, reason: "earlier", draft: view(now.at(-1)) };
   }
   let place;
   try {
