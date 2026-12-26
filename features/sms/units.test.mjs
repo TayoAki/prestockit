@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { nextSendable, parsePhone, priceTable, sendable } from "./phone.js";
-import { countSegments, gsmSafe } from "./segments.js";
+import { countSegments, encodingOf, gsmSafe } from "./segments.js";
 import {
   confirmText,
   consentText,
@@ -95,6 +95,17 @@ test("segments are counted the way carriers bill them", () => {
   assert.equal(countSegments("ê" + "a".repeat(70)), 2);
   assert.equal(countSegments("😀".repeat(35)), 1);
   assert.equal(countSegments("😀".repeat(36)), 2);
+  // A part never ends inside a character. 152 letters and a two-septet
+  // euro sign leave one septet unused in the first part, so 306 septets
+  // need three parts, and an emoji is never cut in half at 67 units.
+  assert.equal(countSegments("a".repeat(152) + "€" + "a".repeat(152)), 3);
+  assert.equal(countSegments("a".repeat(153) + "€".repeat(76)), 2);
+  assert.equal(countSegments("é" + "😀".repeat(66)), 2);
+  assert.equal(countSegments("ê" + "a".repeat(65) + "😀" + "a".repeat(66)), 3);
+  assert.equal(countSegments("ê" + "a".repeat(64) + "😀" + "a".repeat(67)), 2);
+  assert.equal(countSegments(""), 1);
+  assert.equal(encodingOf("Été à Noël? No: ñ €"), "UCS-2");
+  assert.equal(encodingOf(gsmSafe("Été à Noël? ñ €")), "GSM-7");
   assert.equal(
     gsmSafe("L’été à “Noël” – ça… ñ ¿sí?"),
     'L\'été à "Noel" - ca... ñ ¿si?',
@@ -229,6 +240,20 @@ test("the provider client classifies answers without guessing", async () => {
   assert.deepEqual(await send(() => Response.json({}, { status: 401 })), {
     refused: "auth",
   });
+  // A 403 without a message-level code is about our credentials. With
+  // one it is about this destination, and the account is not at fault.
+  assert.deepEqual(
+    await send(() => Response.json({ code: 20403 }, { status: 403 })),
+    { refused: "auth" },
+  );
+  assert.deepEqual(
+    await send(() => Response.json({ code: 21408 }, { status: 403 })),
+    { refused: "unreachable" },
+  );
+  assert.deepEqual(
+    await send(() => Response.json({ code: 20429 }, { status: 400 })),
+    { throttled: true },
+  );
   assert.deepEqual(
     await send(() => Response.json({ code: 21610 }, { status: 400 })),
     { refused: "opted_out" },

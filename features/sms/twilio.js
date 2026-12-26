@@ -78,18 +78,23 @@ export function twilio(env, transport = fetch) {
         const segments = Number.parseInt(data.num_segments, 10);
         return { sid: data.sid, segments: segments > 0 ? segments : null };
       }
-      if (response.status === 429) return { throttled: true };
-      if (response.status === 401 || response.status === 403)
+      const code = Number(data?.code);
+      // 20429 is Twilio's "too many requests" code.
+      if (response.status === 429 || code === 20429) return { throttled: true };
+      // A 403 can also be about this one message (for example 21408, the
+      // destination region is not enabled). Only an answer without a
+      // message-level code (21xxx, 30xxx, 63xxx) is about our credentials.
+      const aboutMessage = code >= 21000 && code < 70000;
+      if (response.status === 401 || (response.status === 403 && !aboutMessage))
         return { refused: "auth" };
       if (response.status >= 400 && response.status < 500) {
-        const code = Number(data?.code);
         return {
           refused:
             code === 21610
               ? "opted_out"
               : [21211, 21214, 21217, 21614].includes(code)
                 ? "invalid_number"
-                : code === 21408 || code === 21612
+                : [21408, 21612].includes(code)
                   ? "unreachable"
                   : "rejected",
         };
