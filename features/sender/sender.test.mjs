@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import request from "supertest";
 import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
 import { sendMail } from "../../feature-kit.js";
 import { createSender, ownershipRecord } from "./index.js";
-import { resolveSender } from "./resolve.js";
+import { merchantSender, resolveSender } from "./resolve.js";
+import { vault } from "../../db.js";
+import { notifications } from "../../alerts.js";
+import { mailView } from "../../mail.js";
 
 const shop = "demo.myshopify.com";
 const other = "other.myshopify.com";
@@ -431,7 +434,7 @@ test("provider failures keep the settings and explain themselves", async () => {
   assert.equal(saved.issue, "provider_not_configured");
 });
 
-test("the worker verifies a pending domain and demotes a broken one after two checks", async () => {
+test("the worker verifies a pending domain and demotes a lost ownership record after two checks", async () => {
   const f = fixture();
   await f.admin(settings).expect(200);
   f.provider.verify("mail.shop.example");
@@ -478,6 +481,171 @@ test("the worker verifies a pending domain and demotes a broken one after two ch
     "Demo Shop <hello@mail.shop.example>",
   );
   assert.equal(resolveSender(f.d, f.env, shop, t0 - 1).from, GLOBAL);
+});
+
+test("a domain the provider no longer holds verified falls back within the hour, at the first check", async () => {
+  const f = fixture();
+  await f.admin(settings).expect(200);
+  f.provider.verify("mail.shop.example");
+  f.publishOwnership("mail.shop.example");
+  const t0 = Date.now();
+  await f.feature.tick(f.ctx(shop, t0 + 6 * 60000));
+  const verifiedAt = t0 + 6 * 60000;
+  const state = () =>
+    f.d.one("select state from sender_identities where shop=?", shop).state;
+  assert.equal(state(), "verified");
+  const domain = [...f.provider.domains.values()][0];
+
+  // The provider's own grace period still accepts the From.
+  domain.status = "temporary_failure";
+  await f.feature.tick(f.ctx(shop, verifiedAt + 3600000));
+  assert.equal(state(), "verified");
+
+  // Less than an hour since the last check: nothing is asked.
+  domain.status = "failed";
+  const before = f.provider.calls.length;
+  await f.feature.tick(f.ctx(shop, verifiedAt + 2 * 3600000 - 1000));
+  assert.equal(f.provider.calls.length, before);
+  assert.equal(state(), "verified");
+
+  // One hour after the last check, and one check is enough.
+  const demoted = verifiedAt + 2 * 3600000;
+  await f.feature.tick(f.ctx(shop, demoted));
+  assert.equal(state(), "failed");
+  assert.equal(resolveSender(f.d, f.env, shop, demoted + 1).from, GLOBAL);
+  assert.equal(
+    resolveSender(f.d, f.env, shop, demoted + 1).reply_to,
+    "help@shop.example",
+  );
+
+  // Any status other than verified does the same, also on "Check again".
+  for (const status of ["pending", "not_started", "partially_failed"]) {
+    const g = fixture();
+    await g.admin(settings).expect(200);
+    g.provider.verify("mail.shop.example");
+    g.publishOwnership("mail.shop.example");
+    await g.admin({ action: "senderVerify" }).expect(200);
+    assert.equal(
+      resolveSender(g.d, g.env, shop).from,
+      "Demo Shop <hello@mail.shop.example>",
+    );
+    [...g.provider.domains.values()][0].status = status;
+    const checked = (await g.admin({ action: "senderVerify" }).expect(200))
+      .body;
+    assert.equal(checked.sender.usingOwnDomain, false);
+    assert.equal(resolveSender(g.d, g.env, shop, Date.now() + 5).from, GLOBAL);
+  }
+});
+
+test("delivery callbacks reach the mail log for mail sent from a merchant's own domain", async () => {
+  const globalSender = "restock@example.test";
+  const qaShop = "themelizard.myshopify.com";
+  const own = "Demo Shop <hello@mail.shop.example>";
+  const env = {
+    NODE_ENV: "staging",
+    DB_PATH: ":memory:",
+    APP_URL: "https://staging.example.test",
+    SHOPIFY_API_KEY: "client",
+    SHOPIFY_API_SECRET: "synthetic",
+    DATA_KEY: randomBytes(32).toString("base64"),
+    QA_INBOX: "buyer@example.test",
+    MAIL_FROM: "PreStockIt Alerts <" + globalSender + ">",
+    RESEND_API_KEY: "synthetic",
+    RESEND_WEBHOOK_SOURCE: "isolated-staging-team",
+    RESEND_WEBHOOK_SENDER: globalSender,
+    RESEND_WEBHOOK_SECRET: "whsec_" + randomBytes(32).toString("base64"),
+    FEATURE_SENDER: "1",
+  };
+  const { app, d } = build(env, undefined, {
+    features: [{ feature: createSender(), name: "sender", panel }],
+  });
+  const v = {
+    ...vault(Buffer.from(env.DATA_KEY, "base64")),
+    audit() {},
+  };
+  const queue = notifications(d, v, env, () => {
+    throw Error("No external delivery");
+  });
+  d.run("insert into stores(shop,dirty) values (?,0)", qaShop);
+  d.run("insert into stores(shop,dirty) values (?,0)", other);
+  d.run("insert into plans(shop,plan) values (?,'1')", qaShop);
+  d.run(
+    "insert into items(shop,id,title,stock,url) values (?,'1','Product',0,'https://example.test/item')",
+    qaShop,
+  );
+  queue.subscribe(qaShop, "1", env.QA_INBOX, true);
+  d.run("update items set stock=1 where id='1'");
+  d.run(
+    "insert into sender_history(shop,effective,from_address,reply_to) values(?,?,?,?)",
+    qaShop,
+    Date.now() - 1000,
+    own,
+    "help@shop.example",
+  );
+  d.run(
+    "insert into sender_history(shop,effective,from_address) values(?,?,?)",
+    other,
+    Date.now() - 1000,
+    "else@other.example",
+  );
+  const posts = [];
+  await queue.send(qaShop, async (_, options) => {
+    posts.push(JSON.parse(options.body));
+    return Response.json({ id: "receipt" });
+  });
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].from, own);
+  assert.equal(posts[0].reply_to, "help@shop.example");
+
+  let n = 0;
+  const event = (type, from) => {
+    const body = JSON.stringify({
+      type: "email." + type,
+      created_at: new Date(Date.now() - 600000).toISOString(),
+      data: { email_id: "receipt", from, to: [env.QA_INBOX] },
+    });
+    const id = "evt_" + n++;
+    const stamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac(
+      "sha256",
+      Buffer.from(env.RESEND_WEBHOOK_SECRET.slice(6), "base64"),
+    )
+      .update(id + "." + stamp + "." + body)
+      .digest("base64");
+    return request(app)
+      .post("/hooks/resend")
+      .set({
+        "Content-Type": "application/json",
+        "svix-id": id,
+        "svix-timestamp": stamp,
+        "svix-signature": "v1," + signature,
+      })
+      .send(body);
+  };
+  const states = () => mailView(d, qaShop, true, v).states;
+  assert.deepEqual(states(), { accepted: 1 });
+  // A sender nobody verified, and another shop's sender, claim nothing.
+  await event("bounced", "stranger@elsewhere.example").expect(204);
+  await event("bounced", "else@other.example").expect(204);
+  assert.deepEqual(states(), { accepted: 1 });
+  assert.equal(d.one("select count(*) n from mail_events").n, 0);
+  // The shop's own sender, as Resend echoes it.
+  await event("delivered", own).expect(204);
+  assert.deepEqual(states(), { delivered: 1 });
+  await event("complained", "hello@mail.shop.example").expect(204);
+  assert.deepEqual(states(), { complained: 1 });
+
+  // With the flag off a merchant From is not recognised at all.
+  assert.equal(merchantSender(d, env, "hello@mail.shop.example", qaShop), true);
+  assert.equal(merchantSender(d, env, "hello@mail.shop.example", other), false);
+  assert.equal(
+    merchantSender(
+      d,
+      { ...env, FEATURE_SENDER: "0" },
+      "hello@mail.shop.example",
+    ),
+    false,
+  );
 });
 
 test("removing the settings releases the provider domain once, after a grace period", async () => {

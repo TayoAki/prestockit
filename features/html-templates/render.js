@@ -219,11 +219,26 @@ function liveTemplate(d, shop, kind, requested) {
     shop,
     kind,
   );
-  for (const locale of new Set([requested, "en"])) {
-    const row = rows.find((x) => x.locale === locale);
-    if (row && locales.includes(row.locale)) return row;
+  const usable = rows.filter((x) => locales.includes(x.locale));
+  // The same order as the built-in designs (`published` in mail.js): the
+  // buyer's language, the shop's default mail language, then English.
+  let fallback;
+  try {
+    fallback = d.one(
+      "SELECT locale FROM mail_designs WHERE shop=? AND kind=? AND is_default=1",
+      shop,
+      kind,
+    )?.locale;
+  } catch {
+    // No built-in designs in this build.
   }
-  return null;
+  for (const locale of new Set([requested, fallback, "en"])) {
+    const row = usable.find((x) => x.locale === locale);
+    if (row) return row;
+  }
+  // A shop that publishes a single language means it for everyone. Many
+  // delay and confirmation messages carry no buyer language at all.
+  return usable.length === 1 ? usable[0] : null;
 }
 
 // The hook for the send paths. `base` is the message that would be sent

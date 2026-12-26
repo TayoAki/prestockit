@@ -7,6 +7,9 @@ import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
 import { fill, inert, missing, sanitize } from "./sanitize.js";
 import { applyHtmlTemplate, inspect, render } from "./render.js";
+import { vault } from "../../db.js";
+import { notifications } from "../../alerts.js";
+import { delays } from "../../delays.js";
 
 const shop = "demo.myshopify.com";
 const other = "other.myshopify.com";
@@ -421,6 +424,194 @@ test("the buyer's language picks the template, with English as the fallback", as
   assert.match(html("fr1"), /^<div lang="fr">[^]*Bonjour/);
   assert.match(html("es1"), /^<div lang="en">[^]*Hello/);
   assert.match(html("unknown"), /Hello/);
+});
+
+test("a shop without an English template falls back to its default language, then to its only template", async () => {
+  const f = fixture();
+  const live = (kind, locale, html) =>
+    f.d.run(
+      "insert into html_templates(shop,kind,locale,live,updated) values(?,?,?,?,0)",
+      shop,
+      kind,
+      locale,
+      html,
+    );
+  const html = (kind, context) =>
+    applyHtmlTemplate(f.d, shop, f.env, kind, context, base).html;
+  const confirmation = { ...delayContext, lines: [{ count: 1, title: "Tee" }] };
+
+  // Only French is published: it is used whatever the buyer's language.
+  live("delay", "fr", delay);
+  assert.match(html("delay", delayContext), /^<div lang="fr">/);
+  assert.match(
+    html("delay", { ...delayContext, locale: "es" }),
+    /^<div lang="fr">/,
+  );
+  live("confirmation", "es", delay);
+  assert.match(html("confirmation", confirmation), /^<div lang="es">/);
+
+  // Two languages and neither is English or a default: nothing can be
+  // chosen for a buyer without a language, so the built-in message stays.
+  live("delay", "es", delay);
+  assert.equal(html("delay", delayContext), undefined);
+  assert.match(
+    html("delay", { ...delayContext, locale: "es" }),
+    /^<div lang="es">/,
+  );
+
+  // The shop's default mail language decides, as for the built-in designs.
+  f.d.run(
+    "insert into mail_designs(shop,kind,locale,revision,live,is_default) values(?,?,?,1,'{}',1)",
+    shop,
+    "delay",
+    "es",
+  );
+  assert.match(html("delay", delayContext), /^<div lang="es">/);
+  assert.match(
+    html("delay", { ...delayContext, locale: "fr" }),
+    /^<div lang="fr">/,
+  );
+  // English still comes before an arbitrary pick when there is no default.
+  live("restock", "fr", restock);
+  live("restock", "en", restock);
+  assert.match(html("restock", restockContext), /^<div lang="en">/);
+});
+
+// The real send paths, as mail-isolation.test.mjs and delays.test.mjs
+// drive them. Nothing reaches the network.
+function sendPaths(extra = {}) {
+  const qaShop = "themelizard.myshopify.com";
+  const env = {
+    NODE_ENV: "staging",
+    DB_PATH: ":memory:",
+    APP_URL: "https://staging.example.test",
+    SHOPIFY_API_KEY: "client",
+    SHOPIFY_API_SECRET: "synthetic",
+    DATA_KEY: randomBytes(32).toString("base64"),
+    QA_INBOX: "buyer@example.test",
+    MAIL_FROM: "PreStockIt Alerts <restock@example.test>",
+    RESEND_API_KEY: "synthetic",
+    FEATURE_HTML_TEMPLATES: "1",
+    ...extra,
+  };
+  const { d } = build(env, undefined, { features });
+  const v = { ...vault(Buffer.from(env.DATA_KEY, "base64")), audit() {} };
+  d.run("insert into stores(shop,dirty) values (?,0)", qaShop);
+  d.run("insert into plans(shop,plan) values (?,'1')", qaShop);
+  const live = (kind, locale, html, subject = "") =>
+    d.run(
+      "insert into html_templates(shop,kind,locale,live,live_subject,updated) values(?,?,?,?,?,0)",
+      qaShop,
+      kind,
+      locale,
+      html,
+      subject,
+    );
+  async function restockMail() {
+    const queue = notifications(d, v, env, () => {
+      throw Error("No external delivery");
+    });
+    d.run(
+      "insert into items(shop,id,title,stock,url) values (?,'1','Product',0,'https://example.test/item')",
+      qaShop,
+    );
+    queue.subscribe(qaShop, "1", env.QA_INBOX, true);
+    d.run("update items set stock=1 where id='1'");
+    const posts = [];
+    await queue.send(qaShop, async (_, options) => {
+      posts.push(JSON.parse(options.body));
+      return Response.json({ id: "receipt" });
+    });
+    assert.equal(posts.length, 1);
+    return posts[0];
+  }
+  async function delayMail() {
+    const posts = [];
+    const jobs = delays(d, v, env, async (_, options) => {
+      posts.push(JSON.parse(options.body));
+      return { ok: true, status: 200, json: async () => ({ id: "x" }) };
+    });
+    const id = "gid://shopify/FulfillmentOrder/987";
+    const order = {
+      status: "SCHEDULED",
+      fulfillAt: "2099-01-08T12:00:00Z",
+      order: { id: "order", name: "#1", test: true },
+      lineItems: {
+        nodes: [
+          {
+            remainingQuantity: 1,
+            lineItem: {
+              name: "item2",
+              sellingPlan: {
+                name: "Preorder · ships 2099-01-01",
+                sellingPlanId: "gid://shopify/SellingPlan/1",
+              },
+            },
+          },
+        ],
+        pageInfo: {},
+      },
+    };
+    jobs.enqueue(qaShop, {
+      fulfillment_order: { id, fulfill_at: order.fulfillAt },
+    });
+    await jobs.tick(qaShop, async (q) =>
+      q.includes("DelayRecipient")
+        ? { order: { email: env.QA_INBOX } }
+        : { fulfillmentOrder: order },
+    );
+    assert.equal(posts.length, 1);
+    return posts[0];
+  }
+  return { d, env, live, restockMail, delayMail };
+}
+
+test("a published template changes the restock mail that alerts.js sends", async () => {
+  const f = sendPaths();
+  f.live("restock", "en", restock, "{{product_title}} is back");
+  const message = await f.restockMail();
+  assert.match(message.html, /^<div lang="en"><table/);
+  assert.match(message.html, /<b>Product<\/b> is back &amp; ready\./);
+  assert.match(message.html, /href="https:\/\/example\.test\/item\?variant=1"/);
+  assert.match(
+    message.html,
+    /href="https:\/\/staging\.example\.test\/[^"]+">Remove my details/,
+  );
+  assert.equal(message.subject, "Product is back");
+  // The plain text part and the envelope are the built-in ones.
+  assert.match(message.text, /Remove your details at https:\/\//);
+  assert.deepEqual(message.to, [f.env.QA_INBOX]);
+  assert.equal(message.from, f.env.MAIL_FROM);
+
+  // Flag off, or nothing published: exactly the built-in message.
+  const off = sendPaths({ FEATURE_HTML_TEMPLATES: "0" });
+  off.live("restock", "en", restock);
+  assert.equal((await off.restockMail()).html, undefined);
+  assert.equal((await sendPaths().restockMail()).html, undefined);
+  // A template that lost its required link sends the built-in message.
+  const broken = sendPaths();
+  broken.live("restock", "en", "<p>{{product_title}}</p>");
+  const fallback = await broken.restockMail();
+  assert.equal(fallback.html, undefined);
+  assert.equal(fallback.subject, "Back in stock at themelizard.myshopify.com");
+});
+
+test("a published template changes the delay mail that delays.js sends, in the shop's only language", async () => {
+  const f = sendPaths();
+  // The delay path knows no buyer language and only French is published.
+  f.live("delay", "fr", delay, "Retard {{order_name}}");
+  const message = await f.delayMail();
+  assert.match(message.html, /^<div lang="fr"><p>#1: new date 8 janvier 2099/);
+  assert.match(message.html, /1 × item2 \(date initiale 1 janvier 2099\)/);
+  assert.match(message.html, /Pour demander une annulation/);
+  assert.equal(message.subject, "Retard #1");
+  assert.match(message.text, /New expected ship date: 2099-01-08 \(UTC\)/);
+
+  const off = sendPaths({ FEATURE_HTML_TEMPLATES: "0" });
+  off.live("delay", "fr", delay);
+  const plain = await off.delayMail();
+  assert.equal(plain.html, undefined);
+  assert.equal(plain.subject, "Updated preorder shipping date for #1");
 });
 
 test("a template with problems is not saved, and the answer says what to fix", async () => {

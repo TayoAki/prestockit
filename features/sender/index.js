@@ -367,11 +367,15 @@ export function createSender(options = {}) {
     const owned = await ownership(env, shop, row.domain);
     const status = read.json.status.slice(0, 40);
     const good = status === "verified" && owned === "found";
-    // A verified sender is only demoted on a definite answer, and only after
-    // two checks in a row, so one DNS hiccup does not move live mail.
-    const definiteBad =
-      (status !== "verified" && status !== "temporary_failure") ||
-      owned === "missing";
+    // Resend refuses a From on a domain it does not hold verified, and the
+    // send paths treat that refusal as final. So when the provider itself
+    // says the domain is no longer verified, the sender is demoted at once
+    // and mail falls back to the global sender. `temporary_failure` is the
+    // provider's own grace period, during which it still accepts the From.
+    const providerBad = status !== "verified" && status !== "temporary_failure";
+    // The app's own ownership lookup is a single DNS question, so a missing
+    // record must be seen twice in a row before it moves live mail.
+    const ownershipBad = owned === "missing";
     d.atomic(() => {
       const current = d.one(
         "SELECT * FROM sender_identities WHERE shop=?",
@@ -382,8 +386,8 @@ export function createSender(options = {}) {
       let misses = 0;
       if (good) state = "verified";
       else if (current.state === "verified") {
-        misses = definiteBad ? current.misses + 1 : current.misses;
-        if (misses >= 2) state = "failed";
+        misses = ownershipBad ? current.misses + 1 : current.misses;
+        if (providerBad || misses >= 2) state = "failed";
       } else state = status === "failed" ? "failed" : "pending";
       d.run(
         `UPDATE sender_identities SET state=?,provider_status=?,records=?,owned=?,misses=?,checked=?,
@@ -670,7 +674,8 @@ export function createSender(options = {}) {
     if (row?.domain) {
       const wait =
         row.state === "verified"
-          ? 6 * hour
+          ? // A lapsed domain is noticed within the hour (see refresh).
+            hour
           : row.state === "registering"
             ? 5 * minute
             : // Poll a new domain often, then back off. After two weeks the
