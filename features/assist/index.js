@@ -18,13 +18,29 @@
 //     failing provider cannot be retried without bound.
 //   - A retry with the same requestId returns the stored draft and makes no
 //     second request.
+//   - The model call never runs inside the per-shop lock. assistDraft records
+//     the attempt and a pending job, starts the request detached and answers
+//     at once; the panel polls assistStatus. The worker pass and the privacy
+//     webhooks, which take the same lock, are therefore never held up by a
+//     slow provider.
+//
+// Status: PARTIAL against parity row 11. After confirmation the panel can
+// create an offer draft (existing saveDraft action) and an email template
+// draft (existing mailTemplate action). Still open, and not solvable inside
+// this directory:
+//   - Integrator: block settings, button labels and storefront notes are copy
+//     and paste, because writing theme app-block settings needs a theme write
+//     path that the registry does not offer.
+//   - Owner: the languages are the app's three (en, fr, es) picked by
+//     checkbox. Offering the shop's published locales needs the read_locales
+//     access scope.
 //
 // No buyer or order data is stored, so there is no customer or order erase
 // hook. Rows cascade with the stores row; erase.shop also deletes them
 // directly, and expire enforces the retention periods below.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { draftWithModel } from "./model.js";
+import { draftWithModel, timeoutMs } from "./model.js";
 import {
   LIMITS,
   acceptKit,
@@ -46,6 +62,9 @@ const USAGE_DAYS = 2; // rate-limit bookkeeping
 const OPEN_DRAFTS = 5;
 // Requests in flight across all shops in this process.
 const MAX_ACTIVE = 4;
+// A pending job older than the request timeout plus this margin was lost
+// (for example the process restarted) and is reported as a failure.
+const STALE_MARGIN = 30000;
 
 const id = z.uuid();
 const revision = z.int().min(1).max(1000000);
@@ -89,6 +108,10 @@ const confirmInput = z.strictObject({
   action: z.literal("assistConfirm"),
   id,
   revision,
+});
+const statusInput = z.strictObject({
+  action: z.literal("assistStatus"),
+  requestId: id,
 });
 const discardInput = z.strictObject({
   action: z.literal("assistDiscard"),
@@ -134,6 +157,123 @@ export function createAssist({
             ),
           ),
     };
+  }
+
+  // A job is live while its request can still be in flight.
+  const live = (ctx, job) =>
+    job?.state === "pending" &&
+    ctx.now - job.at < timeoutMs(ctx.env) + STALE_MARGIN;
+  const job = (ctx, request) =>
+    ctx.d.one(
+      "SELECT * FROM assist_jobs WHERE shop=? AND request=?",
+      ctx.shop,
+      request,
+    );
+  const stored = (ctx, request) =>
+    ctx.d.one(
+      "SELECT * FROM assist_drafts WHERE shop=? AND request=?",
+      ctx.shop,
+      request,
+    );
+
+  // Runs detached, outside the per-shop lock and after the action answered.
+  // It never throws. Each write is one synchronous transaction, and it is
+  // dropped unless this attempt is still the one the shop is waiting for:
+  // an uninstall removes the job row, and a newer attempt replaces it.
+  async function settle({ env, d, v, shop }, input, attempt, day) {
+    let result;
+    try {
+      result = await draftWithModel(
+        env,
+        {
+          prompt: input.prompt,
+          languages: input.languages,
+          ui: input.ui,
+          today: day,
+        },
+        transport,
+      );
+    } catch {
+      result = { ok: false, reason: "busy" };
+    } finally {
+      active--;
+    }
+    try {
+      const accepted = result.ok
+        ? acceptKit(result.value, input.languages, day)
+        : null;
+      const reason = accepted
+        ? "drafted"
+        : result.ok
+          ? "invalid_output"
+          : result.reason;
+      const now = Date.now();
+      d.atomic(() => {
+        d.run(
+          "UPDATE assist_usage SET outcome=? WHERE shop=? AND id=?",
+          reason,
+          shop,
+          attempt,
+        );
+        const awaited = d.one(
+          "SELECT 1 FROM assist_jobs WHERE shop=? AND request=? AND attempt=? AND state='pending'",
+          shop,
+          input.requestId,
+          attempt,
+        );
+        if (!awaited) return;
+        if (!accepted) {
+          d.run(
+            "UPDATE assist_jobs SET state='failed',reason=?,at=? WHERE shop=? AND request=?",
+            reason,
+            now,
+            shop,
+            input.requestId,
+          );
+          return;
+        }
+        d.run(
+          "DELETE FROM assist_jobs WHERE shop=? AND request=?",
+          shop,
+          input.requestId,
+        );
+        d.run(
+          `INSERT INTO assist_drafts(shop,id,request,state,kit,created,updated)
+           VALUES(?,?,?,'draft',?,?,?)`,
+          shop,
+          randomUUID(),
+          input.requestId,
+          v.seal(shop, accepted),
+          now,
+          now,
+        );
+        // Keep the newest few unconfirmed drafts.
+        d.run(
+          `DELETE FROM assist_drafts WHERE shop=? AND state='draft' AND id NOT IN(
+             SELECT id FROM assist_drafts WHERE shop=? AND state='draft'
+             ORDER BY updated DESC,rowid DESC LIMIT ?)`,
+          shop,
+          shop,
+          OPEN_DRAFTS,
+        );
+      });
+      // Fixed text and a status code only. Never the description or the
+      // provider's reply.
+      if (!accepted)
+        console.error("assist draft failed", reason, result.status ?? "");
+    } catch {
+      console.error("assist draft not stored");
+      try {
+        d.run(
+          "UPDATE assist_jobs SET state='failed',reason='busy' WHERE shop=? AND request=? AND attempt=?",
+          shop,
+          input.requestId,
+          attempt,
+        );
+      } catch {
+        // The pending row goes stale and is reported as a failure.
+      }
+    }
   }
 
   function read(ctx, draft) {
@@ -186,21 +326,28 @@ export function createAssist({
           id TEXT NOT NULL,at INTEGER NOT NULL,outcome TEXT NOT NULL,
           PRIMARY KEY(shop,id));
         CREATE INDEX IF NOT EXISTS assist_usage_age ON assist_usage(shop,at);
+        CREATE TABLE IF NOT EXISTS assist_jobs(
+          shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+          request TEXT NOT NULL,attempt TEXT NOT NULL,
+          state TEXT NOT NULL CHECK(state IN('pending','failed')),
+          reason TEXT,at INTEGER NOT NULL,
+          PRIMARY KEY(shop,request));
       `);
     },
 
     actions: {
-      // Ask the model for a draft. Stores it for review. Publishes nothing.
+      // Start a draft. Answers at once with { pending: true }: the model
+      // request runs detached (see settle) and the panel polls assistStatus.
+      // Publishes nothing.
       assistDraft: {
-        async handler(ctx) {
+        handler(ctx) {
           const input = draftInput.parse(ctx.body);
-          const replay = ctx.d.one(
-            "SELECT * FROM assist_drafts WHERE shop=? AND request=?",
-            ctx.shop,
-            input.requestId,
-          );
+          const replay = stored(ctx, input.requestId);
           if (replay)
             return { ok: true, replayed: true, draft: view(ctx, replay) };
+          // A retry while the first request is still in flight waits for it.
+          if (live(ctx, job(ctx, input.requestId)))
+            return { ok: true, pending: true };
           if (!ctx.env.ANTHROPIC_API_KEY)
             return { ok: false, reason: "unavailable" };
           // The model must never see buyer data. A description is about an
@@ -214,75 +361,56 @@ export function createAssist({
               reason: "rate_limited",
               retryAfter: before.retryAfter,
             };
-          if (active >= MAX_ACTIVE) return { ok: false, reason: "busy" };
+          // One request in flight per shop, and a cap for the process.
+          const inFlight = ctx.d.one(
+            "SELECT 1 FROM assist_jobs WHERE shop=? AND state='pending' AND at>?",
+            ctx.shop,
+            ctx.now - timeoutMs(ctx.env) - STALE_MARGIN,
+          );
+          if (inFlight || active >= MAX_ACTIVE)
+            return { ok: false, reason: "busy" };
           // Count the attempt before the request leaves, whatever happens.
           const attempt = randomUUID();
-          ctx.d.run(
-            "INSERT INTO assist_usage(shop,id,at,outcome) VALUES(?,?,?,'started')",
-            ctx.shop,
-            attempt,
-            ctx.now,
-          );
-          const finish = (outcome) =>
-            ctx.d.run(
-              "UPDATE assist_usage SET outcome=? WHERE shop=? AND id=?",
-              outcome,
-              ctx.shop,
-              attempt,
-            );
-          const day = today(ctx.now);
-          let result;
-          active++;
-          try {
-            result = await draftWithModel(
-              ctx.env,
-              {
-                prompt: input.prompt,
-                languages: input.languages,
-                ui: input.ui,
-                today: day,
-              },
-              transport,
-            );
-          } finally {
-            active--;
-          }
-          const accepted = result.ok
-            ? acceptKit(result.value, input.languages, day)
-            : null;
-          const remaining = quota(ctx).remaining;
-          if (!accepted) {
-            const reason = result.ok ? "invalid_output" : result.reason;
-            finish(reason);
-            // Fixed text and a status code only. Never the description or
-            // the provider's reply.
-            console.error("assist draft failed", reason, result.status ?? "");
-            return { ok: false, reason, remaining };
-          }
-          finish("drafted");
-          const draft = randomUUID();
           ctx.d.atomic(() => {
             ctx.d.run(
-              `INSERT INTO assist_drafts(shop,id,request,state,kit,created,updated)
-               VALUES(?,?,?,'draft',?,?,?)`,
+              "INSERT INTO assist_usage(shop,id,at,outcome) VALUES(?,?,?,'started')",
               ctx.shop,
-              draft,
-              input.requestId,
-              ctx.v.seal(ctx.shop, accepted),
-              ctx.now,
+              attempt,
               ctx.now,
             );
-            // Keep the newest few unconfirmed drafts.
             ctx.d.run(
-              `DELETE FROM assist_drafts WHERE shop=? AND state='draft' AND id NOT IN(
-                 SELECT id FROM assist_drafts WHERE shop=? AND state='draft'
-                 ORDER BY updated DESC,rowid DESC LIMIT ?)`,
+              `INSERT INTO assist_jobs(shop,request,attempt,state,at) VALUES(?,?,?,'pending',?)
+               ON CONFLICT(shop,request) DO UPDATE SET
+                 attempt=excluded.attempt,state='pending',reason=NULL,at=excluded.at`,
               ctx.shop,
-              ctx.shop,
-              OPEN_DRAFTS,
+              input.requestId,
+              attempt,
+              ctx.now,
             );
           });
-          return { ok: true, draft: view(ctx, read(ctx, draft)), remaining };
+          active++;
+          // Deliberately not awaited: the per-shop lock is released as soon
+          // as this handler returns.
+          void settle(ctx, input, attempt, today(ctx.now));
+          return { ok: true, pending: true, remaining: quota(ctx).remaining };
+        },
+      },
+
+      // Read-only. The panel polls this by requestId until the draft or the
+      // failure reason is there. Drafts are for staff who may edit, so the
+      // default canEdit check stays.
+      assistStatus: {
+        handler(ctx) {
+          const input = statusInput.parse(ctx.body);
+          const remaining = quota(ctx).remaining;
+          const row = stored(ctx, input.requestId);
+          if (row) return { ok: true, draft: view(ctx, row), remaining };
+          const current = job(ctx, input.requestId);
+          if (!current) return { ok: false, reason: "gone", remaining };
+          if (current.state === "failed")
+            return { ok: false, reason: current.reason ?? "busy", remaining };
+          if (live(ctx, current)) return { ok: true, pending: true };
+          return { ok: false, reason: "busy", remaining };
         },
       },
 
@@ -401,6 +529,7 @@ export function createAssist({
       shop(ctx) {
         ctx.d.run("DELETE FROM assist_drafts WHERE shop=?", ctx.shop);
         ctx.d.run("DELETE FROM assist_usage WHERE shop=?", ctx.shop);
+        ctx.d.run("DELETE FROM assist_jobs WHERE shop=?", ctx.shop);
       },
     },
 
@@ -422,6 +551,7 @@ export function createAssist({
           CONFIRMED_DAYS,
         ),
         purge("assist_usage", "at", "", USAGE_DAYS),
+        purge("assist_jobs", "at", "", USAGE_DAYS),
       ];
       return more.includes(true);
     },

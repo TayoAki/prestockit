@@ -59,7 +59,9 @@ function effort(env) {
     ? env.ASSIST_EFFORT
     : "low";
 }
-function timeout(env) {
+// Exported so the caller can tell a request that may still be in flight from
+// one that was lost.
+export function timeoutMs(env) {
   const ms = Number(env.ASSIST_TIMEOUT_MS);
   return Number.isInteger(ms) && ms >= 1000 && ms <= 60000 ? ms : 25000;
 }
@@ -77,7 +79,7 @@ export function buildRequest(env, input) {
     system: SYSTEM,
     messages: [{ role: "user", content: userMessage(input) }],
     output_config: {
-      // The default on this model is medium. A synchronous admin request
+      // The default on this model is medium. A merchant waiting on the panel
       // wants the faster setting. ASSIST_EFFORT overrides it.
       effort: effort(env),
       format: { type: "json_schema", schema: outputSchema },
@@ -113,7 +115,7 @@ export async function draftWithModel(env, input, transport) {
       method: "POST",
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout(env)),
+      signal: AbortSignal.timeout(timeoutMs(env)),
       redirect: "error",
     });
     if (response.status !== 200) {

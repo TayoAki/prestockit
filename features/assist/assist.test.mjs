@@ -154,7 +154,20 @@ function fixture(t, { flag = "1", key = "sk-test", extra = {}, respond } = {}) {
     if (token) call.set("Authorization", "Bearer " + token);
     return call.send(body);
   };
-  const draft = (rest = {}, token) =>
+  // The action answers { pending: true } at once. Like the panel, wait for
+  // the outcome through assistStatus.
+  const outcome = async (requestId, token) => {
+    for (let turn = 0; turn < 500; turn++) {
+      const { body } = await admin(
+        { action: "assistStatus", requestId },
+        token,
+      ).expect(200);
+      if (!body.pending) return { body };
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw Error("The draft never settled");
+  };
+  const start = (rest = {}, token) =>
     admin(
       {
         action: "assistDraft",
@@ -165,7 +178,29 @@ function fixture(t, { flag = "1", key = "sk-test", extra = {}, respond } = {}) {
       },
       token,
     );
-  return { app, d, v, work, env, admin, draft, calls, lines };
+  const draft = (rest = {}, token) => {
+    const requestId = rest.requestId ?? randomUUID();
+    return {
+      async expect(status) {
+        const first = await start({ ...rest, requestId }, token).expect(status);
+        return first.body?.pending ? outcome(requestId, token) : first;
+      },
+    };
+  };
+  return {
+    app,
+    d,
+    v,
+    work,
+    env,
+    admin,
+    draft,
+    start,
+    outcome,
+    calls,
+    lines,
+    features,
+  };
 }
 
 test("a draft is requested with a minimal, tool-free request and stored for review only", async (t) => {
@@ -453,6 +488,7 @@ test("actions need a session that may edit, and never reach another shop's draft
     },
     { action: "assistConfirm", id, revision: 1 },
     { action: "assistDiscard", id },
+    { action: "assistStatus", requestId: id },
   ];
   for (const body of bodies) {
     const anonymous = await admin(body, null);
@@ -752,14 +788,23 @@ test("retention and erasure run with the flag off", async (t) => {
   add("draft", 8);
   add("confirmed", 181);
   add("draft", 8, other);
-  for (const age of [1, 3])
+  for (const age of [1, 3]) {
     d.run(
       "insert into assist_usage(shop,id,at,outcome) values(?,?,?,'drafted')",
       shop,
       randomUUID(),
       Date.now() - age * day,
     );
+    d.run(
+      "insert into assist_jobs(shop,request,attempt,state,reason,at) values(?,?,?,'failed','busy',?)",
+      shop,
+      randomUUID(),
+      randomUUID(),
+      Date.now() - age * day,
+    );
+  }
   await work();
+  assert.equal(d.one("select count(*) n from assist_jobs").n, 1);
   assert.deepEqual(
     d
       .all("select id from assist_drafts where shop=?", shop)
@@ -791,10 +836,194 @@ test("retention and erasure run with the flag off", async (t) => {
     d.one("select count(*) n from assist_usage where shop=?", shop).n,
     0,
   );
+  assert.equal(
+    d.one("select count(*) n from assist_jobs where shop=?", shop).n,
+    0,
+  );
+});
+
+// A provider that answers only when the test says so.
+function slow() {
+  const waiting = [];
+  return {
+    waiting,
+    respond: () => new Promise((resolve) => waiting.push(resolve)),
+    release: (value = message(reply())) => waiting.shift()(value),
+  };
+}
+const within = (promise, ms) =>
+  Promise.race([
+    promise.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), ms)),
+  ]);
+const hook = (app, topic, event) =>
+  request(app)
+    .post("/hooks")
+    .set("X-Shopify-Shop-Domain", shop)
+    .set("X-Shopify-Topic", topic)
+    .set("X-Shopify-Event-Id", event)
+    .set("X-Shopify-Triggered-At", new Date().toISOString())
+    .set("x-fixture", "signed")
+    .send({});
+
+test("a slow model never holds the per-shop lock: the worker, webhooks and other actions go on", async (t) => {
+  const provider = slow();
+  const { app, d, work, admin, start, outcome, calls } = fixture(t, {
+    respond: provider.respond,
+  });
+  const requestId = randomUUID();
+  // The action answers while the provider is still silent.
+  const begun = start({ requestId }).then((r) => r);
+  assert.ok(await within(begun, 1000), "assistDraft waited for the model");
+  const first = (await begun).body;
+  assert.deepEqual(first, { ok: true, pending: true, remaining: 9 });
+  assert.equal(calls.length, 1);
+  assert.equal(provider.waiting.length, 1);
+  assert.equal(d.one("select outcome from assist_usage").outcome, "started");
+
+  // Everything else that takes this shop's lock runs meanwhile: the worker
+  // pass, a privacy webhook and another admin action.
+  assert.ok(await within(work(), 1000), "the worker pass was stalled");
+  assert.ok(
+    await within(
+      hook(app, "customers/redact", "event-redact").then((r) =>
+        assert.equal(r.status, 200),
+      ),
+      1000,
+    ),
+    "the webhook was stalled",
+  );
+  const status = await admin({ action: "assistStatus", requestId }).expect(200);
+  assert.deepEqual(status.body, { ok: true, pending: true });
+
+  // A retry of the same request waits for the first. Another request for
+  // the shop is turned away. Neither reaches the provider or the allowance.
+  assert.deepEqual((await start({ requestId }).expect(200)).body, {
+    ok: true,
+    pending: true,
+  });
+  assert.equal((await start().expect(200)).body.reason, "busy");
+  assert.equal(calls.length, 1);
+  assert.equal(d.one("select count(*) n from assist_usage").n, 1);
+
+  provider.release();
+  const { body } = await outcome(requestId);
+  assert.equal(body.ok, true);
+  assert.equal(body.draft.state, "draft");
+  assert.equal(body.remaining, 9);
+  assert.equal(d.one("select outcome from assist_usage").outcome, "drafted");
+  assert.equal(d.one("select count(*) n from assist_jobs").n, 0);
+  // An unknown request id is not pending for ever.
+  assert.equal(
+    (await admin({ action: "assistStatus", requestId: randomUUID() })).body
+      .reason,
+    "gone",
+  );
+});
+
+test("a failed attempt is reported by status and the same request id may try again", async (t) => {
+  const provider = slow();
+  const { d, start, outcome, calls } = fixture(t, {
+    respond: provider.respond,
+  });
+  const requestId = randomUUID();
+  await start({ requestId }).expect(200);
+  provider.release(new Response("", { status: 529 }));
+  assert.deepEqual((await outcome(requestId)).body, {
+    ok: false,
+    reason: "busy",
+    remaining: 9,
+  });
+  assert.equal(d.one("select state from assist_jobs").state, "failed");
+  await start({ requestId }).expect(200);
+  provider.release();
+  assert.equal((await outcome(requestId)).body.ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(d.one("select count(*) n from assist_usage").n, 2);
+});
+
+test("a reply that arrives after an uninstall, or after its attempt was given up, is dropped", async (t) => {
+  const provider = slow();
+  const { app, d, v, admin, start, outcome, calls } = fixture(t, {
+    respond: provider.respond,
+    extra: { ASSIST_TIMEOUT_MS: "1000" },
+  });
+  // The process lost a request (pending for longer than any request can
+  // run): status reports a failure, and the id may be used again.
+  const lost = randomUUID();
+  await start({ requestId: lost }).expect(200);
+  d.run("update assist_jobs set at=at-?", 31001);
+  assert.deepEqual(
+    (await admin({ action: "assistStatus", requestId: lost })).body,
+    { ok: false, reason: "busy", remaining: 9 },
+  );
+  await start({ requestId: lost }).expect(200);
+  assert.equal(calls.length, 2);
+  // The abandoned first attempt answers late: nothing is stored for it.
+  provider.release(
+    message(reply({ offer: { name: "Late", shipDate: tomorrow() } })),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(d.one("select count(*) n from assist_drafts").n, 0);
+  assert.equal(d.one("select state from assist_jobs").state, "pending");
+  provider.release();
+  assert.equal(
+    (await outcome(lost)).body.draft.kit.offer.name,
+    "Jacket preorder",
+  );
+
+  // Uninstall while a request is in flight, then reinstall: the reply
+  // belongs to the erased installation and is not written to the new one.
+  const requestId = randomUUID();
+  await start({ requestId }).expect(200);
+  await hook(app, "app/uninstalled", "event-gone").expect(200);
+  assert.equal(d.one("select count(*) n from stores where shop=?", shop).n, 0);
+  d.run(
+    "insert into stores(shop,token) values(?,?)",
+    shop,
+    v.seal(shop, {
+      accessToken: "offline",
+      refreshToken: "refresh",
+      expires: Date.now() + 3600000,
+    }),
+  );
+  provider.release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  for (const table of ["assist_drafts", "assist_jobs", "assist_usage"])
+    assert.equal(
+      d.one("select count(*) n from " + table + " where shop=?", shop).n,
+      0,
+      table,
+    );
 });
 
 test("the panel drafts, shows the wording as text and confirms only on the merchant's click", async (t) => {
-  const { admin } = fixture(t);
+  const { admin, d } = fixture(t);
+  // One sold-out product the merchant could preorder, and one in stock.
+  for (const [id, stock] of [
+    ["11", 0],
+    ["12", 5],
+  ]) {
+    d.run(
+      "insert into items(shop,id,title,url,stock,policy,planonly,variant_count,has_group,product_gid) values(?,?,?,?,?,'DENY',0,1,0,?)",
+      shop,
+      id,
+      "Jacket " + id,
+      "https://example.test/" + id,
+      stock,
+      "gid://shopify/Product/9" + id,
+    );
+    d.run(
+      "insert into catalog_meta(shop,id,sku,price,currency,template,handle) values(?,?,?,'19.95','CAD','product',?)",
+      shop,
+      id,
+      "SKU-" + id,
+      "jacket-" + id,
+    );
+  }
+  const items = d
+    .all("select * from items where shop=? order by id", shop)
+    .map((item) => ({ ...item, sku: "SKU-" + item.id, draft: null }));
   const w = new JSDOM(
     `<!doctype html><html lang="en"><body><div id="cards"></div>${readFileSync(
       new URL("./panel.html", import.meta.url),
@@ -822,16 +1051,15 @@ test("the panel drafts, shows the wording as text and confirms only on the merch
   };
   const data = {
     canEdit: true,
+    billing: { allowed: true },
+    items,
     preferences: { tour: { values: { language: "fr" } } },
   };
+  let reloads = 0;
   const draw = (v = view, d = data) =>
-    w.psFeatures.assist(
-      doc.getElementById("cards"),
-      v,
-      d,
-      send,
-      async () => {},
-    );
+    w.psFeatures.assist(doc.getElementById("cards"), v, d, send, async () => {
+      reloads++;
+    });
   const panel = doc.getElementById("assistPanel");
   const settle = async (done) => {
     for (let turn = 0; turn < 300 && !done(); turn++)
@@ -864,11 +1092,18 @@ test("the panel drafts, shows the wording as text and confirms only on the merch
   doc.querySelector('#assistLanguages input[value="fr"]').click();
   button("Rédiger avec l’IA").click();
   await settle(() => !doc.getElementById("assistReview").hidden);
-  assert.equal(sent.length, 1);
+  // The draft request returns at once and the panel polls for the result.
+  assert.deepEqual(
+    sent.map(({ action }) => action),
+    ["assistDraft", "assistStatus"],
+  );
+  assert.equal(sent[1].requestId, sent[0].requestId);
   assert.deepEqual([...sent[0].languages], ["en", "fr"]);
   assert.equal(sent[0].ui, "fr");
-  // Drafting alone confirms nothing.
+  // Drafting alone confirms nothing, and offers no way to create an offer.
   assert.ok(!sent.some(({ action }) => action === "assistConfirm"));
+  assert.equal(doc.getElementById("assistOffer"), null);
+  assert.equal(button("Créer un brouillon d’offre"), undefined);
   const values = [
     ...panel.querySelectorAll("#assistReview input, #assistReview textarea"),
   ].map((input) => input.value);
@@ -899,6 +1134,70 @@ test("the panel drafts, shows the wording as text and confirms only on the merch
       (x) => x.disabled,
     ),
   );
+
+  // After confirmation the merchant can turn the confirmed name and date
+  // into an offer draft for a variant they pick. Only the sold-out product
+  // is offered, and nothing is saved before the click.
+  const variant = doc.getElementById("assistOfferVariant");
+  assert.deepEqual(
+    [...variant.options].map((o) => [o.value, o.textContent]),
+    [["11", "Jacket 11 · SKU-11"]],
+  );
+  assert.equal(d.one("select count(*) n from draft_history").n, 0);
+  button("Créer un brouillon d’offre").click();
+  await settle(() => reloads === 1);
+  assert.deepEqual(
+    { ...sent.at(-1) },
+    {
+      action: "saveDraft",
+      id: "11",
+      date: reply().offer.shipDate,
+      revision: 0,
+      name: "Jacket preorder",
+    },
+  );
+  assert.deepEqual(
+    d.all("select id,revision,name,date from draft_history").map((r) => ({
+      ...r,
+    })),
+    [
+      {
+        id: "11",
+        revision: 1,
+        name: "Jacket preorder",
+        date: reply().offer.shipDate,
+      },
+    ],
+  );
+  assert.match(
+    doc.getElementById("assistStatus").textContent,
+    /^Brouillon d’offre enregistré\. Boutique inchangée/,
+  );
+  // A draft is local: no plan was created and nothing was published.
+  assert.equal(d.one("select count(*) n from pending_plans").n, 0);
+  // A stale revision is refused by the existing action and explained.
+  button("Créer un brouillon d’offre").click();
+  await settle(() =>
+    doc
+      .getElementById("assistStatus")
+      .textContent.startsWith("Impossible d’enregistrer le brouillon d’offre"),
+  );
+  assert.equal(d.one("select count(*) n from draft_history").n, 1);
+  assert.equal(reloads, 1);
+  // Without a billing plan, a ship date or a candidate, there is no button.
+  const confirmed = {
+    ...view,
+    confirmed: (
+      await admin({ action: "assistStatus", requestId: sent[0].requestId })
+    ).body.draft,
+  };
+  assert.equal(confirmed.confirmed.state, "confirmed");
+  draw(confirmed, { ...data, billing: { allowed: false } });
+  assert.equal(button("Créer un brouillon d’offre"), undefined);
+  assert.ok(doc.getElementById("assistOffer").textContent.includes("Aucune"));
+  draw(confirmed);
+  assert.ok(button("Créer un brouillon d’offre"));
+
   // Every panel request body stays far below the 4 kB limit.
   for (const body of sent) assert.ok(JSON.stringify(body).length < 2000);
 
