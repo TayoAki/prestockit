@@ -1154,16 +1154,32 @@ test("the panel drafts, shows the wording as text and confirms only on the merch
     [["11", "Jacket 11 · SKU-11"]],
   );
   assert.equal(d.one("select count(*) n from draft_history").n, 0);
-  button("Créer un brouillon d’offre").click();
+  // Compare first: the table shows what would change and nothing is saved.
+  button("Comparer avec le brouillon actuel").click();
+  await settle(() => button("Appliquer ces changements"));
+  assert.equal(sent.at(-1).action, "assistPreview");
+  assert.equal(d.one("select count(*) n from draft_history").n, 0);
+  assert.deepEqual(
+    [...panel.querySelectorAll(".assistDiff tbody tr")].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    ),
+    [
+      ["Nom de l’offre", "Aucun brouillon", "Jacket preorder"],
+      ["Date d’expédition estimée", "Aucun brouillon", reply().offer.shipDate],
+    ],
+  );
+  const reviewed = sent.find(({ action }) => action === "assistConfirm");
+  button("Appliquer ces changements").click();
   await settle(() => reloads === 1);
   assert.deepEqual(
     { ...sent.at(-1) },
     {
-      action: "saveDraft",
-      id: "11",
-      date: reply().offer.shipDate,
-      revision: 0,
-      name: "Jacket preorder",
+      action: "assistApply",
+      target: "offer",
+      id: reviewed.id,
+      revision: reviewed.revision,
+      item: "11",
+      base: 0,
     },
   );
   assert.deepEqual(
@@ -1185,15 +1201,24 @@ test("the panel drafts, shows the wording as text and confirms only on the merch
   );
   // A draft is local: no plan was created and nothing was published.
   assert.equal(d.one("select count(*) n from pending_plans").n, 0);
-  // A stale revision is refused by the existing action and explained.
-  button("Créer un brouillon d’offre").click();
-  await settle(() =>
-    doc
-      .getElementById("assistStatus")
-      .textContent.startsWith("Impossible d’enregistrer le brouillon d’offre"),
+  // The undo is offered at once, and removes the draft this created.
+  button("Annuler : rétablir le brouillon précédent").click();
+  await settle(() => reloads === 2);
+  assert.deepEqual(
+    { ...sent.at(-1) },
+    { action: "assistUndo", target: "offer", item: "11" },
   );
-  assert.equal(d.one("select count(*) n from draft_history").n, 1);
-  assert.equal(reloads, 1);
+  assert.equal(
+    d.one(
+      "select name from draft_history where id='11' order by revision desc limit 1",
+    ).name,
+    "",
+  );
+  assert.equal(
+    doc.getElementById("assistStatus").textContent,
+    "Annulé. Les valeurs précédentes sont rétablies.",
+  );
+  assert.equal(button("Annuler : rétablir le brouillon précédent"), undefined);
   // Without a billing plan, a ship date or a candidate, there is no button.
   const confirmed = {
     ...view,
@@ -1203,10 +1228,10 @@ test("the panel drafts, shows the wording as text and confirms only on the merch
   };
   assert.equal(confirmed.confirmed.state, "confirmed");
   draw(confirmed, { ...data, billing: { allowed: false } });
-  assert.equal(button("Créer un brouillon d’offre"), undefined);
+  assert.equal(button("Comparer avec le brouillon actuel"), undefined);
   assert.ok(doc.getElementById("assistOffer").textContent.includes("Aucune"));
   draw(confirmed);
-  assert.ok(button("Créer un brouillon d’offre"));
+  assert.ok(button("Comparer avec le brouillon actuel"));
 
   // Every panel request body stays far below the 4 kB limit.
   for (const body of sent) assert.ok(JSON.stringify(body).length < 2000);

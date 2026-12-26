@@ -24,13 +24,15 @@
 //     webhooks, which take the same lock, are therefore never held up by a
 //     slow provider.
 //
-// Status: PARTIAL against parity row 11. After confirmation the panel can
-// create an offer draft (existing saveDraft action) and an email template
-// draft (existing mailTemplate action). Still open, and not solvable inside
-// this directory:
-//   - Integrator: block settings, button labels and storefront notes are copy
-//     and paste, because writing theme app-block settings needs a theme write
-//     path that the registry does not offer.
+// Direct application (apply.js): after confirmation the merchant can apply
+// the offer name and ship date to a variant's offer draft, and the storefront
+// notes and button labels to the app-owned wording the Preorder block reads.
+// Each shows a before/after comparison first, needs its own click, and keeps
+// an undo of the previous values. Email wording is saved as a template draft
+// through the existing mailTemplate action. Still manual:
+//   - The proposed block settings (cart reminder, terms box, selector,
+//     message style) are behaviour, not wording, and stay in the theme
+//     editor.
 //   - Owner: the languages are the app's three (en, fr, es) picked by
 //     checkbox. Offering the shop's published locales needs the read_locales
 //     access scope.
@@ -40,6 +42,14 @@
 // directly, and expire enforces the retention periods below.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import {
+  apply,
+  migrateApply,
+  preview,
+  reconcileWording,
+  undo,
+  wordingView,
+} from "./apply.js";
 import { draftWithModel, timeoutMs } from "./model.js";
 import {
   LIMITS,
@@ -334,6 +344,7 @@ export function createAssist({
           reason TEXT,at INTEGER NOT NULL,
           PRIMARY KEY(shop,request));
       `);
+      migrateApply(db);
     },
 
     actions: {
@@ -490,6 +501,12 @@ export function createAssist({
         },
       },
 
+      // Read-only: what applying the confirmed kit would change.
+      assistPreview: { handler: (ctx) => preview(ctx) },
+      // The merchant's own click, after the comparison. See apply.js.
+      assistApply: { handler: (ctx) => apply(ctx) },
+      assistUndo: { handler: (ctx) => undo(ctx) },
+
       assistDiscard: {
         handler(ctx) {
           const input = discardInput.parse(ctx.body);
@@ -523,7 +540,22 @@ export function createAssist({
         limits: LIMITS,
         draft: latest("draft"),
         confirmed: latest("confirmed"),
+        wording: wordingView(ctx),
+        // Variants whose offer draft is still the one an apply wrote.
+        applied: ctx.d
+          .all(
+            `SELECT a.item FROM assist_applied a WHERE a.shop=? AND a.after_revision=(
+               SELECT max(revision) FROM draft_history h WHERE h.shop=a.shop AND h.id=a.item)`,
+            ctx.shop,
+          )
+          .map(({ item }) => item),
       };
+    },
+
+    // Settles a storefront wording write whose answer was lost, by reading.
+    // It never writes to Shopify.
+    async tick(ctx) {
+      await reconcileWording(ctx, ctx.g);
     },
 
     erase: {
@@ -533,6 +565,8 @@ export function createAssist({
         ctx.d.run("DELETE FROM assist_drafts WHERE shop=?", ctx.shop);
         ctx.d.run("DELETE FROM assist_usage WHERE shop=?", ctx.shop);
         ctx.d.run("DELETE FROM assist_jobs WHERE shop=?", ctx.shop);
+        ctx.d.run("DELETE FROM assist_wording WHERE shop=?", ctx.shop);
+        ctx.d.run("DELETE FROM assist_applied WHERE shop=?", ctx.shop);
       },
     },
 
@@ -555,6 +589,9 @@ export function createAssist({
         ),
         purge("assist_usage", "at", "", USAGE_DAYS),
         purge("assist_jobs", "at", "", USAGE_DAYS),
+        // The undo record of an applied offer draft. The wording row is the
+        // shop's live setting and is kept.
+        purge("assist_applied", "at", "", CONFIRMED_DAYS),
       ];
       return more.includes(true);
     },

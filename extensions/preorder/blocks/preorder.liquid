@@ -70,6 +70,27 @@
     {% endif %}
   {% endif %}
   {% comment %}
+    Wording the merchant applied in the app (app-owned metafield, plain text
+    under the same limits). A value that is set replaces the block setting
+    above. Without one the block setting stays in use.
+  {% endcomment %}
+  {% assign psi_app = app.metafields.prestockit.wording.value %}
+  {% assign psi_app_buy = '' %}
+  {% assign psi_app_notify = '' %}
+  {% if psi_app %}
+    {% assign psi_app_lang = request.locale.iso_code | downcase | split: '-' | first %}
+    {% unless psi_app_lang == 'fr' or psi_app_lang == 'es' %}{% assign psi_app_lang = 'en' %}{% endunless %}
+    {% assign psi_app_copy = psi_app[psi_app_lang] %}
+    {% assign psi_app_note = psi_app_copy.preorderNote | append: '' | strip_html | strip | truncate: 160 %}
+    {% if psi_app_note != blank %}{% assign psi_preorder = psi_app_note %}{% endif %}
+    {% assign psi_app_note = psi_app_copy.alertNote | append: '' | strip_html | strip | truncate: 160 %}
+    {% if psi_app_note != blank %}{% assign psi_alert = psi_app_note %}{% endif %}
+    {% assign psi_app_note = psi_app_copy.signupNote | append: '' | strip_html | strip | truncate: 160 %}
+    {% unless psi_app_note == blank or psi_app_note contains '{{' %}{% assign psi_signup = psi_app_note %}{% endunless %}
+    {% assign psi_app_buy = psi_app.labels.buy | append: '' | strip_html | strip | truncate: 48 %}
+    {% assign psi_app_notify = psi_app.labels.notify | append: '' | strip_html | strip | truncate: 48 %}
+  {% endif %}
+  {% comment %}
     Dawn prints public line values in its cart. Only send a selected reminder,
     never the block’s free-text notes, buyer inputs or any cart-wide attribute.
   {% endcomment %}
@@ -247,7 +268,7 @@
             {% if psi_part %}{% if block.settings.translate %}{{ 'preorder.acknowledge_terms' | t | escape }}{% else %}I understand the payment terms shown above and that the ship date is an estimate.{% endif %}{% elsif block.settings.translate %}{{ 'preorder.acknowledge' | t | escape }}{% else %}I understand I’ll pay in full today and the ship date is an estimate.{% endif %}
           </label>
         {% endif %}
-        <button type="button" class="button" data-buy aria-describedby="prestockit-terms-{{ block.id | escape }}{% if psi_preorder != blank %} prestockit-preorder-note-{{ block.id | escape }}{% endif %}">{% assign custom_buy = block.settings.buy_label | strip_html | strip %}{% if block.settings.custom_design and custom_buy != blank %}{{ custom_buy | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.buy' | t | escape }}{% else %}Preorder now{% endif %}</button>
+        <button type="button" class="button" data-buy aria-describedby="prestockit-terms-{{ block.id | escape }}{% if psi_preorder != blank %} prestockit-preorder-note-{{ block.id | escape }}{% endif %}">{% assign custom_buy = block.settings.buy_label | strip_html | strip %}{% if psi_app_buy != blank %}{{ psi_app_buy | escape }}{% elsif block.settings.custom_design and custom_buy != blank %}{{ custom_buy | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.buy' | t | escape }}{% else %}Preorder now{% endif %}</button>
       </div>
       <div hidden data-alert>
         <p data-wait-instead hidden>{% if block.settings.translate %}{{ 'preorder.wait' | t | escape }}{% else %}Prefer to wait for stock?{% endif %}</p>
@@ -280,7 +301,7 @@
           </label>
         {% endif %}
         <p id="prestockit-disclosure-{{ block.id | escape }}">{% if block.settings.translate %}{{ 'preorder.disclosure' | t | escape }}{% else %}No charge. This does not reserve stock.{% endif %}</p>
-        <button type="button" class="button" data-notify>{% assign custom_notify = block.settings.notify_label | strip_html | strip %}{% if block.settings.custom_design and custom_notify != blank %}{{ custom_notify | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.notify' | t | escape }}{% else %}Notify me{% endif %}</button>
+        <button type="button" class="button" data-notify>{% assign custom_notify = block.settings.notify_label | strip_html | strip %}{% if psi_app_notify != blank %}{{ psi_app_notify | escape }}{% elsif block.settings.custom_design and custom_notify != blank %}{{ custom_notify | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.notify' | t | escape }}{% else %}Notify me{% endif %}</button>
       </div>
       <p role="status"></p>
     </div>
