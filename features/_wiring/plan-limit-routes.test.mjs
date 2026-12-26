@@ -119,7 +119,7 @@ function setup(t, features = names, env = {}) {
         action_run_id: id,
         action_definition_id: "add-restock-subscriber",
         handle: "add-restock-subscriber",
-        properties: { variant_id: "101", email: buyer },
+        properties: { variant: "101", email: buyer },
       });
       const res = await request(f.app)
         .post("/f/flow/action")
