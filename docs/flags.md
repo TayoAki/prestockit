@@ -1,0 +1,158 @@
+# Environment flags
+
+Every environment variable the server reads, what it does, whether it is safe
+to turn on in production, and the value we recommend for production.
+
+Rules that hold for all of them:
+
+- A feature flag is on only when its value is exactly `1`. Unset, empty, `0`,
+  `true` and anything else mean off. Nothing is on by default.
+- Flags are read at start. Changing one needs a restart (a redeploy on Railway).
+- Turning a flag off never deletes data. Retention and erasure keep running for
+  data written while it was on.
+- Each flag is tested for the on case and the off case. The production cases for
+  the flags in section 1 are in `enable.test.mjs`.
+
+"Recommended" means the value for the production service once the item in the
+"Before turning on" column is done. Nothing in this file changes a default.
+
+## 1. Feature flags for finished features
+
+These were limited to the pilot. With one exception, each now works for any
+production shop when set to `1`. The exception is `LAUNCH_SCHEDULER`: its flag
+and agreement limits are lifted, but a merchant still cannot schedule a launch
+without an operator. See "Still limited in production" below.
+
+| Flag                    | What it enables                                                                                                                                   | Who can use it                                                                                                         | Safe in production                                                          | Recommended | Before turning on                                                                                                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CAMPAIGN_TOOLS`        | Selling-window end cutoff (`scheduleEnd`), batch drafts from a file, draft history and restore, duplicate draft, draft targeting, catalog export  | Staff with product write access. Catalog export: owner, with an active plan                                            | Yes                                                                         | `1`         | Nothing                                                                                                                                                                                      |
+| `LAUNCH_SCHEDULER`      | Timed launch: publish a saved draft at a chosen time                                                                                              | Store owner with product write access                                                                                  | Not self-serve yet. Safe, but each product needs an operator channel review | unset       | Channel reviews replaced by a check the merchant can complete (workstream CHN). Then also `PLACEMENT_URL` and `PLACEMENT_TOKEN`, because a launch re-checks the storefront before publishing |
+| `ENABLE_ORDER_EXPORTS`  | CSV downloads of order report data and of waitlist signups                                                                                        | Store owner with order read access                                                                                     | Yes                                                                         | `1`         | The app has `read_orders`                                                                                                                                                                    |
+| `ENABLE_DEMAND_PLANNER` | Demand planner view in the order report                                                                                                           | Store owner with order read access                                                                                     | Yes                                                                         | `1`         | The app has `read_orders`                                                                                                                                                                    |
+| `MAIL_TEMPLATES`        | Email template editor for restock and delay emails, and sending with the published design                                                         | Store owner. Delay template also needs order read access                                                               | Yes                                                                         | `1`         | Nothing. With it off, the built-in wording is sent                                                                                                                                           |
+| `ORDER_TAGS`            | Tags paid preorder orders in Shopify, from the `orders/paid` webhook                                                                              | Owner with order read access to view. Turning it on also needs product write and order write access and an active plan | Yes                                                                         | `1`         | The app has `write_orders` and is subscribed to `orders/paid`. Production tags real orders only. Every other environment tags test orders only                                               |
+| `DASHBOARD_TOOLS`       | Dashboard card layout and setup tour preferences (including the setup language), inventory by location, product structure check, inventory signal | Preferences: any staff. The reports: owner with product write access                                                   | Yes                                                                         | `1`         | Nothing                                                                                                                                                                                      |
+| `INBOUND_PLANNING`      | Inbound shipment planning: expected deliveries, receiving, export                                                                                 | Owner with product write access                                                                                        | Yes                                                                         | `1`         | Nothing                                                                                                                                                                                      |
+| `INVENTORY_RULES`       | Low-stock rules and the stock observations they use                                                                                               | Staff with product write access. Some steps owner only                                                                 | Yes                                                                         | `1`         | Nothing                                                                                                                                                                                      |
+| `REQUESTED_UNITS`       | Shoppers can say how many units they want when they sign up for a restock alert (1 to 10). Shown in the demand list. It reserves nothing          | Every shop. The merchant turns the field on in the theme block ("Ask how many units shoppers want")                    | Yes                                                                         | `1`         | Nothing                                                                                                                                                                                      |
+| `REQUESTED_UNITS_SHOP`  | The same, for one named shop only (`name.myshopify.com`). For a staged rollout. Ignored when `REQUESTED_UNITS=1`                                  | That one shop                                                                                                          | Yes                                                                         | unset       | Nothing                                                                                                                                                                                      |
+| `TASK_LIST`             | The home-screen task list: what needs attention, in order (`features/tasklist/`)                                                                  | Every staff member. Each sees only the tasks their role can act on                                                     | Yes. It reads the dashboard's existing data and stores nothing              | `1`         | Nothing                                                                                                                                                                                      |
+
+Feature modules under `features/<name>/` each declare one flag in their
+`index.js` (`flag:`). The integrator adds them to this table as they merge.
+
+### What was pilot-only, and what changed
+
+- **Requested units** were accepted only when `NODE_ENV` was `test` or
+  `staging` and only for the one shop in `REQUESTED_UNITS_SHOP`. Both limits are
+  gone. `REQUESTED_UNITS=1` serves every shop in every environment.
+- **Timed launch and order tags** needed a merchant agreement gate to exist,
+  because each record is bound to the terms the merchant accepted. They work
+  for any shop under in-app acceptance (`ACCEPTANCE_MODE=live`). A deployment
+  with no gate at all now binds those records to a fixed marker instead of
+  refusing. If a gate is added later, existing launches and tag rules stop
+  until the merchant accepts and sets them up again, exactly as they do when
+  the terms change.
+- **The other flags** had no shop or environment limit. They were only never
+  exercised in a production configuration. They now are, in `enable.test.mjs`.
+
+### Still limited in production: channel reviews
+
+`PILOT_CHANNEL_REVIEWS` is not a feature flag, but it limits two features above
+and ordinary publishing. In staging and production, publishing an offer and
+scheduling a timed launch are refused with `channel_review_required` unless the
+operator has recorded a current review for that exact product in this variable.
+A merchant cannot record one. Until that control is replaced by something a
+merchant can complete (workstream CHN), a production shop can draft, schedule a
+selling-window end, collect signups and send alerts on its own, but each
+product needs an operator review before its first preorder goes live.
+
+For `LAUNCH_SCHEDULER` this means the feature is **not self-serve**. With the
+flag on, the owner of any production shop reaches the scheduler, can cancel a
+queued launch and the worker runs due launches. Previewing or approving a
+launch is refused with `channel_review_required` until the operator has
+recorded a review of that product that lasts through the launch time, and the
+worker checks it again before publishing. Parity row 9 is therefore partly
+done: the selling-window end (`CAMPAIGN_TOOLS`) is complete, the timed launch
+is not. Keep `LAUNCH_SCHEDULER` unset for general availability. Turn it on only
+for shops the operator reviews by hand, or once CHN has replaced the review.
+`enable.test.mjs` pins this limit, so the test fails and points here when the
+review is replaced.
+
+## 2. Access and rollout switches
+
+| Variable                    | What it does                                                                                                                                                                                                                              | Safe in production                                         | Recommended                                         |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------- |
+| `NODE_ENV`                  | `production`, `staging` or anything else (development and tests). Production requires complete configuration and sends mail to real buyers. Staging serves only the QA shop `themelizard.myshopify.com` and sends mail only to `QA_INBOX` | Required                                                   | `production`                                        |
+| `MERCHANT_ACCESS`           | In production the server refuses to start unless this is `enabled`. The production gate (`production/gate.mjs`) serves a closed page instead                                                                                              | Yes, after App Store approval                              | `enabled` only after review approval                |
+| `ACCEPTANCE_MODE`           | Merchant terms accepted inside the app. `live` in production (any shop, owner accepts once per revision). `test` in staging (QA shop only). Cannot be combined with `SIGNUDOC_MODE`                                                       | Yes                                                        | `live`                                              |
+| `APPROVED_AGREEMENT_SHA256` | The revision of the merchant documents the owner approved. Start fails if the documents in `agreement.js` no longer match it                                                                                                              | Required with `ACCEPTANCE_MODE=live`                       | The current revision from `acceptanceReview()`      |
+| `BETA_PLAN`                 | Handle of the pricing plan a shop must hold. Required in production. Unset outside production means unmetered development                                                                                                                 | Required                                                   | The live plan handle (`free`). Never `shopify-test` |
+| `PILOT_CHANNEL_REVIEWS`     | JSON list of operator-recorded channel reviews, one per product. See the note above                                                                                                                                                       | Yes. An empty or missing list means no product can go live | The current reviews, until CHN replaces it          |
+| `SCOPES`                    | Comma-separated access scopes handed to the Shopify client. The installed scopes come from the app configuration, not from this                                                                                                           | Yes                                                        | Match `shopify.app.toml`                            |
+
+## 3. Required configuration (not switches)
+
+| Variable                                                                        | What it is                                                                                                                                                                         | Recommended                                                     |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `APP_URL`                                                                       | Public HTTPS origin of the app, no path. `SHOPIFY_APP_URL` overrides it when the Shopify CLI sets it                                                                               | `https://app.prestockit.com`                                    |
+| `SHOPIFY_APP_URL`                                                               | Set by the Shopify CLI in development. The production gate refuses to start with it set                                                                                            | unset                                                           |
+| `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`                                         | App credentials. Secret                                                                                                                                                            | From the Partner Dashboard                                      |
+| `DATA_KEY`                                                                      | Base64 32-byte key that seals tokens and buyer data at rest. Secret. Losing it loses the data                                                                                      | Generated once, backed up separately                            |
+| `DB_PATH`                                                                       | SQLite file. Defaults to `app.db`                                                                                                                                                  | `/data/app.db` on the volume                                    |
+| `PORT`                                                                          | Listening port. Defaults to 3000                                                                                                                                                   | Set by the host                                                 |
+| `RESEND_API_KEY`, `MAIL_FROM`                                                   | Email provider key and sender. Required in production. Without them shoppers cannot sign up for alerts                                                                             | Verified sending domain                                         |
+| `RESEND_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SOURCE`, `RESEND_WEBHOOK_SENDER`       | Delivery callbacks from Resend, so the app can show delivered versus accepted. All three must be valid and the sender must equal the `MAIL_FROM` address, or callbacks are ignored | Set all three. `RESEND_WEBHOOK_SOURCE=isolated-production-team` |
+| `PARTNER_ID`, `PARTNER_TOKEN`, `APP_ID`, `APP_HANDLE`                           | Partner API access used to verify a shop's plan. Required in production. `PARTNER_TOKEN` is secret                                                                                 | From the Partner Dashboard                                      |
+| `PLACEMENT_URL`, `PLACEMENT_TOKEN`                                              | The storefront inspector that checks the Preorder block is live before a publish or a timed launch. HTTPS only, token of 32 characters or more. Secret                             | Set both                                                        |
+| `RAILWAY_ENVIRONMENT_NAME`, `RAILWAY_SERVICE_NAME`, `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway. The production gate checks them so the production image cannot start anywhere else                                                                                 | Set by the platform                                             |
+
+## 4. Merchant agreement by signed document (pilot)
+
+Used only when `ACCEPTANCE_MODE` is unset. Finish-plan 3.4 recommends in-app
+acceptance for App Store installs and keeping these for the pilot store only.
+
+| Variable                                                                                                          | What it does                                                                                                                                         | Recommended                       |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `SIGNUDOC_MODE`                                                                                                   | `approved` in production, `qa` against a local signer in development, `delivery-test` in staging for the delivery rehearsal                          | unset when `ACCEPTANCE_MODE=live` |
+| `SIGNUDOC_SHOPS`                                                                                                  | Production only: JSON map of shop to its approved document (`pdf`, `sha256`, `page`, `version`). A shop that is not listed cannot use the app at all | unset when `ACCEPTANCE_MODE=live` |
+| `SIGNUDOC_URL`, `SIGNUDOC_API_KEY`, `SIGNUDOC_OPERATOR_EMAIL`, `SIGNUDOC_OPERATOR_NAME`, `SIGNUDOC_PERMITTED_USE` | Signing service address, key (secret), countersigner and the confirmation that the service may be used for this purpose                              | unset when `ACCEPTANCE_MODE=live` |
+| `SIGNUDOC_PDF`, `SIGNUDOC_SHA256`, `SIGNUDOC_PAGE`, `SIGNUDOC_VERSION`                                            | The single document used outside production                                                                                                          | unset                             |
+
+## 5. QA and development only. Never set in production
+
+| Variable                | What it does                                                                              | In production                     |
+| ----------------------- | ----------------------------------------------------------------------------------------- | --------------------------------- |
+| `LOCAL_QA_INBOX`        | `1` keeps mail in a local inbox instead of sending it. Development only                   | Start fails if it is `1`          |
+| `QA_INBOX`              | The only address that receives mail outside production                                    | Ignored for delivery. Leave unset |
+| `DELAY_QA_ALIAS`        | A second address accepted for delay emails outside production                             | Ignored. Leave unset              |
+| `MAIL_QA_TESTS`         | `1` allows template test sends, on staging for the QA shop only                           | No effect. Leave unset            |
+| `PLACEMENT_RELAY_TOKEN` | Staging only: placement checks are relayed to a worker instead of calling `PLACEMENT_URL` | No effect. Leave unset            |
+
+## 6. Recommended production set for launch
+
+```
+NODE_ENV=production
+ACCEPTANCE_MODE=live
+APPROVED_AGREEMENT_SHA256=<current revision>
+BETA_PLAN=free
+CAMPAIGN_TOOLS=1
+ENABLE_ORDER_EXPORTS=1
+ENABLE_DEMAND_PLANNER=1
+MAIL_TEMPLATES=1
+ORDER_TAGS=1
+DASHBOARD_TOOLS=1
+INBOUND_PLANNING=1
+INVENTORY_RULES=1
+REQUESTED_UNITS=1
+TASK_LIST=1
+MERCHANT_ACCESS=enabled        # only after App Store approval
+```
+
+`LAUNCH_SCHEDULER` is left out on purpose: a merchant cannot complete a timed
+launch without an operator channel review (section 1).
+
+Turn the feature flags on one at a time on staging first. Each is independent:
+none needs another to be on, except that the setup-language choice used by the
+task list is saved by `DASHBOARD_TOOLS` (without it the task list follows the
+browser language).
