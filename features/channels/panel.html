@@ -1,0 +1,230 @@
+<section id="channelsPanel" hidden>
+  <h2 id="channelsHeading"></h2>
+  <p id="channelsIntro"></p>
+  <div id="channelsList"></div>
+  <p id="channelsPos"></p>
+  <p id="channelsStatus" role="status" aria-live="polite"></p>
+</section>
+<style>
+  #channelsPanel .channelsRow {
+    border-top: 1px solid #d0d5dd;
+    padding: 12px 0;
+  }
+  #channelsPanel .channelsWarnings {
+    margin: 8px 0;
+    padding-left: 20px;
+  }
+  #channelsPanel li[data-severity="critical"] {
+    color: #8e1f0b;
+    font-weight: 600;
+  }
+  #channelsPanel li[data-severity="warning"] {
+    color: #6b4100;
+  }
+  #channelsPanel .channelsControls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: end;
+  }
+</style>
+<script>
+  (() => {
+    // State that must survive the shell redrawing the dashboard.
+    const memory = { busy: false, notes: {}, keys: {}, found: {}, pick: {} };
+    const el = (id) => document.getElementById(id);
+    const fill = (template, values) =>
+      String(template ?? "").replace(/\{(\w+)\}/g, (_, key) =>
+        values?.[key] === undefined ? "" : String(values[key]),
+      );
+    function make(parent, tag, text, attributes) {
+      const node = parent.appendChild(document.createElement(tag));
+      if (text !== undefined) node.textContent = text;
+      for (const [name, value] of Object.entries(attributes ?? {}))
+        node.setAttribute(name, value);
+      return node;
+    }
+    (window.psFeatures ??= {})["channels"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const panel = el("channelsPanel");
+      if (!view || view.failed || !view.text) {
+        panel.hidden = true;
+        return;
+      }
+      const code = (document.documentElement.lang || navigator.language || "en")
+        .toLowerCase()
+        .split(/[-_]/)[0];
+      const t = view.text[code] ?? view.text.en;
+      panel.hidden = false;
+      el("channelsHeading").textContent = t.heading;
+      el("channelsIntro").textContent = t.intro;
+      el("channelsPos").textContent = t.posHeading + ": " + t.posNote;
+      const list = el("channelsList");
+      list.replaceChildren();
+      // Live offers, earlier checks, and saved drafts that are not live yet.
+      const rows = new Map();
+      for (const offer of view.offers ?? [])
+        rows.set(offer.id, { ...offer, live: true });
+      for (const entry of view.checks ?? [])
+        if (!rows.has(entry.id)) rows.set(entry.id, entry);
+      for (const entry of Array.isArray(data?.items) ? data.items : [])
+        if (entry?.draft && !entry.plan && !rows.has(String(entry.id)))
+          rows.set(String(entry.id), {
+            id: String(entry.id),
+            title: entry.title,
+            b2b: null,
+            check: null,
+          });
+      const run = async (id, work) => {
+        if (memory.busy) return;
+        memory.busy = true;
+        el("channelsStatus").textContent = t.checking;
+        try {
+          memory.notes[id] = (await work()) ?? "";
+          el("channelsStatus").textContent = "";
+          await reload();
+        } catch {
+          el("channelsStatus").textContent = t.failed;
+        } finally {
+          memory.busy = false;
+        }
+      };
+      for (const row of rows.values()) {
+        const box = make(list, "div", undefined, { class: "channelsRow" });
+        make(box, "strong", row.title + (row.live ? " · " + t.live : ""));
+        const check = row.check;
+        make(
+          box,
+          "p",
+          check
+            ? t.checked + ": " + new Date(check.checked).toLocaleString(code)
+            : t.never,
+        );
+        if (check) {
+          if (!check.warnings.length) make(box, "p", t.clear);
+          else {
+            const items = make(box, "ul", undefined, {
+              class: "channelsWarnings",
+            });
+            for (const warning of check.warnings)
+              make(
+                items,
+                "li",
+                fill(t.warnings[warning.code] ?? warning.code, {
+                  names: (warning.names ?? []).join(", "),
+                  count: warning.count,
+                }),
+                { "data-severity": warning.severity },
+              );
+          }
+        }
+        if (memory.notes[row.id]) make(box, "p", memory.notes[row.id]);
+        const controls = make(box, "div", undefined, {
+          class: "channelsControls",
+        });
+        make(controls, "button", t.check, { type: "button" }).onclick = () =>
+          run(row.id, async () => {
+            const result = await request({
+              action: "channelsCheck",
+              id: row.id,
+            });
+            return result.ok ? "" : t.failed;
+          });
+        if (!view.canEdit) continue;
+        if (check?.attention)
+          if (check.acknowledged) make(controls, "span", t.acknowledged);
+          else
+            make(controls, "button", t.acknowledge, {
+              type: "button",
+            }).onclick = () =>
+              run(row.id, async () => {
+                await request({
+                  action: "channelsAcknowledge",
+                  id: row.id,
+                  digest: check.digest,
+                });
+              });
+        const label = make(controls, "label", t.b2bHeading + " ");
+        const mode = make(label, "select");
+        for (const [value, text] of [
+          ["unset", t.b2bUnset],
+          ["excluded", t.b2bExcluded],
+          ["draft", t.b2bDraft],
+        ])
+          make(mode, "option", text, { value });
+        mode.value = row.b2b ?? "unset";
+        make(controls, "button", t.b2bSave, { type: "button" }).onclick = () =>
+          run(row.id, async () => {
+            await request({
+              action: "channelsB2bSet",
+              id: row.id,
+              mode: mode.value,
+            });
+          });
+        if (!row.live || row.b2b !== "draft") continue;
+        const form = make(box, "div", undefined, { class: "channelsControls" });
+        make(box, "p", t.draftNote);
+        const searchLabel = make(form, "label", t.draftCompany + " ");
+        const search = make(searchLabel, "input", undefined, {
+          type: "search",
+          maxlength: "60",
+        });
+        make(form, "button", t.draftSearch, { type: "button" }).onclick = () =>
+          run(row.id, async () => {
+            const result = await request({
+              action: "channelsCompanies",
+              query: search.value,
+            });
+            memory.found[row.id] = result.ok ? result.locations : [];
+            return result.ok ? "" : t.draftScope;
+          });
+        const choice = make(form, "select", undefined, {
+          "aria-label": t.draftCompany,
+        });
+        for (const place of memory.found[row.id] ?? [])
+          make(choice, "option", place.label, { value: place.id });
+        if (memory.pick[row.id]) choice.value = memory.pick[row.id];
+        choice.onchange = () => (memory.pick[row.id] = choice.value);
+        const quantityLabel = make(form, "label", t.draftQuantity + " ");
+        const quantity = make(quantityLabel, "input", undefined, {
+          type: "number",
+          min: "1",
+          max: "9999",
+          value: "1",
+        });
+        make(form, "button", t.draftCreate, { type: "button" }).onclick = () =>
+          run(row.id, async () => {
+            if (!choice.value) return "";
+            // One key per attempt. It is kept while Shopify's answer is
+            // open, so a second click reconciles instead of creating twice.
+            const key = (memory.keys[row.id] ??= crypto.randomUUID());
+            const result = await request({
+              action: "channelsDraftCreate",
+              key,
+              id: row.id,
+              quantity: Number(quantity.value),
+              location: choice.value,
+              locale: code,
+            });
+            if (result.ok || result.reason !== "pending")
+              delete memory.keys[row.id];
+            if (result.ok)
+              return fill(t.draftCreated, { name: result.draft.name });
+            return (
+              {
+                pending: t.draftPending,
+                scope: t.draftScope,
+                contact: t.draftContact,
+                absent: t.draftAbsent,
+              }[result.reason] ?? t.draftRejected
+            );
+          });
+      }
+    };
+  })();
+</script>

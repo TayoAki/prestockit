@@ -1,0 +1,45 @@
+{
+  "name": "PreStockIt preorders and alerts",
+  "menu": "Preorder link or restock alert",
+  "back": "Choose another product",
+  "loading": "Checking this product…",
+  "email": "Customer email",
+  "none": "This variant has no live preorder and is not sold out, so there is nothing to register.",
+  "noneMail": "Email is not set up for this store, so links and alerts cannot be sent from the till.",
+  "tile": {
+    "heading": "Preorders and alerts",
+    "subheading": "Send a link or register an alert"
+  },
+  "search": {
+    "placeholder": "Product name or SKU",
+    "action": "Search",
+    "empty": "No product found."
+  },
+  "preorder": {
+    "ships": "Preorder. Ships on or after {{date}}.",
+    "why": "Shopify POS cannot take payment for a preorder. Send the customer the link so they can preorder online.",
+    "consent": "The customer asked to receive this link by email",
+    "send": "Email preorder link",
+    "scan": "Or open this link on the customer's phone:",
+    "done": "Preorder link sent.",
+    "queued": "The link is queued and will be sent shortly."
+  },
+  "alert": {
+    "intro": "Sold out. Register the customer for one email when it is back in stock.",
+    "consent": "The customer asked to be emailed once when this is back in stock",
+    "send": "Register restock alert",
+    "done": "Restock alert registered."
+  },
+  "error": {
+    "config": "This extension is not connected to the app server yet. Ask the store owner.",
+    "offline": "No connection to the app. Check the network and try again.",
+    "session": "Your account does not have permission to use this app.",
+    "testInbox": "This test store can only send to its test inbox.",
+    "mail": "Email is not set up for this store.",
+    "unavailable": "This is no longer available for this variant.",
+    "limit": "Too many requests. Try again in a minute.",
+    "email": "Enter a valid email address.",
+    "consent": "Confirm that the customer asked for this email.",
+    "generic": "Something went wrong. Nothing was sent."
+  }
+}
