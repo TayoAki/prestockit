@@ -1129,3 +1129,138 @@ test("requests without a valid link or session token cannot lock buyers out", as
     "cancelled",
   );
 });
+
+test("a forged, borrowed or malformed session token is never a buyer", () => {
+  const env = { SHOPIFY_API_KEY: "fixture", SHOPIFY_API_SECRET: "fixture" };
+  const now = Math.floor(Date.now() / 1000);
+  const none = (claims) => verifySessionToken(env, sessionToken(claims));
+  // Signed with another app's secret, or not signed at all.
+  assert.equal(verifySessionToken(env, sessionToken({}, "other")), undefined);
+  const [head, body] = sessionToken().split(".");
+  assert.equal(verifySessionToken(env, head + "." + body + "."), undefined);
+  const unsigned = Buffer.from('{"alg":"none"}').toString("base64url");
+  assert.equal(verifySessionToken(env, unsigned + "." + body + "."), undefined);
+  // A correct HMAC under a header that claims another algorithm.
+  for (const alg of ["none", "HS512", "RS256"])
+    assert.equal(none({ alg }), undefined);
+  // Issued for another app, or for the Shopify admin (a staff user in sub).
+  assert.equal(none({ aud: "another-app" }), undefined);
+  assert.equal(none({ aud: ["another-app"] }), undefined);
+  assert.equal(
+    none({ iss: "https://" + shop + "/admin", sub: "1" }),
+    undefined,
+  );
+  // No expiry, expired, or not valid yet.
+  assert.equal(none({ exp: undefined }), undefined);
+  assert.equal(none({ exp: String(now + 300) }), undefined);
+  assert.equal(none({ exp: now - 1 }), undefined);
+  assert.equal(none({ nbf: now + 60 }), undefined);
+  // The shop must be a plain myshopify domain.
+  for (const dest of [
+    "evil.example",
+    "https://" + shop + "/path",
+    shop + ".evil.example",
+    "http://" + shop,
+    42,
+    undefined,
+  ])
+    assert.equal(none({ dest }), undefined, String(dest));
+  // Valid token, but sub is not a customer: a visitor, never a buyer.
+  for (const sub of [
+    undefined,
+    "7",
+    7,
+    "gid://shopify/Customer/0",
+    "gid://shopify/User/7",
+    "gid://shopify/Customer/7 ",
+  ])
+    assert.deepEqual(none({ sub }), { shop, customer: undefined });
+  assert.equal(verifySessionToken(env, "a".repeat(5000)), undefined);
+  assert.equal(verifySessionToken(env, undefined), undefined);
+});
+
+test("a cancellation Shopify keeps refusing tells the buyer what to do next, in every language", async (t) => {
+  const no = fixture(t, [order(1, [preorder(1)])], {
+    faults: { CancellationCancel: "refused" },
+  });
+  const link = path(manageLink(no.ctx, shop, "1"));
+  const posted = await request(no.app)
+    .post(link + "?lang=fr")
+    .expect(303);
+  assert.equal(posted.get("Location"), link + "?retry=1&lang=fr");
+  const page = await request(no.app).get(posted.get("Location")).expect(200);
+  // Nothing changed, the buyer may try again, and there is a way out.
+  assert.match(page.text, /role="alert">[^<]*Rien n’a été modifié/);
+  assert.match(page.text, /contactez la boutique/);
+  assert.match(page.text, /Annuler la précommande/);
+  assert.equal(no.fake.store.get("1").cancelledAt, null);
+  assert.match(strings("en").retry, /contact the store with your order number/);
+  assert.match(strings("es").retry, /contacta con la tienda/);
+});
+
+test("a refund is never reported without evidence on the order", async (t) => {
+  // The preorder lines are gone, a refund of 120.00 was expected, but the
+  // order shows nothing overpaid and no refund: here another change raised
+  // the total in the same moment and absorbed the money.
+  const f = fixture(t, [order(1, [preorder(1), regular(2)])], {
+    afterCommit: (o) => {
+      o.lines[1].price += 6000;
+    },
+  });
+  const link = path(manageLink(f.ctx, shop, "1"));
+  await request(f.app).post(link).expect(303);
+  assert.equal(f.fake.count("CancellationRefund"), 0);
+  // Not "refunded": still being worked on, and read again by the worker.
+  assert.deepEqual(
+    [f.row(1).state, f.row(1).step, f.row(1).refund_state],
+    ["pending", "committed", "none"],
+  );
+  assert.match((await request(f.app).get(link)).text, /in progress/);
+  await f.work();
+  assert.equal(f.row(1).state, "pending");
+  assert.equal(f.mail.length, 0);
+  // Still nothing after the confirmation window: the merchant must check.
+  f.d.run(
+    "update cancellation_requests set sent=? where order_id='1'",
+    Date.now() - confirmWindow - 1000,
+  );
+  await f.work();
+  assert.deepEqual(
+    [f.row(1).state, f.row(1).reason],
+    ["review", "refund_unverified"],
+  );
+  assert.equal(f.fake.count("CancellationRefund"), 0);
+  const page = (await request(f.app).get(link)).text;
+  assert.match(
+    page,
+    /The store has been told to check your refund of €120\.00/,
+  );
+  assert.doesNotMatch(page, /has been refunded/);
+  await f.work();
+  assert.equal(f.mail.length, 1);
+  assert.match(
+    f.mail[0].text,
+    /Action needed: the refund of €120\.00 could not be confirmed/,
+  );
+
+  // When the totals catch up within the window, the refund is sent as usual.
+  let stale = true;
+  const g = fixture(t, [order(2, [preorder(1), regular(2)])], {
+    afterCommit: (o) => {
+      o.lines[1].price += 6000;
+      stale = o;
+    },
+  });
+  await request(g.app)
+    .post(path(manageLink(g.ctx, shop, "2")))
+    .expect(303);
+  assert.equal(g.row(2).state, "pending");
+  stale.lines[1].price -= 6000;
+  await g.work();
+  assert.deepEqual(
+    [g.row(2).state, g.row(2).refund_state],
+    ["done", "verified"],
+  );
+  assert.equal(g.fake.count("CancellationRefund"), 1);
+  assert.equal(g.fake.net(stale), g.fake.total(stale));
+});

@@ -56,7 +56,10 @@ export const queries = Object.freeze({
     }
   }`,
   // The directive takes a literal. The key is a UUID generated here, checked
-  // again before it is placed in the document.
+  // again before it is placed in the document. Shopify remembers a key for
+  // 24 hours (docs/api/usage/idempotent-requests): every repeat below happens
+  // within refundRetryWindow, far inside that. A repeat while the first
+  // request is still running comes back as a userError and is tried again.
   refund: (key) => {
     if (!/^[a-f0-9-]{36}$/.test(key)) throw Error("Invalid refund key");
     return `mutation CancellationRefund($input:RefundInput!){
@@ -441,6 +444,10 @@ async function removeLines(ctx, row, g) {
     if (begun?.userErrors?.length || !begun?.calculatedOrder?.id)
       return fail(d, row, "refused");
     calculated = begun.calculatedOrder;
+    // orderEditSetQuantity takes the CalculatedLineItem ID. The documentation
+    // does not say how it relates to the LineItem ID; on real stores the
+    // numeric part is the same. If that ever stops holding, no staged line
+    // matches and the request is refused with nothing changed.
     const staged = new Map(
       calculated.lineItems.nodes.map((line) => [
         line.id.split("/").pop(),
@@ -657,14 +664,25 @@ export async function reconcile(ctx, row, g) {
         reason: "order_changed",
         refund_amount: decimal(due),
       });
-    if (due <= 0n)
+    if (due <= 0n) {
+      // Nothing is owed. Either nothing had been paid for these lines, or
+      // the money already went back (Shopify on commit, or the merchant).
+      // "Refunded" is only ever said with evidence: when a refund was
+      // expected and no refund has appeared on the order since the request,
+      // the totals may be stale or something else absorbed the money. Read
+      // again for a while, then ask the merchant to check. Never guess.
+      const expected = units(row.refund_amount);
+      const seen = positive(refunded(order) - units(row.refunded_before));
+      if (expected > expected / 50n + 10n && seen === 0n) {
+        if (now - row.sent <= confirmWindow) return touch(d, row);
+        return set(d, row, { state: "review", reason: "refund_unverified" });
+      }
       return set(d, row, {
         state: "done",
         step: "complete",
-        // Nothing is owed. Either nothing had been paid for these lines, or
-        // Shopify already returned the money when the edit was committed.
-        refund_state: units(row.refund_amount) > 0n ? "verified" : "none",
+        refund_state: expected > 0n ? "verified" : "none",
       });
+    }
     const { transactions, planned } = planRefund(order, due);
     if (!transactions.length)
       return set(d, row, {

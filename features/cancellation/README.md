@@ -60,6 +60,49 @@ After `pending`, call `status` again.
    off the overpayment that existed before it, never off the buyer's refund.
    If the order total fell by more than the removed lines are worth, nothing
    is refunded and the request becomes `needs_review`.
+7. The buyer is told "refunded" only with evidence. When a refund was
+   expected but, after the edit, the order shows nothing overpaid and no new
+   refund, the engine reads again for ten minutes and then sets
+   `needs_review`, so the merchant checks instead of the buyer being misled.
+
+## The race with fulfillment
+
+Eligibility is read again when the buyer confirms, and Shopify itself refuses
+`orderCancel` and an order edit for units that are already fulfilled, so a
+cancellation never removes a shipped unit. One window remains: a warehouse
+can fulfill in the seconds after Shopify accepted the cancellation. Shopify
+then holds both facts (a cancelled or edited order and a shipment), exactly
+as when staff cancel in the admin at that moment. The merchant notice is
+sent for every buyer cancellation so the team can stop the parcel. Tell
+merchants with automatic fulfillment to keep preorder lines on hold until
+the ship date.
+
+## Checked against Shopify's documentation (2026-12-26, API 2026-10)
+
+- `orderCancel`: `refund` is deprecated, `refundMethod:
+{originalPaymentMethodsRefund: true}` replaces it; errors are in
+  `orderCancelUserErrors`; the work runs in a `Job`. A second cancel answers
+  `INVALID` ("already been canceled") and changes nothing.
+- `orderEditSetQuantity`: `lineItemId` is the `CalculatedLineItem` ID,
+  `quantity` is the new total, `restock` is honoured when it falls.
+- `orderEditCommit`: the page only says the customer "might need to ...
+  receive a refund". It does not say the commit refunds. The engine reads
+  the order after the commit and refunds only what is still overpaid.
+- `refundCreate`: `@idempotent(key:)` is required from 2026-07, keys live 24
+  hours, a repeat returns the first answer. `RefundInput.currency` "must be
+  the presentment currency". `OrderTransactionInput.parentId` is optional
+  and is always sent here.
+- `Order.transactions` is a plain list. `Order.netPaymentSet` is "received
+  minus refunded". `job(id:)` exists. `shopLocales` needs `read_locales` or
+  `read_markets_home`.
+- Webhooks: `orders/edited` carries `order_edit.order_id`, `refunds/create`
+  carries `order_id`, `orders/cancelled` carries `id`.
+- Session token: HS256 with the client secret, `aud` the client ID, `dest`
+  the shop domain, `sub` the customer GID only for a signed-in customer and
+  only with `read_customers`; tokens live five minutes.
+
+What the documentation leaves open is listed, as tester steps, in
+`docs/verification/cancellation.md`.
 
 ## Limits and scopes
 

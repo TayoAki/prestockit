@@ -46,7 +46,7 @@ const copy = {
       "We are cancelling your preorder. This usually takes less than a minute.",
     again: "Check again",
     retry:
-      "We could not complete the cancellation. Nothing was changed. Please try again.",
+      "We could not complete the cancellation. Nothing was changed. Please try again. If it keeps failing, contact the store with your order number.",
     invalidTitle: "This link is not valid",
     invalidText:
       "It may have expired. Use the link in your most recent order email, or open the order in your customer account.",
@@ -107,7 +107,7 @@ const copy = {
       "Nous annulons votre précommande. Cela prend généralement moins d’une minute.",
     again: "Vérifier à nouveau",
     retry:
-      "Nous n’avons pas pu finaliser l’annulation. Rien n’a été modifié. Veuillez réessayer.",
+      "Nous n’avons pas pu finaliser l’annulation. Rien n’a été modifié. Veuillez réessayer. Si le problème persiste, contactez la boutique en indiquant votre numéro de commande.",
     invalidTitle: "Ce lien n’est pas valide",
     invalidText:
       "Il a peut-être expiré. Utilisez le lien de votre dernier e-mail de commande ou ouvrez la commande dans votre compte client.",
@@ -168,7 +168,7 @@ const copy = {
       "Estamos cancelando tu reserva. Normalmente tarda menos de un minuto.",
     again: "Comprobar de nuevo",
     retry:
-      "No hemos podido completar la cancelación. No se ha cambiado nada. Inténtalo de nuevo.",
+      "No hemos podido completar la cancelación. No se ha cambiado nada. Inténtalo de nuevo. Si sigue fallando, contacta con la tienda e indica tu número de pedido.",
     invalidTitle: "Este enlace no es válido",
     invalidText:
       "Puede que haya caducado. Usa el enlace de tu último correo del pedido o abre el pedido en tu cuenta de cliente.",
