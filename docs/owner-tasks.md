@@ -175,6 +175,13 @@ Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
       only when its meter is exactly that shape; a graduated meter, included units or a
       missing meter means that kind pauses at the limit and bills nothing. No meter on
       the free plan or on `unlimited`.
+- [ ] If texts are to be charged per segment: on every plan that may send texts (`lite`,
+      `pro`, `unlimited`) add a usage meter with handle `sms_segment`, **Fixed**
+      structure, **0 included units**, unit price equal to the price per segment in
+      `features/sms/prices.json` ($0.025). Without the meter texts are sent and nothing
+      is billed. A segment whose table price differs from the meter's price is not
+      billed, so a second destination price needs a decision first. Shopify allows five
+      active meters per plan.
 - [ ] Do not offer `lite` and `pro` as yearly only. Shopify does not combine usage
       charges with yearly billing.
 - [ ] The Partner API client behind `PARTNER_TOKEN` needs the "Manage apps" permission.
@@ -452,7 +459,11 @@ Money and stock:
 - [ ] **A waitlist import at the alert limit.** Storefront signups stop at the limit; an
       import does not.
 - [ ] **How SMS is charged.** Segments are recorded and count toward the plan's alert
-      allowance. No per-segment Shopify charge exists.
+      allowance. With `FEATURE_PLANS` and the `sms_segment` meter on the plan, each
+      segment is also billed through Shopify at the meter's price (see
+      `verification/sms.md`, "Billing through Shopify"). Decide whether a text should
+      both use up the alert allowance and carry the segment charge, and whether texts
+      sent during a trial (never billed by Shopify) should be allowed.
 
 Buyers and consent:
 

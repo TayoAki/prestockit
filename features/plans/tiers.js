@@ -49,6 +49,9 @@ export const TIERS = Object.freeze({
 export const METERS = Object.freeze({
   orders: "preorder_order_overage",
   alerts: "restock_alert_overage",
+  // One text message segment (features/sms). Not an overage: every segment
+  // is billed, at the meter's flat price, on any tier that carries it.
+  sms: "sms_segment",
 });
 
 const handle = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
@@ -75,6 +78,7 @@ const patch = z.strictObject({
     .strictObject({
       orders: meterHandle.optional(),
       alerts: meterHandle.optional(),
+      sms: meterHandle.optional(),
     })
     .optional(),
 });
@@ -104,7 +108,7 @@ export function tiersFor(env = {}) {
     tiers: Object.freeze(tiers),
     meters: Object.freeze({ ...METERS, ...override.meters }),
   };
-  if (result.meters.orders === result.meters.alerts)
+  if (new Set(Object.values(result.meters)).size !== 3)
     throw Error("Billing configuration");
   if (parsed.size > 20) parsed.clear();
   parsed.set(raw, result);

@@ -246,7 +246,7 @@ export const pacing = { verify: 2 * minute };
 const verifying = new WeakMap();
 async function deliver(ctx, row, read) {
   const open = ctx.d.all(
-    `SELECT id,kind,at,unit,period,attempts,created FROM plans_charges WHERE shop=?
+    `SELECT id,kind,at,unit,quantity,period,attempts,created FROM plans_charges WHERE shop=?
      AND state IN('pending','sending','retry') ORDER BY created,rowid LIMIT 20`,
     ctx.shop,
   );
@@ -287,7 +287,10 @@ async function deliver(ctx, row, read) {
     if (ctx.now >= cycle.end) continue;
     // Never billed during a trial (Shopify refuses it anyway), and never at
     // a price above the one recorded when the unit was counted.
-    const unit = snapshot.overage?.[charge.kind];
+    // A batch kind (text message segments) is priced by its own meter.
+    const unit = meter.BATCH_KINDS.includes(charge.kind)
+      ? snapshot[charge.kind]?.unit
+      : snapshot.overage?.[charge.kind];
     if (snapshot.trial || !(unit > 0) || toUnits(unit) > charge.unit) {
       set(charge.id, "expired");
       continue;
@@ -321,7 +324,13 @@ async function deliver(ctx, row, read) {
     );
     const result = await sendUsageEvent(
       ctx.env,
-      { shopId, handle: meters[charge.kind], at: charge.at, id: charge.id },
+      {
+        shopId,
+        handle: meters[charge.kind],
+        at: charge.at,
+        id: charge.id,
+        value: charge.quantity,
+      },
       ctx.now,
     );
     set(charge.id, result);

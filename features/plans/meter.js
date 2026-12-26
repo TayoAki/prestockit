@@ -14,6 +14,10 @@ import { fromUnits, toUnits } from "./tiers.js";
 
 const day = 86400000;
 export const KINDS = Object.freeze(["orders", "alerts"]);
+// Units another feature meters itself and bills in batches through the same
+// charge ledger and transport: text message segments (features/sms). They
+// have no included amount and no limit gate here.
+export const BATCH_KINDS = Object.freeze(["sms"]);
 // Usage rows are kept for three periods, then deleted by expire().
 export const RETENTION = 90 * day;
 // A snapshot older than this no longer authorizes a charge.
@@ -56,14 +60,44 @@ export function migrate(db) {
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
       order_id TEXT NOT NULL,received INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY(shop,order_id));
-    CREATE TABLE IF NOT EXISTS plans_charges(
+  `);
+  // One usage event to Shopify. unit is the price of one unit and quantity
+  // how many the event carries: always 1 for an order or an alert, the
+  // number of segments for a batch of text messages (kind 'sms').
+  const charges = (name) => `CREATE TABLE IF NOT EXISTS ${name}(
       shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
-      id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('orders','alerts')),
+      id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('orders','alerts','sms')),
       key TEXT NOT NULL,at INTEGER NOT NULL,unit INTEGER NOT NULL,
       period INTEGER NOT NULL,
       state TEXT NOT NULL CHECK(state IN('pending','sending','retry','accepted','failed','expired')),
       attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL,
-      PRIMARY KEY(shop,id),UNIQUE(shop,kind,key));
+      quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity>0),
+      PRIMARY KEY(shop,id),UNIQUE(shop,kind,key))`;
+  db.exec(charges("plans_charges"));
+  // A table created before text messages were billed allows two kinds only
+  // and has no quantity. SQLite cannot widen a CHECK, so the rows are copied
+  // into the current shape, in one transaction.
+  if (
+    !db
+      .prepare("PRAGMA table_info(plans_charges)")
+      .all()
+      .some((column) => column.name === "quantity")
+  ) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec("DROP TABLE IF EXISTS plans_charges_next");
+      db.exec(charges("plans_charges_next"));
+      db.exec(`INSERT INTO plans_charges_next(shop,id,kind,key,at,unit,period,state,attempts,created,updated)
+        SELECT shop,id,kind,key,at,unit,period,state,attempts,created,updated FROM plans_charges`);
+      db.exec("DROP TABLE plans_charges");
+      db.exec("ALTER TABLE plans_charges_next RENAME TO plans_charges");
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  db.exec(`
     CREATE INDEX IF NOT EXISTS plans_charges_open ON plans_charges(shop,state,created);
     CREATE INDEX IF NOT EXISTS plans_charges_period ON plans_charges(shop,period,kind);
   `);
@@ -117,6 +151,16 @@ export function saveSnapshot(d, shop, billing, now) {
           pending: billing.pending ?? null,
           overage: billing.overage ?? null,
           reported: billing.reported ?? null,
+          // The flat price per text message segment, when the subscription
+          // carries that meter.
+          ...(billing.sms?.unit > 0
+            ? {
+                sms: {
+                  unit: billing.sms.unit,
+                  reported: billing.sms.reported ?? null,
+                },
+              }
+            : {}),
           billingPeriod: billing.billingPeriod ?? null,
           // The plan part of the next charge as billing.js verified it.
           charge:
@@ -194,12 +238,14 @@ export function used(d, shop, kind, period) {
   ).n;
 }
 
-// Overage already committed in a period, in ten-thousandths of a dollar.
-// Pending and retrying charges count: they will be billed.
+// Usage already committed in a period, in ten-thousandths of a dollar.
+// Pending and retrying charges count: they will be billed. Without a kind it
+// is everything the store will be charged for usage, text messages included,
+// which is what the owner's spending cap is compared with.
 export function committed(d, shop, period, kind) {
   return (
     d.one(
-      `SELECT coalesce(sum(unit),0) n FROM plans_charges WHERE shop=? AND period=?
+      `SELECT coalesce(sum(unit*quantity),0) n FROM plans_charges WHERE shop=? AND period=?
        AND state IN('pending','sending','retry','accepted')` +
         (kind ? " AND kind=?" : ""),
       ...[shop, period.start, ...(kind ? [kind] : [])],
@@ -253,6 +299,96 @@ export function planGate(d, env, shop, kind, now = Date.now()) {
   if (billable(d, shop, row, kind, period, now))
     return { allowed: true, reason: "overage" };
   return { allowed: false, reason: "limit" };
+}
+
+// The terms on which a batch kind (text message segments) can be billed
+// right now, or why it cannot. Fail-closed like billable(): without a meter
+// on the subscription, fresh proof, an open monthly cycle and no trial,
+// nothing is billed. unit, cap and committed are ten-thousandths of a dollar.
+export function usageTerms(d, env, shop, kind, now = Date.now()) {
+  if (!BATCH_KINDS.includes(kind)) throw TypeError("Unknown usage kind");
+  const no = (reason) => ({ active: false, reason });
+  if (env?.FEATURE_PLANS !== "1") return no("off");
+  const row = state(d, shop);
+  const snapshot = row?.snapshot;
+  if (!snapshot) return no("unverified");
+  const unit = snapshot[kind]?.unit;
+  if (!(unit > 0)) return no("no_meter");
+  if (!(now - row.checked < FRESH)) return no("stale");
+  if (snapshot.trial) return no("trial");
+  const period = periodOf(snapshot, now);
+  if (!period.cycle) return no("cycle");
+  return {
+    active: true,
+    unit: toUnits(unit),
+    period,
+    cap: row.cap == null ? null : toUnits(row.cap),
+    committed: committed(d, shop, period),
+    reported: snapshot[kind].reported ?? null,
+  };
+}
+
+// Record the intent to bill `quantity` units of a batch kind as ONE usage
+// event, before any request to Shopify. Call it inside the transaction that
+// marks the batched units, so a unit is in exactly one batch. Returns the
+// idempotency key of the batch, which is also the handle the units keep.
+export function recordBatch(
+  d,
+  shop,
+  kind,
+  { quantity, unit, at, period },
+  now = Date.now(),
+) {
+  if (!BATCH_KINDS.includes(kind)) throw TypeError("Unknown usage kind");
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000)
+    throw TypeError("Invalid batch quantity");
+  if (!Number.isSafeInteger(unit) || unit < 1)
+    throw TypeError("Invalid unit price");
+  if (!Number.isSafeInteger(at) || !Number.isSafeInteger(period))
+    throw TypeError("Invalid usage time");
+  const id = chargeId();
+  d.run(
+    `INSERT INTO plans_charges(shop,id,kind,key,at,unit,period,state,created,updated,quantity)
+     VALUES(?,?,?,?,?,?,?,'pending',?,?,?)`,
+    shop,
+    id,
+    kind,
+    "batch:" + id,
+    at,
+    unit,
+    period,
+    now,
+    now,
+    quantity,
+  );
+  return id;
+}
+
+// What became of the batches of one kind in a period: units and money (in
+// ten-thousandths of a dollar) accepted by Shopify, still on their way, and
+// ended without being billed. `last` is when the newest batch was written.
+export function batchTotals(d, shop, kind, period) {
+  if (!BATCH_KINDS.includes(kind)) throw TypeError("Unknown usage kind");
+  const row = d.one(
+    `SELECT
+     coalesce(sum(CASE WHEN state='accepted' THEN quantity END),0) bq,
+     coalesce(sum(CASE WHEN state='accepted' THEN unit*quantity END),0) bm,
+     coalesce(sum(CASE WHEN state IN('pending','sending','retry') THEN quantity END),0) wq,
+     coalesce(sum(CASE WHEN state IN('pending','sending','retry') THEN unit*quantity END),0) wm,
+     coalesce(sum(CASE WHEN state IN('failed','expired') THEN quantity END),0) uq,
+     coalesce(sum(CASE WHEN state IN('failed','expired') THEN unit*quantity END),0) um,
+     max(created) last
+     FROM plans_charges WHERE shop=? AND kind=? AND period=?`,
+    shop,
+    kind,
+    period.start,
+  );
+  return {
+    billed: { quantity: row.bq, amount: row.bm },
+    waiting: { quantity: row.wq, amount: row.wm },
+    unbilled: { quantity: row.uq, amount: row.um },
+    last: row.last ?? null,
+  };
 }
 
 // The idempotency key of one usage charge. Random, so it reveals nothing
@@ -357,6 +493,10 @@ export function summary(d, env, shop, now = Date.now()) {
       accepted: row.consent?.[kind] ?? null,
     };
   }
+  // Text message segments billed in this cycle are part of the same charge.
+  const texts = committed(d, shop, period, "sms");
+  overage += texts;
+  const sms = texts ? { sms: fromUnits(texts) } : {};
   // The next charge. Shopify bills the plan in advance and usage in arrears,
   // so the charge at the end of this cycle is the next cycle's plan price
   // (after any discount or scheduled plan change) plus this cycle's overage.
@@ -389,6 +529,7 @@ export function summary(d, env, shop, now = Date.now()) {
         plan: 0,
         overage: fromUnits(overage),
         ending: true,
+        ...sms,
       };
     else
       next = {
@@ -398,12 +539,13 @@ export function summary(d, env, shop, now = Date.now()) {
         overage: fromUnits(overage),
         ...(known ? {} : doubt),
         ...flags,
+        ...sms,
       };
   } else next = null;
   const open = d.one(
     `SELECT count(CASE WHEN state IN('pending','sending','retry') THEN 1 END) waiting,
      count(CASE WHEN state IN('failed','expired') THEN 1 END) unbilled
-     FROM plans_charges WHERE shop=? AND period=?`,
+     FROM plans_charges WHERE shop=? AND period=? AND kind IN('orders','alerts')`,
     shop,
     period.start,
   );
