@@ -4,7 +4,7 @@ import request from "supertest";
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
 import { manageLink, resolveLink } from "./link.js";
-import { assess, confirmWindow, decimal, units } from "./engine.js";
+import { assess, confirmWindow, decimal, refused, units } from "./engine.js";
 import { verifySessionToken } from "./routes.js";
 import { languages, strings } from "./page.js";
 import {
@@ -900,4 +900,232 @@ test("every string exists in English, French and Spanish", () => {
     assert.notEqual(strings("fr")[key], strings("en")[key], key);
     assert.notEqual(strings("es")[key], strings("en")[key], key);
   }
+});
+
+test("a GraphQL-level error after a write is settled by reading, never taken as a refusal", async (t) => {
+  const named = (name) => Object.assign(Error("x"), { name });
+  for (const name of [
+    "ShopifyThrottled",
+    "ShopifyScopeDenied",
+    "ShopifyHttp400",
+  ])
+    assert.equal(refused(named(name)), true);
+  for (const name of ["ShopifyGraphQL", "ShopifyHttp502", "TimeoutError"])
+    assert.equal(refused(named(name)), false);
+
+  // orderEditCommit applied, answered with INTERNAL_SERVER_ERROR on a 200.
+  const a = fixture(t, [order(1, [preorder(1), regular(2)])], {
+    faults: { CancellationEditCommit: "errored" },
+  });
+  const link = path(manageLink(a.ctx, shop, "1"));
+  const sent = await request(a.app).post(link).expect(303);
+  assert.equal(sent.get("Location"), link);
+  assert.deepEqual([a.row(1).state, a.row(1).step], ["pending", "commit_sent"]);
+  assert.equal(a.fake.count("CancellationRefund"), 0);
+  await a.work();
+  assert.deepEqual(
+    [a.row(1).state, a.row(1).refund_state, a.row(1).refund_amount],
+    ["done", "verified", "120.00"],
+  );
+  assert.equal(a.fake.count("CancellationEditCommit"), 1);
+  assert.equal(a.fake.count("CancellationRefund"), 1);
+  const o = a.fake.store.get("1");
+  assert.equal(a.fake.net(o), 6000);
+  assert.equal(a.fake.total(o), 6000);
+  await a.work();
+  assert.equal(a.mail.length, 1);
+  assert.match(
+    (await request(a.app).get(link)).text,
+    /€120\.00 has been refunded/,
+  );
+
+  // The same answer with nothing applied: no second commit, no refund, and
+  // the request fails only after a late negative read.
+  const b = fixture(t, [order(1, [preorder(1), regular(2)])], {
+    faults: { CancellationEditCommit: "failed" },
+  });
+  await request(b.app)
+    .post(path(manageLink(b.ctx, shop, "1")))
+    .expect(303);
+  await b.work();
+  assert.equal(b.row(1).state, "pending");
+  b.d.run("update cancellation_requests set sent=sent-?", confirmWindow + 1000);
+  await b.work();
+  assert.deepEqual([b.row(1).state, b.row(1).reason], ["failed", "try_again"]);
+  assert.equal(b.fake.count("CancellationEditCommit"), 1);
+  assert.equal(b.fake.count("CancellationRefund"), 0);
+
+  // orderCancel applied, same answer: the request is kept and completed.
+  const c = fixture(t, [order(1, [preorder(1)])], {
+    faults: { CancellationCancel: "errored" },
+  });
+  await request(c.app)
+    .post(path(manageLink(c.ctx, shop, "1")))
+    .expect(303);
+  assert.deepEqual([c.row(1).state, c.row(1).step], ["pending", "cancel_sent"]);
+  await c.work();
+  assert.deepEqual(
+    [c.row(1).state, c.row(1).refund_state],
+    ["done", "verified"],
+  );
+  assert.equal(c.fake.count("CancellationCancel"), 1);
+  await c.work();
+  assert.equal(c.mail.length, 1);
+});
+
+test("the merchant notice needs no extra scope and never fails the worker", async (t) => {
+  // Without read_locales the notice is sent in English.
+  const a = fixture(t, [order(1, [preorder(1)])], {
+    locale: "fr",
+    faults: { CancellationLocale: "denied" },
+  });
+  await request(a.app)
+    .post(path(manageLink(a.ctx, shop, "1")))
+    .expect(303);
+  await a.work();
+  assert.equal(a.mail.length, 1);
+  assert.match(a.mail[0].subject, /A buyer cancelled a preorder/);
+  assert.equal(a.row(1).notice, "sent");
+  assert.ok(!a.lines.some((line) => /Feature tick failed/.test(line)));
+
+  // The shop read itself is refused: the notice waits, the pass does not
+  // fail, and the health check stays green.
+  const b = fixture(t, [order(1, [preorder(1)])], {
+    faults: { CancellationShop: "denied" },
+  });
+  await request(b.app)
+    .post(path(manageLink(b.ctx, shop, "1")))
+    .expect(303);
+  for (let pass = 0; pass < 4; pass++) await b.work();
+  assert.equal(b.mail.length, 0);
+  assert.equal(b.row(1).notice, "pending");
+  assert.ok(!b.lines.some((line) => /Feature tick failed/.test(line)));
+  assert.ok(
+    b.lines.includes("Cancellation notice postponed ShopifyScopeDenied"),
+  );
+  await request(b.app).get("/health").expect(200);
+  delete b.fake.faults.CancellationShop;
+  await b.work();
+  assert.equal(b.mail.length, 1);
+  assert.equal(b.row(1).notice, "sent");
+});
+
+test("someone else's refund or edit between the reads never changes the buyer's refund silently", async (t) => {
+  // 40.00 is already owed for something the merchant removed earlier.
+  const owing = () => [order(1, [preorder(1), regular(2)], { paid: "220.00" })];
+  const run = async (options) => {
+    const f = fixture(t, owing(), options);
+    await request(f.app)
+      .post(path(manageLink(f.ctx, shop, "1")))
+      .expect(303);
+    await f.work();
+    return f;
+  };
+  const amounts = (f) =>
+    f.fake.calls
+      .filter((c) => c.name === "CancellationRefund")
+      .map((c) => c.variables.input.transactions[0].amount);
+
+  // Nothing else happens: 120.00 is refunded and the 40.00 is left alone.
+  const a = await run({});
+  assert.deepEqual(amounts(a), ["120.00"]);
+  assert.deepEqual(
+    [a.row(1).state, a.row(1).refund_state],
+    ["done", "verified"],
+  );
+  assert.equal(a.fake.net(a.fake.store.get("1")), 10000);
+
+  // The commit answer is lost and the merchant refunds their 40.00 before
+  // the next read. The buyer still gets the full 120.00.
+  for (const status of ["SUCCESS", "PENDING"]) {
+    const b = await run({
+      faults: { CancellationEditCommit: "lost" },
+      afterCommit: (o, refund) => refund(4000, status),
+    });
+    assert.deepEqual(amounts(b), ["120.00"]);
+    assert.equal(b.row(1).refund_amount, "120.00");
+    const o = b.fake.store.get("1");
+    for (const tx of o.transactions) tx.status = "SUCCESS";
+    assert.equal(b.fake.net(o), b.fake.total(o));
+    await b.hook("refunds/create", { order_id: 1 }).expect(200);
+    await b.work();
+    assert.deepEqual(
+      [b.row(1).state, b.row(1).refund_state],
+      ["done", "verified"],
+    );
+    assert.equal(amounts(b).length, 1);
+  }
+
+  // The merchant removes another line in the same window. That money is
+  // theirs to refund: nothing is sent and the merchant is told to check.
+  const c = await run({
+    faults: { CancellationEditCommit: "lost" },
+    afterCommit: (o) => {
+      o.lines[1].currentQuantity = 0;
+    },
+  });
+  assert.deepEqual(amounts(c), []);
+  assert.deepEqual(
+    [c.row(1).state, c.row(1).reason],
+    ["review", "order_changed"],
+  );
+  await c.work();
+  assert.equal(c.mail.length, 1);
+  assert.match(c.mail[0].text, /Action needed/);
+
+  // The same without a lost answer: the edit lands between the two reads.
+  const e = await run({
+    afterCommit: (o) => {
+      o.lines[1].currentQuantity = 0;
+    },
+  });
+  assert.deepEqual(amounts(e), []);
+  assert.equal(e.row(1).state, "review");
+});
+
+test("requests without a valid link or session token cannot lock buyers out", async (t) => {
+  const { app, ctx, account } = fixture(t, [
+    order(1, [preorder(1)]),
+    order(2, [preorder(1)]),
+  ]);
+  const junk = [];
+  for (let n = 0; n < 610; n++)
+    junk.push(
+      request(app)
+        .get(
+          "/f/cancellation/m/" +
+            "a".repeat(22) +
+            "." +
+            String(n).padStart(43, "b"),
+        )
+        .expect(404),
+    );
+  for (let n = 0; n < 130; n++)
+    junk.push(
+      request(app)
+        .post(
+          "/f/cancellation/m/" +
+            "c".repeat(22) +
+            "." +
+            String(n).padStart(43, "d"),
+        )
+        .expect(404),
+    );
+  for (let n = 0; n < 1210; n++)
+    junk.push(
+      account(
+        n % 2 ? "status" : "cancel",
+        2,
+        n % 3 ? "bad.token.x" : "",
+      ).expect(401),
+    );
+  await Promise.all(junk);
+  const link = path(manageLink(ctx, shop, "1"));
+  await request(app).get(link).expect(200);
+  await request(app).post(link).expect(303);
+  assert.equal((await account("status", 2).expect(200)).body.eligible, true);
+  assert.equal(
+    (await account("cancel", 2).expect(200)).body.state,
+    "cancelled",
+  );
 });

@@ -63,11 +63,16 @@ export function order(id, lines, options = {}) {
   };
 }
 
-// faults: { [operation]: "lost" | "dropped" | "refused" | "denied" }
+// faults: { [operation]: "lost" | "dropped" | "refused" | "denied" | "errored" | "failed" }
 //   lost     the mutation is applied, the answer is a 502
 //   dropped  the mutation is not applied, the answer is a 502
 //   refused  userErrors, nothing applied
-//   denied   a GraphQL-level error, nothing applied
+//   denied   ACCESS_DENIED at the GraphQL level, nothing applied
+//   errored  the mutation is applied, the answer is an HTTP 200 with a
+//            GraphQL-level INTERNAL_SERVER_ERROR
+//   failed   the same answer, nothing applied
+// options.afterCommit(order, refund): runs right after an edit is committed,
+//   to play someone else changing the order before the next read.
 // options.autoRefund: committing an edit refunds the difference by itself.
 // options.slowJob: the cancel job stays unfinished until finishJobs().
 export function shopify(orders, options = {}) {
@@ -205,6 +210,9 @@ export function shopify(orders, options = {}) {
         }
       const over = net(o) - total(o);
       if (options.autoRefund && over > 0) refund(o, o.transactions[0].id, over);
+      options.afterCommit?.(o, (value, status) =>
+        refund(o, o.transactions[0].id, value, status),
+      );
       return {
         orderEditCommit: {
           order: { id: "gid://shopify/Order/" + o.id },
@@ -234,6 +242,8 @@ export function shopify(orders, options = {}) {
     },
     CancellationShop: () => ({
       shop: { name: "Demo Store", contactEmail: merchant },
+    }),
+    CancellationLocale: () => ({
       shopLocales: [{ locale: options.locale ?? "en", primary: true }],
     }),
   };
@@ -286,8 +296,14 @@ export function shopify(orders, options = {}) {
         errors: [{ extensions: { code: "ACCESS_DENIED" } }],
       });
     if (fault === "refused") return Response.json({ data: refusals[name] });
+    const internal = () =>
+      Response.json({
+        errors: [{ extensions: { code: "INTERNAL_SERVER_ERROR" } }],
+      });
+    if (fault === "failed") return internal();
     const data = operations[name](variables, query);
     if (fault === "lost") return new Response("", { status: 502 });
+    if (fault === "errored") return internal();
     return Response.json({ data });
   }
   return {

@@ -12,6 +12,21 @@ const day = 86400000;
 // outlives 400 days, which also bounds how long a manage link works.
 export const retention = { finished: 180 * day, any: 400 * day };
 
+// The merchant's language, if the app may read it. shopLocales needs the
+// read_locales scope, which the notice must not depend on.
+async function noticeLanguage(ctx) {
+  try {
+    const { shopLocales } = await ctx.g(queries.locale);
+    const primary = (shopLocales ?? []).find((l) => l.primary)?.locale;
+    return languages.find((l) => primary?.toLowerCase().startsWith(l)) ?? "en";
+  } catch {
+    return "en";
+  }
+}
+
+// Returns false when the notices could not be worked on. They stay pending
+// and the next pass tries again. A notice never fails the worker pass: the
+// cancellation itself is already settled.
 async function notify(ctx) {
   const { d, shop, v } = ctx;
   const rows = d.all(
@@ -20,28 +35,33 @@ async function notify(ctx) {
      ORDER BY updated LIMIT 10`,
     shop,
   );
-  if (!rows.length) return;
-  const info = await ctx.g(queries.shop);
-  const to = z.email().max(254).safeParse(info?.shop?.contactEmail);
-  const primary = (info?.shopLocales ?? []).find((l) => l.primary)?.locale;
-  const lang = languages.find((l) => primary?.toLowerCase().startsWith(l));
-  v.audit(shop, "cancellation_notice");
-  for (const row of rows) {
-    let result = "skipped";
-    if (to.success)
-      result = await ctx.mail.send(shop, {
-        key: "notice-" + row.id,
-        to: to.data,
-        ...notice(lang ?? "en", row, v.open(shop, row.label).name),
-      });
-    if (result === "retry" || result === "uncertain") continue;
-    d.run(
-      "UPDATE cancellation_requests SET notice=? WHERE shop=? AND order_id=? AND id=?",
-      result === "accepted" ? "sent" : "skipped",
-      shop,
-      row.order_id,
-      row.id,
-    );
+  if (!rows.length) return true;
+  try {
+    const info = await ctx.g(queries.shop);
+    const to = z.email().max(254).safeParse(info?.shop?.contactEmail);
+    const lang = to.success ? await noticeLanguage(ctx) : "en";
+    v.audit(shop, "cancellation_notice");
+    for (const row of rows) {
+      let result = "skipped";
+      if (to.success)
+        result = await ctx.mail.send(shop, {
+          key: "notice-" + row.id,
+          to: to.data,
+          ...notice(lang, row, v.open(shop, row.label).name),
+        });
+      if (result === "retry" || result === "uncertain") continue;
+      d.run(
+        "UPDATE cancellation_requests SET notice=? WHERE shop=? AND order_id=? AND id=?",
+        result === "accepted" ? "sent" : "skipped",
+        shop,
+        row.order_id,
+        row.id,
+      );
+    }
+    return true;
+  } catch (error) {
+    console.error("Cancellation notice postponed", error?.name);
+    return false;
   }
 }
 

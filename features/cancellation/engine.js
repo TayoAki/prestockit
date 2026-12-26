@@ -64,7 +64,10 @@ export const queries = Object.freeze({
       }
     }`;
   },
-  shop: `query CancellationShop{shop{name contactEmail} shopLocales{locale primary}}`,
+  shop: `query CancellationShop{shop{name contactEmail}}`,
+  // Needs read_locales (or read_markets_home). Optional: callers fall back to
+  // English when it is refused, so it is never part of a required read.
+  locale: `query CancellationLocale{shopLocales{locale primary}}`,
 });
 
 const staffNote = "Cancelled by the buyer through PreStockIt";
@@ -91,6 +94,9 @@ export function migrateRequests(db) {
       targets TEXT NOT NULL CHECK(json_valid(targets)),
       job TEXT,
       owed_before TEXT NOT NULL,
+      refunded_before TEXT NOT NULL DEFAULT '0',
+      total_before TEXT,
+      removed TEXT,
       refund_amount TEXT NOT NULL,
       currency TEXT NOT NULL,
       refund_state TEXT NOT NULL DEFAULT 'none' CHECK(refund_state IN('none','pending','verified')),
@@ -108,6 +114,19 @@ export function migrateRequests(db) {
       PRIMARY KEY(shop,order_id));
     CREATE INDEX IF NOT EXISTS cancellation_requests_work ON cancellation_requests(shop,state,updated);
   `);
+  const columns = new Set(
+    db
+      .prepare("SELECT name FROM pragma_table_info('cancellation_requests')")
+      .all()
+      .map(({ name }) => name),
+  );
+  for (const [name, type] of [
+    ["refunded_before", "TEXT NOT NULL DEFAULT '0'"],
+    ["total_before", "TEXT"],
+    ["removed", "TEXT"],
+  ])
+    if (!columns.has(name))
+      db.exec(`ALTER TABLE cancellation_requests ADD COLUMN ${name} ${type}`);
 }
 
 // Decimal strings to thousandths, so no currency loses precision.
@@ -130,12 +149,12 @@ export function decimal(value) {
 const amount = (bag) => units(bag?.presentmentMoney?.amount ?? "0");
 const positive = (value) => (value > 0n ? value : 0n);
 
-// A mutation that Shopify certainly did not run: a GraphQL-level refusal, a
-// throttle or a 4xx. Anything else (timeout, reset, 5xx) is uncertain.
-function refused(error) {
-  return /^Shopify(?:ScopeDenied|GraphQL|Throttled|Http4\d\d)$/.test(
-    error?.name ?? "",
-  );
+// A mutation that Shopify certainly did not run: a throttle, a denied scope
+// or a 4xx. Anything else is uncertain and is settled by reading: a timeout,
+// a reset, a 5xx, and also a plain GraphQL-level error, which Shopify can
+// return (INTERNAL_SERVER_ERROR on an HTTP 200) after the mutation ran.
+export function refused(error) {
+  return /^Shopify(?:ScopeDenied|Throttled|Http4\d\d)$/.test(error?.name ?? "");
 }
 
 export async function readOrder(g, orderId) {
@@ -185,6 +204,20 @@ function owed(order) {
   return positive(
     amount(order.netPaymentSet) - amount(order.currentTotalPriceSet),
   );
+}
+// Refund transactions on the order, by status.
+function refunds(order, statuses) {
+  let sum = 0n;
+  for (const tx of order.transactions ?? [])
+    if (tx.kind === "REFUND" && statuses.includes(tx.status))
+      sum += amount(tx.amountSet);
+  return sum;
+}
+const refunded = (order) => refunds(order, ["SUCCESS", "PENDING"]);
+// Overpaid and not already on its way back. The net payment is taken to
+// leave out refunds that are still pending (to be proven on a dev store).
+function outstanding(order) {
+  return positive(owed(order) - refunds(order, ["PENDING"]));
 }
 function lineValue(order, line) {
   let value =
@@ -239,19 +272,18 @@ export function assess(d, env, shop, order) {
   const eligible = ours.filter(({ line }) => open(line));
   if (!eligible.length) return no("fulfilled");
   const full = eligible.length === current.length && order.lines.every(open);
-  const net = amount(order.netPaymentSet);
-  const before = owed(order);
-  let refund;
-  if (full) refund = positive(net);
-  else {
-    const removed = eligible.reduce(
-      (sum, { line }) => sum + lineValue(order, line),
-      0n,
-    );
-    refund = positive(
-      positive(net - (amount(order.currentTotalPriceSet) - removed)) - before,
-    );
-  }
+  const waiting = refunds(order, ["PENDING"]);
+  const net = positive(amount(order.netPaymentSet) - waiting);
+  const before = outstanding(order);
+  const removed = eligible.reduce(
+    (sum, { line }) => sum + lineValue(order, line),
+    0n,
+  );
+  const refund = full
+    ? net
+    : positive(
+        positive(net - (amount(order.currentTotalPriceSet) - removed)) - before,
+      );
   return {
     ...base,
     state: "eligible",
@@ -259,6 +291,10 @@ export function assess(d, env, shop, order) {
     lines: view(eligible),
     refund: { amount: decimal(refund), currencyCode },
     owedBefore: decimal(before),
+    // The baseline for the mixed-order refund, see refundDue() below.
+    refundedBefore: decimal(refunded(order)),
+    totalBefore: decimal(amount(order.currentTotalPriceSet)),
+    removed: decimal(removed),
     targets: eligible.map(({ line }) => ({
       id: line.id,
       quantity: line.currentQuantity,
@@ -318,8 +354,8 @@ export async function cancelOrder(ctx, shop, orderId, source, g) {
       orderId,
     );
     d.run(
-      `INSERT INTO cancellation_requests(shop,order_id,id,source,mode,state,step,targets,owed_before,refund_amount,currency,label,created,sent,checked,updated)
-       VALUES(?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO cancellation_requests(shop,order_id,id,source,mode,state,step,targets,owed_before,refunded_before,total_before,removed,refund_amount,currency,label,created,sent,checked,updated)
+       VALUES(?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       shop,
       orderId,
       randomUUID(),
@@ -328,6 +364,9 @@ export async function cancelOrder(ctx, shop, orderId, source, g) {
       full ? "cancel_sent" : "edit",
       JSON.stringify(verdict.targets),
       verdict.owedBefore,
+      verdict.refundedBefore,
+      verdict.totalBefore,
+      verdict.removed,
       verdict.refund.amount,
       verdict.refund.currencyCode,
       v.seal(shop, { name: verdict.name }),
@@ -487,12 +526,40 @@ async function sendRefund(ctx, row, g) {
   });
   try {
     const order = await readOrder(g, row.order_id);
+    // owed_before now holds the overpayment expected after this refund.
     if (order && owed(order) <= units(row.owed_before))
       row = set(d, row, { refund_state: "verified" });
   } catch {
     // The worker verifies on a later pass.
   }
   return row;
+}
+
+// What a mixed-order request still has to refund, decided once, right after
+// the edit is seen on the order. The overpayment recorded at intent time is
+// not this request's to refund, but it is not a fixed number either: someone
+// else may refund it, or remove another line, between that read and this one.
+//   - Refunds that appeared since intent are taken off the recorded
+//     overpayment first, so they never shrink the buyer's refund. This favours
+//     the buyer when the split is ambiguous, and it is still bounded by what
+//     is actually overpaid on the order now.
+//   - Refunds still pending are not owed twice.
+//   - The refund never exceeds the fall in the order total, and if the total
+//     fell by more than the removed lines are worth, something else changed
+//     the order too: nothing is refunded and the merchant is told to check.
+function refundDue(row, order) {
+  const since = positive(refunded(order) - units(row.refunded_before));
+  const baseline = positive(units(row.owed_before) - since);
+  let value = positive(outstanding(order) - baseline);
+  if (row.total_before === null || row.removed === null)
+    return { value, changed: false };
+  const drop = positive(
+    units(row.total_before) - amount(order.currentTotalPriceSet),
+  );
+  const removed = units(row.removed);
+  if (value > drop) value = drop;
+  // Rounding of taxes and discounts across lines: 2% and one minor unit.
+  return { value, changed: drop > removed + removed / 50n + 10n };
 }
 
 // Bring one request in line with Shopify by reading. Returns the fresh row.
@@ -567,8 +634,14 @@ export async function reconcile(ctx, row, g) {
     row = set(d, row, { step: "committed" });
   }
 
-  const due = positive(owed(order) - before);
   if (row.step === "committed") {
+    const { value: due, changed } = refundDue(row, order);
+    if (due > 0n && changed)
+      return set(d, row, {
+        state: "review",
+        reason: "order_changed",
+        refund_amount: decimal(due),
+      });
     if (due <= 0n)
       return set(d, row, {
         state: "done",
@@ -585,9 +658,13 @@ export async function reconcile(ctx, row, g) {
         refund_amount: decimal(due),
       });
     // Intent first: the key, the exact input and the amount are stored
-    // before the refund is requested.
+    // before the refund is requested. From here on owed_before is the
+    // overpayment expected once this refund has arrived, so later reads
+    // compare against one fixed number and this request's own refund is
+    // never mistaken for someone else's.
     row = set(d, row, {
       step: "refund_sent",
+      owed_before: decimal(positive(owed(order) - due)),
       refund_key: randomUUID(),
       refund_plan: JSON.stringify({
         orderId: order.id,
@@ -605,7 +682,7 @@ export async function reconcile(ctx, row, g) {
   }
 
   if (row.step === "refund_sent") {
-    if (due <= 0n)
+    if (owed(order) <= before)
       return set(d, row, {
         state: "done",
         step: "complete",

@@ -51,7 +51,26 @@ After `pending`, call `status` again.
    total, `refundCreate` returns exactly that difference to the original
    transactions with Shopify's `@idempotent` key, then a read verifies it.
 5. A lost answer is never followed by the same mutation. The worker reads the
-   order until it knows. A refund that cannot be confirmed becomes
-   `needs_review` and the merchant notice says so.
+   order until it knows. Only a throttle, a denied scope or a 4xx counts as
+   "not run"; a GraphQL-level error is as uncertain as a timeout. A refund
+   that cannot be confirmed becomes `needs_review` and the merchant notice
+   says so.
+6. The mixed-order refund allows for other people changing the order between
+   the reads. Refunds that appeared since the request was recorded are taken
+   off the overpayment that existed before it, never off the buyer's refund.
+   If the order total fell by more than the removed lines are worth, nothing
+   is refunded and the request becomes `needs_review`.
+
+## Limits and scopes
+
+Rate limits count only requests with a valid link or session token: per shop
+600 reads and 120 cancellations a minute on each surface, per link 30 and 6,
+per customer 30 and 12. Requests without a valid token are not limited here.
+A per-address limit needs `trust proxy` in `server.js`, which the integrator
+owns.
+
+The merchant notice is written in the shop's primary language when the app
+has `read_locales` (optional), otherwise in English. A failed notice lookup
+is retried on the next worker pass and does not fail the pass.
 
 Outside production only test orders can be cancelled.

@@ -121,16 +121,20 @@ export function routes(router, ctx) {
     req.portal.path = "/f/cancellation/m/" + req.params.token;
     next();
   };
+  // Limits. Nothing with a constant key runs before the link or the session
+  // token is checked, so requests without a valid one cannot use up anyone
+  // else's budget. Before the check there is only the per-link limit, whose
+  // key is the token itself. After it, a per-shop limit protects that shop's
+  // Shopify budget and counts valid requests only.
   const perToken = (max) => limit(max, (req) => digest(req.params.token));
   const perShop = (max) => limit(max, (req) => req.portal.shop);
 
   router.get(
     "/m/:token",
     page,
-    limit(600, () => "portal-read"),
     perToken(30),
     resolve,
-    perShop(120),
+    perShop(600),
     async (req, res) => {
       const { shop, orderId, path } = req.portal;
       try {
@@ -175,10 +179,9 @@ export function routes(router, ctx) {
   router.post(
     "/m/:token",
     page,
-    limit(120, () => "portal-write"),
     perToken(6),
     resolve,
-    perShop(30),
+    perShop(120),
     async (req, res) => {
       const { shop, orderId, path, lang, explicit } = req.portal;
       try {
@@ -256,9 +259,8 @@ export function routes(router, ctx) {
   router.post(
     "/account/status",
     cors,
-    limit(1200, () => "account-read"),
     authenticate,
-    perStore(300),
+    perStore(600),
     perBuyer(30),
     account(async (shop, orderId, g) => {
       const manageUrl = manageLink(ctx, shop, orderId);
@@ -289,9 +291,8 @@ export function routes(router, ctx) {
   router.post(
     "/account/cancel",
     cors,
-    limit(240, () => "account-write"),
     authenticate,
-    perStore(60),
+    perStore(120),
     perBuyer(12),
     account((shop, orderId, g) =>
       ctx.serial(shop, () => cancelOrder(ctx, shop, orderId, "account", g)),
