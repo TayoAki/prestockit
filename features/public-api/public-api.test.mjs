@@ -1475,9 +1475,11 @@ test("at a plan limit the API offers and accepts nothing new, like the storefron
     .variants;
   assert.deepEqual([shirt.mode, mug.mode], ["preorder", "alert"]);
   d.run(
-    "insert into plans_state(shop,snapshot) values(?,?)",
+    "insert into plans_state(shop,snapshot,checked) values(?,?,?)",
     shop,
     JSON.stringify({ limits: { orders: 0, alerts: 0 } }),
+    // Verified just now: a snapshot older than a day never pauses a store.
+    Date.now(),
   );
   [shirt, mug] = (
     await get("/variants?ids=42,43", secret).expect(200)

@@ -640,6 +640,9 @@ test("the feature writes to its own tables only, and the limit gate is consulted
     "features/alert-triggers/index.js",
     "features/channels/pos.js",
     "features/flow/index.js",
+    // The storefront state mirrored into metafields: at a limit no new
+    // preorder or signup is offered there either, as on /proxy/status.
+    "features/metafields/index.js",
     "features/public-api/index.js",
     "features/public-api/state.js",
     "features/signup/index.js",

@@ -568,9 +568,11 @@ test("a stale catalog or missing mail setup never reports a wrong state", async 
   });
   await limited.admin({ action: "metafieldsSave", enabled: true }).expect(200);
   limited.d.run(
-    "insert into plans_state(shop,snapshot) values(?,?)",
+    "insert into plans_state(shop,snapshot,checked) values(?,?,?)",
     shop,
     JSON.stringify({ limits: { orders: 0, alerts: 0 } }),
+    // Verified just now: a snapshot older than a day never pauses a store.
+    Date.now(),
   );
   await limited.tick();
   assert.deepEqual(limited.world.value(variant(42)), ["false", null, "false"]);
