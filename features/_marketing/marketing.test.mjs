@@ -41,6 +41,21 @@ test("provider requests are classified without keeping the answer body", async (
     limited: true,
     after: 30000,
   });
+  // Omnisend states the wait in the body. Only that number is read, and a
+  // wait that is not a positive number is ignored.
+  answer = () =>
+    Response.json(
+      { retryAfter: 45, detail: "x@example.test" },
+      { status: 429 },
+    );
+  assert.deepEqual(await call(), {
+    kind: "retry",
+    code: "http_429",
+    limited: true,
+    after: 45000,
+  });
+  answer = () => Response.json({ retryAfter: "soon" }, { status: 429 });
+  assert.equal((await call()).after, 0);
   for (const status of [408, 409, 500, 503]) {
     answer = () => new Response(null, { status });
     assert.equal((await call()).kind, "retry");
