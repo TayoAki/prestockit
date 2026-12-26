@@ -62,5 +62,23 @@
     "refresh": "Vérifier à nouveau",
     "view": "Voir le panier",
     "close": "Fermer"
+  },
+  "quick": {
+    "preorder": "Précommander",
+    "notify": "Me prévenir",
+    "both": "Précommander ou être prévenu",
+    "title": "Choisissez une option",
+    "variant": "Option",
+    "quantity": "Quantité",
+    "details": "Voir tous les détails",
+    "close": "Fermer",
+    "loading": "Vérification de la disponibilité…",
+    "unavailable": "Cette option ne peut pas être commandée ici pour le moment. Ouvrez la page du produit pour en savoir plus.",
+    "none": "Rien à précommander ni à suivre pour le moment.",
+    "withdraw": "Pour retirer votre demande plus tard, ouvrez la page du produit et saisissez ce code.",
+    "editor_off": "La précommande et l’alerte rapides sont désactivées. Activez-les dans les paramètres du bloc, puis vérifiez un produit en précommande et un produit épuisé avant d’enregistrer.",
+    "editor_cards": "La précommande et l’alerte rapides sont activées. Un bouton apparaît sous chaque fiche produit proposant une précommande ou une option épuisée avec alerte. Ajoutez d’abord le bloc Preorder à votre modèle de produit.",
+    "editor_product": "Choisissez un produit publié pour ce bloc.",
+    "editor_parent": "Choisissez le même produit que la section du produit en vedette."
   }
 }

@@ -1,0 +1,116 @@
+prestockit-quick[hidden],
+[data-psi-quick][hidden],
+.psi-quick-dialog [hidden] {
+  display: none !important;
+}
+prestockit-quick {
+  display: block;
+}
+.psi-quick-open {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  margin-block: 0.5em;
+  padding: 0.5em 1em;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.psi-quick-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.25rem;
+  overflow: auto;
+  color: #1a1a1a;
+  background: #fff;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  font: inherit;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.psi-quick-dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.psi-quick-dialog h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.25em;
+}
+.psi-quick-dialog p {
+  margin: 0.75rem 0;
+}
+.psi-quick-dialog label {
+  display: block;
+  margin-block: 0.5rem 0.25rem;
+}
+.psi-quick-dialog select,
+.psi-quick-dialog input[type="email"],
+.psi-quick-dialog input[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5em;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #1a1a1a;
+  border-radius: 4px;
+  font: inherit;
+}
+.psi-quick-dialog input[type="checkbox"] {
+  width: 1.25em;
+  height: 1.25em;
+  margin-inline-end: 0.4em;
+  vertical-align: middle;
+}
+.psi-quick-dialog button {
+  min-height: 44px;
+  padding: 0.5em 1em;
+  font: inherit;
+  cursor: pointer;
+}
+.psi-quick-dialog .button {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+.psi-quick-close {
+  float: inline-end;
+  margin: 0 0 0.5rem 0.5rem;
+  color: inherit;
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+.psi-quick-dialog code {
+  display: block;
+  padding: 0.5em;
+  margin-block: 0.25rem;
+  border: 1px dashed currentColor;
+  user-select: all;
+}
+.psi-quick-dialog a {
+  display: inline-block;
+  min-height: 44px;
+  color: inherit;
+  line-height: 44px;
+  text-decoration: underline;
+}
+.psi-quick-open:focus-visible,
+.psi-quick-dialog :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .psi-quick-dialog[open] {
+    animation: psi-quick-in 0.15s ease-out;
+  }
+}
+@keyframes psi-quick-in {
+  from {
+    opacity: 0;
+  }
+}
