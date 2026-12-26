@@ -1,0 +1,195 @@
+<section id="digestsPanel" hidden>
+  <h2 id="digestsTitle"></h2>
+  <p id="digestsIntro"></p>
+  <p>
+    <label
+      ><input id="digestsWeekly" type="checkbox" />
+      <span id="digestsWeeklyLabel"></span
+    ></label>
+  </p>
+  <p>
+    <label
+      ><input id="digestsMonthly" type="checkbox" />
+      <span id="digestsMonthlyLabel"></span
+    ></label>
+  </p>
+  <p>
+    <label
+      ><span id="digestsLocaleLabel"></span>
+      <select id="digestsLocale">
+        <option value="en">English</option>
+        <option value="fr">Français</option>
+        <option value="es">Español</option>
+      </select></label
+    >
+  </p>
+  <p>
+    <button id="digestsSave" type="button"></button>
+    <button id="digestsPreview" type="button"></button>
+  </p>
+  <p id="digestsStatus" role="status"></p>
+  <pre id="digestsSample" hidden></pre>
+  <ul id="digestsRuns"></ul>
+</section>
+<script>
+  (() => {
+    const text = {
+      en: {
+        title: "Summary emails",
+        intro: (email) =>
+          "Get a weekly or monthly summary of restock alerts and preorders at " +
+          email +
+          ". The email contains totals and item names only, never buyer details.",
+        weekly: "Weekly, every Monday for the week before",
+        monthly: "Monthly, on the 1st for the month before",
+        locale: "Email language ",
+        save: "Save",
+        preview: "Preview last week",
+        saved: "Saved.",
+        failed: "Could not complete the request. Try again.",
+        run: (kind, period, state) => kind + " · " + period + " · " + state,
+        kinds: { weekly: "Weekly", monthly: "Monthly" },
+        states: {
+          collecting: "Preparing",
+          ready: "Sending",
+          retry: "Will retry",
+          sent: "Sent",
+          failed: "Not delivered",
+          uncertain: "Delivery unconfirmed",
+          blocked: "Not sent outside production",
+          changed: "Not sent",
+          cancelled: "Cancelled",
+          expired: "Skipped",
+        },
+      },
+      fr: {
+        title: "E-mails de résumé",
+        intro: (email) =>
+          "Recevez un résumé hebdomadaire ou mensuel des alertes de réassort et des précommandes à l’adresse " +
+          email +
+          ". L’e-mail contient uniquement des totaux et des noms d’articles, jamais de données d’acheteurs.",
+        weekly: "Hebdomadaire, chaque lundi pour la semaine précédente",
+        monthly: "Mensuel, le 1er pour le mois précédent",
+        locale: "Langue de l’e-mail ",
+        save: "Enregistrer",
+        preview: "Aperçu de la semaine dernière",
+        saved: "Enregistré.",
+        failed: "Impossible de traiter la demande. Réessayez.",
+        run: (kind, period, state) => kind + " · " + period + " · " + state,
+        kinds: { weekly: "Hebdomadaire", monthly: "Mensuel" },
+        states: {
+          collecting: "En préparation",
+          ready: "Envoi en cours",
+          retry: "Nouvel essai prévu",
+          sent: "Envoyé",
+          failed: "Non distribué",
+          uncertain: "Distribution non confirmée",
+          blocked: "Non envoyé hors production",
+          changed: "Non envoyé",
+          cancelled: "Annulé",
+          expired: "Ignoré",
+        },
+      },
+      es: {
+        title: "Correos de resumen",
+        intro: (email) =>
+          "Recibe un resumen semanal o mensual de los avisos de reposición y los pedidos anticipados en " +
+          email +
+          ". El correo solo contiene totales y nombres de artículos, nunca datos de compradores.",
+        weekly: "Semanal, cada lunes sobre la semana anterior",
+        monthly: "Mensual, el día 1 sobre el mes anterior",
+        locale: "Idioma del correo ",
+        save: "Guardar",
+        preview: "Vista previa de la semana pasada",
+        saved: "Guardado.",
+        failed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
+        run: (kind, period, state) => kind + " · " + period + " · " + state,
+        kinds: { weekly: "Semanal", monthly: "Mensual" },
+        states: {
+          collecting: "En preparación",
+          ready: "Enviando",
+          retry: "Se reintentará",
+          sent: "Enviado",
+          failed: "No entregado",
+          uncertain: "Entrega sin confirmar",
+          blocked: "No enviado fuera de producción",
+          changed: "No enviado",
+          cancelled: "Cancelado",
+          expired: "Omitido",
+        },
+      },
+    };
+    const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const t = text[lang] || text.en;
+    const el = (id) => document.getElementById(id);
+    let touched = false;
+
+    (window.psFeatures ??= {})["digests"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      // digestsSave and digestsPreview require the verified store owner.
+      el("digestsPanel").hidden = Boolean(view.failed) || !view.owner;
+      if (view.failed || !view.owner) return;
+      el("digestsTitle").textContent = t.title;
+      el("digestsIntro").textContent = t.intro(
+        view.recipient || view.sessionEmail,
+      );
+      el("digestsWeeklyLabel").textContent = t.weekly;
+      el("digestsMonthlyLabel").textContent = t.monthly;
+      el("digestsLocaleLabel").textContent = t.locale;
+      el("digestsSave").textContent = t.save;
+      el("digestsPreview").textContent = t.preview;
+      // Do not overwrite a choice the owner has not saved yet.
+      if (!touched) {
+        el("digestsWeekly").checked = view.weekly;
+        el("digestsMonthly").checked = view.monthly;
+        el("digestsLocale").value =
+          view.recipient || !text[lang] ? view.locale : lang;
+      }
+      for (const id of ["digestsWeekly", "digestsMonthly", "digestsLocale"])
+        el(id).onchange = () => (touched = true);
+      const runs = el("digestsRuns");
+      runs.replaceChildren();
+      for (const run of view.runs)
+        runs.appendChild(document.createElement("li")).textContent = t.run(
+          t.kinds[run.kind] || run.kind,
+          run.period,
+          t.states[run.state] || run.state,
+        );
+      const status = (message) => (el("digestsStatus").textContent = message);
+      el("digestsSave").onclick = async () => {
+        try {
+          await request({
+            action: "digestsSave",
+            weekly: el("digestsWeekly").checked,
+            monthly: el("digestsMonthly").checked,
+            locale: el("digestsLocale").value,
+          });
+          touched = false;
+          await reload();
+          status(t.saved);
+        } catch {
+          status(t.failed);
+        }
+      };
+      el("digestsPreview").onclick = async () => {
+        try {
+          const sample = await request({
+            action: "digestsPreview",
+            kind: "weekly",
+          });
+          el("digestsSample").textContent =
+            sample.subject + "\n\n" + sample.text;
+          el("digestsSample").hidden = false;
+          status("");
+        } catch {
+          status(t.failed);
+        }
+      };
+    };
+  })();
+</script>
