@@ -13,13 +13,13 @@
     "checking": "Checking preorder availability…",
     "retry": "Check availability again",
     "noscript": "Enable JavaScript to check preorder availability.",
-    "help": "How to request a cancellation",
-    "step": "Before shipment, open your order from the confirmation email",
-    "or": "or",
+    "help": "How to cancel a preorder",
+    "step": "Your preorder confirmation email and your order status page both include a “Manage or cancel your preorder” link.",
+    "account_intro": "You can also open your order status page from",
     "account": "your account",
-    "cancel": "If Cancel items is available, sign in, choose only the preorder items and quantities you want to cancel and submit your request. Otherwise, use the store’s contact details in your confirmation or on its website and include your order number.",
-    "contact": "Contact the store",
-    "review": "The store reviews requests. Your order stays active until cancellation is confirmed. Check any refund separately.",
+    "cancel": "Use it to cancel only the preorder items yourself, at any time before the store starts shipping that item. The store does not need to approve it.",
+    "contact": "Other questions? Contact the store",
+    "review": "Your refund goes back to your original payment method. Any other items in the same order stay active.",
     "refund": "Refund policy",
     "wait": "Prefer to wait for stock?",
     "units": "How many would you like? Optional, for demand planning only.",
@@ -43,7 +43,7 @@
     "cart": "Check your cart before trying again.",
     "unsaved": "Could not save this alert. Please try again.",
     "line_payment": "Full payment at checkout. The ship date is an estimate.",
-    "line_cancellation": "Request cancellations before shipment. The store reviews each request."
+    "line_cancellation": "You can cancel this preorder yourself before it ships, using the link in your confirmation email."
   },
   "cart_review": {
     "label": "Review preorder terms",

@@ -62,7 +62,7 @@
     {% if block.settings.translate %}{% assign psi_line = 'preorder.line_payment' | t %}{% endif %}
   {% endif %}
   {% if block.settings.cart_reminder == 'cancellation' or block.settings.cart_reminder == 'both' %}
-    {% assign psi_cancel = 'Request cancellations before shipment. The store reviews each request.' %}
+    {% assign psi_cancel = 'You can cancel this preorder yourself before it ships, using the link in your confirmation email.' %}
     {% if block.settings.translate %}{% assign psi_cancel = 'preorder.line_cancellation' | t %}{% endif %}
     {% assign psi_line = psi_line | append: ' ' | append: psi_cancel | strip %}
   {% endif %}
@@ -161,8 +161,16 @@
         {% endif %}
         <p data-terms id="prestockit-terms-{{ block.id | escape }}" aria-live="polite"></p>
         <details data-preorder-help>
-          <summary>{% if block.settings.translate %}{{ 'preorder.help' | t | escape }}{% else %}How to request a cancellation{% endif %}</summary>
-          <p>{% if block.settings.translate %}{{ 'preorder.step' | t | escape }}{% else %}Before shipment, open your order from the confirmation email{% endif %}{% if shop.customer_accounts_enabled and routes.account_url != blank %} {% if block.settings.translate %}{{ 'preorder.or' | t | escape }}{% else %}or{% endif %} <a href="{{ routes.account_url | escape }}">{% if block.settings.translate %}{{ 'preorder.account' | t | escape }}{% else %}your account{% endif %}</a>{% endif %}. {% if block.settings.translate %}{{ 'preorder.cancel' | t | escape }}{% else %}If Cancel items is available, sign in, choose only the preorder items and quantities you want to cancel and submit your request. Otherwise, use the store’s contact details in your confirmation or on its website and include your order number.{% endif %}</p>
+          <summary>{% if block.settings.translate %}{{ 'preorder.help' | t | escape }}{% else %}How to cancel a preorder{% endif %}</summary>
+          <p>{% if block.settings.translate %}{{ 'preorder.step' | t | escape }}{% else %}Your preorder confirmation email and your order status page both include a “Manage or cancel your preorder” link.{% endif %} {% if block.settings.translate %}{{ 'preorder.cancel' | t | escape }}{% else %}Use it to cancel only the preorder items yourself, at any time before the store starts shipping that item. The store does not need to approve it.{% endif %}</p>
+          <p>{% if block.settings.translate %}{{ 'preorder.review' | t | escape }}{% else %}Your refund goes back to your original payment method. Any other items in the same order stay active.{% endif %}{% if shop.refund_policy.body != blank and shop.refund_policy.url != blank %} <a href="{{ shop.refund_policy.url | escape }}">{% if block.settings.translate %}{{ 'preorder.refund' | t | escape }}{% else %}Refund policy{% endif %}</a>{% endif %}</p>
+          {% if shop.customer_accounts_enabled and routes.account_url != blank %}
+            <p>{% if block.settings.translate %}{{ 'preorder.account_intro' | t | escape }}{% else %}You can also open your order status page from{% endif %} <a href="{{ routes.account_url | escape }}">{% if block.settings.translate %}{{ 'preorder.account' | t | escape }}{% else %}your account{% endif %}</a>.</p>
+          {% endif %}
+          {% comment %}
+            Optional extra help link. It is never the way to cancel: the
+            buyer's own link above cancels and refunds without the store.
+          {% endcomment %}
           {% assign contact_page = block.settings.cancel_contact %}
           {% if contact_page != blank and contact_page.handle != blank %}
             {% assign contact_slug = contact_page.handle | url_encode %}
@@ -170,11 +178,10 @@
             {% assign localized_path = routes.root_url | append: contact_path | replace: '//', '/' %}
             {% if contact_slug == contact_page.handle and contact_slug != '.' and contact_slug != '..' %}
               {% if contact_page.url == contact_path or contact_page.url == localized_path %}
-                <a data-cancel-contact href="{{ contact_page.url | escape }}">{% if block.settings.translate %}{{ 'preorder.contact' | t | escape }}{% else %}Contact the store{% endif %}</a>
+                <p><a data-help-contact href="{{ contact_page.url | escape }}">{% if block.settings.translate %}{{ 'preorder.contact' | t | escape }}{% else %}Other questions? Contact the store{% endif %}</a></p>
               {% endif %}
             {% endif %}
           {% endif %}
-          <p>{% if block.settings.translate %}{{ 'preorder.review' | t | escape }}{% else %}The store reviews requests. Your order stays active until cancellation is confirmed. Check any refund separately.{% endif %}{% if shop.refund_policy.body != blank and shop.refund_policy.url != blank %} <a href="{{ shop.refund_policy.url | escape }}">{% if block.settings.translate %}{{ 'preorder.refund' | t | escape }}{% else %}Refund policy{% endif %}</a>{% endif %}</p>
         </details>
         {% if block.settings.acknowledge %}
           <label data-ack-label>
@@ -241,8 +248,8 @@
     {
       "type": "page",
       "id": "cancel_contact",
-      "label": "Contact page for cancellations",
-      "info": "Optional. Choose a published page where buyers can contact your team if Cancel items is unavailable."
+      "label": "Help page for other questions",
+      "info": "Optional extra help link. Buyers do not need it to cancel: every preorder confirmation email and the order status page carry a Manage or cancel your preorder link that cancels and refunds without your approval."
     },
     {
       "type": "checkbox",
@@ -267,7 +274,7 @@
       "options": [
         { "value": "none", "label": "No reminder" },
         { "value": "payment", "label": "Full payment and estimated ship date" },
-        { "value": "cancellation", "label": "How cancellation requests work" },
+        { "value": "cancellation", "label": "Buyers can cancel themselves" },
         { "value": "both", "label": "Both reminders" }
       ]
     },

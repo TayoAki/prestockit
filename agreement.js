@@ -350,7 +350,11 @@ const merchantDocuments = [
       ],
       [
         "Before enabling preorders",
-        "Confirm Shopify and payment gateway eligibility. The app uses pay-in-full selling plans. Give customers accurate shipping estimates, payment terms, cancellation instructions and refund information. You remain responsible for fulfillment, delays, refunds, taxes and applicable consumer obligations.",
+        "Confirm Shopify and payment gateway eligibility. The app uses pay-in-full selling plans. Give customers accurate shipping estimates, payment terms and refund information. You remain responsible for fulfillment, delays, taxes and applicable consumer obligations.",
+      ],
+      [
+        "Buyer cancellations and refunds",
+        "Buyers cancel preorders themselves. Every preorder confirmation email and the order status page carry a “Manage or cancel your preorder” link. Until any preorder unit on an order line is fulfilled, the buyer can use it to cancel the preorder items on that order. The app then cancels those items in Shopify and refunds them to the original payment method. You do not approve, decline or delay these cancellations, and you authorize the app to make these order changes and refunds for you. Other items in a mixed order are not changed. Do not tell buyers to contact you or to use a Shopify cancellation request in order to cancel a preorder. A contact page may be offered only as additional help. If a buyer cancels while a shipment is being prepared, stopping that shipment is your responsibility. Refunds you issue outside this link remain your responsibility.",
       ],
       [
         "Product-wide restrictions",
@@ -362,7 +366,7 @@ const merchantDocuments = [
       ],
       [
         "Billing and ending service",
-        "Review the plan and any charges shown by Shopify before acceptance. Before uninstalling, pause offers, turn off continued selling for all affected variants, restore ordinary purchases and check outstanding orders. Uninstalling does not settle customer obligations. Contact the store for shopper refunds.",
+        "Review the plan and any charges shown by Shopify before acceptance. Before uninstalling, pause offers, turn off continued selling for all affected variants, restore ordinary purchases and check outstanding orders. Uninstalling does not settle customer obligations. It also ends the buyer’s “Manage or cancel your preorder” link, so after uninstalling you must handle cancellations and refunds for open preorders yourself in Shopify.",
       ],
       [
         "Data handling",
@@ -383,7 +387,7 @@ const merchantDocuments = [
       ],
       [
         "When you preorder",
-        "We use product, inventory and selling plan information to display availability and estimated shipping dates. Shopify handles checkout. PreStockIt does not collect your card details. To report preorder units over the last 30 days, we match order identifiers, test status, quantities and selling plans. This report does not request buyer names or addresses. If a store reschedules a preorder to a later date, we check the fulfillment schedule, item names and quantities against the original selling plan. We retrieve the order email from Shopify to send a shipping update with the order number, affected items and dates. We do not save the order email in our database or use it for marketing.",
+        "We use product, inventory and selling plan information to display availability and estimated shipping dates. Shopify handles checkout. PreStockIt does not collect your card details. To report preorder units over the last 30 days, we match order identifiers, test status, quantities and selling plans. This report does not request buyer names or addresses. If a store reschedules a preorder to a later date, we check the fulfillment schedule, item names and quantities against the original selling plan. We retrieve the order email from Shopify to send a shipping update with the order number, affected items and dates. We do not save the order email in our database or use it for marketing. Your preorder confirmation email and your order status page include a “Manage or cancel your preorder” link. The link identifies your order with a signed code and contains none of your personal details. If you use it, we read the order from Shopify to check that the preorder items have not started shipping, cancel those items, refund them to your original payment method through Shopify and keep a record of the request and its outcome so that it is carried out only once. The store does not need to approve it.",
       ],
       [
         "When you install the app or contact us",
@@ -399,11 +403,11 @@ const merchantDocuments = [
       ],
       [
         "How long records remain",
-        "Pending restock alerts expire 90 days after signup. We schedule alert records for deletion 30 days after sending or the final failed attempt. Cached order records and shipping update event metadata expire after 30 days. We remove the encrypted fulfillment reference when processing ends. We log access to personal data using pseudonymous identifiers for security reviews. We keep open privacy requests while we resolve them and schedule the request record for deletion 30 days after verified handoff. The app checks for expired records hourly while running. When Shopify sends a customer erasure notice, we remove matching records from the active database. Processing an uninstall or store erasure notice removes that store’s active records. These periods apply to the active database. Earlier backups expire separately. Railway’s scheduled daily snapshots rotate after six days. Separate recovery copies and exported files are outside the automated database cleanup. Providers may retain separate records under their own policies.",
+        "Pending restock alerts expire 90 days after signup. We schedule alert records for deletion 30 days after sending or the final failed attempt. Cached order records and shipping update event metadata expire after 30 days. We remove the encrypted fulfillment reference when processing ends. Records of a preorder cancellation made through the “Manage or cancel your preorder” link are deleted on a fixed schedule after the cancellation is completed, and earlier when Shopify sends an erasure notice for that order or customer. We log access to personal data using pseudonymous identifiers for security reviews. We keep open privacy requests while we resolve them and schedule the request record for deletion 30 days after verified handoff. The app checks for expired records hourly while running. When Shopify sends a customer erasure notice, we remove matching records from the active database. Processing an uninstall or store erasure notice removes that store’s active records. These periods apply to the active database. Earlier backups expire separately. Railway’s scheduled daily snapshots rotate after six days. Separate recovery copies and exported files are outside the automated database cleanup. Providers may retain separate records under their own policies.",
       ],
       [
         "How to stop an alert",
-        "Before the alert arrives, contact the store and identify the item and the email address you used. After delivery, open the removal link in the message and confirm “Delete my stock alert” to delete that subscription. This does not cancel an order.",
+        "Before the alert arrives, contact the store and identify the item and the email address you used. After delivery, open the removal link in the message and confirm “Delete my stock alert” to delete that subscription. This does not cancel an order. To cancel a preorder, use the “Manage or cancel your preorder” link in your confirmation email or on your order status page.",
       ],
       [
         "Your privacy choices",
@@ -424,7 +428,7 @@ const merchantDocuments = [
       ],
       [
         "2. Scope and duration",
-        "The operator collects, matches, stores, retrieves, transmits and deletes the following information during service and the limited return or deletion period in section 8.\n\n- Shoppers requesting alerts provide an email address. The app associates it with the store, product variant, request time, a lookup value, removal code, delivery status and retries to send one requested restock message.\n- For preorder customers the app uses order identifiers, test indicators, quantities and selling plan information to report units and distinguish test purchases. For delayed preorders it checks fulfillment schedules and item details, retrieves the Shopify order email and sends a transactional notice with the order number, items and dates. Shopify handles payment. The merchant must not send card details to the operator.\n- Privacy requests may include customer and request identifiers, email and relevant order identifiers for access and deletion. Merchant personnel provide store identifiers, permissions and support correspondence for administration and assistance.\n\nTo document acceptance we store the shop domain, Shopify owner ID, document version, acceptance text and time in an encrypted receipt until uninstall or shop erasure. Contact support@example.test for assistance.\n\nThe merchant is responsible for lawful instructions, notices, required permissions and relaying withdrawals. The operator will honor communicated choices and use the information only for these purposes. It will not sell or share it for targeted advertising, combine unrelated merchant profiles, send marketing or make decisions with legal or similarly significant effects about shoppers.",
+        "The operator collects, matches, stores, retrieves, transmits and deletes the following information during service and the limited return or deletion period in section 8.\n\n- Shoppers requesting alerts provide an email address. The app associates it with the store, product variant, request time, a lookup value, removal code, delivery status and retries to send one requested restock message.\n- For preorder customers the app uses order identifiers, test indicators, quantities and selling plan information to report units and distinguish test purchases. For delayed preorders it checks fulfillment schedules and item details, retrieves the Shopify order email and sends a transactional notice with the order number, items and dates. When a buyer uses the “Manage or cancel your preorder” link, the app reads the order from Shopify, cancels the preorder items, refunds them to the original payment method through Shopify and records the order identifier, the request and its outcome. Shopify handles payment. The merchant must not send card details to the operator.\n- Privacy requests may include customer and request identifiers, email and relevant order identifiers for access and deletion. Merchant personnel provide store identifiers, permissions and support correspondence for administration and assistance.\n\nTo document acceptance we store the shop domain, Shopify owner ID, document version, acceptance text and time in an encrypted receipt until uninstall or shop erasure. Contact support@example.test for assistance.\n\nThe merchant is responsible for lawful instructions, notices, required permissions and relaying withdrawals. The operator will honor communicated choices and use the information only for these purposes. It will not sell or share it for targeted advertising, combine unrelated merchant profiles, send marketing or make decisions with legal or similarly significant effects about shoppers.",
       ],
       [
         "3. Confidentiality and security",
@@ -454,7 +458,7 @@ const merchantDocuments = [
   ],
 ];
 export function acceptanceReview(qa = false) {
-  const version = "2026-12-23.2";
+  const version = "2026-12-26.1";
   const statement = qa
     ? "I’m testing acceptance for this store. This does not create a contract."
     : "I am authorized to bind this merchant. I agree to the Terms of Service and Data Processing Agreement and acknowledge the Privacy Policy.";

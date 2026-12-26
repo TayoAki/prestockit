@@ -13,13 +13,13 @@
     "checking": "Comprobando la disponibilidad…",
     "retry": "Volver a comprobar",
     "noscript": "Activa JavaScript para consultar la disponibilidad.",
-    "help": "Cómo solicitar una cancelación",
-    "step": "Antes del envío, abre tu pedido desde el correo de confirmación",
-    "or": "o",
+    "help": "Cómo cancelar una reserva",
+    "step": "Tu correo de confirmación de la reserva y la página de estado de tu pedido incluyen un enlace «Gestionar o cancelar tu reserva».",
+    "account_intro": "También puedes abrir la página de estado de tu pedido desde",
     "account": "tu cuenta",
-    "cancel": "Si aparece Cancelar artículos, inicia sesión, elige solo los artículos reservados y las cantidades que quieras cancelar y envía la solicitud. Si no aparece, usa los datos de contacto de la tienda que figuran en tu confirmación o en su sitio web e indica tu número de pedido.",
-    "contact": "Contactar con la tienda",
-    "review": "La tienda revisa las solicitudes. Tu pedido seguirá activo hasta que se confirme la cancelación. Consulta por separado el estado del reembolso, si corresponde.",
+    "cancel": "Úsalo para cancelar por tu cuenta solo los artículos reservados, en cualquier momento antes de que la tienda empiece a enviar ese artículo. No hace falta la aprobación de la tienda.",
+    "contact": "¿Otras preguntas? Contactar con la tienda",
+    "review": "El reembolso se realiza en tu método de pago original. Los demás artículos del mismo pedido siguen activos.",
     "refund": "Política de reembolso",
     "wait": "¿Prefieres esperar a que haya existencias?",
     "units": "¿Cuántas unidades quieres? Opcional, solo para estimar la demanda.",
@@ -43,7 +43,7 @@
     "cart": "Comprueba el carrito antes de volver a intentarlo.",
     "unsaved": "No se pudo guardar este aviso. Inténtalo de nuevo.",
     "line_payment": "Pago completo al finalizar la compra. La fecha de envío es estimada.",
-    "line_cancellation": "Solicita la cancelación antes del envío. La tienda revisa cada solicitud."
+    "line_cancellation": "Puedes cancelar esta reserva por tu cuenta antes del envío, con el enlace de tu correo de confirmación."
   },
   "cart_review": {
     "label": "Revisar condiciones de reserva",

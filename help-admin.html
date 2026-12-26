@@ -152,7 +152,9 @@
         </p>
         <a href="#setup" hidden>Open theme installation steps</a>
       </details>
-      <details data-keywords="404 retry availability disconnected proxy URL wrong path">
+      <details
+        data-keywords="404 retry availability disconnected proxy URL wrong path"
+      >
         <summary>Fix a disconnected block or app proxy path</summary>
         <ol>
           <li>
@@ -161,17 +163,17 @@
           </li>
           <li>
             In a theme copy, open the assigned product template. Set
-            <strong>App proxy path</strong> in the Preorder block to match
-            the path in Shopify, usually <code>/apps/stock-options</code>.
-            Leave out the domain, query and trailing slash. Use the same path
-            in Collection badges, Featured preorder badge and Cart review if
+            <strong>App proxy path</strong> in the Preorder block to match the
+            path in Shopify, usually <code>/apps/stock-options</code>. Leave out
+            the domain, query and trailing slash. Use the same path in
+            Collection badges, Featured preorder badge and Cart review if
             enabled.
           </li>
           <li>
             Save and reload the product preview. In PreStockIt, open the
             variant, enter the copy’s <strong>Preview theme ID</strong> and
-            choose <strong>Check placement</strong>. A blank ID checks the
-            live theme.
+            choose <strong>Check placement</strong>. A blank ID checks the live
+            theme.
           </li>
         </ol>
         <a href="#setup" hidden>Review theme setup</a>
@@ -282,7 +284,9 @@
       <details
         data-keywords="compatibility combined listing color switch colour size parent child variants picker"
       >
-        <summary>Identify Shopify Combined Listings before choosing variants</summary>
+        <summary>
+          Identify Shopify Combined Listings before choosing variants
+        </summary>
         <p>
           In Shopify Products, check for the Combined Listings block. A color
           change can switch between child products, each with its own variants.
@@ -290,8 +294,8 @@
         </p>
         <p>
           PreStockIt has not verified this flow. Leave the parent and its
-          children out of the pilot. Choose a standalone product and check
-          each size or color separately.
+          children out of the pilot. Choose a standalone product and check each
+          size or color separately.
         </p>
         <a href="#search" hidden>Find a standalone product</a>
         <a
@@ -306,8 +310,8 @@
       >
         <summary>Check third-party fulfillment and order splitting</summary>
         <p>
-          Check which location fulfills each variant and whether a warehouse
-          app or SplitOrder reroutes any line. This pilot reads merchant-managed
+          Check which location fulfills each variant and whether a warehouse app
+          or SplitOrder reroutes any line. This pilot reads merchant-managed
           fulfillment schedules only. Exclude items routed to a provider or an
           order-splitting app.
         </p>
@@ -330,19 +334,20 @@
         <summary>Review external sales channels before launch</summary>
         <p>
           This pilot supports the Online Store only. The assigned product page
-          needs a section that accepts app blocks. <strong>Check placement</strong>
+          needs a section that accepts app blocks.
+          <strong>Check placement</strong>
           checks the block on that page. Review other sales channels separately.
         </p>
         <p>
           PreStockIt cannot see every publication. In Shopify, check Publishing
-          for the product and each variant. Include catalogs, scheduled listings,
-          POS, marketplaces and headless storefronts.
+          for the product and each variant. Include catalogs, scheduled
+          listings, POS, marketplaces and headless storefronts.
         </p>
         <p>
           A required plan can remove other listings. Record who can republish
           them if needed. If another channel is active, planned or unknown,
-          leave the product out. Never delist it to pass review. Ask support
-          for a fresh review after any channel change.
+          leave the product out. Never delist it to pass review. Ask support for
+          a fresh review after any channel change.
         </p>
         <a
           href="https://help.shopify.com/en/manual/products/purchase-options/pre-orders/setup"
@@ -358,8 +363,9 @@
         <ol>
           <li>
             In an unpublished theme copy, open App embeds. Turn on
-            <strong>Cart review</strong> and select <strong>Review preorder
-            terms before checkout</strong>. This setting is off by default.
+            <strong>Cart review</strong> and select
+            <strong>Review preorder terms before checkout</strong>. This setting
+            is off by default.
           </li>
           <li>
             Save and preview. Add a test preorder through the Preorder block.
@@ -379,19 +385,22 @@
         </ol>
         <a href="#setup" hidden>Check the product block</a>
       </details>
-      <details data-keywords="drawer keyboard screen reader voiceover focus escape silent announcement quantity edit tap refresh">
+      <details
+        data-keywords="drawer keyboard screen reader voiceover focus escape silent announcement quantity edit tap refresh"
+      >
         <summary>Check drawer quantities by touch or keyboard</summary>
         <ol>
           <li>
-            Change a preorder quantity once and wait for the cart to update.
-            Tap <strong>Review preorder terms</strong> or tab to it and press
-            Enter. Compare the variant, quantity, ship date and cart total.
+            Change a preorder quantity once and wait for the cart to update. Tap
+            <strong>Review preorder terms</strong> or tab to it and press Enter.
+            Compare the variant, quantity, ship date and cart total.
           </li>
           <li>
-            If your screen reader stays silent, select <strong>Check again</strong>
-            and read the updated line. Use <strong>View cart</strong> to verify
-            the quantity field. If the values disagree, stop before checkout.
-            Reload the cart and check existing lines before adding anything.
+            If your screen reader stays silent, select
+            <strong>Check again</strong> and read the updated line. Use
+            <strong>View cart</strong> to verify the quantity field. If the
+            values disagree, stop before checkout. Reload the cart and check
+            existing lines before adding anything.
           </li>
           <li>
             Open the review inside the drawer. Tap <strong>Close</strong> or
@@ -401,13 +410,16 @@
           </li>
         </ol>
       </details>
-      <details data-keywords="cart line reminder public property message order details cancellation payment">
+      <details
+        data-keywords="cart line reminder public property message order details cancellation payment"
+      >
         <summary>Add a reminder to new preorder lines</summary>
         <p>
-          In the Preorder block, open <strong>Reminder on new preorder lines</strong>.
-          The default is <strong>No reminder</strong>. Choose full payment and
-          estimated ship date, cancellation instructions or both. Save and
-          preview a new preorder through that block.
+          In the Preorder block, open
+          <strong>Reminder on new preorder lines</strong>. The default is
+          <strong>No reminder</strong>. Choose full payment and estimated ship
+          date, the buyer self-cancellation reminder or both. Save and preview a
+          new preorder through that block.
         </p>
         <p>
           Look for a public <strong>Preorder</strong> property on that line.
@@ -519,21 +531,34 @@
         <a href="#ps-order-view" hidden>Review orders and outstanding units</a>
       </details>
       <details
-        data-keywords="cancel cancellation approval refund customer accounts mixed order charge return"
+        data-keywords="cancel cancellation self-service manage preorder link refund original payment method customer accounts order status mixed order approval contact"
       >
-        <summary>Handle a buyer’s cancellation request</summary>
+        <summary>How buyers cancel a preorder</summary>
         <p>
-          Buyers can request cancellation for eligible unshipped items in
-          Shopify customer accounts. If the action is unavailable, provide a
-          monitored contact page. A request alone leaves the order active.
+          Buyers cancel preorders themselves. Every preorder confirmation email
+          and the order status page carry a
+          <strong>Manage or cancel your preorder</strong> link. It cancels the
+          preorder items and refunds the original payment method. You do not
+          approve, decline or review anything.
         </p>
         <p>
-          Review the request in Shopify. For a mixed order, check each requested
-          line and quantity. Leave unrelated items unchanged. Confirm the refund
-          method, transaction status and restock choice separately. PreStockIt
-          does not issue refunds.
+          A buyer can cancel until any preorder unit on that line is fulfilled.
+          After that the link explains that the item can no longer be cancelled.
+          In a mixed order only the preorder items are removed and refunded.
+          Other items stay active.
         </p>
-        <a href="#buyerHelp" hidden>Review Shopify cancellation setup</a>
+        <p>
+          You are told after each cancellation. Check the refund and restock in
+          the Shopify order. If a shipment was already being prepared when the
+          buyer cancelled, stop it with your warehouse or provider.
+        </p>
+        <p>
+          The Preorder block’s <strong>Help page for other questions</strong>
+          setting adds an optional link to a page you choose. It is extra help
+          only. Never ask buyers to contact you, or to use Shopify’s
+          cancellation request, in order to cancel a preorder.
+        </p>
+        <a href="#ps-order-view" hidden>Review orders and outstanding units</a>
       </details>
       <details
         data-keywords="migration migrate import CSV transfer STOQ supplier Klaviyo subscription replacement waitlist"
@@ -810,7 +835,8 @@
     function filter() {
       const query = normalize(field.value);
       const words = query.split(" ");
-      const headings = [], mentions = [];
+      const headings = [],
+        mentions = [];
       for (const { topic, title, text } of index) {
         topic.hidden = !words.every((w) => text.includes(w));
         if (topic.hidden) topic.open = false;
