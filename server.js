@@ -631,6 +631,10 @@ export function build(env, createClient = client, options = {}) {
             date: z.iso.date().optional(),
           })
           .parse(req.body);
+    // Without its switch this action does not exist: answer as for any
+    // unknown action, before any session work.
+    if (action === "requestedUnits" && env.REQUESTED_UNITS !== "1")
+      return res.sendStatus(400);
     await serial(shop, async () => {
       if (claims.exp * 1000 <= Date.now()) return res.sendStatus(401);
       const staff = await staffSession(api, shop, token, claims.sub);
@@ -843,8 +847,7 @@ export function build(env, createClient = client, options = {}) {
         return res.json(inbound(d, shop, claims.sub, env.DATA_KEY, req.body));
       }
       if (action === "requestedUnits") {
-        // Unknown without the switch, as any other unknown action is.
-        if (context || env.REQUESTED_UNITS !== "1") return res.sendStatus(400);
+        if (context) return res.sendStatus(400);
         const { enabled } = z
           .strictObject({
             action: z.literal("requestedUnits"),
