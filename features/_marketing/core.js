@@ -15,6 +15,9 @@ const day = 86400000;
 // outlives that window, so one consent is never synced twice. That matters:
 // a second "subscribe" could undo an unsubscribe made at the provider.
 export const signupWindow = 30 * day;
+// An open restock request lives this long (lifetime in mail.js). Events are
+// staged for every open request, however old.
+const alertLife = 90 * day;
 const markerLife = 45 * day;
 const queueLife = 30 * day;
 const heldLife = 100 * day;
@@ -98,6 +101,42 @@ function noteError(d, P, shop, code, status = "connected") {
   );
 }
 
+// A row that carries an alert code belongs to one restock request. When the
+// request is gone (the buyer used "remove my details", or the product was
+// deleted) everything not yet sent for it goes too, sealed address included.
+// A marker of a finished sync holds no address and stays.
+const orphaned = (P) =>
+  `state<>'done' AND alert_code IS NOT NULL AND NOT EXISTS(
+     SELECT 1 FROM alerts a WHERE a.shop=${P}_outbox.shop AND a.code=alert_code)`;
+export function dropOrphans(d, P, shop) {
+  d.run(`DELETE FROM ${P}_outbox WHERE shop=? AND ${orphaned(P)}`, shop);
+}
+
+// Consent is a condition of sending, not only of queueing. Delete what is
+// not yet sent for every buyer who has no consent record any more. kinds are
+// the row kinds that need consent. Returns true when the limit was reached.
+export function dropUnconsented(d, P, shop, kinds, limit = 500) {
+  if (!kinds.length) return false;
+  const marks = kinds.map(() => "?").join(",");
+  const people = d.all(
+    `SELECT DISTINCT recipient FROM ${P}_outbox WHERE shop=? AND state<>'done' AND kind IN (${marks})`,
+    shop,
+    ...kinds,
+  );
+  let dropped = 0;
+  for (const { recipient } of people) {
+    if (marketingConsent(d, shop, recipient)) continue;
+    d.run(
+      `DELETE FROM ${P}_outbox WHERE shop=? AND recipient=? AND state<>'done' AND kind IN (${marks})`,
+      shop,
+      recipient,
+      ...kinds,
+    );
+    if (++dropped >= limit) return true;
+  }
+  return false;
+}
+
 // Send what is due, oldest first, a bounded number per pass.
 //
 // Intent is the outbox row. A row is marked 'sending' before the request and
@@ -106,9 +145,20 @@ function noteError(d, P, shop, code, status = "connected") {
 // carry unique_id, list writes are upserts keyed by the address). The same
 // consent or event never gets a second row, so nothing is sent twice once it
 // is 'done'.
-export async function drain(ctx, P, provider, limit = 40) {
+//
+// consentKinds are the row kinds that may only be sent to a buyer who has a
+// marketing consent record at the moment of sending. A list subscription
+// always is one. A row whose buyer has withdrawn since it was queued is
+// deleted, not sent.
+export async function drain(
+  ctx,
+  P,
+  provider,
+  { limit = 40, consentKinds = ["subscribe"] } = {},
+) {
   const { d, v, shop, env } = ctx;
   const now = Date.now();
+  dropOrphans(d, P, shop);
   // A process that died mid-request leaves 'sending' behind.
   d.run(
     `UPDATE ${P}_outbox SET state='pending',next_at=? WHERE shop=? AND state='sending' AND updated<=?`,
@@ -121,16 +171,30 @@ export async function drain(ctx, P, provider, limit = 40) {
   // waits. It is not spent on requests that cannot succeed.
   if (!acct || acct.status === "error") return;
   const rows = d.all(
-    `SELECT seq,kind,payload,attempts,at FROM ${P}_outbox
+    `SELECT seq,kind,recipient,payload,attempts,at FROM ${P}_outbox
      WHERE shop=? AND state='pending' AND next_at<=? ORDER BY seq LIMIT ?`,
     shop,
     now,
     limit,
   );
   if (!rows.length) return;
-  v.audit(shop, "marketing_sync");
+  let audited = false;
   let delivered = false;
   for (const row of rows) {
+    // Checked per row, immediately before the request, on every attempt.
+    if (
+      consentKinds.includes(row.kind) &&
+      !marketingConsent(d, shop, row.recipient)
+    ) {
+      d.run(
+        `DELETE FROM ${P}_outbox WHERE seq=? AND shop=? AND state='pending'`,
+        row.seq,
+        shop,
+      );
+      continue;
+    }
+    if (!audited) v.audit(shop, "marketing_sync");
+    audited = true;
     if (
       d.run(
         `UPDATE ${P}_outbox SET state='sending',attempts=attempts+1,updated=? WHERE seq=? AND shop=? AND state='pending'`,
@@ -203,10 +267,12 @@ export async function drain(ctx, P, provider, limit = 40) {
     );
 }
 
-// Walk open restock signups from the last 30 days, a bounded number per
-// pass, and start again from the beginning once an hour so that a consent
-// recorded after the signup (double opt-in) is still picked up. Revisiting a
-// row is free: the outbox dedupe key makes it a no-op.
+// Walk every open restock signup, a bounded number per pass, and start again
+// from the beginning once an hour so that a consent recorded after the
+// signup (double opt-in) is still picked up. Revisiting a row is free: the
+// outbox dedupe key makes it a no-op. The walk covers the whole life of a
+// request, so a waitlist that existed before the owner connected still gets
+// its events. queueSubscribe applies its own, shorter, window.
 export function scanSignups(ctx, P, visit) {
   const { d, shop } = ctx;
   const now = Date.now();
@@ -222,7 +288,7 @@ export function scanSignups(ctx, P, visit) {
        AND (a.created>? OR (a.created=? AND a.code>?))
      ORDER BY a.created,a.code LIMIT 100`,
     shop,
-    now - signupWindow,
+    now - alertLife,
     cursor.c,
     cursor.c,
     cursor.code,
@@ -251,10 +317,12 @@ export function scanSignups(ctx, P, visit) {
     );
 }
 
-// Only a buyer with a marketing consent record reaches a list.
+// Only a buyer with a marketing consent record reaches a list, and only for
+// a signup from the last 30 days.
 export function queueSubscribe(ctx, P, acct, row) {
   const { d, v, shop } = ctx;
   if (!acct.list_id) return false;
+  if (!(row.created > Date.now() - signupWindow)) return false;
   const consent = marketingConsent(d, shop, row.recipient);
   if (!consent) return false;
   const dedupe = digest(["subscribe", acct.list_id, row.recipient, consent.at]);
@@ -266,6 +334,8 @@ export function queueSubscribe(ctx, P, acct, row) {
     kind: "subscribe",
     dedupe,
     recipient: row.recipient,
+    // Ties the row to the request, so it goes when the request is removed.
+    alertCode: row.code,
     at: consent.at,
     payload: {
       email: v.open(shop, row.email),
@@ -280,7 +350,7 @@ export function queueSubscribe(ctx, P, acct, row) {
 function boundedDelete(d, sql, ...args) {
   return d.run(sql, ...args).changes === 500;
 }
-export function expireMarketing(d, P, shop, now) {
+export function expireMarketing(d, P, shop, now, consentKinds = ["subscribe"]) {
   let more = false;
   const old = (condition) =>
     `DELETE FROM ${P}_outbox WHERE shop=? AND seq IN (
@@ -288,13 +358,33 @@ export function expireMarketing(d, P, shop, now) {
   if (
     boundedDelete(
       d,
-      old("state='done' AND updated<=?"),
+      // The marker of an open request is kept while the scanner can still
+      // visit that request, or the same consent or event would be queued again.
+      old(
+        "state='done' AND updated<=? AND (alert_code IS NULL OR NOT EXISTS(SELECT 1 FROM alerts a WHERE a.shop=? AND a.code=alert_code AND a.sent IS NULL AND a.attempt<7))",
+      ),
       shop,
       shop,
       now - markerLife,
+      shop,
     )
   )
     more = true;
+  // Unsent work for a request that no longer exists (see dropOrphans).
+  if (
+    boundedDelete(
+      d,
+      old(
+        "state<>'done' AND alert_code IS NOT NULL AND NOT EXISTS(SELECT 1 FROM alerts a WHERE a.shop=? AND a.code=alert_code)",
+      ),
+      shop,
+      shop,
+      shop,
+    )
+  )
+    more = true;
+  // Unsent work for a buyer who has withdrawn consent since it was queued.
+  if (dropUnconsented(d, P, shop, consentKinds)) more = true;
   if (
     boundedDelete(
       d,
@@ -340,6 +430,7 @@ const queueCounts = (d, P, shop) => {
 //   provider.listId             zod schema of a list identifier
 //   provider.deliver(c, env, { kind, at, payload }) -> a request() result
 // extra adds provider-specific settings, hooks, actions and webhooks.
+// extra.consentKinds(ctx) names further row kinds that need consent to send.
 export function marketingFeature({ name, flag, provider, extra = {} }) {
   const P = name;
   const act = (suffix) => name + suffix;
@@ -356,6 +447,10 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
   });
   const only = (suffix) => z.strictObject({ action: z.literal(act(suffix)) });
   const stored = (ctx) => account(ctx.d, ctx.v, P, ctx.shop);
+  const consentKinds = (ctx) => [
+    "subscribe",
+    ...(extra.consentKinds?.(ctx) ?? []),
+  ];
   const reason = (result) => ({
     ok: false,
     reason:
@@ -379,8 +474,15 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
           if (!check.ok) return reason(check);
           // A new key may belong to another account, so the list choice
           // does not survive. Work already queued for the old one is dropped.
+          // The markers of finished syncs stay: a routine key rotation must
+          // not subscribe again somebody who has since unsubscribed at the
+          // provider. The marker's key includes the list, so it cannot hide
+          // a buyer from a different list.
           ctx.d.atomic(() => {
-            ctx.d.run(`DELETE FROM ${P}_outbox WHERE shop=?`, ctx.shop);
+            ctx.d.run(
+              `DELETE FROM ${P}_outbox WHERE shop=? AND state<>'done'`,
+              ctx.shop,
+            );
             ctx.d.run(
               `INSERT INTO ${P}_account(shop,secret,label,settings,connected) VALUES(?,?,?,?,?)
                ON CONFLICT(shop) DO UPDATE SET secret=excluded.secret,label=excluded.label,
@@ -401,7 +503,11 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
         handler(ctx) {
           only("Disconnect").parse(ctx.body);
           ctx.d.atomic(() => {
-            ctx.d.run(`DELETE FROM ${P}_outbox WHERE shop=?`, ctx.shop);
+            // Markers stay (see Connect) and expire on their own schedule.
+            ctx.d.run(
+              `DELETE FROM ${P}_outbox WHERE shop=? AND state<>'done'`,
+              ctx.shop,
+            );
             ctx.d.run(`DELETE FROM ${P}_account WHERE shop=?`, ctx.shop);
             extra.disconnect?.(ctx);
           });
@@ -463,6 +569,10 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
         owner: true,
         handler(ctx) {
           only("Retry").parse(ctx.body);
+          // Never put back in the queue what may no longer be sent: the
+          // request was removed, or the buyer withdrew consent.
+          dropOrphans(ctx.d, P, ctx.shop);
+          dropUnconsented(ctx.d, P, ctx.shop, consentKinds(ctx), Infinity);
           const { changes } = ctx.d.run(
             `UPDATE ${P}_outbox SET state='pending',attempts=0,next_at=0,error=NULL,updated=?
              WHERE shop=? AND state='failed' AND payload IS NOT NULL`,
@@ -520,10 +630,16 @@ export function marketingFeature({ name, flag, provider, extra = {} }) {
       });
       if (opened) ctx.v.audit(ctx.shop, "marketing_sync");
       await extra.tick?.(ctx, acct);
-      await drain(ctx, P, provider);
+      await drain(ctx, P, provider, { consentKinds: consentKinds(ctx) });
     },
     expire(ctx) {
-      let more = expireMarketing(ctx.d, P, ctx.shop, ctx.now);
+      let more = expireMarketing(
+        ctx.d,
+        P,
+        ctx.shop,
+        ctx.now,
+        consentKinds(ctx),
+      );
       if (extra.expire?.(ctx) === true) more = true;
       return more;
     },

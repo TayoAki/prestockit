@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, shop } from "../_marketing/fixture.mjs";
+import { expireMarketing } from "../_marketing/core.js";
 import {
   klaviyoChannel,
   klaviyoDelivers,
@@ -673,4 +674,119 @@ test("klaviyo privacy hooks: redact buyer and order, retention, disconnect", asy
   // Disconnected: webhooks record nothing.
   await f.hook("orders/paid", paid).expect(200);
   assert.equal(f.d.one("select count(*) n from klaviyo_inbox").n, 0);
+});
+
+test("klaviyo sends no event to a buyer who withdrew consent while it waited", async (t) => {
+  const f = await connected(t);
+  const yes = f.signup("yes@example.test", { consent: true });
+  queueEvent(f, shop, {
+    metric: "Preorder Placed",
+    uniqueId: "placed-4001",
+    email: "yes@example.test",
+    orderId: "4001",
+  });
+  f.answer((call) =>
+    call.method === "POST" ? { status: 503 } : klaviyo(call),
+  );
+  await f.work();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(
+    f.d
+      .all("select kind,state from klaviyo_outbox order by seq")
+      .map((r) => r.kind + ":" + r.state),
+    ["event:pending", "subscribe:pending", "event:pending", "event:held"],
+  );
+  // Scope "consented": the buyer withdraws during the backoff.
+  f.consent("yes@example.test", Date.now(), "withdrawn");
+  f.d.run("update klaviyo_outbox set next_at=0");
+  f.answer(klaviyo);
+  f.calls.length = 0;
+  await f.work();
+  assert.equal(f.calls.length, 0);
+  // The parked Back In Stock is not released to them either.
+  f.d.run(
+    "update alerts set sent=?,email='' where code=?",
+    Date.now(),
+    yes.code,
+  );
+  await f.work();
+  await f.work();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.d.one("select count(*) n from klaviyo_outbox").n, 0);
+
+  // Scope "all" is the merchant's choice to send transactional events
+  // without marketing consent. The list still needs it.
+  const all = await connected(t, { settings: { scope: "all" } });
+  all.signup("no@example.test");
+  all.answer((call) =>
+    call.method === "POST" ? { status: 503 } : klaviyo(call),
+  );
+  await all.work();
+  all.d.run("update klaviyo_outbox set next_at=0");
+  all.answer(klaviyo);
+  all.calls.length = 0;
+  await all.work();
+  assert.deepEqual(events(all).map(metric), ["Restock Signup"]);
+  // Switching back to "consented" stops what is still queued.
+  const no = all.d.one("select code from alerts").code;
+  await all.admin({ action: "klaviyoSave", scope: "consented" }).expect(200);
+  all.d.run("update alerts set sent=?,email='' where code=?", Date.now(), no);
+  await all.work();
+  await all.work();
+  assert.equal(events(all).length, 1);
+  assert.equal(
+    all.d.one("select count(*) n from klaviyo_outbox where state<>'done'").n,
+    0,
+  );
+});
+
+test("klaviyo stages events for a waitlist older than 30 days", async (t) => {
+  const f = await connected(t);
+  const day = 86400000;
+  const created = Date.now() - 60 * day;
+  // On the waitlist for 60 days when the merchant connects Klaviyo.
+  const old = f.signup("old@example.test", { consent: created, created });
+  // Past the 90-day life of a request: not visited.
+  f.signup("expired@example.test", {
+    consent: true,
+    created: Date.now() - 91 * day,
+  });
+  await f.work();
+  let sent = events(f);
+  assert.deepEqual(sent.map(metric), ["Restock Signup"]);
+  assert.equal(sent[0].unique_id, old.code);
+  assert.equal(sent[0].time, new Date(created).toISOString());
+  // The list is only offered a signup from the last 30 days.
+  assert.equal(
+    f.calls.filter((call) => call.url.includes("subscription")).length,
+    0,
+  );
+  assert.equal(
+    f.d.one("select count(*) n from klaviyo_outbox where state='held'").n,
+    1,
+  );
+  // The marker of the sent event outlives 45 days while the request is
+  // open, so the hourly rescan does not queue Restock Signup again.
+  f.d.run(
+    "update klaviyo_outbox set updated=? where state='done'",
+    Date.now() - 46 * day,
+  );
+  expireMarketing(f.d, "klaviyo", shop, Date.now(), ["subscribe", "event"]);
+  f.d.run("update klaviyo_account set wrapped=0,cursor_created=0");
+  await f.work();
+  await f.work();
+  assert.equal(events(f).length, 1);
+  // The product returns and the alert goes out.
+  const at = Date.now() - 5000;
+  f.d.run("update alerts set sent=?,email='' where code=?", at, old.code);
+  await f.work();
+  await f.work();
+  sent = events(f);
+  assert.deepEqual(sent.map(metric), ["Restock Signup", "Back In Stock"]);
+  assert.equal(sent[1].unique_id, old.code);
+  assert.deepEqual(profile(sent[1]), { email: "old@example.test" });
+  // Once the request is closed its old markers expire as before.
+  f.d.run("update klaviyo_outbox set updated=?", Date.now() - 46 * day);
+  expireMarketing(f.d, "klaviyo", shop, Date.now(), ["subscribe", "event"]);
+  assert.equal(f.d.one("select count(*) n from klaviyo_outbox").n, 0);
 });

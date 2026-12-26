@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { fixture, shop } from "../_marketing/fixture.mjs";
+import { withdraw } from "../../mail.js";
 
 const apiKey = "0123456789abcdef" + "0123456789abcdef-us21";
 const host = "https://us21.api.mailchimp.com/3.0";
@@ -186,7 +187,8 @@ test("mailchimp double opt-in asks Mailchimp to confirm", async (t) => {
 
 test("mailchimp retries with backoff, shows the error and gives up visibly", async (t) => {
   const f = await connected(t);
-  f.signup("yes@example.test", { consent: true });
+  // Distinct signup times fix the order the scanner queues them in.
+  f.signup("yes@example.test", { consent: true, created: Date.now() - 9000 });
   f.signup("two@example.test", { consent: true });
   f.calls.length = 0;
   f.answer(() => ({ status: 503 }));
@@ -364,7 +366,15 @@ test("mailchimp privacy hooks: redact, retention with the flag off, disconnect",
     off.v.seal(shop, { apiKey }),
     Date.now(),
   );
-  const put = (dedupe, state, age, recipient = "r") =>
+  // Unsent rows are only kept for a buyer who still consents.
+  off.consent("kept@example.test");
+  off.consent("yes@example.test");
+  const put = (
+    dedupe,
+    state,
+    age,
+    recipient = off.recipient("kept@example.test"),
+  ) =>
     off.d.run(
       `insert into mailchimp_outbox(shop,kind,dedupe,recipient,payload,state,at,created,updated)
        values(?,'subscribe',?,?,?,?,0,?,?)`,
@@ -406,4 +416,171 @@ test("mailchimp privacy hooks: redact, retention with the flag off, disconnect",
   await off.hook("app/uninstalled", {}).expect(200);
   for (const table of ["mailchimp_outbox", "mailchimp_account"])
     assert.equal(off.d.one("select count(*) n from " + table).n, 0);
+});
+
+test("mailchimp does not send to a buyer who withdrew consent while the row waited", async (t) => {
+  const f = await connected(t);
+  // Distinct signup times fix the order the scanner queues them in.
+  f.signup("yes@example.test", { consent: true, created: Date.now() - 9000 });
+  f.signup("stays@example.test", { consent: true });
+  f.calls.length = 0;
+  f.answer(() => ({ status: 503 }));
+  await f.work();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].url, member("yes@example.test"));
+  // The buyer withdraws during the backoff.
+  f.consent("yes@example.test", Date.now(), "withdrawn");
+  f.d.run("update mailchimp_outbox set next_at=0");
+  f.answer(mailchimpOk);
+  await f.work();
+  // Only the buyer who still consents is sent, and the other row is gone
+  // with its sealed address.
+  assert.deepEqual(
+    f.calls.slice(1).map((call) => call.url),
+    [member("stays@example.test")],
+  );
+  assert.deepEqual(
+    f.d.all("select recipient,state from mailchimp_outbox").map((r) => ({
+      ...r,
+    })),
+    [{ recipient: f.recipient("stays@example.test"), state: "done" }],
+  );
+  await f.work();
+  assert.equal(f.calls.length, 2);
+});
+
+test("mailchimp Retry does not revive a buyer who withdrew or removed their details", async (t) => {
+  const f = await connected(t);
+  const gone = f.signup("gone@example.test", { consent: true });
+  f.signup("withdrew@example.test", { consent: true });
+  f.signup("stays@example.test", { consent: true });
+  f.calls.length = 0;
+  f.answer(() => ({ status: 400, body: {} }));
+  await f.work();
+  assert.equal(f.calls.length, 3);
+  assert.equal((await f.load()).features.mailchimp.queue.failed, 3);
+  // The subscribe row is tied to the request it came from.
+  assert.equal(
+    f.d.one(
+      "select alert_code from mailchimp_outbox where recipient=?",
+      f.recipient("gone@example.test"),
+    ).alert_code,
+    gone.code,
+  );
+  // One buyer uses the built-in "remove my details" link (consent record
+  // untouched), another withdraws consent.
+  withdraw(f.d, gone.code);
+  assert.equal(
+    f.d.one("select count(*) n from alerts where code=?", gone.code).n,
+    0,
+  );
+  f.consent("withdrew@example.test", Date.now(), "withdrawn");
+  f.answer(mailchimpOk);
+  await f
+    .admin({ action: "mailchimpRetry" })
+    .expect(200, { ok: true, retried: 1 });
+  await f.work();
+  await f.work();
+  assert.deepEqual(
+    f.calls.slice(3).map((call) => call.url),
+    [member("stays@example.test")],
+  );
+  assert.deepEqual(
+    f.d.all("select recipient,state from mailchimp_outbox").map((r) => ({
+      ...r,
+    })),
+    [{ recipient: f.recipient("stays@example.test"), state: "done" }],
+  );
+
+  // Without Retry, the worker removes the leftovers itself: the removed
+  // request on the next pass, the withdrawn consent with retention, which
+  // also runs with the feature off.
+  const off = fixture(t, "mailchimp", { flags: { FEATURE_MAILCHIMP: "0" } });
+  off.d.run(
+    "insert into mailchimp_account(shop,secret,connected) values(?,?,?)",
+    shop,
+    off.v.seal(shop, { apiKey }),
+    Date.now(),
+  );
+  const open = off.signup("open@example.test", { consent: true });
+  off.signup("left@example.test", { consent: true });
+  off.consent("left@example.test", Date.now(), "withdrawn");
+  const put = (dedupe, email, code, state = "failed") =>
+    off.d.run(
+      `insert into mailchimp_outbox(shop,kind,dedupe,recipient,alert_code,payload,state,at,created,updated)
+       values(?,'subscribe',?,?,?,?,?,0,?,?)`,
+      shop,
+      dedupe,
+      off.recipient(email),
+      code,
+      state === "done" ? null : "sealed",
+      state,
+      Date.now(),
+      Date.now(),
+    );
+  put("keep", "open@example.test", open.code);
+  put("orphan", "open@example.test", "v2-removed");
+  put("orphan-marker", "open@example.test", "v2-removed", "done");
+  put("withdrawn", "left@example.test", null, "pending");
+  put("withdrawn-marker", "left@example.test", null, "done");
+  await off.work();
+  assert.deepEqual(
+    off.d
+      .all("select dedupe from mailchimp_outbox order by dedupe")
+      .map((r) => r.dedupe),
+    ["keep", "orphan-marker", "withdrawn-marker"],
+  );
+  assert.equal(off.calls.length, 0);
+});
+
+test("mailchimp does not subscribe a buyer again after a reconnect", async (t) => {
+  const f = await connected(t);
+  f.signup("yes@example.test", { consent: true, created: Date.now() - 9000 });
+  f.signup("waiting@example.test", { consent: true });
+  f.calls.length = 0;
+  // One is synced, the other still waits when the key is rotated.
+  f.answer((call) =>
+    call.url === member("yes@example.test") ? mailchimpOk() : { status: 503 },
+  );
+  await f.work();
+  await f.work();
+  const puts = () =>
+    f.calls.filter((call) => call.method === "PUT").map((call) => call.url);
+  assert.deepEqual(puts(), [
+    member("yes@example.test"),
+    member("waiting@example.test"),
+  ]);
+  const reconnect = async () => {
+    f.answer(mailchimp);
+    await f
+      .admin({ action: "mailchimpConnect", apiKey })
+      .expect(200, { ok: true });
+    await f
+      .admin({ action: "mailchimpSave", listId: "a1b2c3d4e5" })
+      .expect(200, { ok: true });
+    await f.work();
+    await f.work();
+  };
+  await reconnect();
+  // The buyer who was synced is not sent again (they may have unsubscribed
+  // at Mailchimp since). The one who was never synced is.
+  assert.deepEqual(puts(), [
+    member("yes@example.test"),
+    member("waiting@example.test"),
+    member("waiting@example.test"),
+  ]);
+  // The same holds for disconnect followed by connect.
+  await f.admin({ action: "mailchimpDisconnect" }).expect(200, { ok: true });
+  assert.deepEqual(
+    f.d.all("select state from mailchimp_outbox").map((r) => r.state),
+    ["done", "done"],
+  );
+  await reconnect();
+  assert.equal(puts().length, 3);
+  // Another list is another decision: the marker does not cover it.
+  await f
+    .admin({ action: "mailchimpSave", listId: "f6f6f6f6f6" })
+    .expect(200, { ok: true });
+  await f.work();
+  assert.equal(puts().length, 5);
 });

@@ -12,7 +12,12 @@
 import { z } from "zod";
 import { marketingFeature } from "../_marketing/core.js";
 import { provider } from "./api.js";
-import { defaults, releaseRestock, signupEvents } from "./events.js";
+import {
+  defaults,
+  releaseRestock,
+  settingsFor,
+  signupEvents,
+} from "./events.js";
 import {
   expireOrders,
   migrateOrders,
@@ -45,6 +50,10 @@ export default marketingFeature({
     migrate: migrateOrders,
     webhooks,
     signup: signupEvents,
+    // Under "consented", an event is only sent while the buyer still has a
+    // consent record. Unknown settings count as "consented".
+    consentKinds: (ctx) =>
+      settingsFor(ctx.d, ctx.shop)?.scope === "all" ? [] : ["event"],
     async tick(ctx) {
       releaseRestock(ctx.d, ctx.shop);
       await processOrders(ctx);

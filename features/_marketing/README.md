@@ -21,10 +21,14 @@ the registry does not load it as a feature.
 2. The owner chooses a list (`<name>Lists`, `<name>Save`). The list name is
    read from the provider, never taken from the request. Omnisend has no
    lists, so the choice there is a tag.
-3. On every worker pass, open restock signups from the last 30 days are
-   walked. A signup is queued **only if the buyer has a marketing consent
-   record** (below).
+3. On every worker pass, open restock signups are walked (the whole 90-day
+   life of a request, so a waitlist that predates the connection is
+   covered). A signup from the last 30 days is queued for the list **only if
+   the buyer has a marketing consent record** (below).
 4. The outbox is drained: oldest first, at most 40 requests per shop per pass.
+   Consent is checked again immediately before each request, on every
+   attempt: a buyer who has withdrawn since the row was queued is deleted
+   from the outbox, not sent.
 
 All actions require the verified store owner. Staff see only that a
 connection exists.
@@ -55,6 +59,15 @@ If the real contract differs, change `consent.js` only.
   and marked `sending` before the request leaves.
 - **Idempotent.** One row per consent record or event (`UNIQUE(shop,dedupe)`).
   Once `done` it is never sent again, and the hourly rescan is a no-op.
+- **Consent at send time.** A `subscribe` row (and, for Klaviyo under the
+  `consented` scope, an event row) is sent only while
+  `marketingConsent()` still answers for the buyer. Otherwise it is deleted:
+  by `drain` when the row comes due, by `<name>Retry` before anything is
+  revived, and by `expire` within the hour for rows that are not due.
+- **Tied to the request.** Subscribe and restock event rows carry the alert
+  code. When the `alerts` row is gone (the buyer used "remove my details",
+  or the product was deleted), every unsent row for it is deleted on the
+  next pass, and by `expire` with the flag off.
 - **Retry.** 429, 5xx and network failures back off exponentially (1 minute
   to 6 hours, or the provider's `Retry-After`), up to 8 attempts, then
   `failed`. A 4xx fails at once. A repeat after a lost answer is safe because
@@ -73,7 +86,7 @@ If the real contract differs, change `consent.js` only.
 | Data                                   | Kept                                                             |
 | -------------------------------------- | ---------------------------------------------------------------- |
 | Sealed address in a queued row         | Until sent, then wiped at once                                   |
-| Marker of a finished sync (no address) | 45 days                                                          |
+| Marker of a finished sync (no address) | 45 days, or until its restock request closes if that is later    |
 | Failed or waiting rows                 | 30 days                                                          |
 | Parked "Back In Stock" event           | Until the alert is sent or its request is gone, at most 100 days |
 | Recorded order webhooks (Klaviyo)      | 2 days                                                           |
@@ -83,6 +96,14 @@ If the real contract differs, change `consent.js` only.
 every row for the order, uninstall and `shop/redact` cascade from `stores`
 (including the stored key). `expire` enforces the table above and runs with
 the flag off. Disconnecting deletes the key and all queued work.
+
+Connecting again (a key rotation) and disconnecting keep the markers of
+finished syncs, so a buyer who was synced and has since unsubscribed at the
+provider is not subscribed a second time. The marker's key includes the list,
+so choosing another list syncs to it normally. Known limit: an Omnisend
+"list" is a free-text tag, so after switching to a different Omnisend account
+with the same tag, buyers synced to the old account in the last 45 days are
+not sent to the new one.
 
 Not covered here: deleting the profile at the provider. The merchant is the
 controller of their own Klaviyo, Omnisend or Mailchimp account.
