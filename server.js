@@ -268,6 +268,12 @@ export function build(env, createClient = client, options = {}) {
   const app = express(),
     d = database(env.DB_PATH || "app.db", featureMigrations(loaded, env)),
     v = vault(Buffer.from(env.DATA_KEY, "base64"));
+  // Behind the hosting proxy every request arrives from the proxy's address.
+  // Trust exactly the configured number of proxies, so req.ip is the address
+  // the last trusted proxy saw, and nothing a client writes into
+  // X-Forwarded-For is believed. Never `true`: that would trust any chain.
+  const hops = proxyHops(env);
+  if (hops) app.set("trust proxy", hops);
   // The plan limit gate (features/plans). Only the plans feature's own
   // tables can answer, so a build without it never pauses anything.
   const planned = loaded.some(({ name }) => name === "plans");
@@ -1303,12 +1309,15 @@ export function build(env, createClient = client, options = {}) {
       .catch(() => false);
     if (!valid || !domain.test(req.query.shop) || !permitted(req.query.shop))
       return res.sendStatus(401);
-    if (
-      req.path !== "/withdraw" &&
-      signing &&
-      !signing.accepted(req.query.shop)
-    )
-      return req.path === "/status" ? res.json({}) : res.sendStatus(403);
+    // The market path of the same two routes (features/markets) is treated
+    // like the built-in path: a buyer can always withdraw, and a shop that
+    // has not accepted the agreement shows nothing. Only with that feature on.
+    const market =
+      features.enabled.includes("markets") &&
+      /^\/f\/markets\/c\/[^/]+\/(withdraw|status)$/.exec(req.path);
+    const route = market ? "/" + market[1] : req.path;
+    if (route !== "/withdraw" && signing && !signing.accepted(req.query.shop))
+      return route === "/status" ? res.json({}) : res.sendStatus(403);
     next();
   });
   // Feature routes: /proxy/f/<name>/ behind the checks above, /f/<name>/ public.
@@ -1590,7 +1599,25 @@ export function build(env, createClient = client, options = {}) {
   app.use((e, req, res, next) => {
     if (e instanceof CampaignError)
       return res.status(e.status).json({ error: e.message });
+    // The buyer's account extension (features/cancellation) calls from
+    // another origin. Without this header a refused body reads as a network
+    // failure there. The header grants nothing: those routes already answer
+    // every origin, and authenticate by the session token in the request.
+    if (
+      features.enabled.includes("cancellation") &&
+      req.path.startsWith("/f/cancellation/account/")
+    )
+      res.set("Access-Control-Allow-Origin", "*");
     if (e instanceof z.ZodError || e.status === 400) return res.sendStatus(400);
+    // On a feature route a body over the parser's limit is the caller's
+    // fault, not an upstream failure, and needs no log line. Built-in routes
+    // keep their answer.
+    if (
+      (e.status === 413 || e.type === "entity.too.large") &&
+      features.enabled.length &&
+      /^\/(proxy\/)?f\//.test(req.path)
+    )
+      return res.sendStatus(413);
     console.error("Request failed", req.path.split("/")[1], e.name);
     res.sendStatus(502);
   });
@@ -1699,6 +1726,19 @@ if (import.meta.main) {
   work();
 }
 
+// How many reverse proxies stand between the internet and this process.
+// TRUST_PROXY_HOPS decides (0 to 3; 0 trusts none). Unset, a Railway
+// deployment has its one edge proxy and every other environment has none,
+// which is Express's default and what the app did before this setting.
+// Anything else is a configuration error: guessing would either hide every
+// caller behind one address or believe an address the caller invented.
+export function proxyHops(env) {
+  const set = env.TRUST_PROXY_HOPS;
+  if (set === undefined || set === "")
+    return env.RAILWAY_ENVIRONMENT_NAME || env.RAILWAY_ENVIRONMENT ? 1 : 0;
+  if (!/^[0-3]$/.test(set)) throw Error("TRUST_PROXY_HOPS must be 0 to 3");
+  return Number(set);
+}
 export function planContext(body) {
   const match =
     typeof body?.resource === "string" &&

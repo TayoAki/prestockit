@@ -77,7 +77,7 @@ Two refusals come from the app's request parser, before the API and before the k
 | Status | Body          | Meaning                                                                                                                |
 | ------ | ------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | 400    | `Bad Request` | The body is not valid JSON                                                                                             |
-| 502    | empty         | The body is larger than 4 kB. Nothing was stored. (This status may change to `413`. Treat both as "request too large") |
+| 413    | empty         | The body is larger than 4 kB. Nothing was stored. (Earlier builds answered `502`. Treat both as "request too large") |
 
 A `POST` body must be a JSON object sent with `Content-Type: application/json`. Any other content type is read as an empty body and answered `400 invalid_request`. Unknown fields and unknown query parameters are refused, not ignored (`GET /v1` alone ignores its query string).
 
