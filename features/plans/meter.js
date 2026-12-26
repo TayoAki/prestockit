@@ -1,0 +1,441 @@
+// Monthly metering of preorder orders and alerts sent, the limit gate and the
+// overage ledger. Everything here is local SQLite: no network, no Shopify.
+//
+// Rules this file enforces:
+// - A plan is never changed here or anywhere else in the app.
+// - At a limit only NEW preorders or NEW alert signups pause (planGate).
+//   Recorded orders and alerts that are already queued are never touched.
+// - A unit above the included amount is billed only when the store owner
+//   chose overage, at a unit price no higher than the one they accepted,
+//   inside an active billing cycle and under their own spending cap.
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fromUnits, toUnits } from "./tiers.js";
+
+const day = 86400000;
+export const KINDS = Object.freeze(["orders", "alerts"]);
+// Usage rows are kept for three periods, then deleted by expire().
+export const RETENTION = 90 * day;
+// A snapshot older than this no longer authorizes a charge.
+export const FRESH = day;
+
+// Pausing at a limit only happens where the storefront routes in server.js
+// consult planGate(). This feature may not edit server.js, so it reads once
+// whether those calls exist and words everything accordingly: nothing is
+// called "paused" while nothing can pause. Tests set `enforced` directly.
+export const wiring = {
+  enforced: (() => {
+    try {
+      return /\bplanGate\s*\(/.test(
+        readFileSync(new URL("../../server.js", import.meta.url), "utf8"),
+      );
+    } catch {
+      return false;
+    }
+  })(),
+};
+
+export function migrate(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS plans_usage(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN('orders','alerts')),
+      key TEXT NOT NULL,at INTEGER NOT NULL,recorded INTEGER NOT NULL,
+      PRIMARY KEY(shop,kind,key));
+    CREATE INDEX IF NOT EXISTS plans_usage_period ON plans_usage(shop,kind,at);
+    CREATE TABLE IF NOT EXISTS plans_state(
+      shop TEXT PRIMARY KEY REFERENCES stores(shop) ON DELETE CASCADE,
+      orders_mode TEXT NOT NULL DEFAULT 'pause' CHECK(orders_mode IN('pause','overage')),
+      alerts_mode TEXT NOT NULL DEFAULT 'pause' CHECK(alerts_mode IN('pause','overage')),
+      cap REAL,consent TEXT,language TEXT,
+      snapshot TEXT,checked INTEGER,shop_gid TEXT,
+      mail_updated INTEGER NOT NULL DEFAULT 0,mail_job TEXT NOT NULL DEFAULT '',
+      sweep_since INTEGER,sweep_cursor TEXT,sweep_started INTEGER,swept INTEGER,
+      orders_failed INTEGER NOT NULL DEFAULT 0,warned TEXT);
+    CREATE TABLE IF NOT EXISTS plans_events(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      order_id TEXT NOT NULL,received INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(shop,order_id));
+    CREATE TABLE IF NOT EXISTS plans_charges(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('orders','alerts')),
+      key TEXT NOT NULL,at INTEGER NOT NULL,unit INTEGER NOT NULL,
+      period INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK(state IN('pending','sending','retry','accepted','failed','expired')),
+      attempts INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,id),UNIQUE(shop,kind,key));
+    CREATE INDEX IF NOT EXISTS plans_charges_open ON plans_charges(shop,state,created);
+    CREATE INDEX IF NOT EXISTS plans_charges_period ON plans_charges(shop,period,kind);
+  `);
+  // The start of the last sweep that ran to its end without an error.
+  if (
+    !db
+      .prepare("PRAGMA table_info(plans_state)")
+      .all()
+      .some((column) => column.name === "sweep_done")
+  )
+    db.exec("ALTER TABLE plans_state ADD COLUMN sweep_done INTEGER");
+}
+
+export function state(d, shop) {
+  const row = d.one("SELECT * FROM plans_state WHERE shop=?", shop);
+  if (!row) return null;
+  const parse = (value) => {
+    try {
+      return value ? JSON.parse(value) : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    ...row,
+    snapshot: parse(row.snapshot),
+    consent: parse(row.consent),
+    warned: parse(row.warned),
+  };
+}
+export function ensure(d, shop) {
+  d.run("INSERT OR IGNORE INTO plans_state(shop) VALUES(?)", shop);
+  return state(d, shop);
+}
+
+// Keep only what the gate and the usage card need from entitlement().
+export function saveSnapshot(d, shop, billing, now) {
+  ensure(d, shop);
+  const snapshot =
+    billing?.allowed === true && billing.tier && billing.limits
+      ? {
+          tier: billing.tier,
+          limits: {
+            orders: billing.limits.orders ?? null,
+            alerts: billing.limits.alerts ?? null,
+          },
+          price: billing.price ?? 0,
+          cycle: billing.cycle ?? null,
+          trial: billing.trial ?? null,
+          ending: billing.ending === true,
+          pending: billing.pending ?? null,
+          overage: billing.overage ?? null,
+          reported: billing.reported ?? null,
+          billingPeriod: billing.billingPeriod ?? null,
+          // The plan part of the next charge as billing.js verified it.
+          charge:
+            billing.charge && typeof billing.charge === "object"
+              ? {
+                  plan:
+                    typeof billing.charge.plan === "number"
+                      ? billing.charge.plan
+                      : null,
+                  reason: billing.charge.reason ?? null,
+                  discounted: billing.charge.discounted === true,
+                }
+              : null,
+        }
+      : null;
+  d.run(
+    "UPDATE plans_state SET snapshot=?,checked=? WHERE shop=?",
+    snapshot && JSON.stringify(snapshot),
+    now,
+    shop,
+  );
+  return snapshot;
+}
+
+function utcMonth(now) {
+  const date = new Date(now);
+  const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  return {
+    start,
+    end: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
+    cycle: false,
+  };
+}
+// The metering period that contains `now`: the Shopify billing cycle when
+// the snapshot has a current one, otherwise the UTC calendar month (free
+// plans, trials, and a snapshot whose cycle has already ended).
+export function periodOf(snapshot, now) {
+  const cycle = snapshot?.cycle;
+  if (cycle && cycle.start <= now && now < cycle.end)
+    return { start: cycle.start, end: cycle.end, cycle: true };
+  return utcMonth(now);
+}
+
+export function used(d, shop, kind, period) {
+  return d.one(
+    "SELECT count(*) n FROM plans_usage WHERE shop=? AND kind=? AND at>=? AND at<?",
+    shop,
+    kind,
+    period.start,
+    period.end,
+  ).n;
+}
+
+// Overage already committed in a period, in ten-thousandths of a dollar.
+// Pending and retrying charges count: they will be billed.
+export function committed(d, shop, period, kind) {
+  return (
+    d.one(
+      `SELECT coalesce(sum(unit),0) n FROM plans_charges WHERE shop=? AND period=?
+       AND state IN('pending','sending','retry','accepted')` +
+        (kind ? " AND kind=?" : ""),
+      ...[shop, period.start, ...(kind ? [kind] : [])],
+    ).n ?? 0
+  );
+}
+
+// May one more unit of `kind` be billed as overage right now?
+function billable(d, shop, row, kind, period, now) {
+  const snapshot = row?.snapshot;
+  const unit = snapshot?.overage?.[kind];
+  if (
+    !snapshot ||
+    row[kind + "_mode"] !== "overage" ||
+    !(unit > 0) ||
+    !period.cycle ||
+    snapshot.trial ||
+    !(now - row.checked < FRESH) ||
+    // The owner accepted a unit price. A higher one needs a new choice.
+    !(row.consent?.[kind] >= unit)
+  )
+    return false;
+  if (row.cap == null) return true;
+  return committed(d, shop, period) + toUnits(unit) <= toUnits(row.cap);
+}
+
+// The limit gate. Synchronous and local, so the storefront paths can call it
+// on every request:
+//   planGate(d, env, shop, "orders")  before offering a NEW preorder
+//   planGate(d, env, shop, "alerts")  before accepting a NEW alert signup
+// It never blocks on missing evidence: with the flag off, no verified plan or
+// no limit, the answer is allowed. reason is one of "off", "unverified",
+// "unlimited", "within", "overage", "limit".
+export function planGate(d, env, shop, kind, now = Date.now()) {
+  if (!KINDS.includes(kind)) throw TypeError("Unknown usage kind");
+  if (env?.FEATURE_PLANS !== "1") return { allowed: true, reason: "off" };
+  const row = state(d, shop);
+  const snapshot = row?.snapshot;
+  if (!snapshot) return { allowed: true, reason: "unverified" };
+  const limit = snapshot.limits[kind];
+  if (limit == null) return { allowed: true, reason: "unlimited" };
+  const period = periodOf(snapshot, now);
+  if (used(d, shop, kind, period) < limit)
+    return { allowed: true, reason: "within" };
+  if (billable(d, shop, row, kind, period, now))
+    return { allowed: true, reason: "overage" };
+  return { allowed: false, reason: "limit" };
+}
+
+// The idempotency key of one usage charge. Random, so it reveals nothing
+// about the order or message it bills. It is stored with the intent and
+// reused on every retry.
+export function chargeId() {
+  return "ps_" + randomBytes(24).toString("hex");
+}
+
+// Count one unit, once. `key` identifies the unit (a numeric order ID or a
+// mail job ID), so a webhook replay, a sweep and a retry all land on the same
+// row. When the unit is above the included amount and the owner chose
+// overage, the charge intent is written in the same transaction, before any
+// request to Shopify. Returns "duplicate", "counted" or "billable".
+export function recordUsage(d, shop, kind, key, at, now = Date.now()) {
+  if (!KINDS.includes(kind)) throw TypeError("Unknown usage kind");
+  if (typeof key !== "string" || !/^[A-Za-z0-9:_-]{1,80}$/.test(key))
+    throw TypeError("Invalid usage key");
+  if (!Number.isSafeInteger(at)) throw TypeError("Invalid usage time");
+  let result;
+  d.atomic(() => {
+    result = (() => {
+      const inserted = d.run(
+        "INSERT OR IGNORE INTO plans_usage(shop,kind,key,at,recorded) VALUES(?,?,?,?,?)",
+        shop,
+        kind,
+        key,
+        at,
+        now,
+      ).changes;
+      if (!inserted) return "duplicate";
+      const row = state(d, shop);
+      const snapshot = row?.snapshot;
+      const limit = snapshot?.limits?.[kind];
+      if (limit == null) return "counted";
+      const period = periodOf(snapshot, now);
+      // A unit from a closed period is counted there and never billed.
+      if (at < period.start || at >= period.end) return "counted";
+      if (used(d, shop, kind, period) <= limit) return "counted";
+      if (!billable(d, shop, row, kind, period, now)) return "counted";
+      d.run(
+        `INSERT OR IGNORE INTO plans_charges(shop,id,kind,key,at,unit,period,state,created,updated)
+       VALUES(?,?,?,?,?,?,?,'pending',?,?)`,
+        shop,
+        chargeId(),
+        kind,
+        key,
+        at,
+        toUnits(snapshot.overage[kind]),
+        period.start,
+        now,
+        now,
+      );
+      return "billable";
+    })();
+  });
+  return result;
+}
+
+const level = (count, limit) =>
+  limit == null
+    ? "ok"
+    : count >= limit
+      ? "limit"
+      : count >= limit * 0.8
+        ? "near"
+        : "ok";
+
+// Everything the usage card shows, from local rows only.
+export function summary(d, env, shop, now = Date.now()) {
+  const row = state(d, shop);
+  const snapshot = row?.snapshot;
+  if (!snapshot) return { verified: false };
+  const period = periodOf(snapshot, now);
+  const usage = {};
+  let overage = 0;
+  for (const kind of KINDS) {
+    const limit = snapshot.limits[kind];
+    const count = used(d, shop, kind, period);
+    const billed = committed(d, shop, period, kind);
+    overage += billed;
+    const gate = planGate(d, { FEATURE_PLANS: "1" }, shop, kind, now);
+    usage[kind] = {
+      used: count,
+      limit,
+      level: level(count, limit),
+      mode: row[kind + "_mode"],
+      // "Paused" is only said where the storefront really consults the gate.
+      paused: wiring.enforced && !gate.allowed,
+      atLimit: !gate.allowed,
+      // Units above the included amount that were not billed stay free.
+      extra: limit == null ? 0 : Math.max(0, count - limit),
+      billedUnits: d.one(
+        `SELECT count(*) n FROM plans_charges WHERE shop=? AND period=? AND kind=?
+         AND state IN('pending','sending','retry','accepted')`,
+        shop,
+        period.start,
+        kind,
+      ).n,
+      billed: fromUnits(billed),
+      unit: snapshot.overage?.[kind] ?? null,
+      accepted: row.consent?.[kind] ?? null,
+    };
+  }
+  // The next charge. Shopify bills the plan in advance and usage in arrears,
+  // so the charge at the end of this cycle is the next cycle's plan price
+  // (after any discount or scheduled plan change) plus this cycle's overage.
+  // When billing.js could not prove the plan amount, no amount is shown.
+  const charge = snapshot.charge;
+  const known = typeof charge?.plan === "number";
+  const doubt = { unknown: charge?.reason ?? "unverified" };
+  const flags = {
+    ...(known && charge.discounted ? { discounted: true } : {}),
+    ...(snapshot.pending ? { pending: snapshot.pending } : {}),
+  };
+  let next;
+  if (snapshot.tier === "free" && !snapshot.price && !snapshot.pending)
+    next = { amount: 0, date: null, plan: 0, overage: 0 };
+  else if (snapshot.trial)
+    next = {
+      amount: known ? charge.plan : null,
+      date: snapshot.trial.ends,
+      plan: known ? charge.plan : null,
+      overage: 0,
+      trial: true,
+      ...(known ? {} : doubt),
+      ...flags,
+    };
+  else if (period.cycle) {
+    if (snapshot.ending)
+      next = {
+        amount: fromUnits(overage),
+        date: period.end,
+        plan: 0,
+        overage: fromUnits(overage),
+        ending: true,
+      };
+    else
+      next = {
+        amount: known ? fromUnits(toUnits(charge.plan) + overage) : null,
+        date: period.end,
+        plan: known ? charge.plan : null,
+        overage: fromUnits(overage),
+        ...(known ? {} : doubt),
+        ...flags,
+      };
+  } else next = null;
+  const open = d.one(
+    `SELECT count(CASE WHEN state IN('pending','sending','retry') THEN 1 END) waiting,
+     count(CASE WHEN state IN('failed','expired') THEN 1 END) unbilled
+     FROM plans_charges WHERE shop=? AND period=?`,
+    shop,
+    period.start,
+  );
+  return {
+    verified: true,
+    tier: snapshot.tier,
+    price: snapshot.price,
+    monthly: snapshot.billingPeriod === "EVERY_30_DAYS",
+    enforced: wiring.enforced,
+    trial: snapshot.trial,
+    ending: snapshot.ending,
+    pending: snapshot.pending,
+    period,
+    usage,
+    cap: row.cap,
+    next,
+    reported: snapshot.reported,
+    charges: { waiting: open.waiting, unbilled: open.unbilled },
+    checked: row.checked,
+    ordersUnavailable: row.orders_failed >= 3,
+  };
+}
+
+// Privacy: forget which order a counted unit was. The count stays, the
+// identifier does not. Idempotent.
+export function forgetOrder(d, shop, orderId) {
+  const key = String(orderId);
+  if (!/^\d+$/.test(key)) return;
+  d.atomic(() => {
+    const blank = "redacted:" + randomBytes(12).toString("hex");
+    d.run(
+      "UPDATE plans_usage SET key=? WHERE shop=? AND kind='orders' AND key=?",
+      blank,
+      shop,
+      key,
+    );
+    d.run(
+      "UPDATE plans_charges SET key=? WHERE shop=? AND kind='orders' AND key=?",
+      blank,
+      shop,
+      key,
+    );
+    d.run("DELETE FROM plans_events WHERE shop=? AND order_id=?", shop, key);
+  });
+}
+
+// Retention. Bounded like the built-in purge. Returns true when rows remain.
+export function expire(d, shop, now) {
+  let more = false;
+  for (const [table, column, age] of [
+    ["plans_usage", "at", RETENTION],
+    ["plans_charges", "created", RETENTION],
+    ["plans_events", "received", 7 * day],
+  ]) {
+    const { changes } = d.run(
+      `DELETE FROM ${table} WHERE shop=? AND rowid IN (
+        SELECT rowid FROM ${table} WHERE shop=? AND ${column}<? LIMIT 500)`,
+      shop,
+      shop,
+      now - age,
+    );
+    if (changes === 500) more = true;
+  }
+  return more;
+}

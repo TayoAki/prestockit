@@ -1,0 +1,59 @@
+diff --git a/server.js b/server.js
+index 2313fdc..beadb55 100644
+--- a/server.js
++++ b/server.js
+@@ -58,6 +58,7 @@ import {
+   locationReport,
+ } from "./inventory.js";
+ import { entitlement } from "./billing.js";
++import { planGate } from "./features/plans/meter.js";
+ import express from "express";
+ import { rateLimit } from "express-rate-limit";
+ import { z } from "zod";
+@@ -1244,10 +1245,13 @@ export function build(env, createClient = client, options = {}) {
+         .filter((r) => r.plan && r.product_gid)
+         .map((r) => r.product_gid.split("/").pop()),
+     );
++    // At a plan limit (FEATURE_PLANS) no NEW preorder is offered.
+     const live = new Map(
+-      publicPlans(d, shop, [...products], serverNow).map((r) => [r.id, r]),
++      planGate(d, env, shop, "orders").allowed
++        ? publicPlans(d, shop, [...products], serverNow).map((r) => [r.id, r])
++        : [],
+     );
+-    const mail = mailFor(shop);
++    const mail = mailFor(shop) && planGate(d, env, shop, "alerts").allowed;
+     res.json({
+       serverNow,
+       variants: variants.map((id) => {
+@@ -1314,15 +1318,18 @@ export function build(env, createClient = client, options = {}) {
+             }
+           : {},
+       );
++    // At a plan limit (FEATURE_PLANS) no NEW alert signup is offered.
+     const mail =
+       mailFor(req.query.shop) &&
+-      waitlistEnabled(d, req.query.shop, req.body.id);
++      waitlistEnabled(d, req.query.shop, req.body.id) &&
++      planGate(d, env, req.query.shop, "alerts").allowed;
+     // The pilot never advertises a paid option on mixed-stock products. This
+     // also protects the old proxy contract. It is not a checkout quantity cap.
+     const serverNow = Date.now();
+     const active = Boolean(
+       item.plan &&
+       item.product_gid &&
++      planGate(d, env, req.query.shop, "orders").allowed &&
+       publicPlans(
+         d,
+         req.query.shop,
+@@ -1391,6 +1398,10 @@ export function build(env, createClient = client, options = {}) {
+       )
+         return res.sendStatus(403);
+       if (!waitlistEnabled(d, req.query.shop, id)) return res.sendStatus(409);
++      // At a plan limit (FEATURE_PLANS) no NEW signup is accepted. Signups
++      // already stored and alerts already queued are not touched.
++      if (!planGate(d, env, req.query.shop, "alerts").allowed)
++        return res.sendStatus(409);
+       const result = alerts.subscribePublic(
+         req.query.shop,
+         id,
