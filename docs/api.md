@@ -186,7 +186,7 @@ Subscribes one buyer to one restock email for one variant. Needs a **Read and re
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `variantId`       | Required                                                                                                                                                                |
 | `email`           | Required, at most 254 characters                                                                                                                                        |
-| `locale`          | `en`, `fr` or `es`. Default `en`. Language of the alert email                                                                                                           |
+| `locale`          | The buyer's language tag, for example `en`, `de` or `pt-BR`. Default `en`. The alert email uses it when the shop has that language, otherwise the shop's default        |
 | `confirmed`       | Required, must be `true`. Your statement that this buyer submitted your signup form for this variant. Do not enrol addresses from a list, an import or a pre-ticked box |
 | `previousReceipt` | A receipt the same buyer already holds for the same variant and address, so it stays valid                                                                              |
 

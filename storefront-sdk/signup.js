@@ -171,7 +171,8 @@ export function createRestockClient(options) {
         typeof email === "string" &&
           email.length <= 254 &&
           /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
-          ["en", "fr", "es"].includes(locale) &&
+          typeof locale === "string" &&
+          /^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8}){0,2}$/.test(locale) &&
           (previousReceipt === undefined || receipt(previousReceipt)),
         "invalid_input",
       );

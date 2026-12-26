@@ -471,13 +471,18 @@ test("restock signup needs a write key, seals the address and is safe to retry",
     { ...body, confirmed: false },
     { variantId: "43", email: inbox },
     { ...body, email: "not-an-address" },
-    { ...body, locale: "de" },
+    { ...body, locale: "not a language tag" },
+    { ...body, locale: 7 },
     { ...body, shop: other },
     { ...body, previousReceipt: "short" },
   ])
     await post("/restock-signups", write, bad).expect(400, {
       error: "invalid_request",
     });
+  // A language the shop's emails may not have is accepted, not refused:
+  // the alert then uses the shop's default language.
+  for (const locale of ["de", "pt-BR", "zh-TW"])
+    await post("/restock-signups", write, { ...body, locale }).expect(202);
   await post("/restock-signups", write, { ...body, variantId: "44" }).expect(
     409,
     { error: "alert_unavailable" },

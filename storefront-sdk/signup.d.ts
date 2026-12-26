@@ -43,7 +43,11 @@ export interface RestockRequest {
   /** Decimal ID or a ProductVariant GID. */
   readonly variantId: string;
   readonly email: string;
-  readonly locale?: "en" | "fr" | "es";
+  /**
+   * The buyer's language tag, for example "en", "de" or "pt-BR". A language
+   * the shop's emails do not have falls back to the shop's default.
+   */
+  readonly locale?: string;
   /** Must be true: the buyer submitted your signup form in this request. */
   readonly confirmed: true;
   /** A receipt this buyer already holds for the same variant and address. */

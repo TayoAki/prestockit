@@ -110,7 +110,8 @@ test("requestRestock validates before sending and never retries", async () => {
     { ...input, variantId: "0" },
     { ...input, variantId: 43 },
     { ...input, email: "nope" },
-    { ...input, locale: "de" },
+    { ...input, locale: "not a language tag" },
+    { ...input, locale: 7 },
     { ...input, previousReceipt: "x" },
     { ...input, shop: "other.myshopify.com" },
   ])

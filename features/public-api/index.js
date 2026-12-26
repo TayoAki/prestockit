@@ -59,7 +59,13 @@ const variantsQuery = z.strictObject({
 const signupBody = z.strictObject({
   variantId,
   email: z.email().max(254),
-  locale: z.enum(["en", "fr", "es"]).default("en"),
+  // The buyer's language as the storefront knows it ("de", "pt-BR"). Any
+  // well-formed tag is accepted. The alert email uses that language when
+  // the shop has it, otherwise the shop's default: never an error.
+  locale: z
+    .string()
+    .regex(/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8}){0,2}$/)
+    .default("en"),
   // The storefront attests that the buyer asked for this one alert.
   confirmed: z.literal(true),
   previousReceipt: receipt.optional(),
