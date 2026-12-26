@@ -84,6 +84,9 @@ export const coverage = Object.freeze({
   // Keyed by a digest of the fulfillment order, with the order ID and a
   // ship time. Listed under marketing for the requested orders.
   klaviyo_schedule: "marketing",
+  // SMS marketing consent collected at the text signup, by number.
+  klaviyo_sms_consent: "marketing",
+  klaviyo_sms_watch: "marketing",
   mailchimp_account: "none",
   mailchimp_outbox: "marketing",
   // Merchant configuration: market rules, per-variant exceptions and the
@@ -688,6 +691,42 @@ export function featureRecords(db, key, shop, subject) {
               updatedAtMs: row.updated,
             }),
           );
+      }
+      // SMS marketing consent for the customer's number (features/klaviyo/sms.js).
+      if (number && has("klaviyo_sms_consent")) {
+        const tag = hmac(["klaviyo-sms-v1", shop, number], 40);
+        for (const row of all(
+          "select version,wording,locale,source,at,state,reason,updated from klaviyo_sms_consent where shop=? and tag=?",
+          shop,
+          tag,
+        ))
+          found.push(
+            tidy({
+              kind: "sms_marketing_consent",
+              sentTo: "klaviyo",
+              consentWording: row.version,
+              wordingLanguage: row.wording,
+              language: row.locale,
+              source: row.source,
+              consentedAtMs: row.at,
+              status: row.state,
+              reason: row.reason,
+              updatedAtMs: row.updated,
+            }),
+          );
+        if (has("klaviyo_sms_watch"))
+          for (const row of all(
+            "select id,state,created from klaviyo_sms_watch where shop=? and tag=? order by created",
+            shop,
+            tag,
+          ))
+            found.push({
+              kind: "sms_restock_request",
+              sentTo: "klaviyo",
+              variantId: row.id,
+              status: row.state,
+              requestedAtMs: row.created,
+            });
       }
       for (const id of orders) {
         if (has("klaviyo_inbox"))

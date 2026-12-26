@@ -33,6 +33,7 @@ const OFF = Object.freeze({
   events: false,
   delivery: "app",
   scope: "consented",
+  smsMarketing: false,
 });
 const offOnly = (body) =>
   Boolean(body) &&
@@ -140,7 +141,10 @@ export const FEATURE_TIERS = Object.freeze({
     gates: {
       klaviyoConnect: "integrations",
       klaviyoSave: (body) =>
-        body?.delivery === "klaviyo" ? "klaviyo_delivery" : marketingSave(body),
+        // Row 77: Klaviyo sends, by email or (SMS marketing consent) by text.
+        body?.delivery === "klaviyo" || body?.smsMarketing === true
+          ? "klaviyo_delivery"
+          : marketingSave(body),
     },
   },
   mailchimp: {

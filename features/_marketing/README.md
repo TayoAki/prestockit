@@ -43,8 +43,9 @@ when the buyer ticked the unticked-by-default marketing box on our form
 (and, where the shop requires it, opened the confirmation link first). A
 withdrawal deletes the row through the signup feature's trigger on
 `alerts`, so nothing else has to be checked. Anything else, including a
-missing table, is "no consent". There is no marketing consent for text
-messages, so channel `"sms"` is always false.
+missing table, is "no consent". This adapter knows email only, so channel
+`"sms"` is always false. SMS marketing consent exists for Klaviyo alone and
+is a separate record: see "Klaviyo SMS marketing consent" below.
 
 `consentReady(d, env)` is true when the signup feature is installed and
 `FEATURE_SIGNUP=1`. The panels say so when it is not.
@@ -166,3 +167,39 @@ const post = klaviyoChannel({ d, v, env }, shop, "delayed") ?? send;
 If the stored key is rejected while the mode is on, the shop falls back to
 the app's own mailer, so buyers still get their alert, and the card shows the
 error.
+
+## Klaviyo SMS marketing consent (`features/klaviyo/sms.js`)
+
+Row 77, text part. Off unless the owner ticks "Ask for SMS marketing
+consent" (`smsMarketing` in `klaviyoSave`).
+
+- **Collected** on the SMS feature's "Restock text alerts" block: a second,
+  separate, unticked box with its own wording (`smsConsentText`, en/fr/es,
+  version `klaviyo-sms-marketing-v1`). `sms.js` on the storefront asks
+  `GET /f/klaviyo/sms/config` and posts a ticked box to
+  `POST /f/klaviyo/sms/consent` after the restock text signup was accepted.
+  The SMS feature's own request is unchanged.
+- **Recorded** in `klaviyo_sms_consent`: keyed digest of the number, the
+  number sealed, time, wording version, wording language, page locale and
+  source. `klaviyo_sms_watch` holds the variant the buyer asked about.
+- **Subscribed once.** The worker reads the profile
+  (`smsConsentState`), sends one Bulk Subscribe job (`smsSubscribe`) and
+  reads back until Klaviyo shows `SUBSCRIBED` (two days at most). A lost
+  answer or a 5xx is settled by reading only. A 429 is tried again.
+- **Opt-outs, both ways.** STOP at the app's own sender (`sms_optouts`,
+  read by digest) queues a Bulk Unsubscribe at Klaviyo. A number Klaviyo
+  reports as unsubscribed ends the record here: seen before every
+  subscribe, before every event and once a day. An ended record keeps the
+  digest and the reason, not the number, and the form cannot revive an
+  opt-out.
+- **Restock events.** When Shopify confirms the watched variant is sellable
+  and Klaviyo, asked within the last ten minutes, reports the number as
+  subscribed, one `Back In Stock` event goes to the phone profile with
+  `Channel: "sms"`. Under Klaviyo delivery (`KLAVIYO_DELIVERY=1` and the
+  shop's setting) it carries `SendMessage: true` and the SMS feature asks
+  `klaviyoRestockText()` before its own send, so the buyer gets one text.
+- **Privacy.** `erase.customer` removes both tables' rows for
+  `payload.customer.phone`; disconnecting removes everything for the shop;
+  `expire` enforces 90 days (requests), 400 days (confirmed records), 30
+  days (unfinished work) and two years (opt-out digests);
+  `features/_privacy/export.js` lists the records in a data request.

@@ -50,10 +50,10 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 | review.js | Offer and cart review blocks                                                  | 10,000                           | 3,850              | 3,848             |
 | signup.js | stock.js, on demand, when the app offers signup options and a form is shown   | 1,500                            | 750                | 708               |
 | quick.js  | Quick cards and quick featured blocks, opt-in                                 | 12,600                           | 4,850              | 4,811             |
-| sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 2,400                            | 1,130              | 1,091             |
+| sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 3,000                            | 1,280              | 1,232             |
 | terms.js  | The Cart drawer terms app embed's script tag, only where the embed is on      | 6,100                            | 2,970              | 2,921             |
 
-Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,934). All scripts: at most 19,900 (built: 19,654). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,123 bytes, 123 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,934). All scripts: at most 20,050 (built: 19,795). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,123 bytes, 123 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 

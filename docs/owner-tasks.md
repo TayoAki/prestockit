@@ -367,11 +367,11 @@ pass.
 | `review.js` | Offer and cart review blocks | 3,848 | 3,850 | 8,522 | 10,000 |
 | `quick.js` | Only pages where a merchant added a quick block | 4,811 | 4,850 | 12,455 | 12,600 |
 | `signup.js` | On demand, when a restock form is shown | 708 | 750 | 1,393 | 1,500 |
-| `sms.js` | On demand, only on a store with text messages on | 1,091 | 1,130 | 2,286 | 2,400 |
+| `sms.js` | On demand, only on a store with text messages on | 1,232 | 1,280 | 2,907 | 3,000 |
 
 - The three original block scripts together: 10,123 gzip bytes, 123 over 10 KB.
 - Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,934 of a
-  15,050 limit. All six scripts: 16,733 of 16,930.
+  15,050 limit. All six scripts: 16,874 of 17,080.
 - No single page loads them all. A product page loads `stock.js` (3,907, plus 708 if a
   restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 7,179.
 - The developer embed adds about 5 KB of inline script outside these budgets, on stores
