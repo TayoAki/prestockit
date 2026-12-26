@@ -1,0 +1,172 @@
+{% comment %}
+  Advanced theme mode. An optional app embed for developers: it adds stable
+  data attributes, custom events and CSS custom properties to the existing
+  PreStockIt blocks. It changes no theme file and nothing renders until it is
+  switched on under Theme settings, App embeds. Contract: docs/theme-developer.md.
+  The script is inline on purpose, so the shared storefront assets keep their
+  size budget. Keep Liquid delimiters out of it.
+{% endcomment %}
+<prestockit-developer hidden data-style="{{ block.settings.style | escape }}"{% if block.settings.events %} data-events{% endif %}></prestockit-developer>
+<script>
+(() => {
+  if (window.PreStockIt) return;
+  const marker = document.querySelector("prestockit-developer");
+  const events = marker?.hasAttribute("data-events") !== false;
+  // Documented custom properties. A property only takes effect on a widget
+  // where it is set, so an unset property never changes the theme's look.
+  const properties = [
+    "panel-border", "panel-radius", "panel-padding", "panel-background",
+    "input-border", "input-radius", "input-background",
+    "button-background", "button-color", "button-border", "button-radius",
+    "button-font-weight", "button-padding",
+    "badge-border", "badge-radius", "badge-background", "badge-color",
+  ];
+  const selector = "stock-options,prestockit-offer,prestockit-cards,[data-prestockit-card]";
+  const tracked = new WeakMap();
+  const emit = (el, name, detail) => {
+    if (events)
+      el.dispatchEvent(new CustomEvent("prestockit:" + name, { bubbles: true, detail }));
+  };
+  const set = (el, name, value) => {
+    const key = "data-prestockit-" + name;
+    if (value == null) el.removeAttribute(key);
+    else if (el.getAttribute(key) !== String(value)) el.setAttribute(key, value);
+  };
+  function tokens(el) {
+    const style = getComputedStyle(el);
+    const used = properties.filter((name) => style.getPropertyValue("--prestockit-" + name).trim());
+    set(el, "props", used.length ? used.join(" ") : null);
+  }
+  // The public state of one Preorder block. Never an email or a withdrawal code.
+  function read(el) {
+    const state = el.state;
+    const error = el.dataset.mounted === "error";
+    return {
+      variantId: el.variant ?? null,
+      productId: el.dataset.product || null,
+      mode: error ? "error" : state ? state.mode || (state.plan ? "preorder" : state.mail ? "alert" : "native") : "loading",
+      shipDate: state?.plan ? state.eta : null,
+      sellingPlanId: state?.plan ?? null,
+      waitlist: state?.mail === true,
+    };
+  }
+  function reflect(el, memory) {
+    tokens(el);
+    if (el.localName === "prestockit-offer") {
+      const active = !el.hidden;
+      if (memory.active !== active) {
+        memory.active = active;
+        set(el, "active", active);
+        emit(el, "offer", { productId: el.dataset.product || null, active });
+      }
+      return;
+    }
+    if (el.localName !== "stock-options") return;
+    const detail = read(el);
+    const key = JSON.stringify(detail);
+    if (memory.key !== key) {
+      memory.key = key;
+      set(el, "mode", detail.mode);
+      set(el, "variant", detail.variantId);
+      set(el, "ship-date", detail.shipDate);
+      set(el, "waitlist", detail.waitlist);
+      emit(el, "state", detail);
+    }
+    // The block shows a withdrawal code only after an accepted signup.
+    const code = el.querySelector("[data-receipt]");
+    const shown = Boolean(code && !code.hidden);
+    if (shown && !memory.receipt) emit(el, "signup", { variantId: detail.variantId });
+    memory.receipt = shown;
+    for (const region of el.querySelectorAll("[role=status]")) {
+      const text = region.hidden ? "" : region.textContent.trim();
+      if (memory.text.get(region) !== text) {
+        memory.text.set(region, text);
+        if (text) emit(el, "message", { text });
+      }
+    }
+  }
+  function track(el) {
+    if (tracked.has(el)) return;
+    const memory = { text: new WeakMap() };
+    const observer = new MutationObserver(() => reflect(el, memory));
+    observer.observe(el, {
+      attributes: true,
+      attributeFilter: ["data-mounted", "hidden", "style", "class"],
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    tracked.set(el, memory);
+    reflect(el, memory);
+  }
+  // Keep the document in hand: a queued scan can outlive a discarded page.
+  const page = document;
+  const scan = () => page.querySelectorAll(selector).forEach(track);
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    // Sections are replaced on variant changes. Pick up the new elements.
+    Promise.resolve().then(() => {
+      queued = false;
+      scan();
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  // Drive a block from theme code. Every action goes through the block's
+  // own checks: terms, acknowledgement, a fresh availability read.
+  document.addEventListener("prestockit:command", (event) => {
+    const target = event.target instanceof Element ? event.target : document.body;
+    const el = target.closest("stock-options") || target.querySelector("stock-options");
+    const { action, email } = event.detail || {};
+    if (!el || typeof el.update !== "function") return;
+    if (action === "refresh") el.update(true);
+    else if (action === "preorder") el.submit(true);
+    else if (action === "notify") {
+      const input = el.querySelector("[type=email]");
+      if (input && typeof email === "string") input.value = email;
+      el.submit(false);
+    } else if (action === "withdraw") el.withdraw();
+  });
+  window.PreStockIt = Object.freeze({
+    version: 1,
+    properties: Object.freeze(properties.map((name) => "--prestockit-" + name)),
+    blocks: () => [...document.querySelectorAll("stock-options")],
+    state: (el) => (el?.localName === "stock-options" ? read(el) : null),
+    // Call after changing custom properties from script.
+    restyle: () => document.querySelectorAll(selector).forEach(tokens),
+  });
+  scan();
+  document.dispatchEvent(new CustomEvent("prestockit:ready", { detail: { version: 1 } }));
+})();
+</script>
+{% schema %}
+{
+  "name": "t:developer.name",
+  "target": "body",
+  "stylesheet": "developer.css",
+  "settings": [
+    {
+      "type": "paragraph",
+      "content": "t:developer.about"
+    },
+    {
+      "type": "select",
+      "id": "style",
+      "label": "t:developer.style.label",
+      "info": "t:developer.style.info",
+      "default": "properties",
+      "options": [
+        { "value": "properties", "label": "t:developer.style.properties" },
+        { "value": "unstyled", "label": "t:developer.style.unstyled" }
+      ]
+    },
+    {
+      "type": "checkbox",
+      "id": "events",
+      "label": "t:developer.events.label",
+      "info": "t:developer.events.info",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

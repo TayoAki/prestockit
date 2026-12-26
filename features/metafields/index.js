@@ -19,9 +19,12 @@ const titles = {
   waitlist_enabled: "PreStockIt waitlist enabled",
 };
 const descriptions = {
-  preorder_active: "True while a PreStockIt preorder offer is live. Display hint only.",
-  ship_date: "Estimated ship date of the live preorder offer. Absent when no offer is live.",
-  waitlist_enabled: "True when shoppers can ask for a restock email once this is sold out.",
+  preorder_active:
+    "True while a PreStockIt preorder offer is live. Display hint only.",
+  ship_date:
+    "Estimated ship date of the live preorder offer. Absent when no offer is live.",
+  waitlist_enabled:
+    "True when shoppers can ask for a restock email once this is sold out.",
 };
 // Per worker pass and shop. A metafieldsSet call accepts 25 metafields.
 const batchOwners = 8;
@@ -53,7 +56,10 @@ const deleteDefinition = `mutation PreStockItUndefine($id: ID!) {
   }
 }`;
 const fields = keys
-  .map((key) => `${key}: metafield(namespace: $namespace, key: "${key}") { value }`)
+  .map(
+    (key) =>
+      `${key}: metafield(namespace: $namespace, key: "${key}") { value }`,
+  )
   .join(" ");
 const readValues = `query PreStockItValues($ids: [ID!]!, $namespace: String!) {
   nodes(ids: $ids) {
@@ -117,11 +123,17 @@ const settings = (d, shop) =>
   d.one("SELECT * FROM metafields_settings WHERE shop=?", shop);
 const encode = (value) => JSON.stringify(keys.map((key) => value[key] ?? null));
 const decode = (text) =>
-  text ? Object.fromEntries(keys.map((key, n) => [key, JSON.parse(text)[n]])) : null;
+  text
+    ? Object.fromEntries(keys.map((key, n) => [key, JSON.parse(text)[n]]))
+    : null;
 // What Shopify holds for one owner, in the shape we compare and store.
 function observed(node) {
   const flag = (key) =>
-    node[key]?.value === "true" ? true : node[key]?.value === "false" ? false : null;
+    node[key]?.value === "true"
+      ? true
+      : node[key]?.value === "false"
+        ? false
+        : null;
   return encode({
     preorder_active: flag("preorder_active"),
     ship_date: node.ship_date?.value ?? null,
@@ -144,7 +156,10 @@ async function ensureDefinitions(ctx) {
   )
     return true;
   const data = await g(readDefinitions, { namespace });
-  const found = { PRODUCT: data.product.nodes, PRODUCTVARIANT: data.variant.nodes };
+  const found = {
+    PRODUCT: data.product.nodes,
+    PRODUCTVARIANT: data.variant.nodes,
+  };
   let ready = true;
   for (const owner of owners)
     for (const key of keys) {
@@ -181,7 +196,10 @@ async function ensureDefinitions(ctx) {
         },
       });
       // Not marked ready here. The next pass confirms it by reading.
-      if (refused(result) && !result?.userErrors?.some((e) => e.code === "TAKEN"))
+      if (
+        refused(result) &&
+        !result?.userErrors?.some((e) => e.code === "TAKEN")
+      )
         throw Error("Metafield definition refused");
     }
   if (ready)
@@ -195,10 +213,16 @@ async function removeDefinitions(ctx) {
   const { d, shop, now, g } = ctx;
   const clear = () => {
     d.run("DELETE FROM metafields_state WHERE shop=?", shop);
-    d.run("UPDATE metafields_settings SET checked=0,position='' WHERE shop=?", shop);
+    d.run(
+      "UPDATE metafields_settings SET checked=0,position='' WHERE shop=?",
+      shop,
+    );
   };
-  if (!d.one("SELECT 1 FROM metafields_definitions WHERE shop=? LIMIT 1", shop)) {
-    if (d.one("SELECT 1 FROM metafields_state WHERE shop=? LIMIT 1", shop)) clear();
+  if (
+    !d.one("SELECT 1 FROM metafields_definitions WHERE shop=? LIMIT 1", shop)
+  ) {
+    if (d.one("SELECT 1 FROM metafields_state WHERE shop=? LIMIT 1", shop))
+      clear();
     return;
   }
   const data = await g(readDefinitions, { namespace });
@@ -229,7 +253,9 @@ async function removeDefinitions(ctx) {
 
 async function read(ctx, ids) {
   const { nodes } = await ctx.g(readValues, { ids, namespace });
-  return new Map(ids.map((id, n) => [id, nodes[n] ? observed(nodes[n]) : null]));
+  return new Map(
+    ids.map((id, n) => [id, nodes[n] ? observed(nodes[n]) : null]),
+  );
 }
 // Settle owners against what Shopify actually holds.
 function settle(ctx, rows, seen) {
@@ -246,7 +272,9 @@ function settle(ctx, rows, seen) {
         // A write that did not land waits before the scan tries it again.
         // An owner Shopify no longer knows waits longer, until the catalog
         // sync drops it and expire removes this row.
-        actual === row.pending ? 0 : now + (actual === null ? missing : backoff),
+        actual === row.pending
+          ? 0
+          : now + (actual === null ? missing : backoff),
         shop,
         row.owner,
       );
@@ -263,7 +291,14 @@ async function reconcile(ctx) {
     ctx.shop,
   );
   if (rows.length)
-    settle(ctx, rows, await read(ctx, rows.map((row) => row.owner)));
+    settle(
+      ctx,
+      rows,
+      await read(
+        ctx,
+        rows.map((row) => row.owner),
+      ),
+    );
 }
 
 function desiredFor(ctx, products) {
@@ -297,7 +332,10 @@ function desiredFor(ctx, products) {
           waitlist_enabled: Boolean(mail && row.enabled && row.url),
         },
       }));
-    const dates = variants.map((v) => v.value.ship_date).filter(Boolean).sort();
+    const dates = variants
+      .map((v) => v.value.ship_date)
+      .filter(Boolean)
+      .sort();
     wanted.push({
       product,
       owners: [
@@ -335,15 +373,27 @@ async function writeBatch(ctx, batch) {
   for (const { owner, value, before } of batch)
     for (const key of keys)
       if (value[key] !== null)
-        sets.push({ ownerId: owner, namespace, key, type: types[key], value: String(value[key]) });
-      else if (before?.[key] != null) unsets.push({ ownerId: owner, namespace, key });
+        sets.push({
+          ownerId: owner,
+          namespace,
+          key,
+          type: types[key],
+          value: String(value[key]),
+        });
+      else if (before?.[key] != null)
+        unsets.push({ ownerId: owner, namespace, key });
   let ok = true;
   if (sets.length)
     ok = !refused((await g(setValues, { metafields: sets })).metafieldsSet);
   if (ok && unsets.length)
-    ok = !refused((await g(deleteValues, { metafields: unsets })).metafieldsDelete);
+    ok = !refused(
+      (await g(deleteValues, { metafields: unsets })).metafieldsDelete,
+    );
   // Confirm by reading, also after a refusal: it shows what Shopify holds.
-  const seen = await read(ctx, batch.map(({ owner }) => owner));
+  const seen = await read(
+    ctx,
+    batch.map(({ owner }) => owner),
+  );
   return settle(
     ctx,
     batch.map(({ owner, text }) => ({ owner, pending: text })),
@@ -398,7 +448,8 @@ async function sync(ctx) {
         continue;
       if (!budget) {
         // Come back to this product on the next pass.
-        position = products[products.indexOf(product) - 1] ?? settings(d, shop).position;
+        position =
+          products[products.indexOf(product) - 1] ?? settings(d, shop).position;
         break scan;
       }
       budget--;
@@ -407,7 +458,11 @@ async function sync(ctx) {
   }
   for (let at = 0; at < changed.length; at += batchOwners)
     await writeBatch(ctx, changed.slice(at, at + batchOwners));
-  d.run("UPDATE metafields_settings SET position=? WHERE shop=?", position, shop);
+  d.run(
+    "UPDATE metafields_settings SET position=? WHERE shop=?",
+    position,
+    shop,
+  );
 }
 
 export default {
@@ -439,7 +494,9 @@ export default {
       enabled: Boolean(settings(d, shop)?.enabled),
       namespace,
       // The form themes and the Storefront API use for an app namespace.
-      resolved: /^\d+$/.test(env.APP_ID ?? "") ? "app--" + env.APP_ID + "--prestockit" : null,
+      resolved: /^\d+$/.test(env.APP_ID ?? "")
+        ? "app--" + env.APP_ID + "--prestockit"
+        : null,
       keys,
       definitions: count(
         "SELECT count(*) AS n FROM metafields_definitions WHERE shop=? AND state='ready'",
@@ -483,7 +540,10 @@ export default {
   erase: {
     shop(ctx) {
       for (const table of ["state", "definitions", "settings"])
-        ctx.d.run("DELETE FROM metafields_" + table + " WHERE shop=?", ctx.shop);
+        ctx.d.run(
+          "DELETE FROM metafields_" + table + " WHERE shop=?",
+          ctx.shop,
+        );
     },
   },
   panel: "panel.html",

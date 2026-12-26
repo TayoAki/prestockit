@@ -99,7 +99,10 @@ export default {
         if (activeKeys(ctx.d, ctx.shop) >= keyLimit)
           return { ok: false, reason: "limit" };
         // The only time the secret exists outside the caller's hands.
-        return { ok: true, ...createKey(ctx.d, ctx.shop, label, scope, ctx.now) };
+        return {
+          ok: true,
+          ...createKey(ctx.d, ctx.shop, label, scope, ctx.now),
+        };
       },
     },
     publicApiRevokeKey: {
@@ -128,7 +131,10 @@ export default {
     // The built-in signup path, so quotas, suppression, receipts and the
     // sealed address behave exactly as they do for the theme block.
     const alerts = notifications(d, ctx.v, env);
-    const failures = limited(30, (req) => presentedId(req.get("authorization")) ?? "none");
+    const failures = limited(
+      30,
+      (req) => presentedId(req.get("authorization")) ?? "none",
+    );
     const reads = limited(300, (req) => req.apiKey.id);
     const writes = limited(60, (req) => req.apiKey.shop);
 
@@ -161,7 +167,10 @@ export default {
     const fresh = (req, res, next) => {
       req.now = Date.now();
       if (catalogFresh(d, req.apiKey.shop, req.now)) return next();
-      res.set("Retry-After", "30").status(503).json({ error: "catalog_syncing" });
+      res
+        .set("Retry-After", "30")
+        .status(503)
+        .json({ error: "catalog_syncing" });
     };
 
     router.get("/v1", reads, (req, res) =>

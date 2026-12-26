@@ -1,0 +1,16 @@
+{
+  "developer": {
+    "name": "PreStockIt developer mode",
+    "about": "For theme developers. Adds data attributes, custom events and CSS custom properties to the PreStockIt blocks. Nothing changes in your theme files, and switching this off restores the standard blocks.",
+    "style": {
+      "label": "Styling",
+      "info": "Custom properties only take effect where your theme sets them. Unstyled removes the block's own borders and spacing so your theme can style everything. Required notices and hidden states always stay.",
+      "properties": "Standard look with custom properties",
+      "unstyled": "Unstyled"
+    },
+    "events": {
+      "label": "Send custom events",
+      "info": "Dispatches prestockit: events on the blocks. They never contain an email address or a withdrawal code."
+    }
+  }
+}

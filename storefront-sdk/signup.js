@@ -154,7 +154,13 @@ export function createRestockClient(options) {
     /** Subscribe one buyer to one restock email for one variant. Call it
      * only from the request in which the buyer submitted your form. */
     async requestRestock(input) {
-      only(input, ["variantId", "email", "locale", "confirmed", "previousReceipt"]);
+      only(input, [
+        "variantId",
+        "email",
+        "locale",
+        "confirmed",
+        "previousReceipt",
+      ]);
       check(input.confirmed === true, "confirmation_required");
       const { email, locale = "en", previousReceipt } = input;
       const variantId = numeric(input.variantId);
@@ -173,7 +179,10 @@ export function createRestockClient(options) {
         confirmed: true,
         ...(previousReceipt ? { previousReceipt } : {}),
       });
-      check(data.accepted === true && receipt(data.receipt), "write_unconfirmed");
+      check(
+        data.accepted === true && receipt(data.receipt),
+        "write_unconfirmed",
+      );
       // Keep the buyer's withdrawal capability out of JSON and object
       // spreads, as the browser SDK does. Hand it to the buyer, never log it.
       return Object.freeze(

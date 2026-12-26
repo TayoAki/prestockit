@@ -56,4 +56,6 @@ export interface RestockClient {
   withdrawRestock(input: { readonly receipt: string }): Promise<void>;
 }
 /** Throws RestockApiError("server_only") in a browser. */
-export function createRestockClient(options: RestockClientOptions): RestockClient;
+export function createRestockClient(
+  options: RestockClientOptions,
+): RestockClient;

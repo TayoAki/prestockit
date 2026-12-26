@@ -75,7 +75,9 @@ function build(d, env, shop, rows, ids, now) {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const products = [
     ...new Set(
-      rows.filter((r) => r.plan && r.product_gid).map((r) => tail(r.product_gid)),
+      rows
+        .filter((r) => r.plan && r.product_gid)
+        .map((r) => tail(r.product_gid)),
     ),
   ];
   const live = new Map();

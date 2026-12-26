@@ -93,9 +93,19 @@ test("requestRestock sends one authorized request and hides the receipt from JSO
 
 test("requestRestock validates before sending and never retries", async () => {
   const { api, calls } = client(() => new Response(null, { status: 502 }));
-  const input = { variantId: "43", email: "buyer@example.test", confirmed: true };
-  await fails(api.requestRestock({ ...input, confirmed: false }), "confirmation_required");
-  await fails(api.requestRestock({ variantId: "43", email: "buyer@example.test" }), "confirmation_required");
+  const input = {
+    variantId: "43",
+    email: "buyer@example.test",
+    confirmed: true,
+  };
+  await fails(
+    api.requestRestock({ ...input, confirmed: false }),
+    "confirmation_required",
+  );
+  await fails(
+    api.requestRestock({ variantId: "43", email: "buyer@example.test" }),
+    "confirmation_required",
+  );
   for (const bad of [
     { ...input, variantId: "0" },
     { ...input, variantId: 43 },
@@ -112,7 +122,11 @@ test("requestRestock validates before sending and never retries", async () => {
 });
 
 test("refusals map to stable codes and transport failures stay opaque", async () => {
-  const input = { variantId: "43", email: "buyer@example.test", confirmed: true };
+  const input = {
+    variantId: "43",
+    email: "buyer@example.test",
+    confirmed: true,
+  };
   for (const [status, expected] of [
     [400, "invalid_input"],
     [401, "unauthorized"],
@@ -124,7 +138,9 @@ test("refusals map to stable codes and transport failures stay opaque", async ()
     [200, "write_unconfirmed"],
   ])
     await fails(
-      client(() => Response.json({ error: "x" }, { status })).api.requestRestock(input),
+      client(() =>
+        Response.json({ error: "x" }, { status }),
+      ).api.requestRestock(input),
       expected,
     );
   await fails(
@@ -134,22 +150,31 @@ test("refusals map to stable codes and transport failures stay opaque", async ()
     "write_unconfirmed",
   );
   await fails(
-    client(() => Response.json({ accepted: true, receipt: "bad" }, { status: 202 })).api.requestRestock(input),
+    client(() =>
+      Response.json({ accepted: true, receipt: "bad" }, { status: 202 }),
+    ).api.requestRestock(input),
     "write_unconfirmed",
   );
   await fails(
-    client(() => new Response("<html>", { status: 202 })).api.requestRestock(input),
+    client(() => new Response("<html>", { status: 202 })).api.requestRestock(
+      input,
+    ),
     "write_unconfirmed",
   );
 });
 
 test("withdrawRestock sends only the receipt", async () => {
-  const { api, calls } = client(() => Response.json({ accepted: true }, { status: 202 }));
+  const { api, calls } = client(() =>
+    Response.json({ accepted: true }, { status: 202 }),
+  );
   assert.equal(await api.withdrawRestock({ receipt: code }), undefined);
   assert.equal(calls[0].url, apiUrl + "/restock-signups/withdraw");
   assert.deepEqual(calls[0].body, { receipt: code });
   await fails(api.withdrawRestock({ receipt: "short" }), "invalid_input");
-  await fails(api.withdrawRestock({ receipt: code, email: "x" }), "invalid_input");
+  await fails(
+    api.withdrawRestock({ receipt: code, email: "x" }),
+    "invalid_input",
+  );
   assert.equal(calls.length, 1);
 });
 
@@ -171,7 +196,10 @@ test("variantStates returns checked rows in the order asked", async () => {
       ],
     }),
   );
-  const states = await api.variantStates(["43", "gid://shopify/ProductVariant/42"]);
+  const states = await api.variantStates([
+    "43",
+    "gid://shopify/ProductVariant/42",
+  ]);
   assert.equal(calls[0].url, apiUrl + "/variants?ids=43,42");
   assert.equal(calls[0].method, "GET");
   assert.equal(calls[0].body, undefined);
@@ -205,7 +233,9 @@ test("variantStates returns checked rows in the order asked", async () => {
     [row("43"), row("42")],
   ])
     await fails(
-      client(() => Response.json({ serverNow: 1, variants })).api.variantStates(["43"]),
+      client(() => Response.json({ serverNow: 1, variants })).api.variantStates(
+        ["43"],
+      ),
       "unavailable",
     );
   await fails(

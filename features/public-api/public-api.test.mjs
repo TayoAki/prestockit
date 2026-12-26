@@ -170,13 +170,21 @@ test("the owner creates a key once, only a digest is stored, and revoking is ide
   const secret = created.key.split(".")[1];
   const stored = JSON.stringify(d.all("select * from public_api_keys"));
   assert.ok(!stored.includes(secret));
-  assert.match(d.one("select digest from public_api_keys").digest, /^[0-9a-f]{64}$/);
+  assert.match(
+    d.one("select digest from public_api_keys").digest,
+    /^[0-9a-f]{64}$/,
+  );
 
   const load = (await admin({ action: "load" }).expect(200)).body;
   const view = load.features["public-api"];
   assert.equal(view.base, "https://test.invalid" + base);
   assert.deepEqual(
-    view.keys.map(({ id, label, scope, revoked }) => ({ id, label, scope, revoked })),
+    view.keys.map(({ id, label, scope, revoked }) => ({
+      id,
+      label,
+      scope,
+      revoked,
+    })),
     [{ id: created.id, label: "Hydrogen", scope: "read", revoked: null }],
   );
   assert.ok(!JSON.stringify(load).includes(secret));
@@ -189,8 +197,14 @@ test("the owner creates a key once, only a digest is stored, and revoking is ide
   assert.ok(d.one("select last_used from public_api_keys").last_used > 0);
 
   const revoke = { action: "publicApiRevokeKey", id: created.id };
-  assert.deepEqual((await admin(revoke).expect(200)).body, { ok: true, revoked: true });
-  assert.deepEqual((await admin(revoke).expect(200)).body, { ok: true, revoked: false });
+  assert.deepEqual((await admin(revoke).expect(200)).body, {
+    ok: true,
+    revoked: true,
+  });
+  assert.deepEqual((await admin(revoke).expect(200)).body, {
+    ok: true,
+    revoked: false,
+  });
   await get("", created.key).expect(401, { error: "unauthorized" });
 });
 
@@ -226,7 +240,11 @@ test("keys are refused for bad credentials, other shops and non-owners", async (
   const theirKey = await key("read", "other");
   const answer = await get("/variants?ids=42,43", theirKey.key).expect(200);
   assert.deepEqual(
-    answer.body.variants.map(({ id, mode, productId }) => [id, mode, productId]),
+    answer.body.variants.map(({ id, mode, productId }) => [
+      id,
+      mode,
+      productId,
+    ]),
     [
       ["42", "unmanaged", null],
       ["43", "alert", "90"],
@@ -246,9 +264,22 @@ test("keys are refused for bad credentials, other shops and non-owners", async (
   assert.deepEqual(staffLoad.features["public-api"], { owner: false });
 
   // Bodies are validated, and the session is required.
-  await admin({ action: "publicApiCreateKey", label: "", scope: "read" }).expect(400);
-  await admin({ action: "publicApiCreateKey", label: "x", scope: "admin" }).expect(400);
-  await admin({ action: "publicApiCreateKey", label: "x", scope: "read", shop: other }).expect(400);
+  await admin({
+    action: "publicApiCreateKey",
+    label: "",
+    scope: "read",
+  }).expect(400);
+  await admin({
+    action: "publicApiCreateKey",
+    label: "x",
+    scope: "admin",
+  }).expect(400);
+  await admin({
+    action: "publicApiCreateKey",
+    label: "x",
+    scope: "read",
+    shop: other,
+  }).expect(400);
   await admin({ action: "publicApiRevokeKey", id: "nope" }).expect(400);
   await request(staff.app)
     .post("/admin")
@@ -342,7 +373,12 @@ test("read endpoints report offers, ship dates and waitlist counts", async () =>
 
   const waitlist = (await get("/waitlist?limit=1", secret).expect(200)).body;
   assert.deepEqual(waitlist.variants, [
-    { id: "43", gid: "gid://shopify/ProductVariant/43", productId: "78", count: 1 },
+    {
+      id: "43",
+      gid: "gid://shopify/ProductVariant/43",
+      productId: "78",
+      count: 1,
+    },
   ]);
   assert.equal(waitlist.next, null);
   // No address, digest or receipt appears in any read response.
@@ -350,11 +386,27 @@ test("read endpoints report offers, ship dates and waitlist counts", async () =>
   assert.ok(!all.includes(inbox) && !/recipient|receipt|email/.test(all));
 
   // A merchant who switches the waitlist off for a variant is respected.
-  d.run("insert into alert_preferences(shop,id,enabled,revision,minimum) values(?,'43',0,1,1)", shop);
-  const off = (await get("/variants?ids=43", secret).expect(200)).body.variants[0];
-  assert.deepEqual([off.mode, off.waitlist.enabled, off.waitlist.open], ["native", false, false]);
+  d.run(
+    "insert into alert_preferences(shop,id,enabled,revision,minimum) values(?,'43',0,1,1)",
+    shop,
+  );
+  const off = (await get("/variants?ids=43", secret).expect(200)).body
+    .variants[0];
+  assert.deepEqual(
+    [off.mode, off.waitlist.enabled, off.waitlist.open],
+    ["native", false, false],
+  );
 
-  for (const bad of ["/variants", "/variants?ids=", "/variants?ids=42,42", "/variants?ids=0", "/variants?ids=42&shop=" + other, "/offers?limit=500", "/waitlist?after=x", "/products/abc"])
+  for (const bad of [
+    "/variants",
+    "/variants?ids=",
+    "/variants?ids=42,42",
+    "/variants?ids=0",
+    "/variants?ids=42&shop=" + other,
+    "/offers?limit=500",
+    "/waitlist?after=x",
+    "/products/abc",
+  ])
     await get(bad, secret).expect(400, { error: "invalid_request" });
   await get("/nothing", secret).expect(404);
 });
@@ -362,15 +414,23 @@ test("read endpoints report offers, ship dates and waitlist counts", async () =>
 test("offers are withheld while the catalog is stale or an offer has ended", async () => {
   const { key, get, d } = fixture();
   const { key: secret } = await key("read");
-  d.run("insert into end_schedule(shop,id,plan,ends) values(?,'42','123',?)", shop, Date.now() + 60000);
-  const live = (await get("/variants?ids=42", secret).expect(200)).body.variants[0];
+  d.run(
+    "insert into end_schedule(shop,id,plan,ends) values(?,'42','123',?)",
+    shop,
+    Date.now() + 60000,
+  );
+  const live = (await get("/variants?ids=42", secret).expect(200)).body
+    .variants[0];
   assert.equal(new Date(live.offer.endsAt).getTime() > Date.now(), true);
   d.run("update end_schedule set ends=?", Date.now() - 1);
-  const ended = (await get("/variants?ids=42", secret).expect(200)).body.variants[0];
+  const ended = (await get("/variants?ids=42", secret).expect(200)).body
+    .variants[0];
   assert.deepEqual([ended.mode, ended.offer], ["blocked", null]);
 
   d.run("update stores set dirty=1 where shop=?", shop);
-  const stale = await get("/variants?ids=42", secret).expect(503, { error: "catalog_syncing" });
+  const stale = await get("/variants?ids=42", secret).expect(503, {
+    error: "catalog_syncing",
+  });
   assert.equal(stale.get("retry-after"), "30");
   await get("/offers", secret).expect(503);
   await get("/products/77", secret).expect(503);
@@ -383,8 +443,12 @@ test("restock signup needs a write key, seals the address and is safe to retry",
   const read = (await key("read")).key;
   const write = (await key("write")).key;
   const body = { variantId: "43", email: inbox, locale: "fr", confirmed: true };
-  await post("/restock-signups", read, body).expect(403, { error: "read_only_key" });
-  await post("/restock-signups/withdraw", read, { receipt: "A".repeat(43) }).expect(403);
+  await post("/restock-signups", read, body).expect(403, {
+    error: "read_only_key",
+  });
+  await post("/restock-signups/withdraw", read, {
+    receipt: "A".repeat(43),
+  }).expect(403);
   assert.equal(d.one("select count(*) n from alerts").n, 0);
 
   const first = await post("/restock-signups", write, body).expect(202);
@@ -410,18 +474,34 @@ test("restock signup needs a write key, seals the address and is safe to retry",
     { ...body, shop: other },
     { ...body, previousReceipt: "short" },
   ])
-    await post("/restock-signups", write, bad).expect(400, { error: "invalid_request" });
-  await post("/restock-signups", write, { ...body, variantId: "44" }).expect(409, { error: "alert_unavailable" });
-  await post("/restock-signups", write, { ...body, variantId: "999" }).expect(409);
-  await post("/restock-signups", write, { ...body, email: "buyer@example.test" }).expect(403, { error: "qa_inbox_only" });
+    await post("/restock-signups", write, bad).expect(400, {
+      error: "invalid_request",
+    });
+  await post("/restock-signups", write, { ...body, variantId: "44" }).expect(
+    409,
+    { error: "alert_unavailable" },
+  );
+  await post("/restock-signups", write, { ...body, variantId: "999" }).expect(
+    409,
+  );
+  await post("/restock-signups", write, {
+    ...body,
+    email: "buyer@example.test",
+  }).expect(403, { error: "qa_inbox_only" });
   assert.equal(d.one("select count(*) n from alerts").n, 1);
 
   // Withdrawal: an unknown code and a real one answer identically.
-  await post("/restock-signups/withdraw", write, { receipt: "B".repeat(43) }).expect(202, { accepted: true });
+  await post("/restock-signups/withdraw", write, {
+    receipt: "B".repeat(43),
+  }).expect(202, { accepted: true });
   assert.equal(d.one("select count(*) n from alerts").n, 1);
-  await post("/restock-signups/withdraw", write, { receipt: first.body.receipt }).expect(202, { accepted: true });
+  await post("/restock-signups/withdraw", write, {
+    receipt: first.body.receipt,
+  }).expect(202, { accepted: true });
   assert.equal(d.one("select count(*) n from alerts").n, 0);
-  await post("/restock-signups/withdraw", write, { receipt: first.body.receipt }).expect(202);
+  await post("/restock-signups/withdraw", write, {
+    receipt: first.body.receipt,
+  }).expect(202);
   await post("/restock-signups/withdraw", write, { code: "x" }).expect(400);
 });
 
@@ -429,16 +509,27 @@ test("a receipt from one shop cannot withdraw in another, and mail must be confi
   const { key, post, d } = fixture();
   const mine = (await key("write")).key;
   const theirs = (await key("write", "other")).key;
-  const { body } = await post("/restock-signups", mine, { variantId: "43", email: inbox, confirmed: true }).expect(202);
-  await post("/restock-signups/withdraw", theirs, { receipt: body.receipt }).expect(202);
+  const { body } = await post("/restock-signups", mine, {
+    variantId: "43",
+    email: inbox,
+    confirmed: true,
+  }).expect(202);
+  await post("/restock-signups/withdraw", theirs, {
+    receipt: body.receipt,
+  }).expect(202);
   assert.equal(d.one("select count(*) n from alerts").n, 1);
 
   const silent = fixture({ env: { RESEND_API_KEY: "" } });
   const quiet = (await silent.key("write")).key;
   await silent
-    .post("/restock-signups", quiet, { variantId: "43", email: inbox, confirmed: true })
+    .post("/restock-signups", quiet, {
+      variantId: "43",
+      email: inbox,
+      confirmed: true,
+    })
     .expect(503, { error: "mail_unavailable" });
-  const state = (await silent.get("/variants?ids=43", quiet).expect(200)).body.variants[0];
+  const state = (await silent.get("/variants?ids=43", quiet).expect(200)).body
+    .variants[0];
   assert.deepEqual([state.mode, state.waitlist.enabled], ["native", false]);
 });
 
@@ -454,7 +545,9 @@ test("requests are rate limited per key and per shop, and failed attempts separa
   // Another key of the same shop still reads.
   await get("/waitlist", write).expect(200);
   for (let n = 0; n < 61; n++)
-    last = await post("/restock-signups/withdraw", write, { receipt: "C".repeat(43) });
+    last = await post("/restock-signups/withdraw", write, {
+      receipt: "C".repeat(43),
+    });
   assert.equal(last.status, 429);
   const bad = "psk_" + "A".repeat(16) + "." + "A".repeat(43);
   for (let n = 0; n < 31; n++) last = await get("", bad);
@@ -501,7 +594,10 @@ test("with the flag off there are no routes or actions, yet erasure and retentio
   assert.equal(off.d.one("select count(*) n from public_api_keys").n, 0);
   await on.key("read");
   on.d.run("delete from stores where shop=?", shop);
-  assert.equal(on.d.one("select count(*) n from public_api_keys where shop=?", shop).n, 0);
+  assert.equal(
+    on.d.one("select count(*) n from public_api_keys where shop=?", shop).n,
+    0,
+  );
   await on.get("", made.key).expect(401);
 });
 
@@ -522,32 +618,73 @@ test("the panel shows keys to the owner in three languages and reveals a new key
       owner: true,
       base: "https://test.invalid" + base,
       keys: [
-        { id: "a".repeat(16), label: "<b>Site</b>", scope: "write", created: 1, revoked: null, lastUsed: null },
-        { id: "b".repeat(16), label: "Old", scope: "read", created: 1, revoked: 2, lastUsed: 2 },
+        {
+          id: "a".repeat(16),
+          label: "<b>Site</b>",
+          scope: "write",
+          created: 1,
+          revoked: null,
+          lastUsed: null,
+        },
+        {
+          id: "b".repeat(16),
+          label: "Old",
+          scope: "read",
+          created: 1,
+          revoked: 2,
+          lastUsed: 2,
+        },
       ],
     };
     const requestAction = async (body) => {
       calls.push(body);
-      return body.action === "publicApiCreateKey" ? { ok: true, key: "psk_secret", id: "c" } : { ok: true };
+      return body.action === "publicApiCreateKey"
+        ? { ok: true, key: "psk_secret", id: "c" }
+        : { ok: true };
     };
     const reload = async () => draw(null, view, {}, requestAction, reload);
     await reload();
     assert.ok(!panel.hidden);
-    const title = { en: "Developer API keys", fr: "Clés d’API pour développeurs", es: "Claves de API para desarrolladores" }[lang];
-    assert.equal(w.document.getElementById("publicApiTitle").textContent, title);
+    const title = {
+      en: "Developer API keys",
+      fr: "Clés d’API pour développeurs",
+      es: "Claves de API para desarrolladores",
+    }[lang];
+    assert.equal(
+      w.document.getElementById("publicApiTitle").textContent,
+      title,
+    );
     assert.equal(w.document.querySelectorAll("#publicApiKeys li").length, 2);
     assert.equal(w.document.querySelector("#publicApiKeys b"), null);
-    assert.equal(w.document.querySelectorAll("#publicApiKeys button").length, 1);
+    assert.equal(
+      w.document.querySelectorAll("#publicApiKeys button").length,
+      1,
+    );
     w.document.getElementById("publicApiLabel").value = "New";
-    w.document.getElementById("publicApiForm").onsubmit({ preventDefault() {} });
+    w.document
+      .getElementById("publicApiForm")
+      .onsubmit({ preventDefault() {} });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { action: "publicApiCreateKey", label: "New", scope: "read" });
-    assert.equal(w.document.getElementById("publicApiSecretValue").textContent, "psk_secret");
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {
+      action: "publicApiCreateKey",
+      label: "New",
+      scope: "read",
+    });
+    assert.equal(
+      w.document.getElementById("publicApiSecretValue").textContent,
+      "psk_secret",
+    );
     w.document.getElementById("publicApiSecretDone").onclick();
-    assert.equal(w.document.getElementById("publicApiSecretValue").textContent, "");
+    assert.equal(
+      w.document.getElementById("publicApiSecretValue").textContent,
+      "",
+    );
     w.document.querySelector("#publicApiKeys button").onclick();
     await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), { action: "publicApiRevokeKey", id: "a".repeat(16) });
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), {
+      action: "publicApiRevokeKey",
+      id: "a".repeat(16),
+    });
     w.close();
   }
 });
@@ -577,7 +714,12 @@ test("the headless SDK client subscribes, reads and withdraws against the real A
   assert.equal(d.one("select count(*) n from alerts").n, 1);
   const [soldOut, shirt] = await api.variantStates(["43", "42"]);
   assert.deepEqual(
-    [soldOut.mode, soldOut.waitlist.count, shirt.mode, shirt.offer.expectedShipDate],
+    [
+      soldOut.mode,
+      soldOut.waitlist.count,
+      shirt.mode,
+      shirt.offer.expectedShipDate,
+    ],
     ["alert", 1, "preorder", eta],
   );
   await assert.rejects(

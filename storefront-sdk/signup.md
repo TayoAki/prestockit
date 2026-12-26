@@ -13,7 +13,10 @@ It runs **on your server only**. It needs a secret API key, so it throws `Restoc
 
 ```js
 // app/routes/products.$handle.jsx
-import { createRestockClient, RestockApiError } from "~/lib/prestockit/signup.js";
+import {
+  createRestockClient,
+  RestockApiError,
+} from "~/lib/prestockit/signup.js";
 
 const client = (env) =>
   createRestockClient({
@@ -41,7 +44,10 @@ export async function action({ request, context }) {
     // Show the receipt to the buyer once. It is their withdrawal code.
     return { ok: true, receipt };
   } catch (error) {
-    return { ok: false, code: error instanceof RestockApiError ? error.code : "unavailable" };
+    return {
+      ok: false,
+      code: error instanceof RestockApiError ? error.code : "unavailable",
+    };
   }
 }
 ```
@@ -59,14 +65,14 @@ Render your own form. Say plainly what the buyer gets: one email when this varia
 
 ## Error codes
 
-| Code | Meaning |
-| --- | --- |
-| `server_only` | Called in a browser. |
-| `invalid_input` | A value has the wrong shape. Nothing was sent, or the API answered 400. |
-| `confirmation_required` | `confirmed` was not `true`. |
-| `unauthorized` | The key is wrong or revoked. |
-| `forbidden` | The key is read only, the merchant has not accepted the current terms, or (outside production) the address is not the QA inbox. |
-| `alert_unavailable` | The variant is in stock, unknown, or its waitlist is off. |
-| `rate_limited` | Too many requests. Try again in a minute. |
-| `unavailable` | The API could not answer. Nothing was stored. |
-| `write_unconfirmed` | The answer to a write was lost. Safe to repeat. |
+| Code                    | Meaning                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `server_only`           | Called in a browser.                                                                                                            |
+| `invalid_input`         | A value has the wrong shape. Nothing was sent, or the API answered 400.                                                         |
+| `confirmation_required` | `confirmed` was not `true`.                                                                                                     |
+| `unauthorized`          | The key is wrong or revoked.                                                                                                    |
+| `forbidden`             | The key is read only, the merchant has not accepted the current terms, or (outside production) the address is not the QA inbox. |
+| `alert_unavailable`     | The variant is in stock, unknown, or its waitlist is off.                                                                       |
+| `rate_limited`          | Too many requests. Try again in a minute.                                                                                       |
+| `unavailable`           | The API could not answer. Nothing was stored.                                                                                   |
+| `write_unconfirmed`     | The answer to a write was lost. Safe to repeat.                                                                                 |

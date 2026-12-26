@@ -36,8 +36,7 @@
         read: "Read only",
         write: "Read and restock signup",
         create: "Create key",
-        secret:
-          "Copy this key now. It is shown once and cannot be recovered.",
+        secret: "Copy this key now. It is shown once and cannot be recovered.",
         done: "I saved the key",
         revoke: "Revoke",
         revoked: "Revoked",
@@ -115,7 +114,8 @@
         publicApiSecretDone: t.done,
         publicApiBase: view.base,
       };
-      for (const [id, value] of Object.entries(text)) el(id).textContent = value;
+      for (const [id, value] of Object.entries(text))
+        el(id).textContent = value;
       const list = el("publicApiKeys");
       list.replaceChildren();
       if (!view.keys.length) {

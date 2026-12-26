@@ -1,0 +1,129 @@
+/* Advanced theme mode. Loaded only by the PreStockIt developer mode embed.
+   Contract: docs/theme-developer.md. The embed script lists on each element,
+   in data-prestockit-props, the custom properties that are set for it. A rule
+   below applies only then, so an unset property never changes the theme.
+   The doubled attribute selector outranks the block's own button design and
+   button rules: a property set in theme code is the more specific request. */
+stock-options[data-prestockit-props~="panel-border"] [data-panel] {
+  border: var(--prestockit-panel-border);
+}
+stock-options[data-prestockit-props~="panel-radius"] [data-panel] {
+  border-radius: var(--prestockit-panel-radius);
+}
+stock-options[data-prestockit-props~="panel-padding"] [data-panel] {
+  padding: var(--prestockit-panel-padding);
+}
+stock-options[data-prestockit-props~="panel-background"] [data-panel] {
+  background: var(--prestockit-panel-background);
+}
+stock-options[data-prestockit-props~="input-border"]
+  :is(input[type="email"], textarea, select) {
+  border: var(--prestockit-input-border);
+}
+stock-options[data-prestockit-props~="input-radius"]
+  :is(input[type="email"], textarea, select) {
+  border-radius: var(--prestockit-input-radius);
+}
+stock-options[data-prestockit-props~="input-background"]
+  :is(input[type="email"], textarea, select) {
+  background: var(--prestockit-input-background);
+}
+stock-options[data-prestockit-props~="button-background"][data-prestockit-props][data-prestockit-props]
+  button {
+  background: var(--prestockit-button-background) !important;
+}
+stock-options[data-prestockit-props~="button-color"][data-prestockit-props][data-prestockit-props]
+  button {
+  color: var(--prestockit-button-color) !important;
+  -webkit-text-fill-color: var(--prestockit-button-color);
+}
+stock-options[data-prestockit-props~="button-border"][data-prestockit-props][data-prestockit-props]
+  button {
+  border: var(--prestockit-button-border) !important;
+}
+stock-options[data-prestockit-props~="button-radius"][data-prestockit-props][data-prestockit-props]
+  button {
+  border-radius: var(--prestockit-button-radius) !important;
+}
+stock-options[data-prestockit-props~="button-font-weight"][data-prestockit-props][data-prestockit-props]
+  button {
+  font-weight: var(--prestockit-button-font-weight) !important;
+}
+stock-options[data-prestockit-props~="button-padding"][data-prestockit-props][data-prestockit-props]
+  button {
+  padding: var(--prestockit-button-padding);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-border"],
+prestockit-offer[data-prestockit-props~="badge-border"] [data-badge] {
+  border: var(--prestockit-badge-border);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-radius"],
+prestockit-offer[data-prestockit-props~="badge-radius"] [data-badge] {
+  border-radius: var(--prestockit-badge-radius);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-background"],
+prestockit-offer[data-prestockit-props~="badge-background"] [data-badge] {
+  background: var(--prestockit-badge-background);
+}
+:is(
+  prestockit-cards,
+  [data-prestockit-card]
+)[data-prestockit-props~="badge-color"],
+prestockit-offer[data-prestockit-props~="badge-color"] [data-badge] {
+  color: var(--prestockit-badge-color);
+}
+
+/* Unstyled: remove the blocks' cosmetic rules and leave layout to the theme.
+   Hidden states, purchase-button suppression, 44px targets and focus
+   outlines in stock.css are not cosmetic and stay as they are. */
+:root:has(prestockit-developer[data-style="unstyled"])
+  stock-options
+  [data-panel] {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-block: 0;
+}
+:root:has(prestockit-developer[data-style="unstyled"])
+  stock-options
+  :is(input[type="email"], textarea) {
+  border: revert;
+  border-radius: revert;
+  background: revert;
+  color: revert;
+  padding: revert;
+  margin: revert;
+}
+:root:has(prestockit-developer[data-style="unstyled"])
+  stock-options
+  [data-sale]:not([hidden])
+  + [data-alert]:not([hidden]) {
+  border-block-start: 0;
+  margin-block-start: 0;
+}
+:root:has(prestockit-developer[data-style="unstyled"])
+  stock-options
+  :is([data-psi-note], [data-psi-image], details) {
+  margin-block: 0;
+}
+:root:has(prestockit-developer[data-style="unstyled"])
+  :is(prestockit-cards:not([hidden]), [data-prestockit-card]:not([hidden])),
+:root:has(prestockit-developer[data-style="unstyled"])
+  prestockit-offer
+  [data-badge] {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-block: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}

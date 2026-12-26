@@ -5,7 +5,9 @@ export const keyLimit = 10;
 export const revokedRetention = 30 * 86400000;
 const shape = /^psk_([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{43})$/;
 const digest = (id, secret) =>
-  createHash("sha256").update(id + "." + secret).digest("hex");
+  createHash("sha256")
+    .update(id + "." + secret)
+    .digest("hex");
 
 export function migrateKeys(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS public_api_keys(
@@ -73,7 +75,8 @@ export function revokeKey(d, shop, id, now) {
 // The identifier part of a presented credential, for rate limiting only.
 export function presentedId(header) {
   const match =
-    typeof header === "string" && /^Bearer psk_([A-Za-z0-9_-]{16})\./.exec(header);
+    typeof header === "string" &&
+    /^Bearer psk_([A-Za-z0-9_-]{16})\./.exec(header);
   return match ? match[1] : null;
 }
 

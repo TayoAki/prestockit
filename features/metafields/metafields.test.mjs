@@ -28,40 +28,72 @@ function fakeShopify(existing) {
     // (returns "before") or after ("after") Shopify applied it.
     fault: () => null,
   };
-  const kind = (id) => (id.includes("ProductVariant") ? "PRODUCTVARIANT" : "PRODUCT");
+  const kind = (id) =>
+    id.includes("ProductVariant") ? "PRODUCTVARIANT" : "PRODUCT";
   const steps = {
     PreStockItDefinitions: () => {
       const nodes = (owner) =>
         world.definitions
           .filter((def) => def.owner === owner)
           .map(({ id, key }) => ({ id, key }));
-      return { product: { nodes: nodes("PRODUCT") }, variant: { nodes: nodes("PRODUCTVARIANT") } };
+      return {
+        product: { nodes: nodes("PRODUCT") },
+        variant: { nodes: nodes("PRODUCTVARIANT") },
+      };
     },
     PreStockItDefine: ({ definition: def }) => {
       assert.equal(def.namespace, "$app:prestockit");
-      assert.deepEqual(def.access, { admin: "MERCHANT_READ", storefront: "PUBLIC_READ" });
-      if (world.definitions.some((d) => d.owner === def.ownerType && d.key === def.key))
+      assert.deepEqual(def.access, {
+        admin: "MERCHANT_READ",
+        storefront: "PUBLIC_READ",
+      });
+      if (
+        world.definitions.some(
+          (d) => d.owner === def.ownerType && d.key === def.key,
+        )
+      )
         return {
           metafieldDefinitionCreate: {
             createdDefinition: null,
-            userErrors: [{ field: ["definition", "key"], message: "taken", code: "TAKEN" }],
+            userErrors: [
+              { field: ["definition", "key"], message: "taken", code: "TAKEN" },
+            ],
           },
         };
-      const id = "gid://shopify/MetafieldDefinition/" + (world.definitions.length + 1);
-      world.definitions.push({ id, owner: def.ownerType, key: def.key, type: def.type });
-      return { metafieldDefinitionCreate: { createdDefinition: { id, key: def.key }, userErrors: [] } };
+      const id =
+        "gid://shopify/MetafieldDefinition/" + (world.definitions.length + 1);
+      world.definitions.push({
+        id,
+        owner: def.ownerType,
+        key: def.key,
+        type: def.type,
+      });
+      return {
+        metafieldDefinitionCreate: {
+          createdDefinition: { id, key: def.key },
+          userErrors: [],
+        },
+      };
     },
     PreStockItUndefine: ({ id }) => {
       const def = world.definitions.find((d) => d.id === id);
       if (!def)
         return {
-          metafieldDefinitionDelete: { deletedDefinitionId: null, userErrors: [{ message: "gone", code: "NOT_FOUND" }] },
+          metafieldDefinitionDelete: {
+            deletedDefinitionId: null,
+            userErrors: [{ message: "gone", code: "NOT_FOUND" }],
+          },
         };
       world.definitions = world.definitions.filter((d) => d !== def);
       for (const name of [...world.values.keys()])
-        if (kind(name.split("|")[0]) === def.owner && name.endsWith("|" + def.key))
+        if (
+          kind(name.split("|")[0]) === def.owner &&
+          name.endsWith("|" + def.key)
+        )
           world.values.delete(name);
-      return { metafieldDefinitionDelete: { deletedDefinitionId: id, userErrors: [] } };
+      return {
+        metafieldDefinitionDelete: { deletedDefinitionId: id, userErrors: [] },
+      };
     },
     PreStockItValues: ({ ids, namespace }) => {
       assert.equal(namespace, "$app:prestockit");
@@ -71,10 +103,14 @@ function fakeShopify(existing) {
             ? {
                 id,
                 ...Object.fromEntries(
-                  ["preorder_active", "ship_date", "waitlist_enabled"].map((key) => [
-                    key,
-                    world.values.has(id + "|" + key) ? { value: world.values.get(id + "|" + key) } : null,
-                  ]),
+                  ["preorder_active", "ship_date", "waitlist_enabled"].map(
+                    (key) => [
+                      key,
+                      world.values.has(id + "|" + key)
+                        ? { value: world.values.get(id + "|" + key) }
+                        : null,
+                    ],
+                  ),
                 ),
               }
             : null,
@@ -85,17 +121,32 @@ function fakeShopify(existing) {
       assert.ok(metafields.length <= 25);
       // Shopify applies metafieldsSet atomically.
       if (metafields.some((m) => !world.owners.has(m.ownerId)))
-        return { metafieldsSet: { metafields: null, userErrors: [{ message: "Owner does not exist", code: "INVALID" }] } };
+        return {
+          metafieldsSet: {
+            metafields: null,
+            userErrors: [{ message: "Owner does not exist", code: "INVALID" }],
+          },
+        };
       for (const m of metafields) {
         assert.equal(m.namespace, "$app:prestockit");
         assert.equal(m.type, m.key === "ship_date" ? "date" : "boolean");
         world.values.set(m.ownerId + "|" + m.key, m.value);
       }
-      return { metafieldsSet: { metafields: metafields.map(({ key }) => ({ key })), userErrors: [] } };
+      return {
+        metafieldsSet: {
+          metafields: metafields.map(({ key }) => ({ key })),
+          userErrors: [],
+        },
+      };
     },
     PreStockItUnset: ({ metafields }) => {
       for (const m of metafields) world.values.delete(m.ownerId + "|" + m.key);
-      return { metafieldsDelete: { deletedMetafields: metafields.map(({ key }) => ({ key })), userErrors: [] } };
+      return {
+        metafieldsDelete: {
+          deletedMetafields: metafields.map(({ key }) => ({ key })),
+          userErrors: [],
+        },
+      };
     },
   };
   world.g = async (query, variables) => {
@@ -124,7 +175,11 @@ function fixture({ flag = "1", owner = true, mail = true } = {}) {
     SHOPIFY_API_SECRET: "fixture",
     APP_ID: "4242",
     ...(mail
-      ? { RESEND_API_KEY: "fixture", MAIL_FROM: "a@test.invalid", QA_INBOX: "qa@example.test" }
+      ? {
+          RESEND_API_KEY: "fixture",
+          MAIL_FROM: "a@test.invalid",
+          QA_INBOX: "qa@example.test",
+        }
       : {}),
     FEATURE_METAFIELDS: flag,
   };
@@ -145,8 +200,14 @@ function fixture({ flag = "1", owner = true, mail = true } = {}) {
           isOnline: true,
           accessToken: "fixture",
           onlineAccessInfo: {
-            associated_user: { id: "1", email: "owner@example.test", account_owner: owner, email_verified: true },
-            associated_user_scope: "read_inventory,write_products,write_purchase_options,read_orders",
+            associated_user: {
+              id: "1",
+              email: "owner@example.test",
+              account_owner: owner,
+              email_verified: true,
+            },
+            associated_user_scope:
+              "read_inventory,write_products,write_purchase_options,read_orders",
           },
         },
       }),
@@ -174,7 +235,10 @@ function fixture({ flag = "1", owner = true, mail = true } = {}) {
     product(77),
     eta,
   );
-  d.run("insert into catalog_meta(shop,id,template,group_ref) values(?,'42','product','g')", shop);
+  d.run(
+    "insert into catalog_meta(shop,id,template,group_ref) values(?,'42','product','g')",
+    shop,
+  );
   d.run("insert into protections values(?,'42')", shop);
   for (const id of ["43", "44"])
     d.run(
@@ -184,9 +248,17 @@ function fixture({ flag = "1", owner = true, mail = true } = {}) {
       id,
       product(78),
     );
-  const world = fakeShopify([product(77), product(78), variant(42), variant(43), variant(44)]);
-  const admin = (body) => request(app).post("/admin").set("Authorization", "Bearer t").send(body);
-  const tick = (at = Date.now()) => feature.tick({ d, shop, env, now: at, g: world.g });
+  const world = fakeShopify([
+    product(77),
+    product(78),
+    variant(42),
+    variant(43),
+    variant(44),
+  ]);
+  const admin = (body) =>
+    request(app).post("/admin").set("Authorization", "Bearer t").send(body);
+  const tick = (at = Date.now()) =>
+    feature.tick({ d, shop, env, now: at, g: world.g });
   // Definitions take one pass to create and one to confirm by reading.
   const settle = async () => {
     await tick();
@@ -195,7 +267,11 @@ function fixture({ flag = "1", owner = true, mail = true } = {}) {
   };
   const state = () =>
     Object.fromEntries(
-      d.all("select owner,written,pending from metafields_state order by owner").map((row) => [row.owner, row]),
+      d
+        .all(
+          "select owner,written,pending from metafields_state order by owner",
+        )
+        .map((row) => [row.owner, row]),
     );
   return { app, d, env, world, admin, tick, settle, state };
 }
@@ -208,12 +284,22 @@ function fakeLoad(t) {
     const { query } = JSON.parse(body);
     if (/webhookSubscriptions/.test(query))
       return Response.json({
-        data: { webhookSubscriptions: { nodes: [{ id: "1", uri: "https://test.invalid/hooks/inventory" }] } },
+        data: {
+          webhookSubscriptions: {
+            nodes: [{ id: "1", uri: "https://test.invalid/hooks/inventory" }],
+          },
+        },
       });
     if (/accessScopes/.test(query))
-      return Response.json({ data: { currentAppInstallation: { accessScopes: [] } } });
+      return Response.json({
+        data: { currentAppInstallation: { accessScopes: [] } },
+      });
     if (/productVariants/.test(query))
-      return Response.json({ data: { productVariants: { nodes: [], pageInfo: { hasNextPage: false } } } });
+      return Response.json({
+        data: {
+          productVariants: { nodes: [], pageInfo: { hasNextPage: false } },
+        },
+      });
     throw Error("Unexpected Shopify request");
   };
 }
@@ -223,7 +309,8 @@ test("nothing is written until the owner switches the shop on", async (t) => {
   const { admin, tick, world } = fixture();
   await tick();
   assert.deepEqual(world.calls, []);
-  const view = (await admin({ action: "load" }).expect(200)).body.features.metafields;
+  const view = (await admin({ action: "load" }).expect(200)).body.features
+    .metafields;
   assert.deepEqual(view, {
     owner: true,
     enabled: false,
@@ -236,17 +323,29 @@ test("nothing is written until the owner switches the shop on", async (t) => {
     pending: 0,
   });
   await admin({ action: "metafieldsSave", enabled: "yes" }).expect(400);
-  await admin({ action: "metafieldsSave", enabled: true, shop: "x.myshopify.com" }).expect(400);
-  await request(fixture().app).post("/admin").send({ action: "metafieldsSave", enabled: true }).expect(401);
+  await admin({
+    action: "metafieldsSave",
+    enabled: true,
+    shop: "x.myshopify.com",
+  }).expect(400);
+  await request(fixture().app)
+    .post("/admin")
+    .send({ action: "metafieldsSave", enabled: true })
+    .expect(401);
   const staff = fixture({ owner: false });
-  await staff.admin({ action: "metafieldsSave", enabled: true }).expect(403, { error: "staff_access" });
+  await staff
+    .admin({ action: "metafieldsSave", enabled: true })
+    .expect(403, { error: "staff_access" });
   await staff.tick();
   assert.deepEqual(staff.world.calls, []);
 });
 
 test("definitions are created once, values follow offers, and a quiet pass writes nothing", async () => {
   const { admin, settle, tick, world, state, d } = fixture();
-  await admin({ action: "metafieldsSave", enabled: true }).expect(200, { ok: true, enabled: true });
+  await admin({ action: "metafieldsSave", enabled: true }).expect(200, {
+    ok: true,
+    enabled: true,
+  });
   await settle();
   assert.equal(world.definitions.length, 6);
   assert.equal(world.count("PreStockItDefine"), 6);
@@ -254,7 +353,10 @@ test("definitions are created once, values follow offers, and a quiet pass write
   assert.deepEqual(world.value(variant(42)), ["true", eta, "true"]);
   assert.deepEqual(world.value(product(78)), ["false", null, "true"]);
   assert.deepEqual(world.value(variant(43)), ["false", null, "true"]);
-  assert.equal(Object.values(state()).filter((row) => row.written && !row.pending).length, 5);
+  assert.equal(
+    Object.values(state()).filter((row) => row.written && !row.pending).length,
+    5,
+  );
 
   // In step: later passes read nothing and write nothing.
   const before = world.calls.length;
@@ -263,8 +365,15 @@ test("definitions are created once, values follow offers, and a quiet pass write
   assert.equal(world.calls.length, before);
 
   // The offer ends and one waitlist is switched off: only those owners change.
-  d.run("insert into end_schedule(shop,id,plan,ends) values(?,'42','123',?)", shop, Date.now() - 1);
-  d.run("insert into alert_preferences(shop,id,enabled,revision,minimum) values(?,'43',0,1,1)", shop);
+  d.run(
+    "insert into end_schedule(shop,id,plan,ends) values(?,'42','123',?)",
+    shop,
+    Date.now() - 1,
+  );
+  d.run(
+    "insert into alert_preferences(shop,id,enabled,revision,minimum) values(?,'43',0,1,1)",
+    shop,
+  );
   await tick();
   assert.deepEqual(world.value(product(77)), ["false", null, "true"]);
   assert.deepEqual(world.value(variant(42)), ["false", null, "true"]);
@@ -295,20 +404,32 @@ test("a lost definition answer is settled by reading, not by creating again", as
   const { admin, tick, world, d } = fixture();
   await admin({ action: "metafieldsSave", enabled: true }).expect(200);
   let lost = 0;
-  world.fault = (name) => (name === "PreStockItDefine" && !lost++ ? "after" : null);
+  world.fault = (name) =>
+    name === "PreStockItDefine" && !lost++ ? "after" : null;
   await assert.rejects(tick());
   assert.equal(world.definitions.length, 1);
-  assert.equal(d.one("select state from metafields_definitions").state, "creating");
+  assert.equal(
+    d.one("select state from metafields_definitions").state,
+    "creating",
+  );
   await tick();
   await tick();
   // Six definitions exist and six creates were sent in total: no duplicate.
   assert.equal(world.definitions.length, 6);
   assert.equal(world.count("PreStockItDefine"), 6);
-  assert.equal(d.one("select count(*) n from metafields_definitions where state='ready'").n, 6);
+  assert.equal(
+    d.one("select count(*) n from metafields_definitions where state='ready'")
+      .n,
+    6,
+  );
   // A definition that another process created first is simply adopted.
   const again = fixture();
   await again.admin({ action: "metafieldsSave", enabled: true }).expect(200);
-  again.world.definitions.push({ id: "gid://shopify/MetafieldDefinition/900", owner: "PRODUCT", key: "ship_date" });
+  again.world.definitions.push({
+    id: "gid://shopify/MetafieldDefinition/900",
+    owner: "PRODUCT",
+    key: "ship_date",
+  });
   await again.settle();
   assert.equal(again.world.count("PreStockItDefine"), 5);
   assert.equal(again.world.definitions.length, 6);
@@ -321,7 +442,8 @@ test("a lost write answer is never repeated: the next pass reads and settles", a
     // The first pass creates definitions. The second confirms them and writes.
     await tick();
     let lost = 0;
-    world.fault = (name) => (name === "PreStockItSet" && !lost++ ? fault : null);
+    world.fault = (name) =>
+      name === "PreStockItSet" && !lost++ ? fault : null;
     await assert.rejects(tick());
     // Intent was recorded before the request.
     assert.equal(Object.values(state()).filter((row) => row.pending).length, 5);
@@ -333,7 +455,10 @@ test("a lost write answer is never repeated: the next pass reads and settles", a
     assert.equal(Object.values(state()).filter((row) => row.pending).length, 0);
     if (fault === "after") {
       assert.deepEqual(world.value(variant(42)), ["true", eta, "true"]);
-      assert.equal(Object.values(state()).filter((row) => row.written).length, 5);
+      assert.equal(
+        Object.values(state()).filter((row) => row.written).length,
+        5,
+      );
       await tick();
       assert.equal(world.count("PreStockItSet"), 1);
     } else {
@@ -341,7 +466,9 @@ test("a lost write answer is never repeated: the next pass reads and settles", a
       assert.deepEqual(world.value(variant(42)), [null, null, null]);
       await tick();
       assert.equal(world.count("PreStockItSet"), 1);
-      assert.ok(d.one("select min(retry_after) m from metafields_state").m > Date.now());
+      assert.ok(
+        d.one("select min(retry_after) m from metafields_state").m > Date.now(),
+      );
       const later = Date.now() + 11 * 60000;
       d.run("update catalog_health set attempted=?,completed=?", later, later);
       await tick(later);
@@ -359,7 +486,11 @@ test("a refused write backs off and the rest of the catalog still syncs", async 
   await tick();
   await tick();
   assert.equal(world.values.size, 0);
-  assert.equal(d.one("select count(*) n from metafields_state where pending is not null").n, 0);
+  assert.equal(
+    d.one("select count(*) n from metafields_state where pending is not null")
+      .n,
+    0,
+  );
   // Same clock: everything is backing off, so nothing is sent.
   const sent = world.count("PreStockItSet");
   await tick();
@@ -367,7 +498,10 @@ test("a refused write backs off and the rest of the catalog still syncs", async 
   // Catalog rows are fresh for ten minutes. Move both clocks forward.
   const later = Date.now() + 11 * 60000;
   d.run("update catalog_health set attempted=?,completed=?", later, later);
-  d.run("update items set eta=? where id='42'", new Date(later + 40 * 86400000).toISOString().slice(0, 10));
+  d.run(
+    "update items set eta=? where id='42'",
+    new Date(later + 40 * 86400000).toISOString().slice(0, 10),
+  );
   await tick(later);
   assert.equal(world.count("PreStockItSet"), sent + 1);
   assert.deepEqual(world.value(variant(43)), ["false", null, "true"]);
@@ -390,9 +524,17 @@ test("a large catalog is written in bounded batches across passes", async () => 
   await tick();
   await tick();
   assert.equal(world.count("PreStockItSet"), 5);
-  assert.equal(d.one("select count(*) n from metafields_state where written is not null").n, 40);
+  assert.equal(
+    d.one("select count(*) n from metafields_state where written is not null")
+      .n,
+    40,
+  );
   for (let pass = 0; pass < 3; pass++) await tick();
-  assert.equal(d.one("select count(*) n from metafields_state where written is not null").n, 125);
+  assert.equal(
+    d.one("select count(*) n from metafields_state where written is not null")
+      .n,
+    125,
+  );
   assert.equal(world.values.size, 125 * 2 + 2);
   const sent = world.count("PreStockItSet");
   await tick();
@@ -404,9 +546,13 @@ test("switching off removes definitions and values, and survives a lost answer",
   await admin({ action: "metafieldsSave", enabled: true }).expect(200);
   await settle();
   assert.ok(world.values.size > 0);
-  await admin({ action: "metafieldsSave", enabled: false }).expect(200, { ok: true, enabled: false });
+  await admin({ action: "metafieldsSave", enabled: false }).expect(200, {
+    ok: true,
+    enabled: false,
+  });
   let lost = 0;
-  world.fault = (name) => (name === "PreStockItUndefine" && !lost++ ? "after" : null);
+  world.fault = (name) =>
+    name === "PreStockItUndefine" && !lost++ ? "after" : null;
   await assert.rejects(tick());
   await tick();
   await tick();
@@ -434,10 +580,17 @@ test("with the flag off the feature is inert, and erase and expire still clean u
   const { d } = on;
   // Retention: rows for products and variants that left the catalog go.
   d.run("delete from items where id='44'");
-  d.run("insert into metafields_state(shop,owner,written) values(?,?,?)", shop, product(999), "[false,null,false]");
+  d.run(
+    "insert into metafields_state(shop,owner,written) values(?,?,?)",
+    shop,
+    product(999),
+    "[false,null,false]",
+  );
   assert.equal(feature.expire({ d, shop, now: Date.now() }), false);
   assert.deepEqual(
-    d.all("select owner from metafields_state order by owner").map((row) => row.owner),
+    d
+      .all("select owner from metafields_state order by owner")
+      .map((row) => row.owner),
     [product(77), product(78), variant(42), variant(43)],
   );
   feature.erase.shop({ d, shop });
@@ -449,11 +602,17 @@ test("with the flag off the feature is inert, and erase and expire still clean u
   await cascade.settle();
   cascade.d.run("delete from stores where shop=?", shop);
   for (const table of ["state", "definitions", "settings"])
-    assert.equal(cascade.d.one("select count(*) n from metafields_" + table).n, 0);
+    assert.equal(
+      cascade.d.one("select count(*) n from metafields_" + table).n,
+      0,
+    );
 
   const off = fixture({ flag: "0" });
   await off.admin({ action: "metafieldsSave", enabled: true }).expect(400);
-  assert.equal((await off.admin({ action: "load" }).expect(200)).body.features, undefined);
+  assert.equal(
+    (await off.admin({ action: "load" }).expect(200)).body.features,
+    undefined,
+  );
 });
 
 test("the panel reports progress in three languages and only the owner can switch it", async () => {
@@ -483,15 +642,26 @@ test("the panel reports progress in three languages and only the owner can switc
     };
     const calls = [];
     let reloads = 0;
-    draw(null, view, {}, async (body) => calls.push(body), async () => reloads++);
+    draw(
+      null,
+      view,
+      {},
+      async (body) => calls.push(body),
+      async () => reloads++,
+    );
     assert.ok(!el("metafieldsPanel").hidden);
     assert.equal(el("metafieldsTitle").textContent, title);
     assert.match(el("metafieldsProgress").textContent, /6.*6.*12.*1/);
-    assert.match(el("metafieldsNamespace").textContent, /^app--4242--prestockit\.preorder_active/);
+    assert.match(
+      el("metafieldsNamespace").textContent,
+      /^app--4242--prestockit\.preorder_active/,
+    );
     assert.equal(el("metafieldsEnabled").checked, true);
     el("metafieldsEnabled").checked = false;
     await el("metafieldsEnabled").onchange();
-    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ action: "metafieldsSave", enabled: false }]);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+      { action: "metafieldsSave", enabled: false },
+    ]);
     assert.equal(reloads, 1);
     draw(null, { ...view, owner: false, enabled: false }, {}, null, null);
     assert.ok(el("metafieldsEnabled").disabled);
