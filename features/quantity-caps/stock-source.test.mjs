@@ -13,6 +13,7 @@ import {
   planContents,
   protect,
   publish,
+  registerStockSources,
   stockSourceIds,
   sync,
   updateOffer,
@@ -190,6 +191,27 @@ test("a declared variant is presold from stock: DENY, reserved at sale, and its 
   // A declared variant that starts overselling no longer meets its terms.
   d.run("UPDATE items SET stock=5,policy='CONTINUE' WHERE id='21'");
   assert.deepEqual(listed(), ["22"]);
+  // The statement binds the list as one value per use, so a list far past
+  // SQLite's limit of 32,766 bound values still answers, and the same way.
+  d.run("UPDATE items SET policy='DENY' WHERE id='21'");
+  assert.deepEqual(listed(), ["21", "22"]);
+  const many = ["21"];
+  for (let n = 0; n < 40000; n++) many.push(String(7000000 + n));
+  registerStockSources(d, {
+    has: (_, id) => id === "21",
+    ids: () => many,
+  });
+  assert.deepEqual(listed(), ["21", "22"]);
+  // An ID that is not a plain number never reaches the statement.
+  registerStockSources(d, {
+    has: (_, id) => id === "21",
+    ids: () => ["21", "22) OR 1=1 --", '"]'],
+  });
+  assert.deepEqual(listed(), ["21", "22"]);
+  // Without any declaration the product holds stock, so nothing is offered:
+  // the rule from before the feature.
+  registerStockSources(d, { has: () => false, ids: () => [] });
+  assert.deepEqual(listed(), []);
 });
 
 test("a declared variant must deny overselling and hold stock to be published", async (t) => {

@@ -1716,12 +1716,15 @@ export function publicPlans(d, shop, productIds, now) {
   const stocked = stockSourceIds(d, shop).filter((id) =>
     /^[1-9]\d{0,23}$/.test(id),
   );
-  const marks = stocked.map(() => "?").join(",");
+  // One bound JSON list per use, never one placeholder per variant: a shop
+  // with thousands of stock variants must not reach SQLite's variable limit.
+  const listed = "(SELECT value FROM json_each(?))";
+  const list = stocked.length ? [JSON.stringify(stocked)] : [];
   const soldOut = stocked.length
-    ? `(i.stock<=0 OR i.id IN (${marks}))`
+    ? `(i.stock<=0 OR i.id IN ${listed})`
     : "i.stock<=0";
   const sellable = stocked.length
-    ? `((m.id NOT IN (${marks}) AND m.policy='CONTINUE') OR (m.id IN (${marks}) AND m.policy='DENY' AND m.stock>0))`
+    ? `((m.id NOT IN ${listed} AND m.policy='CONTINUE') OR (m.id IN ${listed} AND m.policy='DENY' AND m.stock>0))`
     : "m.policy='CONTINUE'";
   return d
     .all(
@@ -1752,13 +1755,13 @@ export function publicPlans(d, shop, productIds, now) {
  min(variant_count)=count(*) AND max(variant_count)=count(*))
  SELECT m.id,m.product_gid,m.variant_count,m.eta,m.ends FROM members m JOIN eligible USING(product_gid)
  WHERE m.plan IS NOT NULL AND ${sellable} AND (m.ends IS NULL OR m.ends>?)`,
-      ...stocked,
+      ...list,
       shop,
       now - 600000,
       now,
       ...keys,
-      ...stocked,
-      ...stocked,
+      ...list,
+      ...list,
       now,
     )
     .filter((row) => Date.parse(row.eta + "T12:00Z") > now);
