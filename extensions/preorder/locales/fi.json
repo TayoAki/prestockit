@@ -43,8 +43,7 @@
     "cart": "Tarkista ostoskorisi ennen kuin yrität uudelleen.",
     "unsaved": "Ilmoitusta ei voitu tallentaa. Yritä uudelleen.",
     "line_payment": "Koko summa maksetaan kassalla. Toimituspäivä on arvio.",
-    "line_cancellation": "Voit perua tämän ennakkotilauksen itse ennen lähetystä vahvistussähköpostissa olevan linkin kautta.",
-    "or": "tai"
+    "line_cancellation": "Voit perua tämän ennakkotilauksen itse ennen lähetystä vahvistussähköpostissa olevan linkin kautta."
   },
   "cart_review": {
     "label": "Tarkista ennakkotilauksen ehdot",

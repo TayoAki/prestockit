@@ -43,8 +43,7 @@
     "cart": "Comprueba el carrito antes de volver a intentarlo.",
     "unsaved": "No se pudo guardar este aviso. Inténtalo de nuevo.",
     "line_payment": "Pago completo al finalizar la compra. La fecha de envío es estimada.",
-    "line_cancellation": "Puedes cancelar esta reserva por tu cuenta antes del envío, con el enlace de tu correo de confirmación.",
-    "or": "o"
+    "line_cancellation": "Puedes cancelar esta reserva por tu cuenta antes del envío, con el enlace de tu correo de confirmación."
   },
   "cart_review": {
     "label": "Revisar condiciones de reserva",

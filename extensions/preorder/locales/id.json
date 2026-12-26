@@ -43,8 +43,7 @@
     "cart": "Periksa keranjang Anda sebelum mencoba lagi.",
     "unsaved": "Pemberitahuan ini tidak dapat disimpan. Silakan coba lagi.",
     "line_payment": "Pembayaran penuh saat checkout. Tanggal pengiriman hanyalah perkiraan.",
-    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi.",
-    "or": "atau"
+    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi."
   },
   "cart_review": {
     "label": "Tinjau ketentuan pre-order",

@@ -43,8 +43,7 @@
     "cart": "Yeniden denemeden önce sepetinizi kontrol edin.",
     "unsaved": "Bu bildirim kaydedilemedi. Lütfen yeniden deneyin.",
     "line_payment": "Ödemenin tamamı ödeme adımında alınır. Gönderim tarihi tahminidir.",
-    "line_cancellation": "Bu ön siparişi, onay e-postanızdaki bağlantıyı kullanarak gönderilmeden önce kendiniz iptal edebilirsiniz.",
-    "or": "veya"
+    "line_cancellation": "Bu ön siparişi, onay e-postanızdaki bağlantıyı kullanarak gönderilmeden önce kendiniz iptal edebilirsiniz."
   },
   "cart_review": {
     "label": "Ön sipariş koşullarını incele",

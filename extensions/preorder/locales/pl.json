@@ -43,8 +43,7 @@
     "cart": "Sprawdź koszyk, zanim spróbujesz ponownie.",
     "unsaved": "Nie udało się zapisać tego powiadomienia. Spróbuj ponownie.",
     "line_payment": "Pełna płatność przy składaniu zamówienia. Data wysyłki jest szacunkowa.",
-    "line_cancellation": "To zamówienie przedsprzedażowe możesz samodzielnie anulować przed wysyłką, korzystając z linku w e-mailu z potwierdzeniem.",
-    "or": "lub"
+    "line_cancellation": "To zamówienie przedsprzedażowe możesz samodzielnie anulować przed wysyłką, korzystając z linku w e-mailu z potwierdzeniem."
   },
   "cart_review": {
     "label": "Sprawdź warunki przedsprzedaży",

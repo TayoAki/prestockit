@@ -43,8 +43,7 @@
     "cart": "Vérifiez votre panier avant de réessayer.",
     "unsaved": "Impossible d’enregistrer cette alerte. Réessayez.",
     "line_payment": "Paiement intégral à la commande. La date d’expédition est estimative.",
-    "line_cancellation": "Vous pouvez annuler cette précommande vous-même avant son expédition, grâce au lien figurant dans votre e-mail de confirmation.",
-    "or": "ou"
+    "line_cancellation": "Vous pouvez annuler cette précommande vous-même avant son expédition, grâce au lien figurant dans votre e-mail de confirmation."
   },
   "cart_review": {
     "label": "Vérifier les précommandes",

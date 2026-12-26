@@ -43,8 +43,7 @@
     "cart": "Controlla il carrello prima di riprovare.",
     "unsaved": "Impossibile salvare questo avviso. Riprova.",
     "line_payment": "Pagamento completo al checkout. La data di spedizione è una stima.",
-    "line_cancellation": "Puoi annullare tu stesso questo preordine prima della spedizione, tramite il link nell’email di conferma.",
-    "or": "oppure"
+    "line_cancellation": "Puoi annullare tu stesso questo preordine prima della spedizione, tramite il link nell’email di conferma."
   },
   "cart_review": {
     "label": "Controlla le condizioni del preordine",

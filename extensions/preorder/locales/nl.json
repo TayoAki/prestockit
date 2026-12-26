@@ -43,8 +43,7 @@
     "cart": "Controleer je winkelwagen voordat je het opnieuw probeert.",
     "unsaved": "Deze melding kon niet worden opgeslagen. Probeer het opnieuw.",
     "line_payment": "Volledige betaling bij het afrekenen. De verzenddatum is een schatting.",
-    "line_cancellation": "Je kunt deze pre-order zelf annuleren voordat die wordt verzonden, via de link in je bevestigingsmail.",
-    "or": "of"
+    "line_cancellation": "Je kunt deze pre-order zelf annuleren voordat die wordt verzonden, via de link in je bevestigingsmail."
   },
   "cart_review": {
     "label": "Pre-ordervoorwaarden bekijken",

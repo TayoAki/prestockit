@@ -43,8 +43,7 @@
     "cart": "Check your cart before trying again.",
     "unsaved": "Could not save this alert. Please try again.",
     "line_payment": "Full payment at checkout. The ship date is an estimate.",
-    "line_cancellation": "You can cancel this preorder yourself before it ships, using the link in your confirmation email.",
-    "or": "or"
+    "line_cancellation": "You can cancel this preorder yourself before it ships, using the link in your confirmation email."
   },
   "cart_review": {
     "label": "Review preorder terms",

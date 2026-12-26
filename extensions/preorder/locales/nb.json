@@ -43,8 +43,7 @@
     "cart": "Sjekk handlekurven før du prøver på nytt.",
     "unsaved": "Kunne ikke lagre dette varselet. Prøv på nytt.",
     "line_payment": "Full betaling i kassen. Sendingsdatoen er et anslag.",
-    "line_cancellation": "Du kan selv kansellere denne forhåndsbestillingen før den sendes, via lenken i bekreftelses-e-posten.",
-    "or": "eller"
+    "line_cancellation": "Du kan selv kansellere denne forhåndsbestillingen før den sendes, via lenken i bekreftelses-e-posten."
   },
   "cart_review": {
     "label": "Gå gjennom vilkårene for forhåndsbestilling",

@@ -43,8 +43,7 @@
     "cart": "Tjek din kurv, før du prøver igen.",
     "unsaved": "Denne besked kunne ikke gemmes. Prøv igen.",
     "line_payment": "Fuld betaling ved kassen. Afsendelsesdatoen er et skøn.",
-    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail.",
-    "or": "eller"
+    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail."
   },
   "cart_review": {
     "label": "Gennemgå vilkår for forudbestilling",

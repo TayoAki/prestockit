@@ -43,8 +43,7 @@
     "cart": "Kontrollera din varukorg innan du försöker igen.",
     "unsaved": "Det gick inte att spara aviseringen. Försök igen.",
     "line_payment": "Full betalning i kassan. Leveransdatumet är en uppskattning.",
-    "line_cancellation": "Du kan själv avboka den här förbeställningen innan den skickas, via länken i ditt bekräftelsemejl.",
-    "or": "eller"
+    "line_cancellation": "Du kan själv avboka den här förbeställningen innan den skickas, via länken i ditt bekräftelsemejl."
   },
   "cart_review": {
     "label": "Granska villkoren för förbeställning",

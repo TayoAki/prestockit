@@ -43,8 +43,7 @@
     "cart": "Verifique o carrinho antes de tentar novamente.",
     "unsaved": "Não foi possível guardar este aviso. Tente novamente.",
     "line_payment": "Pagamento integral no checkout. A data de envio é uma estimativa.",
-    "line_cancellation": "Pode cancelar esta pré-encomenda por si próprio antes do envio, através da ligação no e-mail de confirmação.",
-    "or": "ou"
+    "line_cancellation": "Pode cancelar esta pré-encomenda por si próprio antes do envio, através da ligação no e-mail de confirmação."
   },
   "cart_review": {
     "label": "Rever os termos da pré-encomenda",

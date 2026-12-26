@@ -43,8 +43,7 @@
     "cart": "Hãy kiểm tra giỏ hàng trước khi thử lại.",
     "unsaved": "Không thể lưu thông báo này. Vui lòng thử lại.",
     "line_payment": "Thanh toán toàn bộ khi thanh toán đơn hàng. Ngày giao hàng chỉ là ước tính.",
-    "line_cancellation": "Bạn có thể tự hủy đơn đặt trước này trước khi hàng được gửi, bằng liên kết trong email xác nhận.",
-    "or": "hoặc"
+    "line_cancellation": "Bạn có thể tự hủy đơn đặt trước này trước khi hàng được gửi, bằng liên kết trong email xác nhận."
   },
   "cart_review": {
     "label": "Xem lại điều khoản đặt trước",

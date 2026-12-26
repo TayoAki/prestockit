@@ -43,8 +43,7 @@
     "cart": "Prüfe deinen Warenkorb, bevor du es erneut versuchst.",
     "unsaved": "Diese Benachrichtigung konnte nicht gespeichert werden. Bitte versuche es erneut.",
     "line_payment": "Vollständige Zahlung an der Kasse. Das Versanddatum ist eine Schätzung.",
-    "line_cancellation": "Du kannst diese Vorbestellung vor dem Versand selbst stornieren, über den Link in deiner Bestätigungs-E-Mail.",
-    "or": "oder"
+    "line_cancellation": "Du kannst diese Vorbestellung vor dem Versand selbst stornieren, über den Link in deiner Bestätigungs-E-Mail."
   },
   "cart_review": {
     "label": "Vorbestellbedingungen prüfen",
