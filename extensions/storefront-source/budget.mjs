@@ -44,13 +44,22 @@ import { gzipSync } from "node:zlib";
 // here, and update the totals below. Raising a number needs the same
 // justification in this comment.
 //
+// Market rules on every block (features/markets): cards.js, review.js and
+// quick.js each accept the market path as their proxy path (one longer
+// pattern, 25 to 27 gzip bytes each), and quick.js prints the market wording
+// in its dialog (41 bytes). cards.js fits its budget. review.js had 2 bytes
+// left and quick.js 39, so those two limits rose by 30 each: review 3,850 to
+// 3,880 and quick 4,850 to 4,880. Both totals below are the sums of the
+// per-asset budgets, so they rose by the same 60. The scripts as built grew
+// by 119 gzip bytes in all (16,733 to 16,852).
+//
 //                 raw    gzip   (built 2026-12-26: raw / gzip)
 export const budget = {
   stock: { raw: 10400, gzip: 3950 }, //  10,334 / 3,907
-  cards: { raw: 10000, gzip: 2400 }, //   5,161 / 2,368
-  review: { raw: 10000, gzip: 3850 }, //   8,522 / 3,848
+  cards: { raw: 10000, gzip: 2400 }, //   5,189 / 2,393
+  review: { raw: 10000, gzip: 3880 }, //   8,550 / 3,875
   signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
-  quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
+  quick: { raw: 12600, gzip: 4880 }, //  12,590 / 4,878
   sms: { raw: 3000, gzip: 1280 }, //    2,907 / 1,232
   terms: { raw: 6100, gzip: 2970 }, //    5,997 / 2,921
 };
@@ -68,12 +77,13 @@ export const budget = {
 // collection page with badges and quick cards loads cards.js and quick.js:
 // 7,179 gzip bytes built, under the suggested 10 KB.
 export const eager = ["stock", "cards", "review", "quick"];
-export const eagerTotal = 15050;
+// Market rules (above): 15,050 to 15,110.
+export const eagerTotal = 15110;
 // Everything in the assets directory, including on-demand scripts. It grew
 // by exactly the budget of sms.js (1,130): 15,800 to 16,930, by the 150 that
-// budget was raised for the marketing consent box: 17,080, and by exactly
-// the budget of terms.js (2,970): 20,050.
-export const total = 20050;
+// budget was raised for the marketing consent box: 17,080, by exactly the
+// budget of terms.js (2,970): 20,050, and by 60 for market rules: 20,110.
+export const total = 20110;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
 }

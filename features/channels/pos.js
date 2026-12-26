@@ -9,6 +9,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { notifications, recipientDigest } from "../../alerts.js";
 import { waitlistEnabled } from "../../mail.js";
+import { posCountry, rememberMarket, signupGate } from "../markets/gate.js";
 import { domain } from "../../shop.js";
 import { qrPng } from "./qr.js";
 import { fill, language, strings } from "./strings.js";
@@ -359,6 +360,12 @@ export function posRoutes(router, ctx) {
         return res.status(409).json({ error: "unavailable" });
       if (testInbox(env, input.email))
         return res.status(403).json({ error: "test_inbox" });
+      // Market signup rule (features/markets). An in-person signup belongs
+      // to the country the merchant saved for Shopify POS, never to a value
+      // the device sends.
+      const market = signupGate(d, env, shop, posCountry(d, env, shop));
+      if (!market.ok) return res.status(409).json({ error: "unavailable" });
+      const started = Date.now();
       const result = await ctx.serial(shop, () =>
         alerts.subscribePublic(
           shop,
@@ -366,9 +373,19 @@ export function posRoutes(router, ctx) {
           input.email,
           false,
           input.locale,
+          undefined,
+          undefined,
+          market.market && { market: market.market },
         ),
       );
       if (result === false) return res.status(429).json({ error: "limit" });
+      if (market.market)
+        rememberMarket(d, env, shop, {
+          id: input.variant,
+          email: input.email,
+          market: market.market,
+          since: started,
+        });
       // The same answer whether or not the address was already registered.
       res.status(202).json({ accepted: true });
     }),

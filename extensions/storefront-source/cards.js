@@ -83,7 +83,9 @@ if (window.IntersectionObserver && !customElements.get("prestockit-cards")) {
       (config.collection !== "all" && !digits.test(config.collection)) ||
       !config.partial ||
       !config.full ||
-      !/^\/(apps|a|tools|community)\/[a-z0-9_-]+$/i.test(config.proxy) ||
+      !/^\/(apps|a|tools|community)\/[a-z0-9_-]+(\/f\/markets\/c\/[A-Z]{2})?$/i.test(
+        config.proxy,
+      ) ||
       blocks.some((o) =>
         ["proxy", "redirect", "layout", "collection"].some(
           (key) => o.dataset[key] !== config[key],

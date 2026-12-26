@@ -22,6 +22,8 @@ import {
   validDate,
 } from "./rules.js";
 import { guardRow, syncGuard } from "./guard.js";
+import { signupGate } from "./gate.js";
+import { publicPlans } from "../../campaigns.js";
 
 const keyPattern = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const maxMarkets = 50;
@@ -32,11 +34,12 @@ const defaults = {
   unknown_preorder: 1,
   unknown_signup: 1,
   unknown_alerts: 1,
+  pos_country: null,
 };
 export function settingsFor(d, shop) {
   return (
     d.one(
-      "select guard,unknown_preorder,unknown_signup,unknown_alerts from markets_settings where shop=?",
+      "select guard,unknown_preorder,unknown_signup,unknown_alerts,pos_country from markets_settings where shop=?",
       shop,
     ) ?? defaults
   );
@@ -61,6 +64,31 @@ export function marketDecision(d, shop, country, id) {
   const market = marketFor(marketsOf(d, shop), country);
   const offer = offerRule(d, shop, market, id);
   return { market, offer, rule: decide(settings, market, offer) };
+}
+
+// The same decision for many variants of one request (a collection page, a
+// cart): the market and its exceptions are read once.
+export function marketView(d, shop, country) {
+  const settings = settingsFor(d, shop);
+  const market = marketFor(marketsOf(d, shop), country);
+  const offers = new Map(
+    market
+      ? d
+          .all(
+            "select id,preorder,eta from markets_offers where shop=? and market=?",
+            shop,
+            market.key,
+          )
+          .map((row) => [row.id, row])
+      : [],
+  );
+  const offer = (id) => offers.get(String(id)) ?? null;
+  return {
+    market,
+    offer,
+    rule: (id) => decide(settings, market, id == null ? null : offer(id)),
+    eta: (id, base) => shipDate(base, market, offer(id)),
+  };
 }
 
 // Whether alerts.js consults alertPlan before it sends. It does: an alert
@@ -169,6 +197,13 @@ const settingsInput = z.strictObject({
     signup: z.boolean(),
     alerts: z.boolean(),
   }),
+  // The country of in-person signups (Shopify POS). Absent keeps the saved
+  // one, null clears it.
+  posCountry: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .nullable()
+    .optional(),
 });
 const offerInput = z.strictObject({
   action: z.literal("marketsOffer"),
@@ -455,6 +490,13 @@ export default {
         sent INTEGER,
         checked INTEGER);
     `);
+    if (
+      !db
+        .prepare("pragma table_info(markets_settings)")
+        .all()
+        .some((column) => column.name === "pos_country")
+    )
+      db.exec("ALTER TABLE markets_settings ADD COLUMN pos_country TEXT");
   },
 
   actions: {
@@ -518,18 +560,22 @@ export default {
     },
     marketsSettings: {
       handler(ctx) {
-        const { guard, unknown } = settingsInput.parse(ctx.body);
+        const { guard, unknown, posCountry } = settingsInput.parse(ctx.body);
         ctx.d.run(
-          `insert into markets_settings(shop,guard,unknown_preorder,unknown_signup,unknown_alerts)
-           values(?,?,?,?,?) on conflict(shop) do update set guard=excluded.guard,
+          `insert into markets_settings(shop,guard,unknown_preorder,unknown_signup,unknown_alerts,pos_country)
+           values(?,?,?,?,?,?) on conflict(shop) do update set guard=excluded.guard,
              unknown_preorder=excluded.unknown_preorder,
              unknown_signup=excluded.unknown_signup,
-             unknown_alerts=excluded.unknown_alerts`,
+             unknown_alerts=excluded.unknown_alerts,
+             pos_country=excluded.pos_country`,
           ctx.shop,
           guard ? 1 : 0,
           unknown.preorder ? 1 : 0,
           unknown.signup ? 1 : 0,
           unknown.alerts ? 1 : 0,
+          posCountry === undefined
+            ? settingsFor(ctx.d, ctx.shop).pos_country
+            : posCountry,
         );
         return { ok: true };
       },
@@ -624,6 +670,7 @@ export default {
           signup: settings.unknown_signup === 1,
           alerts: settings.unknown_alerts === 1,
         },
+        posCountry: settings.pos_country ?? null,
       },
       guard: guard
         ? { state: guard.state, changed: guard.changed }
@@ -648,12 +695,13 @@ export default {
     };
   },
 
-  // The Preorder block calls <proxy>/f/markets/c/<country>/<route> in place
-  // of <proxy>/<route> when "Apply market rules" is on. The country comes
-  // from Liquid (localization.country.iso_code). The built-in route still
-  // does its own work: this layer narrows its answer, it never widens it.
-  // The Cart review block cannot use this path (README.md), so no shipped
-  // block calls the "cart" route yet.
+  // A block with "Apply market rules" on calls
+  // <proxy>/f/markets/c/<country>/<route> in place of <proxy>/<route>. The
+  // country comes from Liquid (localization.country.iso_code). The route it
+  // stands in front of still does its own work: this layer narrows its
+  // answer, it never widens it. Every block uses the same path, so the
+  // product page, collection and featured badges, quick cards, the cart
+  // review, the waitlist block and the text alert block get one answer.
   proxy(router, ctx) {
     // Hand the request to the route it stands in front of, which keeps its
     // own validation and rate limits. The proxy signature covers the query
@@ -668,6 +716,30 @@ export default {
         if (!res.headersSent) res.sendStatus(error ? 502 : 404);
       });
     };
+    // Change a JSON answer on its way out.
+    const narrow = (res, change) => {
+      const json = res.json.bind(res);
+      res.json = (answer) => {
+        let out = answer;
+        try {
+          out = change(answer);
+        } catch {
+          // Never widen on a failure: answer what the version 1 contract
+          // answers for anything it does not manage.
+          console.error("Feature proxy failed", "markets", "narrow");
+          out = {};
+        }
+        return json(out);
+      };
+    };
+    // The buyer's storefront country, for every route behind this path.
+    // Set here and nowhere else (gate.js reads it): a request that did not
+    // come through the market path has none.
+    router.use("/c/:country", (req, res, next) => {
+      if (!req.marketContext)
+        req.marketContext = { country: countryCode(req.params.country) };
+      next();
+    });
     // A signup through the market path. False when the market takes none.
     // Otherwise the market's language is applied and its key and country
     // are remembered for the alert: at once when the route creates one, and
@@ -676,8 +748,8 @@ export default {
     const marketSignup = (req, res, country, body) => {
       const { d } = ctx;
       const shop = req.query.shop;
+      if (!signupGate(d, ctx.env, shop, [country]).ok) return false;
       const { market, rule } = marketDecision(d, shop, country, body.id);
-      if (!rule.signup) return false;
       // The market's language decides the language of the alert.
       if (rule.language) body.locale = rule.language;
       const started = Date.now();
@@ -729,6 +801,54 @@ export default {
       }
       handOn(req, res, "f/signup/" + route);
     });
+    // Any other feature's storefront route (quick cards, the waitlist
+    // block, text alerts). The route itself asks gate.js before it stores a
+    // signup. The quick card hints are narrowed here, because that feature
+    // knows nothing about markets.
+    router.all("/c/:country/f/:feature/*rest", (req, res, next) => {
+      const { feature } = req.params;
+      const rest = [].concat(req.params.rest ?? []).join("/");
+      if (
+        req.marketsForwarded ||
+        feature === "markets" ||
+        !/^[a-z][a-z0-9-]{0,39}$/.test(feature) ||
+        !/^[\w.~-]+(\/[\w.~-]+)*$/.test(rest)
+      )
+        return next();
+      req.marketsForwarded = true;
+      const shop = req.query.shop;
+      const country = countryCode(req.params.country);
+      if (feature === "quick-cards" && rest === "state")
+        narrow(res, (answer) => {
+          if (!Array.isArray(answer?.products)) return answer;
+          const view = marketView(ctx.d, shop, country);
+          const signup = signupGate(ctx.d, ctx.env, shop, [country]).ok;
+          const open = new Set(
+            publicPlans(
+              ctx.d,
+              shop,
+              answer.products
+                .filter((entry) => entry?.preorder === true)
+                .map((entry) => String(entry.product))
+                .filter((id) => /^[1-9]\d{0,23}$/.test(id)),
+              answer.serverNow,
+            )
+              .filter((row) => view.rule(row.id).preorder)
+              .map((row) => row.product_gid.split("/").pop()),
+          );
+          return {
+            ...answer,
+            products: answer.products
+              .map((entry) => ({
+                ...entry,
+                preorder: entry.preorder === true && open.has(entry.product),
+                alert: entry.alert === true && signup,
+              }))
+              .filter((entry) => entry.preorder || entry.alert),
+          };
+        });
+      handOn(req, res, "f/" + feature + "/" + rest);
+    });
     router.post("/c/:country/:route", (req, res, next) => {
       const { route } = req.params;
       if (!forwarded.has(route) || req.marketsForwarded) return next();
@@ -745,40 +865,85 @@ export default {
           country,
           body.id,
         );
-        const json = res.json.bind(res);
-        res.json = (answer) => json(closeStatus(answer, market, rule, offer));
+        // The signup rule is the gate's: the form is hidden exactly when
+        // the signup routes would refuse.
+        rule.signup = signupGate(d, ctx.env, shop, [country]).ok;
+        narrow(res, (answer) => closeStatus(answer, market, rule, offer));
       } else if (route === "cart") {
-        const json = res.json.bind(res);
-        res.json = (answer) => {
-          if (!Array.isArray(answer?.variants)) return json(answer);
-          return json({
+        narrow(res, (answer) => {
+          if (!Array.isArray(answer?.variants)) return answer;
+          const view = marketView(d, shop, country);
+          const signup = signupGate(d, ctx.env, shop, [country]).ok;
+          const wording = notes(view.market);
+          return {
             ...answer,
+            // The market wording, for a dialog that sells from this answer
+            // (quick cards).
+            market: {
+              key: view.market?.key ?? null,
+              ...(wording ? { notes: wording } : {}),
+            },
             variants: answer.variants.map((line) => {
+              // A market that takes no signups offers no alert form.
+              if (line?.mode === "alert" && !signup)
+                return { ...line, mode: "native" };
               if (line?.mode !== "preorder") return line;
-              const { market, offer, rule } = marketDecision(
-                d,
-                shop,
-                country,
-                line.id,
-              );
-              return rule.preorder
-                ? { ...line, eta: shipDate(line.eta, market, offer) }
+              return view.rule(line.id).preorder
+                ? { ...line, eta: view.eta(line.id, line.eta) }
                 : { id: line.id, mode: "blocked" };
             }),
-          });
-        };
+          };
+        });
       } else if (route === "badges") {
-        // Badges are per product. Only a market-wide rule hides them.
-        const { rule } = marketDecision(d, shop, country);
-        if (!rule.preorder) {
-          const json = res.json.bind(res);
-          res.json = (answer) =>
-            json(
-              Array.isArray(answer?.badges)
-                ? { ...answer, badges: [] }
-                : answer,
+        // The built-in answer is rebuilt from the same rows with the
+        // market's decision per variant: a product whose every preorder
+        // variant is closed here has no badge, one with some closed is
+        // "partial", and the badge lasts until the market's ship date.
+        narrow(res, (answer) => {
+          if (
+            !Array.isArray(answer?.badges) ||
+            !Number.isSafeInteger(answer.serverNow)
+          )
+            return answer;
+          const view = marketView(d, shop, country);
+          const groups = new Map();
+          for (const row of publicPlans(
+            d,
+            shop,
+            answer.badges
+              .map((badge) => String(badge?.product))
+              .filter((id) => /^[1-9]\d{0,23}$/.test(id)),
+            answer.serverNow,
+          )) {
+            if (!view.rule(row.id).preorder) continue;
+            const product = row.product_gid.split("/").pop();
+            const entry = groups.get(product) ?? {
+              remaining: row.variant_count,
+              ends: Infinity,
+            };
+            entry.remaining--;
+            entry.ends = Math.min(
+              entry.ends,
+              Date.parse(view.eta(row.id, row.eta) + "T12:00Z"),
+              row.ends ?? Infinity,
             );
-        }
+            groups.set(product, entry);
+          }
+          const wording = notes(view.market);
+          return {
+            ...answer,
+            badges: answer.badges
+              .filter((badge) => groups.has(badge?.product))
+              .map(({ product }) => {
+                const { remaining, ends } = groups.get(product);
+                return { product, partial: remaining > 0, ends };
+              }),
+            market: {
+              key: view.market?.key ?? null,
+              ...(wording ? { notes: wording } : {}),
+            },
+          };
+        });
       } else if (route === "subscribe") {
         if (!marketSignup(req, res, country, body)) return res.sendStatus(409);
       }

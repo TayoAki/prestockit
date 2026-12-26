@@ -94,6 +94,7 @@ import {
   fromStock,
 } from "./shop.js";
 import { vault, database, expireRecords } from "./db.js";
+import { signupGate, storefrontCountry } from "./features/markets/gate.js";
 import { featureMigrations, featureRuntime, loadFeatures } from "./registry.js";
 import {
   notifications,
@@ -1580,6 +1581,10 @@ export function build(env, createClient = client, options = {}) {
       // At a plan limit (FEATURE_PLANS) no NEW signup is accepted. Signups
       // already stored and alerts already queued are not touched.
       if (!withinPlan(req.query.shop, "alerts")) return res.sendStatus(409);
+      // Market signup rule (features/markets, FEATURE_MARKETS=1). The
+      // country is the market path's, never the body's.
+      if (!signupGate(d, env, req.query.shop, storefrontCountry(req)).ok)
+        return res.sendStatus(409);
       const result = alerts.subscribePublic(
         req.query.shop,
         id,

@@ -23,8 +23,11 @@ const block = (name) => {
   );
   return { liquid, schema: JSON.parse(raw.split("{% endschema %}")[0]) };
 };
-const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
-  ({ name }) => name === "quick-cards",
+const loaded = await loadFeatures(new URL("..", import.meta.url));
+const features = loaded.filter(({ name }) => name === "quick-cards");
+// With features/markets beside it, for the last test ("Apply market rules").
+const withMarkets = loaded.filter(
+  ({ name }) => name === "quick-cards" || name === "markets",
 );
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -69,7 +72,10 @@ const catalogRows = () => [
   }),
 ];
 
-async function fixture(t, { flag = "1", env: extra = {} } = {}) {
+async function fixture(
+  t,
+  { flag = "1", env: extra = {}, markets = false } = {},
+) {
   for (const level of ["error", "info", "warn"])
     t.mock.method(console, level, () => {});
   const env = {
@@ -91,7 +97,9 @@ async function fixture(t, { flag = "1", env: extra = {} } = {}) {
     webhooks: { validate: async () => ({ valid: false }) },
     utils: { validateHmac: async (query) => query.get("signature") === "good" },
   };
-  const { app, d } = build(env, () => api, { features });
+  const { app, d } = build(env, () => api, {
+    features: markets ? withMarkets : features,
+  });
   d.run("insert into stores(shop) values(?)", shop);
   await sync(d, shop, async () => ({
     shop: { currencyCode: "USD" },
@@ -364,6 +372,11 @@ function render({ liquid }, locale, settings, extra = "") {
       .replace(
         /{% if block\.settings\.offer != 'both' %}(.*?){% endif %}/,
         settings.offer && settings.offer !== "both" ? "$1" : "",
+      )
+      // "Apply market rules": the market path of the buyer's country.
+      .replace(
+        /{% if block\.settings\.market_rules %}.*?{% endif %}/,
+        settings.market_rules ? "/f/markets/c/" + settings.country : "",
       )
       .replace(
         /{{ block\.settings\.(\w+)(?: \| \w+)* }}/g,
@@ -997,4 +1010,82 @@ test("when nothing can be offered any more the dialog says so and links to the p
   await h.settle(() => h.dialog() && h.status() === words("fr").quick.none);
   assert.equal(h.dialog().querySelector("select").closest("p").hidden, true);
   assert.ok(h.dialog().querySelector("a").href.endsWith("/fr/products/tee"));
+});
+
+test("with Apply market rules on, the cards follow the buyer's market: its date, its wording, and no quick-add where it is closed", async (t) => {
+  const f = await fixture(t, {
+    markets: true,
+    env: { FEATURE_MARKETS: "1" },
+  });
+  const market = (key, countries, preorder, days, note) =>
+    f.d.run(
+      `insert into markets_markets(shop,key,name,countries,preorder,delay_days,note_en,note_fr)
+       values(?,?,?,?,?,?,?,?)`,
+      shop,
+      key,
+      key,
+      JSON.stringify(countries),
+      preorder,
+      days,
+      note,
+      note && "Expédié de Lyon.",
+    );
+  market("europe", ["FR"], 1, 10, "Ships from Lyon.");
+  market("canada", ["CA"], 0, 0, "");
+  const fr = words("fr");
+
+  // France: ten more ship days. The dialog states the market date and the
+  // market wording, and the cart line carries the same date.
+  const h = await mount(
+    t,
+    f,
+    cardsMarkup({ market_rules: true, country: "FR" }),
+  );
+  await h.show();
+  assert.deepEqual(h.buttons(), [fr.quick.notify, fr.quick.preorder, null]);
+  h.doc.querySelectorAll("[data-psi-quick]")[1].click();
+  const sale = () =>
+    h.dialog().querySelector("input[type=checkbox]").closest("div");
+  await h.settle(() => h.dialog() && !sale().hidden);
+  const dialog = h.dialog();
+  assert.equal(
+    dialog.querySelector("[aria-live=polite]").textContent,
+    `29,25 € EUR ${fr.preorder.each} ${fr.preorder.terms} 2099-09-11. Expédié de Lyon.`,
+  );
+  dialog.querySelector("input[type=checkbox]").checked = true;
+  sale().querySelector("button").click();
+  await h.settle(() => h.navigations.length === 1);
+  assert.deepEqual(
+    h.calls.find((c) => c.path === "/fr/cart/add.js").body.items[0].properties,
+    { _preorder_plan: "77", "Expected shipment": "2099-09-11" },
+  );
+  // Every request to the app went through the market path, and the price
+  // came from Shopify's own page for the buyer's market, never from the app.
+  const app = h.calls.filter((c) => c.path.startsWith("/apps/"));
+  assert.ok(app.length >= 4);
+  for (const call of app)
+    assert.ok(
+      call.path.startsWith("/apps/stock-options/f/markets/c/FR/"),
+      call.path,
+    );
+  assert.ok(h.calls.some((c) => c.path === "/fr/products/hat"));
+
+  // Canada takes no preorders: the hat has no quick button at all.
+  const closed = await mount(
+    t,
+    f,
+    cardsMarkup({ market_rules: true, country: "CA" }),
+  );
+  await closed.show();
+  assert.deepEqual(closed.buttons(), [fr.quick.notify, null, null]);
+
+  // A proxy path that is not the market path is refused by the script.
+  const unsafe = await mount(
+    t,
+    f,
+    cardsMarkup({ market_rules: true, country: "FR/../x" }),
+  );
+  await tick(50);
+  assert.equal(unsafe.calls.length, 0);
+  assert.deepEqual(unsafe.buttons(), []);
 });

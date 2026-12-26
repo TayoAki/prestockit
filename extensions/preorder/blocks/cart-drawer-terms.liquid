@@ -1,23 +1,3 @@
-{%- comment -%}
-  Cart drawer terms. An optional app embed: the cart payment breakdown of
-  the "Cart payment terms" block, inside cart drawers, cart notifications
-  and ajax carts. Nothing renders and no script loads until a merchant
-  switches it on under Theme settings, App embeds.
-
-  Script source: extensions/storefront-source/terms.js, built to
-  assets/terms.js, with its own size budget. No block schema loads it: only
-  the script tag below does. It reads Shopify's cart and adds one note under
-  each preorder line. It changes no cart, calls no app route and stores
-  nothing.
-
-  The cart JSON is not documented to carry the amount charged today or the
-  remaining balance, so Liquid prints them here per line, from Shopify's own
-  selling plan allocation. The script reads a line's amounts from this list
-  and never works one out. The balance date is read from the plan
-  description written by the app ("... balance due YYYY-MM-DD").
-  Copy ships in English, French and Spanish, chosen from the storefront
-  locale, with the same wording as cart-terms.liquid.
-{%- endcomment -%}
 {%- liquid
   assign lang = request.locale.iso_code | slice: 0, 2
   case lang

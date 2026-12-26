@@ -66,7 +66,9 @@ if (!customElements.get("prestockit-quick")) {
         this._psiqueue = new Set();
         this._psirun = 0;
         if (
-          !/^\/(apps|a|tools|community)\/[a-z0-9_-]+$/i.test(data.proxy) ||
+          !/^\/(apps|a|tools|community)\/[a-z0-9_-]+(\/f\/markets\/c\/[A-Z]{2})?$/i.test(
+            data.proxy,
+          ) ||
           !/^\/(?!\/)/.test(data.root || "")
         )
           return;
@@ -450,6 +452,11 @@ if (!customElements.get("prestockit-quick")) {
             await this._psifetch(proxy + "/cart", { version: 2, variants: ids })
           ).json();
           if (run !== this._psirun) return;
+          // Market wording (features/markets), when the block uses the
+          // market path. Shown as text only.
+          const notes = live.market?.notes;
+          this._psinote =
+            notes?.[document.documentElement.lang.slice(0, 2)] ?? notes?.en;
           const only = this.dataset.offer;
           for (const v of live.variants) {
             const title = options.variants.find((o) => o.id === v.id)?.title;
@@ -548,7 +555,8 @@ if (!customElements.get("prestockit-quick")) {
             this._psiword("terms") +
             " " +
             v.eta +
-            ".";
+            "." +
+            (this._psinote ? " " + this._psinote : "");
           ui.status.textContent = "";
           ui.sale.hidden = false;
         } catch {

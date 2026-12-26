@@ -10,6 +10,12 @@ import { withdrawalStyle } from "../../alert-link.js";
 import { waitlistEnabled } from "../../mail.js";
 import { recordSignupMarket } from "../markets/index.js";
 import {
+  recordedCountry,
+  rememberMarket,
+  signupGate,
+  storefrontCountry,
+} from "../markets/gate.js";
+import {
   confirmLifetime,
   confirmLink,
   consentRetention,
@@ -320,6 +326,10 @@ export default {
       // At a plan limit (FEATURE_PLANS) no NEW signup is accepted, exactly
       // as on the built-in route. This route must not be a way around it.
       if (!ctx.withinPlan(shop, "alerts")) return res.sendStatus(409);
+      // Market signup rule (features/markets). The country used here is the
+      // market path's. body.country only decides double opt-in below.
+      if (!signupGate(d, env, shop, storefrontCountry(req)).ok)
+        return res.sendStatus(409);
       const result = alerts.subscribePublic(
         shop,
         body.id,
@@ -409,6 +419,19 @@ export default {
         if (!current) return true;
         v.audit(row.shop, "signup_confirmed", "buyer");
         const details = v.open(row.shop, current.details);
+        // The market signup rule again (features/markets): the merchant
+        // may have closed the market since the request was held. A closed
+        // request is dropped and the link reads as expired.
+        if (
+          !signupGate(d, env, row.shop, details.market?.country || undefined).ok
+        ) {
+          d.run(
+            "DELETE FROM signup_pending WHERE shop=? AND ref=?",
+            row.shop,
+            row.ref,
+          );
+          return "closed";
+        }
         const started = Date.now();
         let result;
         try {
@@ -448,6 +471,8 @@ export default {
         );
         return true;
       });
+      if (saved === "closed")
+        return page(env, req, res, "expired", "expiredText");
       return saved
         ? page(env, req, res, "confirmed", "confirmedText")
         : page(env, req, res, "busy", "busyText");
@@ -478,6 +503,16 @@ export default {
           )
         )
           return true;
+        // The market signup rule (features/markets), with the country kept
+        // with the alert this link renews.
+        const market = signupGate(
+          d,
+          env,
+          row.shop,
+          recordedCountry(d, env, row.shop, row.code),
+        );
+        if (!market.ok) return "closed";
+        const started = Date.now();
         v.audit(row.shop, "signup_rejoin", "buyer");
         const locale = d.one(
           "SELECT locale FROM mail_languages WHERE shop=? AND code=?",
@@ -486,7 +521,7 @@ export default {
         )?.locale;
         try {
           // The buyer received the alert at this address: it is verified.
-          return (
+          if (
             alerts.subscribe(
               row.shop,
               row.id,
@@ -497,12 +532,24 @@ export default {
               undefined,
               undefined,
               { confirmed: true },
-            ) !== false
-          );
+            ) === false
+          )
+            return false;
         } catch {
           return false;
         }
+        // The renewed alert keeps the market of the one it replaces.
+        if (market.market)
+          rememberMarket(d, env, row.shop, {
+            id: row.id,
+            email: row.email,
+            market: market.market,
+            since: started,
+          });
+        return true;
       });
+      if (saved === "closed")
+        return page(env, req, res, "expired", "expiredText");
       return saved
         ? page(env, req, res, "rejoined", "rejoinedText")
         : page(env, req, res, "busy", "busyText");

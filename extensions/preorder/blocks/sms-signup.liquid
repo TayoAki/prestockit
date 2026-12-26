@@ -1,27 +1,3 @@
-{% comment %}
-  Restock alerts by text message (features/sms, FEATURE_SMS). A separate
-  block so that the Preorder block and its script stay unchanged. Script
-  source: extensions/storefront-source/sms.js, built to assets/sms.js.
-
-  The script is optional and has its own size budget. The block's schema
-  does not load it: the short loader below asks the app whether this store
-  has text messages switched on, and requests sms.js only then, and only on
-  a product with a sold-out variant. With the feature or the store's setting
-  off the form stays hidden and the script is never fetched.
-
-  SMS marketing consent (features/klaviyo/sms.js, FEATURE_KLAVIYO): a second,
-  separate box, hidden unless the store collects it, never required and
-  never pre-ticked. Its wording must stay identical to smsConsentText there
-  ("{shop}" is the store's name), data-marketing to smsConsentVersion and
-  data-marketing-lang to the language shown:
-  features/klaviyo/sms-consent.test.mjs checks them.
-
-  The consent wording must stay identical to consentText in
-  features/sms/messages.js, and data-consent to its consentVersion:
-  features/sms/sms.test.mjs checks both. That wording exists in English,
-  French and Spanish; every other storefront language gets the English
-  text, which is also what the server records for it.
-{% endcomment %}
 {% if product and template.name == 'product' %}
   {% assign sms_lang = request.locale.iso_code | downcase | split: '-' | first %}
   {% unless block.settings.translate %}{% assign sms_lang = 'en' %}{% endunless %}
@@ -61,7 +37,7 @@
       {% assign sms_error = 'We could not save your request. Try again later.' %}
   {% endcase %}
   <prestockit-sms hidden
-    data-proxy="{{ block.settings.proxy | escape }}"
+    data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
     data-section="{{ section.id | escape }}"
     data-selected="{{ product.selected_or_first_available_variant.id }}"
     data-out="{{ sms_out | escape }}"
@@ -76,7 +52,6 @@
     data-msg-tick="{{ sms_tick | escape }}"
     data-msg-error="{{ sms_error | escape }}"
     {{ block.shopify_attributes }}>
-    {% comment %}Begin PreStockIt SMS phone field{% endcomment %}
     <form novalidate>
       <label for="prestockit-sms-phone-{{ block.id | escape }}">{{ sms_label | escape }}</label>
       <input id="prestockit-sms-phone-{{ block.id | escape }}" type="tel" inputmode="tel" autocomplete="tel" maxlength="32" required aria-describedby="prestockit-sms-hint-{{ block.id | escape }} prestockit-sms-consent-{{ block.id | escape }}">
@@ -107,7 +82,6 @@
       <button type="submit" class="button">{{ sms_button | escape }}</button>
       <p role="status" aria-live="polite"></p>
     </form>
-    {% comment %}End PreStockIt SMS phone field{% endcomment %}
   </prestockit-sms>
   <script>
     (() => {
@@ -150,6 +124,13 @@
   "enabled_on": { "templates": ["product"] },
   "stylesheet": "sms.css",
   "settings": [
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
+    },
     {
       "type": "text",
       "id": "proxy",

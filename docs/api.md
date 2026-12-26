@@ -199,17 +199,19 @@ Subscribes one buyer to one restock email for one variant. Needs a **Read and re
   "email": "buyer@example.com",
   "locale": "en",
   "confirmed": true,
+  "country": "<optional, two letters>",
   "previousReceipt": "<optional, 43 characters>"
 }
 ```
 
-| Field             |                                                                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `variantId`       | Required                                                                                                                                                                |
-| `email`           | Required, at most 254 characters                                                                                                                                        |
-| `locale`          | The buyer's language tag, for example `en`, `de` or `pt-BR`. Default `en`. The alert email uses it when the shop has that language, otherwise the shop's default        |
-| `confirmed`       | Required, must be `true`. Your statement that this buyer submitted your signup form for this variant. Do not enrol addresses from a list, an import or a pre-ticked box |
-| `previousReceipt` | A receipt the same buyer already holds for the same variant and address, so it stays valid                                                                              |
+| Field             |                                                                                                                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `variantId`       | Required                                                                                                                                                                                      |
+| `email`           | Required, at most 254 characters                                                                                                                                                              |
+| `locale`          | The buyer's language tag, for example `en`, `de` or `pt-BR`. Default `en`. The alert email uses it when the shop has that language, otherwise the shop's default                              |
+| `confirmed`       | Required, must be `true`. Your statement that this buyer submitted your signup form for this variant. Do not enrol addresses from a list, an import or a pre-ticked box                       |
+| `country`         | The buyer's country as your server knows it: ISO 3166-1 alpha-2, upper case, for example `CA`. Optional. Only a store that limits restock signups by market reads it (see the refusals below) |
+| `previousReceipt` | A receipt the same buyer already holds for the same variant and address, so it stays valid                                                                                                    |
 
 Unknown fields are refused. In particular the theme block's `requestedUnits` is not part of this API.
 
@@ -221,7 +223,9 @@ Answer: `202`
 
 When the store uses double opt-in for signups (the signup options feature with confirmation set to **Always**, or to **EU** which is its default: the API carries no buyer country, so an EU-only setting holds every API signup), the answer also has `"confirm": true`: PreStockIt sends the buyer a confirmation email, nothing is stored as a request until the buyer opens its link, and the receipt in this answer withdraws nothing. Tell the buyer to check their inbox instead of showing the receipt. `confirm` depends on the store's setting only, never on the address.
 
-Refusals: `400 invalid_request`, `403 read_only_key`, `403 qa_inbox_only`, `409 alert_unavailable`, `429 rate_limited`, `503 mail_unavailable`.
+Refusals: `400 invalid_request`, `403 read_only_key`, `403 qa_inbox_only`, `409 alert_unavailable`, `409 market_closed`, `409 market_unknown`, `429 rate_limited`, `503 mail_unavailable`.
+
+When the store limits restock signups by market (the Markets feature), `country` decides: `409 market_closed` means the market of that country takes no signups, and `409 market_unknown` means the request carried no `country`, which such a store refuses. Both depend on the country and the store's settings only, never on the address. A store without such a limit ignores the field.
 
 - The receipt is the buyer's withdrawal code. Show it to the buyer once and do not log or store it against the buyer.
 - The answer is the same for a new request, a duplicate, an address that withdrew earlier and an address that cannot be enrolled (for example after a hard bounce): the same status, the same headers and a body of the same shape and length, with a receipt that is new every time. The API never tells you whether an address is already known. Do not tell the buyer either.

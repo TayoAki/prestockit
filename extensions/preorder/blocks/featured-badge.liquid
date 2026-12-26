@@ -11,7 +11,7 @@
     <a data-psi-featured href="{{ item.url | escape }}" data-product-id="{{ item.id }}" {{ block.shopify_attributes }}>
       <span>{{ 'preorder.featured' | t | escape }} · {{ item.title | escape }}</span>
       <prestockit-cards hidden data-layout="featured" data-collection="all"
-        data-url="{{ item.url | escape }}" data-proxy="{{ block.settings.proxy | escape }}"
+        data-url="{{ item.url | escape }}" data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
         data-full="{{ 'preorder.badge' | t | escape }}"
         data-partial="{{ 'preorder.partial' | t | escape }}"
       ></prestockit-cards>
@@ -38,6 +38,13 @@
       "label": "Show featured product link",
       "default": false,
       "info": "Shows a product link and adds a badge when preorders are available. Buyers choose a variant and review terms on the product page. Add the Preorder block there first."
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
     },
     {
       "type": "text",

@@ -83,5 +83,11 @@
     "translate": {
       "label": "Localize buyer text in French and Spanish"
     }
+  },
+  "markets": {
+    "rules": {
+      "label": "Apply market rules",
+      "info": "Sends the buyer's country to PreStockIt so the app can apply your Markets settings. Turn on only after Markets is enabled in the app, and turn it on in every PreStockIt block you use, so they all show the same market dates and rules."
+    }
   }
 }

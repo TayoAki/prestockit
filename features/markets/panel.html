@@ -175,6 +175,16 @@
         ><input type="checkbox" name="alerts" /> <span data-m="alerts"></span
       ></label>
       <small data-m-pending data-m="pending_alerts"></small>
+      <label
+        ><span data-m="pos_country"></span
+        ><input
+          type="text"
+          name="posCountry"
+          maxlength="2"
+          pattern="[A-Za-z]{2}"
+          autocomplete="off"
+      /></label>
+      <small data-m="pos_help"></small>
     </fieldset>
     <fieldset>
       <legend data-m="guard"></legend>
@@ -204,13 +214,13 @@
           limit_checkout:
             "Checkout: with the checkout rule switched on and the PreStockIt market rule active in Settings, Checkout, a buyer whose country or delivery country is excluded cannot complete a preorder, whichever way the item reached the cart.",
           limit_widget:
-            "Storefront: the Preorder block hides the offer and the signup for excluded markets when “Apply market rules” is on in the block. This is presentation. It does not stop a determined buyer on its own.",
+            "Storefront: with “Apply market rules” on in a PreStockIt block, the Preorder block, collection and featured badges, quick cards, the cart review, the waitlist and the text alert block all follow the buyer’s market: its ship date, its wording, and no preorder where the market is closed. Turn the setting on in every block you use. Prices always come from Shopify for the buyer’s market. For purchases this is presentation: only the checkout rule stops a determined buyer.",
           limit_date:
-            "Ship date: a market date can only be later than the offer's date. Buyers see it on the product page, in the cart and on the order line. Shopify's own purchase option label and fulfillment schedule keep the offer's date. Do not use extra ship days or a market ship date together with the Cart review block: it checks the cart against the offer's own date and reports the line as changed.",
+            "Ship date: a market date can only be later than the offer's date. Buyers see it on the product page, in the cart and on the order line. Shopify's own purchase option label and fulfillment schedule keep the offer's date. The Cart review block checks the cart against the market date when “Apply market rules” is on in it too.",
           limit_alerts:
-            "Alerts: signup is refused for closed markets through the storefront blocks, and each signup records its market. Market-specific links and the per-market alert switch take effect once the alert sender reads them (pending app update).",
+            "Alerts: signup is refused for closed markets on every route (storefront blocks, text alerts, waitlists, in person, Flow, the API and imports), and each signup records its market. Once any market is closed to signups, a signup whose country is unknown is refused too: storefront blocks need “Apply market rules”, and the API, Flow and imports must state the country. Market-specific links and the per-market alert switch take effect once the alert sender reads them (pending app update).",
           limit_alerts_on:
-            "Alerts: signup is refused for closed markets through the storefront blocks, and each signup records its market. Restock emails follow the per-market alert switch and link to the market's storefront address with its currency.",
+            "Alerts: signup is refused for closed markets on every route (storefront blocks, text alerts, waitlists, in person, Flow, the API and imports), and each signup records its market. Once any market is closed to signups, a signup whose country is unknown is refused too: storefront blocks need “Apply market rules”, and the API, Flow and imports must state the country. Restock emails follow the per-market alert switch and link to the market's storefront address with its currency.",
           pending_alerts:
             "Not applied yet. This is saved, but restock emails do not use it until a coming app update.",
           list: "Your markets",
@@ -246,6 +256,9 @@
           offer_closed: "Not offered",
           offer_date: "Ship date for this market (optional)",
           other: "Countries in no market",
+          pos_country: "Country of in-person signups (Shopify POS)",
+          pos_help:
+            "Two letters, for example CA. Restock alerts taken in person follow this country’s market. Leave empty if you take none in person: once a market is closed to signups, in-person signups are then refused.",
           guard: "Checkout rule",
           guard_on: "Publish market rules for checkout",
           guard_help:
@@ -285,13 +298,13 @@
           limit_checkout:
             "Paiement : lorsque la règle de paiement est activée et que la règle de marché PreStockIt est active dans Paramètres, Paiement, un acheteur dont le pays ou le pays de livraison est exclu ne peut pas finaliser une précommande, quelle que soit la façon dont l’article est arrivé dans le panier.",
           limit_widget:
-            "Boutique : le bloc Précommande masque l’offre et l’inscription pour les marchés exclus lorsque « Appliquer les règles de marché » est activé dans le bloc. Il s’agit d’un affichage. Il ne suffit pas à arrêter un acheteur déterminé.",
+            "Boutique : lorsque « Appliquer les règles de marché » est activé dans un bloc PreStockIt, le bloc Précommande, les badges de collection et de produit vedette, les cartes rapides, la vérification du panier, la liste d’attente et le bloc d’alertes par SMS suivent tous le marché de l’acheteur : sa date d’expédition, son texte, et aucune précommande là où le marché est fermé. Activez le réglage dans chaque bloc utilisé. Les prix viennent toujours de Shopify pour le marché de l’acheteur. Pour les achats, il s’agit d’un affichage : seule la règle de paiement arrête un acheteur déterminé.",
           limit_date:
-            "Date d’expédition : la date d’un marché ne peut être que postérieure à celle de l’offre. Les acheteurs la voient sur la page produit, dans le panier et sur la ligne de commande. Le libellé de l’option d’achat et le calendrier d’expédition de Shopify conservent la date de l’offre. N’utilisez pas de jours supplémentaires ni de date d’expédition par marché avec le bloc de vérification du panier : il compare le panier à la date de l’offre et signale la ligne comme modifiée.",
+            "Date d’expédition : la date d’un marché ne peut être que postérieure à celle de l’offre. Les acheteurs la voient sur la page produit, dans le panier et sur la ligne de commande. Le libellé de l’option d’achat et le calendrier d’expédition de Shopify conservent la date de l’offre. Le bloc de vérification du panier compare le panier à la date du marché lorsque « Appliquer les règles de marché » y est activé aussi.",
           limit_alerts:
-            "Alertes : l’inscription est refusée pour les marchés fermés via les blocs de la boutique, et chaque inscription enregistre son marché. Les liens propres au marché et l’interrupteur d’alertes par marché s’appliqueront lorsque l’envoi des alertes les lira (mise à jour à venir).",
+            "Alertes : l’inscription est refusée pour les marchés fermés sur toutes les voies (blocs de la boutique, alertes par SMS, listes d’attente, en magasin, Flow, API et imports), et chaque inscription enregistre son marché. Dès qu’un marché est fermé aux inscriptions, une inscription dont le pays est inconnu est refusée aussi : les blocs de la boutique ont besoin de « Appliquer les règles de marché », et l’API, Flow et les imports doivent indiquer le pays. Les liens propres au marché et l’interrupteur d’alertes par marché s’appliqueront lorsque l’envoi des alertes les lira (mise à jour à venir).",
           limit_alerts_on:
-            "Alertes : l’inscription est refusée pour les marchés fermés via les blocs de la boutique, et chaque inscription enregistre son marché. Les e-mails de retour en stock suivent l’interrupteur d’alertes de chaque marché et renvoient vers l’adresse de la boutique du marché, avec sa devise.",
+            "Alertes : l’inscription est refusée pour les marchés fermés sur toutes les voies (blocs de la boutique, alertes par SMS, listes d’attente, en magasin, Flow, API et imports), et chaque inscription enregistre son marché. Dès qu’un marché est fermé aux inscriptions, une inscription dont le pays est inconnu est refusée aussi : les blocs de la boutique ont besoin de « Appliquer les règles de marché », et l’API, Flow et les imports doivent indiquer le pays. Les e-mails de retour en stock suivent l’interrupteur d’alertes de chaque marché et renvoient vers l’adresse de la boutique du marché, avec sa devise.",
           pending_alerts:
             "Pas encore appliqué. Ce réglage est enregistré, mais les e-mails de retour en stock ne l’utiliseront qu’après une prochaine mise à jour de l’application.",
           list: "Vos marchés",
@@ -327,6 +340,9 @@
           offer_closed: "Non proposée",
           offer_date: "Date d’expédition pour ce marché (facultatif)",
           other: "Pays hors marché",
+          pos_country: "Pays des inscriptions en magasin (Shopify POS)",
+          pos_help:
+            "Deux lettres, par exemple CA. Les alertes prises en magasin suivent le marché de ce pays. Laissez vide si vous n’en prenez pas en magasin : dès qu’un marché est fermé aux inscriptions, celles prises en magasin sont alors refusées.",
           guard: "Règle de paiement",
           guard_on: "Publier les règles de marché pour le paiement",
           guard_help:
@@ -368,13 +384,13 @@
           limit_checkout:
             "Pago: con la regla de pago activada y la regla de mercado de PreStockIt activa en Configuración, Pago, un comprador cuyo país o país de entrega esté excluido no puede completar una preventa, sea cual sea la forma en que el artículo llegó al carrito.",
           limit_widget:
-            "Tienda: el bloque de Preventa oculta la oferta y la suscripción en los mercados excluidos cuando «Aplicar reglas de mercado» está activado en el bloque. Es solo presentación. Por sí sola no detiene a un comprador decidido.",
+            "Tienda: con «Aplicar reglas de mercado» activado en un bloque de PreStockIt, el bloque de Preventa, las insignias de colección y de producto destacado, las tarjetas rápidas, la revisión del carrito, la lista de espera y el bloque de avisos por SMS siguen el mercado del comprador: su fecha de envío, su texto, y ninguna preventa donde el mercado está cerrado. Activa el ajuste en cada bloque que uses. Los precios vienen siempre de Shopify para el mercado del comprador. Para las compras es solo presentación: solo la regla de pago detiene a un comprador decidido.",
           limit_date:
-            "Fecha de envío: la fecha de un mercado solo puede ser posterior a la de la oferta. Los compradores la ven en la página del producto, en el carrito y en la línea del pedido. La etiqueta de la opción de compra y el calendario de envío de Shopify conservan la fecha de la oferta. No uses días adicionales ni una fecha de envío por mercado junto con el bloque de revisión del carrito: compara el carrito con la fecha de la oferta e indica que la línea ha cambiado.",
+            "Fecha de envío: la fecha de un mercado solo puede ser posterior a la de la oferta. Los compradores la ven en la página del producto, en el carrito y en la línea del pedido. La etiqueta de la opción de compra y el calendario de envío de Shopify conservan la fecha de la oferta. El bloque de revisión del carrito compara el carrito con la fecha del mercado cuando «Aplicar reglas de mercado» también está activado en él.",
           limit_alerts:
-            "Avisos: la suscripción se rechaza en los mercados cerrados a través de los bloques de la tienda, y cada suscripción registra su mercado. Los enlaces propios del mercado y el interruptor de avisos por mercado se aplicarán cuando el envío de avisos los lea (actualización pendiente).",
+            "Avisos: la suscripción se rechaza en los mercados cerrados por todas las vías (bloques de la tienda, avisos por SMS, listas de espera, en tienda física, Flow, la API e importaciones), y cada suscripción registra su mercado. En cuanto un mercado está cerrado a las suscripciones, también se rechaza una suscripción cuyo país se desconoce: los bloques de la tienda necesitan «Aplicar reglas de mercado», y la API, Flow y las importaciones deben indicar el país. Los enlaces propios del mercado y el interruptor de avisos por mercado se aplicarán cuando el envío de avisos los lea (actualización pendiente).",
           limit_alerts_on:
-            "Avisos: la suscripción se rechaza en los mercados cerrados a través de los bloques de la tienda, y cada suscripción registra su mercado. Los correos de reposición siguen el interruptor de avisos de cada mercado y enlazan a la dirección de la tienda del mercado, con su moneda.",
+            "Avisos: la suscripción se rechaza en los mercados cerrados por todas las vías (bloques de la tienda, avisos por SMS, listas de espera, en tienda física, Flow, la API e importaciones), y cada suscripción registra su mercado. En cuanto un mercado está cerrado a las suscripciones, también se rechaza una suscripción cuyo país se desconoce: los bloques de la tienda necesitan «Aplicar reglas de mercado», y la API, Flow y las importaciones deben indicar el país. Los correos de reposición siguen el interruptor de avisos de cada mercado y enlazan a la dirección de la tienda del mercado, con su moneda.",
           pending_alerts:
             "Aún no se aplica. Este ajuste se guarda, pero los correos de reposición no lo usarán hasta una próxima actualización de la aplicación.",
           list: "Tus mercados",
@@ -410,6 +426,9 @@
           offer_closed: "No ofrecida",
           offer_date: "Fecha de envío para este mercado (opcional)",
           other: "Países sin mercado",
+          pos_country: "País de los registros en tienda física (Shopify POS)",
+          pos_help:
+            "Dos letras, por ejemplo CA. Los avisos tomados en tienda siguen el mercado de este país. Déjalo vacío si no tomas ninguno en tienda: en cuanto un mercado está cerrado a las suscripciones, los de tienda se rechazan.",
           guard: "Regla de pago",
           guard_on: "Publicar las reglas de mercado para el pago",
           guard_help:
@@ -572,6 +591,7 @@
             signup: f.signup.checked,
             alerts: f.alerts.checked,
           },
+          posCountry: f.posCountry.value.trim().toUpperCase() || null,
         });
       };
 
@@ -685,6 +705,7 @@
           f.preorder.checked = view.settings.unknown.preorder;
           f.signup.checked = view.settings.unknown.signup;
           f.alerts.checked = view.settings.unknown.alerts;
+          f.posCountry.value = view.settings.posCountry ?? "";
         }
         for (const control of settings.querySelectorAll(
           "input,button[type=submit]",

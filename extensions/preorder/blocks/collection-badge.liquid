@@ -13,7 +13,7 @@
       data-redirect="{{ block.settings.redirect | escape }}"
       data-collection="{{ collection.id | default: 'all' }}"
       data-legacy="{{ legacy_cards | escape }}"
-      data-proxy="{{ block.settings.proxy | escape }}"
+      data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
       data-full="{{ 'preorder.badge' | t | escape }}"
       data-partial="{{ 'preorder.partial' | t | escape }}"
       {{ block.shopify_attributes }}
@@ -48,6 +48,13 @@
       "id": "redirect",
       "label": "Open verified preorder products from quick add",
       "info": "Applies to direct forms on recognized cards with a current badge. Check your theme’s drawers and other shortcuts separately.",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
       "default": false
     },
     {
