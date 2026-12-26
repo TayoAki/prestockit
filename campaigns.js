@@ -314,11 +314,13 @@ function familyFingerprint(family) {
 }
 // Reconfirm after any catalog or sibling change. A draft is never a Shopify write.
 function snapshot(d, shop, item) {
+  // The family index is named so that the ORDER BY cannot turn this into a
+  // walk over every variant of the shop (same rows, same order).
   const family = d.all(
     `SELECT i.id,i.product_gid,i.stock,i.policy,i.planonly,i.variant_count,i.has_group,i.plan,
      i.title,i.groupid,i.eta,c.price,c.currency,c.template,c.handle,c.sku,c.options,c.group_ref,
      exists(select 1 from protections x where x.shop=i.shop and x.id=i.id) owned
-     FROM items i JOIN catalog_meta c ON c.shop=i.shop AND c.id=i.id
+     FROM items i INDEXED BY catalog_family JOIN catalog_meta c ON c.shop=i.shop AND c.id=i.id
      WHERE i.shop=? AND i.product_gid=? AND i.url IS NOT NULL ORDER BY i.id`,
     shop,
     item.product_gid,
@@ -1527,6 +1529,60 @@ export function discardReview(d, shop, actor, key, body) {
   if (!deleted.changes) fault("preview_changed");
   return { discarded: true };
 }
+// One row of a batch review. Shared with the catalog-scale job engine in
+// features/catalog-rules so both paths apply identical local checks.
+export function batchFact(d, shop, r, now) {
+  const item = d.one(
+    "select i.*,m.sku from items i join catalog_meta m using(shop,id) where i.shop=? and i.id=?",
+    shop,
+    r.id,
+  );
+  if (
+    !item ||
+    !item.url ||
+    item.plan ||
+    item.has_group !== 0 ||
+    item.stock == null ||
+    (item.stock > 0 && !fromStock(d, shop, item.id)) ||
+    r.sku !== (item.sku || "") ||
+    Date.parse(r.date + "T12:00Z") <= now ||
+    d.one("select 1 from pending_plans where shop=? and id=?", shop, r.id)
+  )
+    return {
+      ...r,
+      reason: "Check SKU, stock, dispatch date and other plans",
+    };
+  const { family, fingerprint } = snapshot(d, shop, item);
+  if (
+    family.length !== item.variant_count ||
+    family.some(
+      (x) =>
+        x.stock == null ||
+        (x.stock > 0 && !fromStock(d, shop, x.id)) ||
+        x.has_group === null ||
+        (x.has_group && !x.plan),
+    )
+  )
+    return { ...r, reason: "Review sibling eligibility" };
+  return {
+    ...r,
+    revision: current(d, shop, item.id)?.revision || 0,
+    fingerprint,
+  };
+}
+// Append the reviewed draft revision for one eligible batch row.
+export function writeBatchDraft(d, shop, fact, name, now) {
+  d.run(
+    "insert into draft_history(shop,id,revision,name,date,saved,fingerprint) values(?,?,?,?,?,?,?)",
+    shop,
+    fact.id,
+    fact.revision + 1,
+    name,
+    fact.date,
+    now,
+    fact.fingerprint,
+  );
+}
 export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
   const { rows, name, proof } = batchInput.parse(body);
   const gen = d.one("select generation from installations where shop=?", shop);
@@ -1538,45 +1594,7 @@ export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
     fault("preview_changed");
   let response;
   d.atomic(() => {
-    const facts = rows.map((r) => {
-      const item = d.one(
-        "select i.*,m.sku from items i join catalog_meta m using(shop,id) where i.shop=? and i.id=?",
-        shop,
-        r.id,
-      );
-      if (
-        !item ||
-        !item.url ||
-        item.plan ||
-        item.has_group !== 0 ||
-        item.stock == null ||
-        (item.stock > 0 && !fromStock(d, shop, item.id)) ||
-        r.sku !== (item.sku || "") ||
-        Date.parse(r.date + "T12:00Z") <= now ||
-        d.one("select 1 from pending_plans where shop=? and id=?", shop, r.id)
-      )
-        return {
-          ...r,
-          reason: "Check SKU, stock, dispatch date and other plans",
-        };
-      const { family, fingerprint } = snapshot(d, shop, item);
-      if (
-        family.length !== item.variant_count ||
-        family.some(
-          (x) =>
-            x.stock == null ||
-            (x.stock > 0 && !fromStock(d, shop, x.id)) ||
-            x.has_group === null ||
-            (x.has_group && !x.plan),
-        )
-      )
-        return { ...r, reason: "Review sibling eligibility" };
-      return {
-        ...r,
-        revision: current(d, shop, item.id)?.revision || 0,
-        fingerprint,
-      };
-    });
+    const facts = rows.map((r) => batchFact(d, shop, r, now));
     const nonce = proof
       ? proof.split(".")[1].slice(0, 32)
       : randomUUID().replaceAll("-", "");
@@ -1612,17 +1630,7 @@ export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
         now - 300000,
       );
       if (!consumed.changes) fault("preview_changed");
-      for (const f of eligible)
-        d.run(
-          "insert into draft_history(shop,id,revision,name,date,saved,fingerprint) values(?,?,?,?,?,?,?)",
-          shop,
-          f.id,
-          f.revision + 1,
-          name,
-          f.date,
-          now,
-          f.fingerprint,
-        );
+      for (const f of eligible) writeBatchDraft(d, shop, f, name, now);
     } else if (eligible.length) {
       d.run(
         "delete from draft_reviews where shop=? and staged<=?",

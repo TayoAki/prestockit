@@ -440,11 +440,16 @@
         value.inputMode = collection ? "numeric" : "text";
         if (!collection) value.removeAttribute("pattern");
         else value.pattern = "[1-9][0-9]{0,23}";
-        help.textContent = catalog
-          ? "Review every product in a small store. The catalog must have at most 25 products and 25 variants in total."
-          : collection
-            ? "Enter the number at the end of the collection URL in Shopify admin."
-            : "Matches the complete value, ignoring case and outer spaces. Supports shops with up to 250 products and up to 25 matching variants.";
+        help.textContent =
+          (catalog
+            ? "Review every product in a small store. The catalog must have at most 25 products and 25 variants in total."
+            : collection
+              ? "Enter the number at the end of the collection URL in Shopify admin."
+              : "Matches the complete value, ignoring case and outer spaces. Supports shops with up to 250 products and up to 25 matching variants.") +
+          // Present only while the catalog-rules feature panel is loaded.
+          (window.psFeatures?.["catalog-rules"]
+            ? " For a larger source, use Catalog-scale drafts on the dashboard."
+            : "");
       }
       function freeze(active) {
         busy = filters.disabled = results.disabled = details.disabled = active;
