@@ -61,6 +61,16 @@ import { entitlement } from "./billing.js";
 import { planGate } from "./features/plans/meter.js";
 import { tierGate } from "./features/plans/gates.js";
 import { klaviyoChannel } from "./features/klaviyo/events.js";
+import { clearanceState } from "./features/channels/index.js";
+import {
+  forgetTerms,
+  pendingTerms,
+  publishedWithTerms,
+  recoveredWithTerms,
+  rememberTerms,
+  requestedTerms,
+  termsRefusal,
+} from "./features/_wiring/deposit-publish.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
@@ -337,6 +347,22 @@ export function build(env, createClient = client, options = {}) {
         ? (feature, body, ctx) => tierGate(feature, body, ctx)
         : null,
   });
+
+  // Deposits (features/deposits): a publish sent with deposit terms stores
+  // them until its outcome is recorded, so a lost response is reconciled with
+  // the terms it was sent with. Without stored terms this is recoverPlan.
+  const pendingWrite = (shop, id) =>
+    d.one("select 1 from pending_plans where shop=? and id=?", shop, id);
+  const recoverPending = async (shop, g, pending) => {
+    const stored = pendingTerms(d, shop, pending.id);
+    const done = await recoverPlan(d, shop, g, pending, stored);
+    if (stored) {
+      if (done) recoveredWithTerms(d, shop, pending.id, stored.terms);
+      else if (!pendingWrite(shop, pending.id))
+        forgetTerms(d, shop, pending.id);
+    }
+    return done;
+  };
 
   const template = readFileSync(
     new URL("./admin.html", import.meta.url),
@@ -850,7 +876,19 @@ export function build(env, createClient = client, options = {}) {
         !["load", "sync", "agreementStart"].includes(action)
       )
         return res.status(403).json({ error: "staff_access" });
-      assertOfferFields(req.body, action, Boolean(context));
+      // Deposit terms on the one-step publish (features/deposits). The key
+      // is known only while that feature is on, and never on the scoped
+      // endpoint. Everywhere else it stays an unsupported term.
+      let offer = req.body,
+        deposit = null;
+      if (
+        action === "publish" &&
+        !context &&
+        features.enabled.includes("deposits") &&
+        Object.hasOwn(req.body, "terms")
+      )
+        ({ terms: deposit, offer } = requestedTerms(req.body));
+      assertOfferFields(offer, action, Boolean(context));
       if (action === "launch") {
         if (
           context ||
@@ -979,7 +1017,7 @@ export function build(env, createClient = client, options = {}) {
           "select * from pending_plans where shop=? limit 20",
           shop,
         ))
-          await recoverPlan(d, shop, g, pending);
+          await recoverPending(shop, g, pending);
       }
       if (
         ["publish", "protect", "restore", "pause", "changeDate"].includes(
@@ -1005,10 +1043,37 @@ export function build(env, createClient = client, options = {}) {
             ))
         )
           return res.sendStatus(409);
+        // Channels (features/channels): a product goes live only after its
+        // channel check was run in the last 24 hours and its warnings were
+        // confirmed. Reads the database only, before the offer guard and any
+        // Shopify write. A check made while the offer is live never clears,
+        // so this applies to a first publication only. 409 keeps the session.
+        if (
+          action === "publish" &&
+          !item.plan &&
+          features.enabled.includes("channels") &&
+          !clearanceState(d, shop, item.id).ok
+        )
+          throw new CampaignError("channels_check_required", 409);
+        // Deposit terms that cannot be sold are refused before the offer
+        // guard and any Shopify write, with the reasons the deposits panel
+        // already explains.
+        if (deposit) {
+          const refused = termsRefusal(
+            d,
+            env,
+            shop,
+            item,
+            deposit.terms,
+            date,
+            { tiered: planned && env.FEATURE_PLANS === "1", billing },
+          );
+          if (refused) return res.status(409).json(refused);
+        }
         const activation = action === "protect" || action === "publish";
         const execute =
           !activation ||
-          (await guardOffer(d, shop, item, req.body, env, fetch, async () => {
+          (await guardOffer(d, shop, item, offer, env, fetch, async () => {
             await sync(d, shop, g);
             await requireStandaloneProduct(g, item.product_gid);
           }));
@@ -1033,7 +1098,16 @@ export function build(env, createClient = client, options = {}) {
             await restoreSales(d, shop, g, item);
             await sync(d, shop, g);
           } else if (action === "publish") {
-            await publish(d, shop, g, item, date, true);
+            if (deposit) rememberTerms(d, shop, item.id, deposit.terms);
+            try {
+              await publish(d, shop, g, item, date, true, deposit);
+            } catch (e) {
+              // Kept while the write is uncertain, for the worker's recovery.
+              if (deposit && !pendingWrite(shop, item.id))
+                forgetTerms(d, shop, item.id);
+              throw e;
+            }
+            if (deposit) publishedWithTerms(d, shop, item.id, deposit.terms);
             d.run(
               `UPDATE offer_changes SET plan=(SELECT plan FROM items WHERE shop=? AND id=?)
                WHERE shop=? AND id=? AND revision=? AND operation='publish' AND phase='pending'`,
@@ -1056,7 +1130,7 @@ export function build(env, createClient = client, options = {}) {
               // unresolved acknowledgment until a deliberate reconciliation.
               throw new CampaignError("repair_required", 409);
             }
-            finishOffer(d, shop, item.id, req.body, before);
+            finishOffer(d, shop, item.id, offer, before);
           }
         }
       }
@@ -1556,7 +1630,7 @@ export function build(env, createClient = client, options = {}) {
                 shop,
               )) {
                 try {
-                  await recoverPlan(d, shop, check, pending);
+                  await recoverPending(shop, check, pending);
                 } catch {
                   failed = true;
                   console.error("Plan verification failed");

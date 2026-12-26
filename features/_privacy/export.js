@@ -57,6 +57,7 @@ export const coverage = Object.freeze({
   deposits_orders: "deposits",
   deposits_events: "deposits",
   deposits_plans: "none",
+  deposits_publish: "none",
   digests_settings: "none",
   digests_days: "none",
   digests_runs: "none",

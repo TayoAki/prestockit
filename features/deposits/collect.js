@@ -82,6 +82,12 @@ export function migrate(db) {
       shop TEXT NOT NULL,order_id TEXT NOT NULL,at INTEGER NOT NULL,kind TEXT NOT NULL,detail TEXT NOT NULL,
       FOREIGN KEY(shop,order_id) REFERENCES deposits_orders(shop,order_id) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS deposits_event_order ON deposits_events(shop,order_id,n);
+    -- Terms sent with a one-step publish whose result is not yet recorded
+    -- (features/_wiring/deposit-publish.js). The merchant's terms only.
+    CREATE TABLE IF NOT EXISTS deposits_publish(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      id TEXT NOT NULL,terms TEXT NOT NULL,created INTEGER NOT NULL,
+      PRIMARY KEY(shop,id));
   `);
   const columns = new Set(
     db
