@@ -1,0 +1,277 @@
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Signup options for stock alerts",
+        intro:
+          "These options apply to every stock alert form. Alert addresses are used once, for the restock email, unless the shopper ticks the marketing box.",
+        confirm: "Confirmation email before an alert starts (double opt-in)",
+        confirmOff: "Off",
+        confirmEu:
+          "EU, EEA, United Kingdom and Switzerland, and when the country is unknown (recommended)",
+        confirmAll: "All shoppers",
+        name: "Ask for a first name (optional for the shopper)",
+        consent: "Show an unticked marketing consent box",
+        consentText: "Consent text",
+        consentHelp:
+          "Leave blank for the standard text. The exact text shown is saved with each consent, together with the time and the source.",
+        rejoin:
+          "Add an “Alert me again” link to restock emails, so a shopper who missed out can rejoin in one action",
+        customers:
+          "Save consenting signups as Shopify customers, subscribed to email marketing",
+        customersHelp:
+          "Needs the customer permissions. Shoppers who did not tick the box are never saved as customers.",
+        save: "Save signup options",
+        saved: "Saved.",
+        failed: "Not saved. Check the text fields and try again.",
+        ownerOnly: "Only the store owner can change these options.",
+        waiting: "Waiting for confirmation",
+        consents: "Consent records",
+        synced: "Saved to Shopify",
+        attention: "Not confirmed by Shopify",
+        retention:
+          "Retention: an unconfirmed signup is deleted after {u} days. A first name is deleted with its alert. A consent record is kept for {c} days, and is deleted at once when the shopper withdraws the alert or Shopify asks for erasure.",
+        list: "Show consent records",
+        none: "No consent records.",
+        listFailed: "The records could not be loaded.",
+        single: "single opt-in",
+        confirmed: "confirmed opt-in",
+      },
+      fr: {
+        title: "Options d’inscription aux alertes de stock",
+        intro:
+          "Ces options s’appliquent à tous les formulaires d’alerte. Les adresses ne servent qu’une fois, pour l’e-mail de retour en stock, sauf si le client coche la case marketing.",
+        confirm:
+          "E-mail de confirmation avant le démarrage d’une alerte (double opt-in)",
+        confirmOff: "Désactivé",
+        confirmEu:
+          "UE, EEE, Royaume-Uni et Suisse, et lorsque le pays est inconnu (recommandé)",
+        confirmAll: "Tous les clients",
+        name: "Demander un prénom (facultatif pour le client)",
+        consent: "Afficher une case de consentement marketing non cochée",
+        consentText: "Texte du consentement",
+        consentHelp:
+          "Laissez vide pour le texte standard. Le texte exact affiché est enregistré avec chaque consentement, ainsi que l’heure et la source.",
+        rejoin:
+          "Ajouter un lien « M’alerter à nouveau » aux e-mails de retour en stock, pour se réinscrire en une action",
+        customers:
+          "Enregistrer les inscrits consentants comme clients Shopify, abonnés au marketing par e-mail",
+        customersHelp:
+          "Nécessite les autorisations client. Les clients qui n’ont pas coché la case ne sont jamais enregistrés.",
+        save: "Enregistrer les options",
+        saved: "Enregistré.",
+        failed: "Non enregistré. Vérifiez les champs de texte et réessayez.",
+        ownerOnly:
+          "Seul le propriétaire de la boutique peut modifier ces options.",
+        waiting: "En attente de confirmation",
+        consents: "Consentements enregistrés",
+        synced: "Enregistrés dans Shopify",
+        attention: "Non confirmés par Shopify",
+        retention:
+          "Conservation : une inscription non confirmée est supprimée après {u} jours. Un prénom est supprimé avec son alerte. Un consentement est conservé {c} jours, et supprimé immédiatement si le client retire l’alerte ou si Shopify demande l’effacement.",
+        list: "Afficher les consentements",
+        none: "Aucun consentement.",
+        listFailed: "Impossible de charger les données.",
+        single: "opt-in simple",
+        confirmed: "opt-in confirmé",
+      },
+      es: {
+        title: "Opciones de registro para avisos de disponibilidad",
+        intro:
+          "Estas opciones se aplican a todos los formularios de aviso. Las direcciones se usan una sola vez, para el correo de reposición, salvo que el cliente marque la casilla de marketing.",
+        confirm:
+          "Correo de confirmación antes de activar un aviso (doble opt-in)",
+        confirmOff: "Desactivado",
+        confirmEu:
+          "UE, EEE, Reino Unido y Suiza, y cuando se desconoce el país (recomendado)",
+        confirmAll: "Todos los clientes",
+        name: "Pedir el nombre (opcional para el cliente)",
+        consent:
+          "Mostrar una casilla de consentimiento de marketing sin marcar",
+        consentText: "Texto del consentimiento",
+        consentHelp:
+          "Déjalo en blanco para usar el texto estándar. El texto exacto mostrado se guarda con cada consentimiento, junto con la hora y el origen.",
+        rejoin:
+          "Añadir un enlace «Avisarme otra vez» a los correos de reposición, para volver a registrarse en una acción",
+        customers:
+          "Guardar los registros con consentimiento como clientes de Shopify, suscritos al marketing por correo",
+        customersHelp:
+          "Requiere los permisos de clientes. Quienes no marcaron la casilla nunca se guardan como clientes.",
+        save: "Guardar opciones",
+        saved: "Guardado.",
+        failed:
+          "No se guardó. Revisa los campos de texto e inténtalo de nuevo.",
+        ownerOnly:
+          "Solo el propietario de la tienda puede cambiar estas opciones.",
+        waiting: "Pendientes de confirmación",
+        consents: "Consentimientos registrados",
+        synced: "Guardados en Shopify",
+        attention: "Sin confirmar por Shopify",
+        retention:
+          "Conservación: un registro sin confirmar se elimina a los {u} días. El nombre se elimina con su aviso. Un consentimiento se conserva {c} días, y se elimina de inmediato si el cliente retira el aviso o Shopify solicita el borrado.",
+        list: "Mostrar consentimientos",
+        none: "No hay consentimientos.",
+        listFailed: "No se pudieron cargar los datos.",
+        single: "opt-in simple",
+        confirmed: "opt-in confirmado",
+      },
+    };
+    let open = false;
+    (window.psFeatures ??= {}).signup = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      if (!view || view.failed || !view.settings || !data.canEdit) return;
+      const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+      const t = copy[lang] || copy.en;
+      const add = (root, name, text) => {
+        const e = document.createElement(name);
+        if (text !== undefined) e.textContent = text;
+        root.append(e);
+        return e;
+      };
+      const s = view.settings;
+      const box = add(parent, "details");
+      box.id = "signup-options";
+      box.open = open;
+      box.ontoggle = () => (open = box.open);
+      add(box, "summary", t.title);
+      add(box, "p", t.intro);
+      const form = add(box, "form");
+      const editable = view.owner === true;
+      const field = (labelText, control) => {
+        const label = add(form, "label");
+        label.style.display = "block";
+        if (control.type === "checkbox") {
+          label.append(control, " " + labelText);
+        } else {
+          label.append(labelText + " ", control);
+        }
+        control.disabled = !editable;
+        return control;
+      };
+      const check = (labelText, value) => {
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = value;
+        return field(labelText, input);
+      };
+      const mode = document.createElement("select");
+      for (const [value, label] of [
+        ["off", t.confirmOff],
+        ["eu", t.confirmEu],
+        ["all", t.confirmAll],
+      ]) {
+        const option = add(mode, "option", label);
+        option.value = value;
+      }
+      mode.value = s.confirm;
+      field(t.confirm, mode);
+      const name = check(t.name, s.askName);
+      const consent = check(t.consent, s.consent);
+      const texts = {};
+      for (const code of ["en", "fr", "es"]) {
+        const area = document.createElement("textarea");
+        area.maxLength = 300;
+        area.rows = 2;
+        area.value = s.consentText[code];
+        area.placeholder = s.defaultConsentText[code];
+        texts[code] = field(t.consentText + " · " + code.toUpperCase(), area);
+      }
+      add(form, "small", t.consentHelp);
+      const rejoin = check(t.rejoin, s.rejoin);
+      const customers = check(t.customers, s.saveCustomers);
+      add(form, "small", t.customersHelp);
+      const status = add(box, "p");
+      status.setAttribute("role", "status");
+      if (editable) {
+        const save = add(form, "button", t.save);
+        save.type = "submit";
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          save.disabled = true;
+          try {
+            await request({
+              action: "signupSave",
+              confirm: mode.value,
+              consent: consent.checked,
+              askName: name.checked,
+              rejoin: rejoin.checked,
+              saveCustomers: customers.checked,
+              consentText: {
+                en: texts.en.value,
+                fr: texts.fr.value,
+                es: texts.es.value,
+              },
+            });
+            status.textContent = t.saved;
+            await reload();
+          } catch {
+            status.textContent = t.failed;
+            save.disabled = false;
+          }
+        };
+      } else add(box, "p", t.ownerOnly);
+      const c = view.customers || {};
+      add(
+        box,
+        "p",
+        t.waiting +
+          ": " +
+          view.awaitingConfirmation +
+          " · " +
+          t.consents +
+          ": " +
+          view.consents +
+          " · " +
+          t.synced +
+          ": " +
+          (c.done || 0) +
+          " · " +
+          t.attention +
+          ": " +
+          ((c.unconfirmed || 0) + (c.failed || 0)),
+      );
+      add(
+        box,
+        "small",
+        t.retention
+          .replace("{u}", view.retentionDays.unconfirmed)
+          .replace("{c}", view.retentionDays.consent),
+      );
+      if (editable && view.consents) {
+        const show = add(box, "button", t.list);
+        show.type = "button";
+        const list = add(box, "ul");
+        show.onclick = async () => {
+          show.disabled = true;
+          try {
+            const { records } = await request({ action: "signupConsents" });
+            list.replaceChildren();
+            if (!records.length) add(list, "li", t.none);
+            for (const r of records)
+              add(
+                list,
+                "li",
+                [
+                  r.email,
+                  r.name,
+                  new Date(r.consentedAt).toISOString().slice(0, 16) + "Z",
+                  r.optIn === "confirmed" ? t.confirmed : t.single,
+                  r.consentText,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              );
+          } catch {
+            status.textContent = t.listFailed;
+          }
+          show.disabled = false;
+        };
+      }
+    };
+  })();
+</script>

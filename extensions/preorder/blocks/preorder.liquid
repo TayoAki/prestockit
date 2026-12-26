@@ -94,6 +94,8 @@
     data-en-received="One restock email if eligible. Keep your original withdrawal code."
     data-en-cart="Check your cart before trying again."
     data-en-unsaved="Alert failed. Try again."
+    data-en-confirm="Almost done. If eligible, we sent a confirmation link to that address. The alert starts once you open it."
+    data-signup="{{ localization.country.iso_code | escape }}"
     {% if block.settings.custom_design %}
       data-design="{{ block.settings.typography | escape }}"
       style="--psi-bg:{{ button_bg | escape }};--psi-fg:{{ button_fg | escape }}"
@@ -195,12 +197,23 @@
         <label>{% if block.settings.translate %}{{ 'preorder.email' | t | escape }}{% else %}Email for one restock alert{% endif %}
           <input type="email" form="prestockit-signup-{{ block.id | escape }}" aria-describedby="prestockit-disclosure-{{ block.id | escape }}{% if psi_alert != blank %} prestockit-alert-note-{{ block.id | escape }}{% endif %}" autocomplete="email" maxlength="254" required>
         </label>
+        {% if block.settings.signup_options %}
+          <label hidden data-signup-name><span>First name (optional)</span>
+            <input type="text" form="prestockit-signup-{{ block.id | escape }}" autocomplete="given-name" maxlength="60">
+          </label>
+        {% endif %}
         {% if block.settings.alert_units %}
           <label hidden>{% if block.settings.translate %}{{ 'preorder.units' | t | escape }}{% else %}How many would you like? Optional, for demand planning only.{% endif %}
             <select data-units form="prestockit-signup-{{ block.id | escape }}" autocomplete="off" aria-describedby="prestockit-disclosure-{{ block.id | escape }}">
               <option value="">—</option>
               {% for count in (1..10) %}<option value="{{ count }}">{{ count }}</option>{% endfor %}
             </select>
+          </label>
+        {% endif %}
+        {% if block.settings.signup_options %}
+          <label hidden data-signup-consent>
+            <input type="checkbox" form="prestockit-signup-{{ block.id | escape }}" autocomplete="off">
+            <span></span>
           </label>
         {% endif %}
         <p id="prestockit-disclosure-{{ block.id | escape }}">{% if block.settings.translate %}{{ 'preorder.disclosure' | t | escape }}{% else %}No charge. This does not reserve stock.{% endif %}</p>
@@ -305,6 +318,13 @@
       "label": "Ask how many units shoppers want",
       "info": "Optional on eligible development stores. This does not reserve units or affect alert timing.",
       "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "signup_options",
+      "label": "Show the app’s signup fields",
+      "info": "Shows the first name field and the marketing consent box when they are enabled in the app. Their wording is managed in the app, in English, French and Spanish. The confirmation email does not depend on this setting.",
+      "default": true
     },
     {
       "type": "checkbox",
