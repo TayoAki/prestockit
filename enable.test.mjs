@@ -267,8 +267,42 @@ test("ENABLE row 55: REQUESTED_UNITS=1 lets any production shop collect the quan
   // The storefront never bypasses the merchant terms.
   await on.proxy("status", { id: "10", version: 2 }).expect(200, {});
   await on.proxy("subscribe", body(3)).expect(403);
+  // The owner's own switch does not bypass them either.
+  await on
+    .admin({ action: "requestedUnits", enabled: true })
+    .expect(403, { error: "agreement_required" });
   on.accept(shop);
   on.accept(other);
+  // The flag makes the option available. Each shop's owner switches it on:
+  // until then the server offers and accepts no quantity for that shop,
+  // whatever its theme block shows.
+  for (const s of [shop, other]) {
+    const status = await on
+      .proxy("status", { id: "10", version: 2 }, s)
+      .expect(200);
+    assert.equal(status.body.requestedUnits, undefined);
+    await on.proxy("subscribe", body(3), s).expect(400);
+  }
+  assert.equal(on.d.one("select count(*) n from alerts").n, 0);
+  const choose = (enabled, token = "owner") =>
+    on.admin({ action: "requestedUnits", enabled }, token);
+  // Only the owner, only a boolean, and never through the scoped endpoint.
+  await choose(true, "staff").expect(403, { error: "staff_access" });
+  await choose("yes").expect(400);
+  await on
+    .admin({ action: "requestedUnits", enabled: true, shop: other })
+    .expect(400);
+  assert.equal(on.d.one("select count(*) n from requested_units_shops").n, 0);
+  await choose(true).expect(200, { requestedUnits: { enabled: true } });
+  await choose(true).expect(200, { requestedUnits: { enabled: true } });
+  // One shop's choice is not another's.
+  assert.equal(
+    (await on.proxy("status", { id: "10", version: 2 }, other)).body
+      .requestedUnits,
+    undefined,
+  );
+  await on.proxy("subscribe", body(7), other).expect(400);
+  await choose(true, "other-owner").expect(200);
   for (const s of [shop, other]) {
     const status = await on
       .proxy("status", { id: "10", version: 2 }, s)
@@ -291,6 +325,22 @@ test("ENABLE row 55: REQUESTED_UNITS=1 lets any production shop collect the quan
   await on.proxy("subscribe", body(5)).expect(202);
   assert.deepEqual(units(on.d).sort(), [3, 7]);
   assert.equal(on.d.one("select count(*) n from alerts").n, 2);
+  // Switching it off stops new quantities at once and keeps the answers
+  // already given. The signup itself still works without a quantity.
+  await choose(false).expect(200, { requestedUnits: { enabled: false } });
+  assert.equal(
+    (await on.proxy("status", { id: "10", version: 2 })).body.requestedUnits,
+    undefined,
+  );
+  await on
+    .proxy("subscribe", { ...body(4), email: "second@example.test" })
+    .expect(400);
+  assert.deepEqual(units(on.d).sort(), [3, 7]);
+  assert.equal(
+    (await on.proxy("status", { id: "10", version: 2 }, other)).body
+      .requestedUnits,
+    true,
+  );
 
   // Off by default, in production as everywhere else.
   const off = fixture(t, "live");
@@ -303,6 +353,14 @@ test("ENABLE row 55: REQUESTED_UNITS=1 lets any production shop collect the quan
   );
   await off.proxy("subscribe", body(3)).expect(400);
   assert.equal(off.d.one("select count(*) n from alerts").n, 0);
+  // Without the flag the switch does not exist, and a stored choice from
+  // an earlier run changes nothing.
+  await off.admin({ action: "requestedUnits", enabled: true }).expect(400);
+  off.d.run(
+    "insert into requested_units_shops(shop,changed) values(?,0)",
+    shop,
+  );
+  await off.proxy("subscribe", body(3)).expect(400);
   for (const value of ["0", "true", ""]) {
     const x = fixture(t, "live", { REQUESTED_UNITS: value });
     seed(x.d);
@@ -310,7 +368,8 @@ test("ENABLE row 55: REQUESTED_UNITS=1 lets any production shop collect the quan
     await x.proxy("subscribe", body(3)).expect(400);
   }
 
-  // A staged rollout can still name one shop, now in production too.
+  // A staged rollout can still name one shop, now in production too. The
+  // operator's choice needs no dashboard switch.
   const one = fixture(t, "live", { REQUESTED_UNITS_SHOP: other });
   seed(one.d);
   one.accept(shop);
@@ -671,4 +730,43 @@ test("production does not start without buyer self-cancellation, and docs/flags.
     "every installed shop must accept the new documents",
   ])
     assert.ok(flagsDoc.includes(phrase), phrase);
+});
+
+test("production never runs without an agreement gate, which is what order tags and timed launches rely on", () => {
+  // server.js binds order-tag and launch records to a fixed marker when no
+  // gate exists, and its stand-in gate accepts every shop. That is safe only
+  // because production cannot start without a real gate. If this ever stops
+  // throwing, both would run for shops that accepted nothing.
+  const production = {
+    DB_PATH: ":memory:",
+    DATA_KEY: randomBytes(32).toString("base64"),
+    SHOPIFY_API_KEY: "fixture",
+    SHOPIFY_API_SECRET: "fixture",
+    NODE_ENV: "production",
+    APP_URL: "https://app.example.test",
+    BETA_PLAN: "free",
+    RESEND_API_KEY: "synthetic",
+    MAIL_FROM: "from@example.test",
+    PARTNER_TOKEN: "synthetic",
+    PARTNER_ID: "1",
+    APP_ID: "2",
+    APP_HANDLE: "prestockit",
+    FEATURE_CANCELLATION: "1",
+    FEATURE_ORDER_MAIL: "1",
+    ORDER_TAGS: "1",
+    LAUNCH_SCHEDULER: "1",
+  };
+  const start = (extra) => () => build({ ...production, ...extra }, () => ({}));
+  assert.throws(start({}), /Configure approved merchant agreements/);
+  assert.throws(
+    start({ SIGNUDOC_SHOPS: "{}" }),
+    /Configure approved merchant agreements/,
+  );
+  // With in-app acceptance configured it starts.
+  assert.doesNotThrow(
+    start({
+      ACCEPTANCE_MODE: "live",
+      APPROVED_AGREEMENT_SHA256: acceptanceReview().revision,
+    }),
+  );
 });

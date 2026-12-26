@@ -814,6 +814,24 @@
         if(!currentCatalog&&active.length)add(wrap,"p","Catalog verification is out of date. Sync before reviewing active preorders.").className="warning";
         if(healthOnly)return;
         wrap=root;
+        if(data.requestedUnits){
+          // The owner's server-side switch. The theme block setting only
+          // shows the field. Without this the server accepts no quantity.
+          const label=add(wrap,"label","");
+          const box=add(label,"input","");
+          box.type="checkbox";
+          box.checked=data.requestedUnits.enabled===true;
+          label.append(" Let shoppers say how many units they want when they ask for a restock alert (1 to 10). An estimate only: no stock is reserved. Also turn on “Ask how many units shoppers want” in the Preorder block.");
+          box.onchange=async()=>{
+            box.disabled=true;
+            try{
+              const result=await requestAction({action:"requestedUnits",enabled:box.checked});
+              data.requestedUnits=result.requestedUnits;
+            }catch{}
+            box.checked=data.requestedUnits.enabled===true;
+            box.disabled=false;
+          };
+        }
         if(data.canViewAlerts&&data.operations?.demand?.length){
           const panel=add(wrap,"details","");
           panel.dataset.workspaceCard="demand";

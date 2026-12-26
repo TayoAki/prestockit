@@ -178,6 +178,7 @@ const builtInActions = [
   "deliveryStatus",
   "deliveryStart",
   "workspace",
+  "requestedUnits",
   "launch",
   "stockRules",
   "inbound",
@@ -309,12 +310,19 @@ export function build(env, createClient = client, options = {}) {
         ? { accepted: () => true, forShop: () => ({ revision: ungated }) }
         : null),
   );
-  // The merchant asks for this optional field in the theme block. The server
-  // accepts it for every shop with REQUESTED_UNITS=1, or for one named shop
-  // with REQUESTED_UNITS_SHOP, in any environment.
+  // Requested units. REQUESTED_UNITS=1 makes the option available to every
+  // shop, and the server then accepts a quantity only for a shop whose owner
+  // switched it on in the dashboard (the "requestedUnits" action). The theme
+  // block setting only shows or hides the field, so without this switch a
+  // hand-made request could inflate the demand figure of a store that never
+  // asked for it. REQUESTED_UNITS_SHOP names one shop the operator switched
+  // on directly, as before.
+  const unitsOn = (shop) =>
+    Boolean(d.one("select 1 from requested_units_shops where shop=?", shop));
   const allowUnits = (shop) =>
     Boolean(shop) &&
-    (env.REQUESTED_UNITS === "1" || env.REQUESTED_UNITS_SHOP === shop);
+    (env.REQUESTED_UNITS_SHOP === shop ||
+      (env.REQUESTED_UNITS === "1" && unitsOn(shop)));
   const mailFor = (shop) =>
     Boolean(
       (env.localInbox && shop === "themelizard.myshopify.com") ||
@@ -834,6 +842,28 @@ export function build(env, createClient = client, options = {}) {
         res.set("Cache-Control", "private, no-store");
         return res.json(inbound(d, shop, claims.sub, env.DATA_KEY, req.body));
       }
+      if (action === "requestedUnits") {
+        // Unknown without the switch, as any other unknown action is.
+        if (context || env.REQUESTED_UNITS !== "1") return res.sendStatus(400);
+        const { enabled } = z
+          .strictObject({
+            action: z.literal("requestedUnits"),
+            enabled: z.boolean(),
+          })
+          .parse(req.body);
+        if (!staff.owner)
+          return res.status(403).json({ error: "staff_access" });
+        v.audit(shop, "requested_units", claims.sub);
+        if (enabled)
+          d.run(
+            "insert or ignore into requested_units_shops(shop,changed) select shop,? from stores where shop=?",
+            Date.now(),
+            shop,
+          );
+        // Quantities already given stay with their requests.
+        else d.run("delete from requested_units_shops where shop=?", shop);
+        return res.json({ requestedUnits: { enabled: unitsOn(shop) } });
+      }
       if (action === "workspace") {
         if (context || env.DASHBOARD_TOOLS !== "1") return res.sendStatus(404);
         return res.json(workspace(d, shop, claims.sub, env.DATA_KEY, req.body));
@@ -1226,6 +1256,10 @@ export function build(env, createClient = client, options = {}) {
         themeEditorAccess: staff.owner ? "owner" : "unverified",
         deliveryTest: Boolean(deliveryTest && staff.owner),
         mail: mailFor(shop),
+        requestedUnits:
+          env.REQUESTED_UNITS === "1" && staff.owner
+            ? { enabled: unitsOn(shop) }
+            : undefined,
         localInbox: env.localInbox,
         billing,
         ordersEnabled: Boolean(totals),

@@ -157,6 +157,11 @@ export function database(file, extensions = []) {
         WHEN NEW.code IS NOT OLD.code OR NEW.sent IS NOT NULL OR NEW.attempt>=7 BEGIN
         DELETE FROM alert_quantities WHERE code=OLD.code;
       END;
+      -- The merchant's own choice to collect requested units (REQUESTED_UNITS=1).
+      -- A row means on. Without one the server accepts no quantity for the shop.
+      CREATE TABLE IF NOT EXISTS requested_units_shops(
+        shop TEXT PRIMARY KEY NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+        changed INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS alert_sent ON alerts(shop,sent);
       CREATE INDEX IF NOT EXISTS alert_failed ON alerts(shop,failed_at);
       COMMIT;`);
