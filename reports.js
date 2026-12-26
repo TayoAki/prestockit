@@ -114,6 +114,32 @@ export function freePlanUsage(
     now,
   );
   for (const { kind, ...values } of counts) result[kind] = values;
+  // Plan tier and its included monthly amounts, when the entitlement
+  // carries them, with the preorder orders metered in the same window.
+  // features/plans keeps one row per counted order and no buyer detail.
+  if (billing.tier && billing.limits) {
+    result.tier = billing.tier;
+    result.limits = {
+      orders: billing.limits.orders ?? null,
+      alerts: billing.limits.alerts ?? null,
+    };
+    if (
+      d.one(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plans_usage'",
+      )
+    ) {
+      const metered = d.all(
+        `SELECT kind,count(*) n FROM plans_usage WHERE shop=? AND at BETWEEN ? AND ?
+         GROUP BY kind`,
+        shop,
+        from,
+        now,
+      );
+      const count = (kind) => metered.find((row) => row.kind === kind)?.n ?? 0;
+      result.orders = { counted: count("orders") };
+      result.alerts = { counted: count("alerts") };
+    }
+  }
   return result;
 }
 

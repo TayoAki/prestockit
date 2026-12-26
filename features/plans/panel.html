@@ -1,0 +1,814 @@
+<section id="plansPanel" hidden aria-labelledby="plansTitle">
+  <style>
+    #plansPanel {
+      border: 1px solid #c9cccf;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 12px 0;
+      background: #fff;
+    }
+    #plansPanel h2 {
+      margin: 0 0 4px;
+      font-size: 1.05rem;
+    }
+    #plansPanel h3 {
+      margin: 14px 0 4px;
+      font-size: 0.95rem;
+    }
+    #plansPanel p {
+      margin: 4px 0;
+    }
+    #plansPanel progress {
+      width: 100%;
+      height: 12px;
+    }
+    #plansPanel .plans-warn {
+      border-left: 4px solid #b98900;
+      padding: 6px 10px;
+      background: #fff8e1;
+    }
+    #plansPanel .plans-limit {
+      border-left: 4px solid #b3261e;
+      padding: 6px 10px;
+      background: #fdecea;
+    }
+    #plansPanel .plans-next {
+      font-weight: 600;
+    }
+    #plansPanel table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 6px 0;
+    }
+    #plansPanel th,
+    #plansPanel td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid #e1e3e5;
+      vertical-align: top;
+    }
+    #plansPanel tr[aria-current] {
+      background: #f1f8f5;
+    }
+    #plansPanel fieldset {
+      border: 1px solid #e1e3e5;
+      border-radius: 6px;
+      margin: 8px 0;
+      padding: 8px 10px;
+    }
+    #plansPanel label {
+      display: block;
+      padding: 6px 0;
+      min-height: 32px;
+    }
+    #plansPanel input[type="number"] {
+      min-height: 36px;
+      width: 9em;
+    }
+    #plansPanel button {
+      min-height: 44px;
+    }
+    #plansPanel a {
+      color: #00543c;
+      font-weight: 600;
+    }
+    #plansPanel .plans-scroll {
+      overflow-x: auto;
+    }
+  </style>
+  <h2 id="plansTitle"></h2>
+  <div id="plansBody"></div>
+  <p id="plansStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Plan and usage",
+        names: {
+          free: "Free",
+          lite: "Lite",
+          pro: "Pro",
+          unlimited: "Unlimited",
+        },
+        plan: (name, price) => `${name} plan, ${price} per 30 days`,
+        freePlan: (name) => `${name} plan, no charge`,
+        trial: (date) => `Free trial until ${date}.`,
+        period: (from, to) => `Usage period: ${from} to ${to} (UTC).`,
+        unverified:
+          "Your plan could not be verified, so usage is not shown. Nothing has been paused or charged.",
+        failed: "Plan and usage are unavailable right now.",
+        refresh: "Check again",
+        kinds: { orders: "Preorder orders", alerts: "Restock alerts sent" },
+        usedOf: (used, limit) => `${used} of ${limit} used`,
+        usedNoLimit: (used) => `${used} used, no limit`,
+        near: {
+          orders:
+            "You have used 80% or more of the preorder orders in your plan.",
+          alerts:
+            "You have used 80% or more of the restock alerts in your plan.",
+        },
+        nearPause: {
+          orders:
+            "At the limit, new preorders pause until the next period. Existing orders are never affected.",
+          alerts:
+            "At the limit, new alert signups pause until the next period. Alerts already queued are still sent.",
+        },
+        nearOverage: (unit) =>
+          `At the limit you keep going, and each extra unit costs ${unit}, as you chose.`,
+        paused: {
+          orders:
+            "Limit reached. New preorders are paused until the next period. Existing orders are not affected.",
+          alerts:
+            "Limit reached. New alert signups are paused until the next period. Alerts already queued are still sent.",
+        },
+        over: (unit, units, total) =>
+          `Limit reached. As you chose, each extra unit is billed at ${unit}. Billed so far: ${units} (${total}).`,
+        capReached:
+          "Your spending cap for extra usage is reached, so new activity is paused.",
+        freeExtra: (n) => `${n} above the included amount were not billed.`,
+        ordersUnavailable:
+          "Preorder orders could not be read from Shopify, so the order count may be incomplete. Check that the app can read orders.",
+        never: "Your plan never changes automatically.",
+        nextTitle: "Next charge",
+        nextFree: "No charge. This plan costs $0.",
+        nextTrial: (amount, date) =>
+          `First charge: ${amount} on ${date}, when the trial ends. Usage above the included amounts is not billed during the trial.`,
+        next: (amount, date, plan, extra) =>
+          `${amount} on ${date} (plan ${plan} + extra usage ${extra}).`,
+        nextEnding: (amount, date) =>
+          `Your plan ends on ${date}. Final charge for extra usage: ${amount}.`,
+        nextPending:
+          "A plan change is scheduled for the next period. The plan amount above is your current plan. Shopify shows the new amount on the plan page.",
+        nextUnknown: "Shopify has not reported a billing period yet.",
+        waiting: (n) =>
+          `${n} extra-usage charges are still being sent to Shopify. They are included above.`,
+        unbilled: (n) => `${n} extra units could not be billed and are free.`,
+        reported: (total) =>
+          `Shopify reports ${total} of extra usage billed in this period.`,
+        ownerOnly:
+          "Only the store owner sees charges and can change these choices.",
+        choiceTitle: "When a limit is reached",
+        choiceLegend: { orders: "Preorder orders", alerts: "Restock alerts" },
+        pause: {
+          orders: "Pause new preorders until the next period (no extra cost)",
+          alerts:
+            "Pause new alert signups until the next period (no extra cost)",
+        },
+        overage: {
+          orders: (unit) =>
+            `Keep taking preorders and pay ${unit} per extra order`,
+          alerts: (unit) =>
+            `Keep sending alerts and pay ${unit} per extra alert`,
+        },
+        cap: "Most extra usage to pay per period, in USD (optional)",
+        save: "Save choice",
+        saved: "Saved. Your plan has not changed.",
+        notOffered:
+          "This plan does not offer extra usage. Nothing was changed.",
+        notVerified: "Your plan could not be verified. Nothing was changed.",
+        error: "Could not save. Nothing was changed.",
+        noOverage:
+          "This plan pauses at the limit. To raise a limit, choose another plan yourself in Shopify.",
+        managePlan: "Compare or change plans in Shopify",
+        costTitle: "Plans and total monthly cost",
+        costIntro:
+          "Enter what you expect each month to see the total cost of every plan before you set anything up.",
+        expectOrders: "Preorder orders per month",
+        expectAlerts: "Restock alerts per month",
+        columns: [
+          "Plan",
+          "Included orders",
+          "Included alerts",
+          "Plan price",
+          "Extra usage",
+          "Estimated total per month",
+        ],
+        noLimit: "No limit",
+        perOrder: (a, b) => `${a} per order, ${b} per alert`,
+        none: "Not offered",
+        notFit: "Pauses at the limit",
+        current: "Your plan",
+        trialDays: (n) => `${n}-day free trial`,
+        capTitle: "What each capability needs",
+        capColumns: ["Capability", "Minimum plan", "Total monthly cost"],
+        from: (price) => `${price} per month`,
+      },
+      fr: {
+        title: "Forfait et utilisation",
+        names: {
+          free: "Gratuit",
+          lite: "Lite",
+          pro: "Pro",
+          unlimited: "Illimité",
+        },
+        plan: (name, price) =>
+          `Forfait ${name}, ${price} par période de 30 jours`,
+        freePlan: (name) => `Forfait ${name}, sans frais`,
+        trial: (date) => `Essai gratuit jusqu’au ${date}.`,
+        period: (from, to) =>
+          `Période d’utilisation : du ${from} au ${to} (UTC).`,
+        unverified:
+          "Votre forfait n’a pas pu être vérifié, l’utilisation n’est donc pas affichée. Rien n’a été suspendu ni facturé.",
+        failed:
+          "Le forfait et l’utilisation sont indisponibles pour le moment.",
+        refresh: "Vérifier à nouveau",
+        kinds: {
+          orders: "Précommandes",
+          alerts: "Alertes de réapprovisionnement envoyées",
+        },
+        usedOf: (used, limit) => `${used} sur ${limit} utilisées`,
+        usedNoLimit: (used) => `${used} utilisées, sans limite`,
+        near: {
+          orders:
+            "Vous avez utilisé 80 % ou plus des précommandes de votre forfait.",
+          alerts:
+            "Vous avez utilisé 80 % ou plus des alertes de votre forfait.",
+        },
+        nearPause: {
+          orders:
+            "À la limite, les nouvelles précommandes sont suspendues jusqu’à la période suivante. Les commandes existantes ne sont jamais concernées.",
+          alerts:
+            "À la limite, les nouvelles inscriptions aux alertes sont suspendues jusqu’à la période suivante. Les alertes déjà en file d’attente sont tout de même envoyées.",
+        },
+        nearOverage: (unit) =>
+          `À la limite, vous continuez et chaque unité supplémentaire coûte ${unit}, comme vous l’avez choisi.`,
+        paused: {
+          orders:
+            "Limite atteinte. Les nouvelles précommandes sont suspendues jusqu’à la période suivante. Les commandes existantes ne sont pas concernées.",
+          alerts:
+            "Limite atteinte. Les nouvelles inscriptions aux alertes sont suspendues jusqu’à la période suivante. Les alertes déjà en file d’attente sont tout de même envoyées.",
+        },
+        over: (unit, units, total) =>
+          `Limite atteinte. Comme vous l’avez choisi, chaque unité supplémentaire est facturée ${unit}. Facturé à ce jour : ${units} (${total}).`,
+        capReached:
+          "Votre plafond de dépenses pour l’utilisation supplémentaire est atteint, la nouvelle activité est donc suspendue.",
+        freeExtra: (n) =>
+          `${n} au-delà de la quantité incluse n’ont pas été facturées.`,
+        ordersUnavailable:
+          "Les précommandes n’ont pas pu être lues depuis Shopify, le décompte peut donc être incomplet. Vérifiez que l’application peut lire les commandes.",
+        never: "Votre forfait ne change jamais automatiquement.",
+        nextTitle: "Prochain prélèvement",
+        nextFree: "Aucun prélèvement. Ce forfait coûte 0 $.",
+        nextTrial: (amount, date) =>
+          `Premier prélèvement : ${amount} le ${date}, à la fin de l’essai. L’utilisation au-delà des quantités incluses n’est pas facturée pendant l’essai.`,
+        next: (amount, date, plan, extra) =>
+          `${amount} le ${date} (forfait ${plan} + utilisation supplémentaire ${extra}).`,
+        nextEnding: (amount, date) =>
+          `Votre forfait prend fin le ${date}. Dernier prélèvement pour l’utilisation supplémentaire : ${amount}.`,
+        nextPending:
+          "Un changement de forfait est prévu pour la période suivante. Le montant du forfait ci-dessus est celui de votre forfait actuel. Shopify affiche le nouveau montant sur la page des forfaits.",
+        nextUnknown:
+          "Shopify n’a pas encore indiqué de période de facturation.",
+        waiting: (n) =>
+          `${n} frais d’utilisation supplémentaire sont encore en cours d’envoi à Shopify. Ils sont inclus ci-dessus.`,
+        unbilled: (n) =>
+          `${n} unités supplémentaires n’ont pas pu être facturées et sont gratuites.`,
+        reported: (total) =>
+          `Shopify indique ${total} d’utilisation supplémentaire facturée pour cette période.`,
+        ownerOnly:
+          "Seul le propriétaire de la boutique voit les frais et peut modifier ces choix.",
+        choiceTitle: "Lorsqu’une limite est atteinte",
+        choiceLegend: {
+          orders: "Précommandes",
+          alerts: "Alertes de réapprovisionnement",
+        },
+        pause: {
+          orders:
+            "Suspendre les nouvelles précommandes jusqu’à la période suivante (sans frais)",
+          alerts:
+            "Suspendre les nouvelles inscriptions aux alertes jusqu’à la période suivante (sans frais)",
+        },
+        overage: {
+          orders: (unit) =>
+            `Continuer à accepter des précommandes et payer ${unit} par commande supplémentaire`,
+          alerts: (unit) =>
+            `Continuer à envoyer des alertes et payer ${unit} par alerte supplémentaire`,
+        },
+        cap: "Montant maximal d’utilisation supplémentaire par période, en USD (facultatif)",
+        save: "Enregistrer le choix",
+        saved: "Enregistré. Votre forfait n’a pas changé.",
+        notOffered:
+          "Ce forfait ne propose pas d’utilisation supplémentaire. Rien n’a été modifié.",
+        notVerified:
+          "Votre forfait n’a pas pu être vérifié. Rien n’a été modifié.",
+        error: "Enregistrement impossible. Rien n’a été modifié.",
+        noOverage:
+          "Ce forfait suspend l’activité à la limite. Pour relever une limite, choisissez vous-même un autre forfait dans Shopify.",
+        managePlan: "Comparer ou changer de forfait dans Shopify",
+        costTitle: "Forfaits et coût mensuel total",
+        costIntro:
+          "Indiquez ce que vous prévoyez chaque mois pour voir le coût total de chaque forfait avant toute configuration.",
+        expectOrders: "Précommandes par mois",
+        expectAlerts: "Alertes de réapprovisionnement par mois",
+        columns: [
+          "Forfait",
+          "Commandes incluses",
+          "Alertes incluses",
+          "Prix du forfait",
+          "Utilisation supplémentaire",
+          "Total mensuel estimé",
+        ],
+        noLimit: "Sans limite",
+        perOrder: (a, b) => `${a} par commande, ${b} par alerte`,
+        none: "Non proposée",
+        notFit: "Suspension à la limite",
+        current: "Votre forfait",
+        trialDays: (n) => `Essai gratuit de ${n} jours`,
+        capTitle: "Ce que chaque fonctionnalité exige",
+        capColumns: ["Fonctionnalité", "Forfait minimum", "Coût mensuel total"],
+        from: (price) => `${price} par mois`,
+      },
+      es: {
+        title: "Plan y uso",
+        names: {
+          free: "Gratis",
+          lite: "Lite",
+          pro: "Pro",
+          unlimited: "Ilimitado",
+        },
+        plan: (name, price) => `Plan ${name}, ${price} cada 30 días`,
+        freePlan: (name) => `Plan ${name}, sin cargo`,
+        trial: (date) => `Prueba gratuita hasta el ${date}.`,
+        period: (from, to) => `Periodo de uso: del ${from} al ${to} (UTC).`,
+        unverified:
+          "No se pudo verificar su plan, por lo que no se muestra el uso. No se ha pausado ni cobrado nada.",
+        failed: "El plan y el uso no están disponibles en este momento.",
+        refresh: "Comprobar de nuevo",
+        kinds: {
+          orders: "Pedidos anticipados",
+          alerts: "Alertas de reposición enviadas",
+        },
+        usedOf: (used, limit) => `${used} de ${limit} en uso`,
+        usedNoLimit: (used) => `${used} en uso, sin límite`,
+        near: {
+          orders:
+            "Ha usado el 80 % o más de los pedidos anticipados de su plan.",
+          alerts: "Ha usado el 80 % o más de las alertas de su plan.",
+        },
+        nearPause: {
+          orders:
+            "Al llegar al límite, los nuevos pedidos anticipados se pausan hasta el siguiente periodo. Los pedidos existentes nunca se ven afectados.",
+          alerts:
+            "Al llegar al límite, los nuevos registros de alertas se pausan hasta el siguiente periodo. Las alertas ya en cola se envían igualmente.",
+        },
+        nearOverage: (unit) =>
+          `Al llegar al límite usted continúa y cada unidad adicional cuesta ${unit}, como eligió.`,
+        paused: {
+          orders:
+            "Límite alcanzado. Los nuevos pedidos anticipados están en pausa hasta el siguiente periodo. Los pedidos existentes no se ven afectados.",
+          alerts:
+            "Límite alcanzado. Los nuevos registros de alertas están en pausa hasta el siguiente periodo. Las alertas ya en cola se envían igualmente.",
+        },
+        over: (unit, units, total) =>
+          `Límite alcanzado. Como eligió, cada unidad adicional se factura a ${unit}. Facturado hasta ahora: ${units} (${total}).`,
+        capReached:
+          "Se alcanzó su tope de gasto por uso adicional, por lo que la nueva actividad está en pausa.",
+        freeExtra: (n) =>
+          `${n} por encima de la cantidad incluida no se facturaron.`,
+        ordersUnavailable:
+          "No se pudieron leer los pedidos anticipados desde Shopify, por lo que el recuento puede estar incompleto. Compruebe que la aplicación puede leer pedidos.",
+        never: "Su plan nunca cambia automáticamente.",
+        nextTitle: "Próximo cargo",
+        nextFree: "Sin cargo. Este plan cuesta 0 $.",
+        nextTrial: (amount, date) =>
+          `Primer cargo: ${amount} el ${date}, al terminar la prueba. El uso por encima de las cantidades incluidas no se factura durante la prueba.`,
+        next: (amount, date, plan, extra) =>
+          `${amount} el ${date} (plan ${plan} + uso adicional ${extra}).`,
+        nextEnding: (amount, date) =>
+          `Su plan termina el ${date}. Cargo final por uso adicional: ${amount}.`,
+        nextPending:
+          "Hay un cambio de plan programado para el siguiente periodo. El importe del plan indicado es el de su plan actual. Shopify muestra el nuevo importe en la página de planes.",
+        nextUnknown:
+          "Shopify aún no ha informado de un periodo de facturación.",
+        waiting: (n) =>
+          `${n} cargos por uso adicional aún se están enviando a Shopify. Están incluidos arriba.`,
+        unbilled: (n) =>
+          `${n} unidades adicionales no se pudieron facturar y son gratuitas.`,
+        reported: (total) =>
+          `Shopify informa de ${total} de uso adicional facturado en este periodo.`,
+        ownerOnly:
+          "Solo el propietario de la tienda ve los cargos y puede cambiar estas opciones.",
+        choiceTitle: "Cuando se alcanza un límite",
+        choiceLegend: {
+          orders: "Pedidos anticipados",
+          alerts: "Alertas de reposición",
+        },
+        pause: {
+          orders:
+            "Pausar los nuevos pedidos anticipados hasta el siguiente periodo (sin costo adicional)",
+          alerts:
+            "Pausar los nuevos registros de alertas hasta el siguiente periodo (sin costo adicional)",
+        },
+        overage: {
+          orders: (unit) =>
+            `Seguir aceptando pedidos anticipados y pagar ${unit} por pedido adicional`,
+          alerts: (unit) =>
+            `Seguir enviando alertas y pagar ${unit} por alerta adicional`,
+        },
+        cap: "Máximo de uso adicional a pagar por periodo, en USD (opcional)",
+        save: "Guardar elección",
+        saved: "Guardado. Su plan no ha cambiado.",
+        notOffered: "Este plan no ofrece uso adicional. No se cambió nada.",
+        notVerified: "No se pudo verificar su plan. No se cambió nada.",
+        error: "No se pudo guardar. No se cambió nada.",
+        noOverage:
+          "Este plan se pausa al llegar al límite. Para ampliar un límite, elija usted otro plan en Shopify.",
+        managePlan: "Comparar o cambiar de plan en Shopify",
+        costTitle: "Planes y costo mensual total",
+        costIntro:
+          "Indique lo que espera cada mes para ver el costo total de cada plan antes de configurar nada.",
+        expectOrders: "Pedidos anticipados al mes",
+        expectAlerts: "Alertas de reposición al mes",
+        columns: [
+          "Plan",
+          "Pedidos incluidos",
+          "Alertas incluidas",
+          "Precio del plan",
+          "Uso adicional",
+          "Total mensual estimado",
+        ],
+        noLimit: "Sin límite",
+        perOrder: (a, b) => `${a} por pedido, ${b} por alerta`,
+        none: "No se ofrece",
+        notFit: "Se pausa en el límite",
+        current: "Su plan",
+        trialDays: (n) => `Prueba gratuita de ${n} días`,
+        capTitle: "Lo que requiere cada función",
+        capColumns: ["Función", "Plan mínimo", "Costo mensual total"],
+        from: (price) => `${price} al mes`,
+      },
+    };
+    const el = (id) => document.getElementById(id);
+    const add = (parent, tag, text = "", className) => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (className) node.className = className;
+      parent.append(node);
+      return node;
+    };
+    const money = (amount) =>
+      "$" +
+      (Math.round(amount * 100) === Math.round(amount * 1e6) / 1e4
+        ? amount.toFixed(2)
+        : String(amount));
+    const date = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const units = (amount) => Math.round(amount * 10000);
+    // Kept between redraws so a typed value survives a dashboard rebuild.
+    let drawn = "";
+    const expected = { orders: null, alerts: null };
+
+    function language(view, data) {
+      for (const code of [
+        view.language,
+        data?.preferences?.tour?.values?.language,
+        document.documentElement.lang,
+        navigator.language,
+      ]) {
+        const short =
+          typeof code === "string" ? code.slice(0, 2).toLowerCase() : "";
+        if (Object.hasOwn(copy, short)) return short;
+      }
+      return "en";
+    }
+    function pricingLink(data) {
+      const url = data?.billing?.url;
+      const match =
+        typeof url === "string" &&
+        /^https:\/\/admin\.shopify\.com\/store\/([a-z0-9-]+)\/charges\/[a-z0-9][a-z0-9-]*\/pricing_plans$/.exec(
+          url,
+        );
+      return match && match[1] === data.shop?.split(".")[0] ? url : null;
+    }
+
+    function costTable(body, t, view) {
+      add(body, "h3", t.costTitle);
+      add(body, "p", t.costIntro);
+      const inputs = {};
+      for (const [kind, label] of [
+        ["orders", t.expectOrders],
+        ["alerts", t.expectAlerts],
+      ]) {
+        const wrap = add(body, "label", label + " ");
+        const input = add(wrap, "input");
+        input.type = "number";
+        input.min = "0";
+        input.step = "1";
+        input.inputMode = "numeric";
+        input.id = "plansExpect" + kind;
+        input.value = String(expected[kind] ?? view.usage?.[kind]?.used ?? 0);
+        inputs[kind] = input;
+      }
+      const scroll = add(body, "div", "", "plans-scroll");
+      const table = add(scroll, "table");
+      table.id = "plansCost";
+      const head = add(add(table, "thead"), "tr");
+      for (const column of t.columns) add(head, "th", column).scope = "col";
+      const rows = add(table, "tbody");
+      const draw = () => {
+        rows.replaceChildren();
+        const usage = {};
+        for (const kind of ["orders", "alerts"]) {
+          const value = Math.max(
+            0,
+            Math.floor(Number(inputs[kind].value) || 0),
+          );
+          usage[kind] = expected[kind] = value;
+        }
+        for (const plan of view.tiers) {
+          const row = add(rows, "tr");
+          row.dataset.tier = plan.tier;
+          const name = add(row, "th", t.names[plan.tier]);
+          name.scope = "row";
+          if (plan.tier === view.tier) {
+            row.setAttribute("aria-current", "true");
+            add(name, "small", " (" + t.current + ")");
+          }
+          if (plan.trialDays)
+            add(name, "small", " " + t.trialDays(plan.trialDays));
+          add(row, "td", plan.orders == null ? t.noLimit : String(plan.orders));
+          add(row, "td", plan.alerts == null ? t.noLimit : String(plan.alerts));
+          add(row, "td", money(plan.price));
+          add(
+            row,
+            "td",
+            plan.overage
+              ? t.perOrder(
+                  money(plan.overage.orders),
+                  money(plan.overage.alerts),
+                )
+              : plan.orders == null
+                ? ""
+                : t.none,
+          );
+          let extra = 0,
+            fits = true;
+          for (const kind of ["orders", "alerts"]) {
+            const over =
+              plan[kind] == null ? 0 : Math.max(0, usage[kind] - plan[kind]);
+            if (!over) continue;
+            if (!plan.overage) fits = false;
+            else extra += over * units(plan.overage[kind]);
+          }
+          const total = add(
+            row,
+            "td",
+            fits
+              ? money((units(plan.price) + extra) / 10000)
+              : money(plan.price) + ". " + t.notFit,
+          );
+          total.dataset.total = fits
+            ? String((units(plan.price) + extra) / 10000)
+            : "";
+        }
+      };
+      for (const input of Object.values(inputs)) input.oninput = draw;
+      draw();
+    }
+
+    function capabilityTable(body, t, view, code) {
+      add(body, "h3", t.capTitle);
+      const scroll = add(body, "div", "", "plans-scroll");
+      const table = add(scroll, "table");
+      table.id = "plansCapabilities";
+      const head = add(add(table, "thead"), "tr");
+      for (const column of t.capColumns) add(head, "th", column).scope = "col";
+      const rows = add(table, "tbody");
+      const price = Object.fromEntries(
+        view.tiers.map((plan) => [plan.tier, plan.price]),
+      );
+      for (const capability of view.capabilities) {
+        const row = add(rows, "tr");
+        row.dataset.capability = capability.key;
+        add(row, "th", capability[code] ?? capability.en).scope = "row";
+        add(row, "td", t.names[capability.tier]);
+        add(row, "td", t.from(money(price[capability.tier])));
+      }
+    }
+
+    function render(view, data, request, reload) {
+      const code = language(view, data);
+      const t = copy[code];
+      const section = el("plansPanel"),
+        body = el("plansBody"),
+        status = el("plansStatus");
+      section.hidden = false;
+      section.lang = code;
+      el("plansTitle").textContent = t.title;
+      const key = JSON.stringify([code, view, pricingLink(data)]);
+      if (key === drawn) return;
+      drawn = key;
+      body.replaceChildren();
+      status.textContent = "";
+      if (view.failed) return void add(body, "p", t.failed);
+      const link = pricingLink(data);
+      if (!view.verified) {
+        add(body, "p", t.unverified);
+        const again = add(body, "button", t.refresh);
+        again.type = "button";
+        again.onclick = async () => {
+          again.disabled = true;
+          try {
+            await request({ action: "plansRefresh" });
+            await reload();
+          } catch {
+            status.textContent = t.failed;
+          } finally {
+            again.disabled = false;
+          }
+        };
+      } else {
+        const name = t.names[view.tier];
+        add(
+          body,
+          "p",
+          view.price ? t.plan(name, money(view.price)) : t.freePlan(name),
+        ).id = "plansPlan";
+        if (view.trial) add(body, "p", t.trial(date(view.trial.ends)));
+        add(
+          body,
+          "p",
+          t.period(date(view.period.start), date(view.period.end - 1)),
+        );
+        for (const kind of ["orders", "alerts"]) {
+          const usage = view.usage[kind];
+          add(body, "h3", t.kinds[kind]);
+          const count = add(
+            body,
+            "p",
+            usage.limit == null
+              ? t.usedNoLimit(usage.used)
+              : t.usedOf(usage.used, usage.limit),
+          );
+          count.id = "plansUsed" + kind;
+          if (usage.limit != null) {
+            const bar = add(body, "progress");
+            bar.max = Math.max(1, usage.limit);
+            bar.value = Math.min(usage.used, usage.limit);
+            bar.setAttribute("aria-labelledby", count.id);
+          }
+          const willBill =
+            usage.mode === "overage" && usage.unit != null && !view.trial;
+          if (usage.level === "near") {
+            const note = add(
+              body,
+              "p",
+              t.near[kind] +
+                " " +
+                (willBill
+                  ? t.nearOverage(money(usage.unit))
+                  : t.nearPause[kind]),
+              "plans-warn",
+            );
+            note.dataset.level = "near";
+            note.dataset.kind = kind;
+          } else if (usage.level === "limit") {
+            const text = usage.paused
+              ? t.paused[kind] +
+                (usage.mode === "overage" && view.cap != null && !view.trial
+                  ? " " + t.capReached
+                  : "")
+              : t.over(
+                  money(usage.unit ?? 0),
+                  usage.billedUnits,
+                  money(usage.billed),
+                );
+            const note = add(body, "p", text, "plans-limit");
+            note.dataset.level = "limit";
+            note.dataset.kind = kind;
+            note.dataset.paused = String(usage.paused);
+          }
+          if (usage.extra > usage.billedUnits)
+            add(body, "p", t.freeExtra(usage.extra - usage.billedUnits));
+        }
+        if (view.ordersUnavailable)
+          add(body, "p", t.ordersUnavailable, "plans-warn");
+        add(body, "p", t.never).id = "plansNever";
+        if (view.owner) {
+          add(body, "h3", t.nextTitle);
+          const next = view.next;
+          const line = add(
+            body,
+            "p",
+            !next
+              ? t.nextUnknown
+              : next.trial
+                ? t.nextTrial(money(next.amount), date(next.date))
+                : next.date == null
+                  ? t.nextFree
+                  : next.ending
+                    ? t.nextEnding(money(next.amount), date(next.date))
+                    : t.next(
+                        money(next.amount),
+                        date(next.date),
+                        money(next.plan),
+                        money(next.overage),
+                      ),
+            "plans-next",
+          );
+          line.id = "plansNext";
+          if (next?.pending) add(body, "p", t.nextPending);
+          if (view.charges?.waiting)
+            add(body, "p", t.waiting(view.charges.waiting));
+          if (view.charges?.unbilled)
+            add(body, "p", t.unbilled(view.charges.unbilled));
+          const reported = Object.values(view.reported ?? {}).reduce(
+            (sum, entry) => sum + units(entry.cost),
+            0,
+          );
+          if (view.reported)
+            add(body, "p", t.reported(money(reported / 10000)));
+          add(body, "h3", t.choiceTitle);
+          const plan = view.tiers.find((entry) => entry.tier === view.tier);
+          if (plan?.overage) {
+            const form = add(body, "form");
+            form.id = "plansChoice";
+            for (const kind of ["orders", "alerts"]) {
+              const set = add(form, "fieldset");
+              add(set, "legend", t.choiceLegend[kind]);
+              for (const mode of ["pause", "overage"]) {
+                const label = add(set, "label");
+                const input = add(label, "input");
+                input.type = "radio";
+                input.name = "plans-" + kind;
+                input.value = mode;
+                input.checked = view.usage[kind].mode === mode;
+                label.append(
+                  " " +
+                    (mode === "pause"
+                      ? t.pause[kind]
+                      : t.overage[kind](
+                          money(view.usage[kind].unit ?? plan.overage[kind]),
+                        )),
+                );
+              }
+            }
+            const capLabel = add(form, "label", t.cap + " ");
+            const cap = add(capLabel, "input");
+            cap.type = "number";
+            cap.min = "0";
+            cap.step = "0.01";
+            cap.id = "plansCap";
+            cap.value = view.cap == null ? "" : String(view.cap);
+            const save = add(form, "button", t.save);
+            save.type = "submit";
+            form.onsubmit = async (event) => {
+              event.preventDefault();
+              save.disabled = true;
+              status.textContent = "";
+              const pick = (kind) =>
+                form.querySelector('input[name="plans-' + kind + '"]:checked')
+                  ?.value ?? "pause";
+              const limit = cap.value.trim() === "" ? null : Number(cap.value);
+              try {
+                const result = await request({
+                  action: "plansChoose",
+                  orders: pick("orders"),
+                  alerts: pick("alerts"),
+                  cap:
+                    limit != null && Number.isFinite(limit) && limit >= 0
+                      ? limit
+                      : null,
+                  language: code,
+                });
+                if (result?.ok) {
+                  await reload();
+                  status.textContent = t.saved;
+                } else
+                  status.textContent =
+                    result?.reason === "not_offered"
+                      ? t.notOffered
+                      : t.notVerified;
+              } catch {
+                status.textContent = t.error;
+              } finally {
+                save.disabled = false;
+              }
+            };
+          } else if (view.tier !== "unlimited") add(body, "p", t.noOverage);
+          if (link) {
+            const anchor = add(add(body, "p"), "a", t.managePlan);
+            anchor.href = link;
+            anchor.target = "_top";
+            anchor.id = "plansManage";
+          }
+        } else add(body, "p", t.ownerOnly);
+      }
+      if (Array.isArray(view.tiers) && Array.isArray(view.capabilities)) {
+        costTable(body, t, view);
+        capabilityTable(body, t, view, code);
+      }
+    }
+
+    (window.psFeatures ??= {})["plans"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      if (!view || view === true) return;
+      render(view, data, request, reload);
+    };
+  })();
+</script>

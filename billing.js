@@ -1,3 +1,5 @@
+import { TIERS, TIER_ORDER, tiersFor } from "./features/plans/tiers.js";
+
 export const identity = "query Store { shop { id } }";
 export const subscription = `query Subscription($appId:ID!,$shopId:ID!){
  activeSubscription(appId:$appId,shopId:$shopId){
@@ -7,10 +9,54 @@ export const subscription = `query Subscription($appId:ID!,$shopId:ID!){
  items{handle price{active ... on FlatRatePrice{amount currency}}}
  }
 }`;
+// Sent only with FEATURE_PLANS=1, so an unknown field here can never lock out
+// a shop that is still on the single free plan.
+// https://shopify.dev/docs/api/partner/2026-07/active-subscription
+export const tieredSubscription = `query TieredSubscription($appId:ID!,$shopId:ID!){
+ activeSubscription(appId:$appId,shopId:$shopId){
+ cancelAtEndOfCycle
+ trialEndsAt
+ currentBillingCycle{startTime endTime}
+ shop{id myshopifyDomain}
+ pendingUpdate{items{handle}}
+ items{handle
+  price{__typename active currency ... on FlatRatePrice{amount} ... on TieredPrice{tiersMode tiers{upTo amountPerUnit amount}}}
+  usage{quantity cost{amount currencyCode}}}
+ }
+}`;
+
+const names = {
+  free: "Free",
+  lite: "Lite",
+  pro: "Pro",
+  unlimited: "Unlimited",
+};
+const limitsOf = (plan) => ({ orders: plan.orders, alerts: plan.alerts });
+const decimal = (value) =>
+  ["string", "number"].includes(typeof value) &&
+  /^\d+(\.\d+)?$/.test(String(value));
+
+// The verified plan of one shop. Fail-closed: a thrown error or
+// allowed:false both mean "do not enable new preorders". It never creates,
+// changes or cancels a subscription. Only the merchant does that, in Shopify.
+//
+// Always: allowed, mode. When a subscription is verified: ending, url, tier
+// ("free" | "lite" | "pro" | "unlimited"), limits { orders, alerts } (null
+// means no limit), started (cycle start), ends (only when ending).
+// With FEATURE_PLANS=1 also: price (USD per period, as Shopify reports it),
+// cycle { start, end }, trial { ends }, pending (tier scheduled for the next
+// cycle), overage { orders, alerts } (USD per unit) and reported (usage that
+// Shopify has billed in this cycle, per meter).
 export async function entitlement(env, shop, g, fetcher = fetch) {
   if (!env.BETA_PLAN && env.NODE_ENV === "production")
     throw Error("Missing billing plan");
-  if (!env.BETA_PLAN) return { allowed: true, mode: "Unmetered development" };
+  if (!env.BETA_PLAN)
+    return {
+      allowed: true,
+      mode: "Unmetered development",
+      tier: "unlimited",
+      limits: limitsOf(TIERS.unlimited),
+    };
   const { PARTNER_ID, PARTNER_TOKEN, APP_ID, APP_HANDLE, BETA_PLAN } = env;
   if (
     !/^\d+$/.test(PARTNER_ID) ||
@@ -21,6 +67,14 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
     !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop)
   )
     throw Error("Billing configuration");
+  const tiered = env.FEATURE_PLANS === "1";
+  // The tier a beta handle maps to. A plain "free" handle is always free.
+  const betaTier =
+    BETA_PLAN === "free" || env.BETA_TIER === undefined
+      ? "free"
+      : env.BETA_TIER;
+  if (!TIER_ORDER.includes(betaTier)) throw Error("Billing configuration");
+  const config = tiered ? tiersFor(env) : { tiers: TIERS };
   const {
     shop: { id: shopId },
   } = await g(identity, {});
@@ -35,7 +89,7 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
         "X-Shopify-Access-Token": PARTNER_TOKEN,
       },
       body: JSON.stringify({
-        query: subscription,
+        query: tiered ? tieredSubscription : subscription,
         variables: { shopId, appId: "gid://shopify/App/" + APP_ID },
       }),
     },
@@ -44,48 +98,159 @@ export async function entitlement(env, shop, g, fetcher = fetch) {
   const { data, errors } = await response.json();
   if (errors || data?.activeSubscription === undefined)
     throw Error("Billing error");
-  const sub = data.activeSubscription,
-    item = sub?.items?.[0];
+  const sub = data.activeSubscription;
+  const now = Date.now();
   const cycle = sub?.currentBillingCycle;
   const started = Date.parse(cycle?.startTime);
   const ends = Date.parse(cycle?.endTime);
-  const allowed = Boolean(
-    (cycle == null || (started <= Date.now() && ends > Date.now())) &&
+  const bound =
+    (cycle == null || (started <= now && ends > now)) &&
     Array.isArray(sub?.items) &&
     sub?.shop?.id === shopId &&
-    sub.shop.myshopifyDomain === shop &&
-    sub.items.length === 1 &&
-    item?.handle === BETA_PLAN &&
-    item.price?.active === true &&
-    item.price.currency === "USD" &&
-    ["string", "number"].includes(typeof item.price.amount) &&
-    /^0(\.0+)?$/.test(item.price.amount),
-  );
-  // A mismatched or expired subscription is not proof of a fresh install.
-  if (sub !== null && !allowed)
+    sub.shop.myshopifyDomain === shop;
+  const url =
+    "https://admin.shopify.com/store/" +
+    shop.split(".")[0] +
+    "/charges/" +
+    encodeURIComponent(APP_HANDLE) +
+    "/pricing_plans";
+  if (!tiered) {
+    const item = sub?.items?.[0];
+    const allowed = Boolean(
+      bound &&
+      sub.items.length === 1 &&
+      item?.handle === BETA_PLAN &&
+      item.price?.active === true &&
+      item.price.currency === "USD" &&
+      ["string", "number"].includes(typeof item.price.amount) &&
+      /^0(\.0+)?$/.test(item.price.amount),
+    );
+    // A mismatched or expired subscription is not proof of a fresh install.
+    if (sub !== null && !allowed)
+      return {
+        allowed: false,
+        ending: false,
+        mode: "Could not verify a matching free plan. New preorders are disabled.",
+      };
+    const ending = allowed && sub.cancelAtEndOfCycle === true;
+    const plan = BETA_PLAN === "free" ? "Free plan" : "Free beta plan";
+    return {
+      allowed,
+      ending,
+      ...(allowed && cycle ? { started, ...(ending ? { ends } : {}) } : {}),
+      ...(allowed ? { tier: betaTier, limits: limitsOf(TIERS[betaTier]) } : {}),
+      mode: ending
+        ? "Your free plan ends after this billing cycle. Select it again to keep access."
+        : allowed
+          ? BETA_PLAN === "free"
+            ? "Free plan verified"
+            : "Free beta verified"
+          : plan + " required",
+      url,
+    };
+  }
+
+  // Tiered plans. Exactly one flat-rate plan item decides the tier. Any other
+  // item must be one of our usage meters. Everything else is refused.
+  if (sub === null)
     return {
       allowed: false,
       ending: false,
-      mode: "Could not verify a matching free plan. New preorders are disabled.",
+      mode: "Plan required. Choose a plan to enable new preorders.",
+      url,
     };
-  const ending = allowed && sub.cancelAtEndOfCycle === true;
-  const plan = BETA_PLAN === "free" ? "Free plan" : "Free beta plan";
+  const refused = {
+    allowed: false,
+    ending: false,
+    mode: "Could not verify a matching plan. New preorders are disabled.",
+  };
+  if (!bound || !sub.items.length) return refused;
+  const tierOf = (itemHandle) =>
+    itemHandle === BETA_PLAN
+      ? "free"
+      : (["lite", "pro", "unlimited"].find(
+          (name) => config.tiers[name].handle === itemHandle,
+        ) ?? null);
+  const meterOf = (itemHandle) =>
+    Object.keys(config.meters).find(
+      (kind) => config.meters[kind] === itemHandle,
+    ) ?? null;
+  let plan, tier;
+  const meters = {};
+  for (const item of sub.items) {
+    const price = item?.price;
+    if (price?.active !== true || price.currency !== "USD") return refused;
+    const kind = meterOf(item.handle);
+    if (kind) {
+      if (meters[kind] || price.__typename !== "TieredPrice") return refused;
+      meters[kind] = item;
+      continue;
+    }
+    const match = tierOf(item.handle);
+    if (!match || plan || !decimal(price.amount)) return refused;
+    if (price.__typename !== undefined && price.__typename !== "FlatRatePrice")
+      return refused;
+    // The free handle must really be free. A paid handle reports its own
+    // price, which is the amount Shopify charges.
+    if (match === "free" && !/^0(\.0+)?$/.test(String(price.amount)))
+      return refused;
+    plan = item;
+    tier = match;
+  }
+  if (!plan) return refused;
+  const granted = tier === "free" ? betaTier : tier;
+  const settings = config.tiers[granted];
+  const ending = sub.cancelAtEndOfCycle === true;
+  const trialEnds = Date.parse(sub.trialEndsAt);
+  const trial = trialEnds > now ? { ends: trialEnds } : undefined;
+  const pendingHandle = sub.pendingUpdate?.items?.[0]?.handle;
+  const pending =
+    sub.pendingUpdate == null
+      ? undefined
+      : ((pendingHandle && tierOf(pendingHandle)) ?? "unknown");
+  // Per-unit overage price: what the subscription says when it carries the
+  // meter, otherwise the configured price.
+  let overage, reported;
+  if (settings.overage) {
+    overage = {};
+    for (const kind of ["orders", "alerts"]) {
+      const first = meters[kind]?.price?.tiers?.[0]?.amountPerUnit;
+      overage[kind] = decimal(first) ? Number(first) : settings.overage[kind];
+      const usage = meters[kind]?.usage;
+      if (
+        usage &&
+        Number.isFinite(Number(usage.quantity)) &&
+        decimal(usage.cost?.amount) &&
+        usage.cost.currencyCode === "USD"
+      )
+        (reported ??= {})[kind] = {
+          quantity: Number(usage.quantity),
+          cost: Number(usage.cost.amount),
+        };
+    }
+  }
+  const label = names[granted] + " plan";
   return {
-    allowed,
+    allowed: true,
     ending,
-    ...(allowed && cycle ? { started, ...(ending ? { ends } : {}) } : {}),
+    ...(cycle ? { started, ...(ending ? { ends } : {}) } : {}),
+    tier: granted,
+    limits: limitsOf(settings),
+    price: Number(plan.price.amount),
+    ...(cycle ? { cycle: { start: started, end: ends } } : {}),
+    ...(trial ? { trial } : {}),
+    ...(pending ? { pending } : {}),
+    ...(overage ? { overage } : {}),
+    ...(reported ? { reported } : {}),
     mode: ending
-      ? "Your free plan ends after this billing cycle. Select it again to keep access."
-      : allowed
-        ? BETA_PLAN === "free"
-          ? "Free plan verified"
-          : "Free beta verified"
-        : plan + " required",
-    url:
-      "https://admin.shopify.com/store/" +
-      shop.split(".")[0] +
-      "/charges/" +
-      encodeURIComponent(APP_HANDLE) +
-      "/pricing_plans",
+      ? tier === "free"
+        ? "Your free plan ends after this billing cycle. Select it again to keep access."
+        : "Your " +
+          label +
+          " ends after this billing cycle. Select a plan again to keep access."
+      : trial
+        ? label + " trial verified"
+        : label + " verified",
+    url,
   };
 }
