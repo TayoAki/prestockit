@@ -1467,7 +1467,14 @@ export function build(env, createClient = client, options = {}) {
             const now = Date.now();
             if ((retainedUntil.get(shop) ?? 0) <= now) {
               const more = expireRecords(d, shop, now);
-              retainedUntil.set(shop, more ? 0 : now + 3600000);
+              // Feature tables follow the same schedule, for every shop and
+              // every loaded feature, whatever the agreement or flag state.
+              const kept = await features.expire(shop);
+              if (!kept.ok) failed = true;
+              retainedUntil.set(
+                shop,
+                more || kept.more || !kept.ok ? 0 : now + 3600000,
+              );
             }
             // Reconcile uncertain writes even when nobody reopens admin. Never
             // send another mutation just because a previous response was lost.

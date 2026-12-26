@@ -869,6 +869,12 @@
           choose,findVariant,
           editable:()=>new Set(catalogIndex().records.filter(({i,family})=>canDraft(i,family)).map(({i})=>i.id))
         });
+        // Feature panels register a renderer by name. See features/README.md.
+        // A renderer that throws must not take the dashboard down with it.
+        for(const [name,view] of Object.entries(data.features||{})){
+          try{window.psFeatures?.[name]?.(wrap,view,data,requestAction,()=>call("load"));}
+          catch{console.error("Feature panel failed");}
+        }
         if(data.canEdit&&data.billing?.allowed){
           const candidates=catalogIndex().records.some(({i,family})=>canDraft(i,family));
           if(candidates){

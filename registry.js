@@ -27,6 +27,7 @@ const fields = new Set([
   "routes",
   "webhooks",
   "erase",
+  "expire",
   "tick",
   "panel",
   "load",
@@ -66,7 +67,7 @@ export async function loadFeatures(directory) {
       throw invalid(name, "name must equal its directory name");
     if (feature.flag !== undefined && !flagPattern.test(feature.flag))
       throw invalid(name, "invalid flag");
-    for (const key of ["migrate", "proxy", "routes", "tick", "load"])
+    for (const key of ["migrate", "proxy", "routes", "expire", "tick", "load"])
       if (feature[key] !== undefined && typeof feature[key] !== "function")
         throw invalid(name, key + " must be a function");
     if (feature.actions !== undefined && !plain(feature.actions))
@@ -164,6 +165,8 @@ export function featureRuntime(loaded, host) {
   // Erasure ignores the flag. Data written while a feature was on must
   // still be purged after it is switched off.
   const erasers = loaded.filter(({ feature }) => feature.erase);
+  // Retention ignores it for the same reason.
+  const expirers = loaded.filter(({ feature }) => feature.expire);
 
   // Fixed text only. A feature cannot put a buyer value in a log line.
   function report(event, name, error) {
@@ -344,17 +347,37 @@ export function featureRuntime(loaded, host) {
       return ok;
     },
 
+    // Time-based retention, inside the worker's lock. The worker calls this
+    // beside the built-in purge: for every shop, before the agreement check
+    // and without Shopify. It covers every loaded feature, flag on or off.
+    // ok is false when any step failed. The others still run. more asks for
+    // another pass soon because a bounded delete left rows behind.
+    async expire(shop) {
+      let ok = true;
+      let more = false;
+      if (!loaded.length) return { ok, more };
+      try {
+        more = cleanKit(d, shop);
+      } catch (error) {
+        ok = false;
+        report("Feature retention failed", "kit", error);
+      }
+      for (const item of expirers) {
+        try {
+          if ((await item.feature.expire(forShop(item, shop))) === true)
+            more = true;
+        } catch (error) {
+          ok = false;
+          report("Feature retention failed", item.name, error);
+        }
+      }
+      return { ok, more };
+    },
+
     // One pass per shop inside the worker's lock. Returns false when any
     // feature failed. The others still run.
     async tick(shop, g) {
-      if (!enabled.length) return true;
       let ok = true;
-      try {
-        cleanKit(d, shop);
-      } catch (error) {
-        ok = false;
-        report("Feature tick failed", "kit", error);
-      }
       for (const item of enabled) {
         if (!item.feature.tick) continue;
         try {

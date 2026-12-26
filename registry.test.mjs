@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import request from "supertest";
+import { JSDOM } from "jsdom";
 import { build } from "./server.js";
 import { vault } from "./db.js";
 import { loadFeatures } from "./registry.js";
@@ -24,6 +25,7 @@ const shop = "themelizard.myshopify.com";
 // import from this repository. Everything they need arrives through ctx.
 const demo = (id) => `
 const seen = (globalThis[${JSON.stringify(id)}] ??= []);
+const purges = (globalThis[${JSON.stringify(id + ":expire")}] ??= []);
 export default {
   name: "demo",
   flag: "FEATURE_DEMO",
@@ -90,6 +92,16 @@ export default {
       ctx.d.run("delete from demo_shadow where shop=? and ref=?", ctx.shop, id);
     },
   },
+  // One row per pass, to show that "more" brings the next pass forward.
+  expire(ctx) {
+    purges.push([ctx.shop, typeof ctx.g, typeof ctx.now]);
+    return ctx.d.run(
+      \`delete from demo_shadow where shop=? and rowid in (
+        select rowid from demo_shadow where shop=? and ref='old' limit 1)\`,
+      ctx.shop,
+      ctx.shop,
+    ).changes === 1;
+  },
   tick(ctx) {
     seen.push(["tick", ctx.shop, typeof ctx.g]);
   },
@@ -105,8 +117,10 @@ export default {
   name: "alpha",
   webhooks: { "orders/cancelled": fail },
   erase: { shop: fail, customer: fail },
+  expire: fail,
   tick: fail,
   load: fail,
+  panel: "panel.html",
 };`;
 
 function directory(t, files) {
@@ -117,7 +131,21 @@ function directory(t, files) {
     writeFileSync(join(dir, name, "index.js"), source);
     writeFileSync(
       join(dir, name, "panel.html"),
-      `<section id="${name}-fixture-panel" hidden></section>`,
+      `<section id="${name}-fixture-panel" hidden></section>
+<script>
+  (window.psFeatures ??= {})[${JSON.stringify(name)}] = (parent, view, data, request, reload) => {
+    if (view.failed) throw Error("buyer@example.test");
+    (window.fixtureDraws ??= []).push({
+      view,
+      shop: data.shop,
+      attached: parent.isConnected,
+      helpers: typeof request + typeof reload,
+    });
+    document.getElementById(${JSON.stringify(name + "-fixture-panel")}).hidden = false;
+    window.fixtureRequest = request;
+    window.fixtureReload = reload;
+  };
+</script>`,
     );
   }
   return dir;
@@ -125,7 +153,10 @@ function directory(t, files) {
 
 async function fixture(t, { flag = "1", broken = false, extra = {} } = {}) {
   const id = "fx-" + randomUUID();
-  t.after(() => delete globalThis[id]);
+  t.after(() => {
+    delete globalThis[id];
+    delete globalThis[id + ":expire"];
+  });
   const dir = directory(t, {
     demo: demo(id),
     ...(broken ? { alpha } : {}),
@@ -257,6 +288,7 @@ async function fixture(t, { flag = "1", broken = false, extra = {} } = {}) {
     hook,
     accept,
     seen: () => globalThis[id] ?? [],
+    purges: () => globalThis[id + ":expire"] ?? [],
   };
 }
 function silence(t) {
@@ -456,6 +488,138 @@ test("feature ticks run inside the worker and a failure is isolated and counted"
   await request(failing.app).get("/health").expect(503);
 });
 
+test("feature retention runs for every shop, before the agreement gate and with the flag off", async (t) => {
+  const lines = silence(t);
+  const day = 86400000;
+  // Flag off and the current agreement not accepted: no tick, no Shopify.
+  const { app, d, work, seen, purges } = await fixture(t, { flag: "0" });
+  globalThis.fetch = async () => {
+    throw Error("Unexpected Shopify request");
+  };
+  d.run(
+    "insert into demo_shadow values(?,'old'),(?,'old'),(?,'keep')",
+    shop,
+    shop,
+    shop,
+  );
+  for (const [key, age] of [
+    ["stale", 31],
+    ["recent", 29],
+  ])
+    d.run(
+      `insert into feature_mail(shop,feature,key,body_tag,state,started,updated)
+       values(?,'demo',?,'tag','accepted',?,?)`,
+      shop,
+      key,
+      Date.now() - age * day,
+      Date.now() - age * day,
+    );
+  const refs = () =>
+    d.all("select ref from demo_shadow order by ref").map(({ ref }) => ref);
+  await work();
+  assert.deepEqual(refs(), ["keep", "old"]);
+  assert.deepEqual(
+    d.all("select key from feature_mail").map(({ key }) => key),
+    ["recent"],
+  );
+  // "more" was reported, so the next pass continues instead of waiting.
+  await work();
+  assert.deepEqual(refs(), ["keep"]);
+  await work();
+  assert.deepEqual(purges(), Array(3).fill([shop, "undefined", "number"]));
+  // Nothing was left, so the following passes wait for the hourly purge.
+  await work();
+  await work();
+  assert.equal(purges().length, 3);
+  assert.deepEqual(seen(), []);
+  await request(app).get("/health").expect(200);
+  assert.ok(!lines.some((line) => /failed/i.test(line)), lines.join("\n"));
+
+  // A failing hook is isolated, counted and retried on the next pass.
+  const failing = await fixture(t, { flag: "0", broken: true });
+  failing.d.run("insert into demo_shadow values(?,'old')", shop);
+  for (let pass = 0; pass < 3; pass++) await failing.work();
+  assert.equal(
+    failing.d.one("select count(*) n from demo_shadow").n,
+    0,
+    "demo still purges",
+  );
+  assert.equal(failing.purges().length, 3);
+  assert.equal(
+    lines.filter((line) => line === "Feature retention failed alpha Error")
+      .length,
+    3,
+  );
+  assert.ok(!lines.some((line) => line.includes("buyer@example.test")));
+  await request(failing.app).get("/health").expect(503);
+});
+
+test("the admin shell hands each enabled feature panel its load data and helpers", async (t) => {
+  silence(t);
+  // Guards the one generic call that feature panels depend on.
+  assert.match(
+    readFileSync(new URL("./admin.html", import.meta.url), "utf8"),
+    /Object\.entries\(data\.features\|\|\{\}\)[\s\S]{0,80}window\.psFeatures\?\.\[name\]\?\.\(wrap,view,data,requestAction,\(\)=>call\("load"\)\)/,
+  );
+  const { app, admin, accept } = await fixture(t, { broken: true });
+  accept();
+  await admin("demoWrite", "owner", { note: "one" }).expect(200);
+  const page = await request(app)
+    .get("/?shop=" + shop)
+    .expect(200);
+  const w = new JSDOM(page.text, { runScripts: "outside-only" }).window;
+  t.after(() => w.close());
+  w.shopify = { idToken: async () => "owner" };
+  w.fetch = async (path, { headers, body }) => {
+    assert.equal(path, "/admin");
+    const r = await request(app).post("/admin").set(headers).send(body);
+    return {
+      ok: r.ok,
+      status: r.status,
+      headers: { get: (name) => r.get(name) },
+      json: async () => JSON.parse(r.text),
+    };
+  };
+  const settle = async (done) => {
+    for (let turn = 0; turn < 200 && !done(); turn++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(done(), w.document.getElementById("notice").textContent);
+  };
+  const panel = w.document.getElementById("demo-fixture-panel");
+  for (const script of w.document.querySelectorAll("script:not([src])"))
+    if (script.type !== "module") w.eval(script.textContent);
+  assert.equal(w.fixtureDraws, undefined);
+  assert.ok(panel.hidden);
+  await w.eval(w.document.querySelector('script[type="module"]').textContent);
+  await settle(() => w.fixtureDraws);
+  // alpha's renderer throws. The dashboard and demo still render.
+  assert.ok(!w.document.getElementById("dashboard").hidden);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.fixtureDraws.at(-1))), {
+    view: { notes: 1 },
+    shop,
+    attached: true,
+    helpers: "functionfunction",
+  });
+  assert.ok(!panel.hidden);
+  assert.ok(w.document.getElementById("alpha-fixture-panel").hidden);
+  assert.equal(w.fixtureDraws.length, 1);
+  // The helpers are the shell's own: an action, then a full reload.
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        await w.fixtureRequest({ action: "demoWrite", note: "two" }),
+      ),
+    ),
+    { saved: true },
+  );
+  const draws = w.fixtureDraws.length;
+  await w.fixtureReload();
+  await settle(() => w.fixtureDraws.length > draws);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.fixtureDraws.at(-1).view)), {
+    notes: 2,
+  });
+});
+
 test("feature panels are appended to the admin shell and load reports enabled features", async (t) => {
   silence(t);
   const { app, admin, accept } = await fixture(t, { broken: true });
@@ -540,6 +704,10 @@ test("startup refuses colliding or malformed features", async (t) => {
   );
   await assert.rejects(load({ a: one("b", "") }), /directory name/);
   await assert.rejects(load({ a: one("a", "ticks() {}") }), /unknown field/);
+  await assert.rejects(
+    load({ a: one("a", "expire: 30") }),
+    /expire must be a function/,
+  );
   await assert.rejects(load({ a: one("a", 'flag: "lower"') }), /invalid flag/);
   await assert.rejects(
     load({ a: one("a", 'panel: "../admin.html"') }),

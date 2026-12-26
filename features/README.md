@@ -36,6 +36,7 @@ export default {
   routes(router, ctx) {},
   webhooks: { "orders/cancelled"(ctx, payload, meta) {} },
   erase: { shop(ctx) {}, customer(ctx, payload) {}, order(ctx, orderId) {} },
+  expire(ctx) {},
   tick(ctx) {},
   panel: "panel.html",
   load(ctx) {},
@@ -45,11 +46,13 @@ export default {
 ### `flag`
 
 With a flag, the feature is **inert unless `env[flag] === "1"`**: no actions,
-routes, webhooks, tick, panel or `load`. Two things ignore the flag on purpose:
+routes, webhooks, tick, panel or `load`. Three things ignore the flag on
+purpose:
 
 - `migrate` always runs, so toggling never meets a missing table.
 - `erase` always runs, so data written while the feature was on is still
   purged after it is switched off.
+- `expire` always runs, for the same reason.
 
 Every new feature ships with a flag, off by default.
 
@@ -73,11 +76,11 @@ A handler runs only after the same checks the built-in actions get, in this
 order: valid session token claims, permitted shop, the serial per-shop lock,
 `staffSession`, and the merchant agreement gate (`signing.accepted`). Then:
 
-| Field | Default | Meaning |
-|---|---|---|
-| `owner` | `false` | `true` requires the verified store owner |
-| `canEdit` | `true` | Requires product and purchase-option write access. Set `false` for read-only actions |
-| `canReport` | `false` | `true` requires order read access |
+| Field       | Default | Meaning                                                                              |
+| ----------- | ------- | ------------------------------------------------------------------------------------ |
+| `owner`     | `false` | `true` requires the verified store owner                                             |
+| `canEdit`   | `true`  | Requires product and purchase-option write access. Set `false` for read-only actions |
+| `canReport` | `false` | `true` requires order read access                                                    |
 
 A refused caller gets `403 {"error":"staff_access"}`. Feature actions are not
 available on the scoped `/admin/plans` endpoint.
@@ -141,28 +144,54 @@ flag is on, inside the per-shop lock.
 
 A throwing hook does not stop the others. The webhook then answers 500 and
 Shopify retries, so hooks must be idempotent. If your feature stores anything
-about a buyer or an order, it needs these hooks.
+about a buyer or an order, it needs these hooks, and an `expire` hook that
+deletes it once its retention period has passed.
 
 `customers/data_request` is not covered by a hook. A feature that stores
 buyer data must tell the integrator, because the export in
 `privacy-export.mjs` has to include it.
+
+### `expire(ctx)`
+
+Time-based retention. **Every delete that enforces a retention period belongs
+here, not in `tick`.** The worker calls it beside the built-in purge
+(`expireRecords` in `db.js`), inside the per-shop lock:
+
+- for every permitted shop, **before** the merchant agreement check, so a
+  shop that has not accepted the current revision is still purged;
+- whether or not the feature's flag is on;
+- before any Shopify or mail request. There is no `ctx.g`. Do not call
+  Shopify or send mail from this hook: delete local rows only.
+
+It runs on the first worker pass after start and then about once an hour per
+shop. Bound each delete (the built-in purge uses `LIMIT 500` per table) and
+return `true` when rows may remain: the next pass (30 seconds later) then
+calls every `expire` hook again instead of waiting. Any other return value
+means done. Use `ctx.now` as the clock and always filter by `ctx.shop`.
+
+A throw is logged by class name, counted as a worker failure, retried on the
+next pass and does not stop the other features or the rest of the pass. The
+hook must be idempotent.
+
+The same step purges `feature_mail` rows older than 30 days for you.
 
 ### `tick(ctx)`
 
 Called once per shop on every worker pass (30 seconds), after the built-in
 steps, inside the per-shop lock, with `ctx.g` as an offline-token GraphQL
 reader. It does not run for a shop that has not accepted the merchant
-agreement. A throw is logged by class name, counted as a worker failure
-(three failing passes in a row turn `/health` to 503) and does not stop other
-features. Bound the work per pass and continue on the next one.
+agreement, nor with the flag off, so never rely on it to delete data on a
+schedule: use `expire`. A throw is logged by class name, counted as a worker
+failure (three failing passes in a row turn `/health` to 503) and does not
+stop other features. Bound the work per pass and continue on the next one.
 
 ### `panel` and `load(ctx)`
 
 `panel` is the filename of an HTML fragment in the feature directory
 (`/^[a-z0-9][a-z0-9-]*\.html$/`). It is read at startup and appended to the
 admin shell after the built-in `*-admin.html` fragments. The shell is public
-and cached: no shop data, no secrets. Start hidden and reveal from the `load`
-response.
+and cached: no shop data, no secrets. Start hidden and reveal from the
+renderer below.
 
 The `load` response carries `features: { <name>: true }` for each enabled
 feature. If the feature has `load(ctx)`, its returned object replaces `true`.
@@ -170,28 +199,79 @@ feature. If the feature has `load(ctx)`, its returned object replaces `true`.
 role-specific. A failing `load` yields `{ failed: true }` and never breaks
 the dashboard. With no enabled feature the `features` key is absent.
 
+#### Wiring the panel to the dashboard
+
+The panel's inline script (a classic `<script>`, not a module) registers one
+renderer under the feature name:
+
+```js
+(window.psFeatures ??= {})["<name>"] = (
+  parent,
+  view,
+  data,
+  request,
+  reload,
+) => {};
+```
+
+The shell calls it after every successful `load`, and again whenever it
+rebuilds the dashboard cards without a new `load` (for example after a draft
+is saved), so it must be synchronous, cheap and safe to call repeatedly. It is not called while the agreement
+screen or the access-ended screen is showing.
+
+| Argument        |                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parent`        | The dashboard's card container. It is emptied before each call, so anything appended here must be appended again on every call. A static section in `panel.html` is not touched: unhide and update it instead |
+| `view`          | This feature's entry in `features`: `true`, the object from `load(ctx)`, or `{ failed: true }`                                                                                                                |
+| `data`          | The whole `load` response (`shop`, `canEdit`, `billing`, ...). Read only                                                                                                                                      |
+| `request(body)` | Async. Posts `{ action, ... }` to `/admin` with a fresh session token and resolves to the JSON result                                                                                                         |
+| `reload()`      | Async. Runs a full `load` and redraws, which calls the renderer again with fresh data                                                                                                                         |
+
+Always go through `request` and `reload`. Do not call `shopify.idToken()` or
+`fetch("/admin")` yourself: that bypasses the shell's handling of expired
+sessions, revoked access and the agreement and billing gates.
+
+A renderer that throws is skipped (the console shows fixed text only) and
+the rest of the dashboard still renders.
+
+Rules for an action called through `request`:
+
+- **Return a JSON object.** `request` rejects on an empty body, so an action
+  that returns `undefined` (204) looks like a failure in the panel.
+- **Do not answer 403 for an ordinary refusal.** Every 403 from `/admin`
+  other than the agreement and billing gates ends the session view ("Access
+  changed", dashboard hidden until access is rechecked). That is right for
+  the built-in `staff_access` role check and wrong for a business rule. Use
+  `ctx.fail("code", 409)` or `422`.
+- `request` rejects with a generic `Error` for any non-2xx answer. The
+  feature's own error code does not reach the panel. When the panel must
+  explain a refusal, return it in a 200 object, for example
+  `{ ok: false, reason: "sold_out" }`.
+- Hide or disable controls from `data.canEdit` and the roles your `load`
+  reports, so staff without the role never trigger the 403 above.
+
 ## Contexts
 
 **App context** (`proxy`, `routes`):
 
-| Field | |
-|---|---|
-| `feature` | The feature name |
-| `d` | Database wrapper from `db.js`: `run`, `one`, `all`, `atomic` |
-| `v` | The vault from `db.js`: `seal(shop, data)`, `open(shop, value)`, `audit(shop, purpose, actor)` |
-| `env` | Environment |
-| `mail.send(shop, message)` | Transactional email, see below |
-| `token.sign(parts)`, `token.verify(parts, signature)` | HMAC link tokens scoped to this feature |
-| `fail(code, status)` | Throws a `FeatureError` |
-| `serial(shop, fn)` | Run `fn` inside the per-shop lock. Use it around any Shopify write from a proxy or public route |
-| `offline(shop)` | Async. A `graphql(query, variables)` reader using the offline token |
-| `accepted(shop)` | Merchant agreement accepted (always true when no gate is configured) |
-| `permitted(shop)` | The environment's shop allowlist |
+| Field                                                 |                                                                                                 |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `feature`                                             | The feature name                                                                                |
+| `d`                                                   | Database wrapper from `db.js`: `run`, `one`, `all`, `atomic`                                    |
+| `v`                                                   | The vault from `db.js`: `seal(shop, data)`, `open(shop, value)`, `audit(shop, purpose, actor)`  |
+| `env`                                                 | Environment                                                                                     |
+| `mail.send(shop, message)`                            | Transactional email, see below                                                                  |
+| `token.sign(parts)`, `token.verify(parts, signature)` | HMAC link tokens scoped to this feature                                                         |
+| `fail(code, status)`                                  | Throws a `FeatureError`                                                                         |
+| `serial(shop, fn)`                                    | Run `fn` inside the per-shop lock. Use it around any Shopify write from a proxy or public route |
+| `offline(shop)`                                       | Async. A `graphql(query, variables)` reader using the offline token                             |
+| `accepted(shop)`                                      | Merchant agreement accepted (always true when no gate is configured)                            |
+| `permitted(shop)`                                     | The environment's shop allowlist                                                                |
 
-**Shop context** (`webhooks`, `erase`, `tick`, `load`, `actions`): the app
-context plus `shop`, `now`, and `offline()` defaulting to this shop. In
-`tick`, `erase`, `load` and `actions` the lock is already held, so
-`serial(shop, fn)` simply runs `fn`.
+**Shop context** (`webhooks`, `erase`, `expire`, `tick`, `load`, `actions`):
+the app context plus `shop`, `now`, and `offline()` defaulting to this shop.
+In `tick`, `erase`, `expire`, `load` and `actions` the lock is already held,
+so `serial(shop, fn)` simply runs `fn`.
 
 - `tick` adds `g` (offline reader).
 - `actions` and `load` add `body`, `res`, `staff` (`owner`, `canEdit`,
@@ -203,15 +283,15 @@ context plus `shop`, `now`, and `offline()` defaulting to this shop. In
 
 ## Shared helpers. Do not re-implement these
 
-| Need | Where |
-|---|---|
-| Send a transactional email | `ctx.mail.send(shop, { key, to, subject, text, html? })`, implemented by `sendMail` in `feature-kit.js` |
-| Seal or open stored data | `ctx.v` (`vault` in `db.js`). Seal every buyer email, name and address at rest |
-| Record access to personal data | `ctx.v.audit(shop, purpose, actor)` |
-| Signed link tokens | `ctx.token`, or `signLink` / `verifyLink` in `feature-kit.js` (same style as `alert-link.js`) |
-| Shopify Admin GraphQL | `ctx.g`, `ctx.offline()`, built on `graphql()` in `shop.js` |
-| Typed refusals | `ctx.fail`, or `FeatureError` in `feature-kit.js` |
-| Billing | `ctx.entitlement()`, or `entitlement()` in `billing.js` |
+| Need                           | Where                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Send a transactional email     | `ctx.mail.send(shop, { key, to, subject, text, html? })`, implemented by `sendMail` in `feature-kit.js` |
+| Seal or open stored data       | `ctx.v` (`vault` in `db.js`). Seal every buyer email, name and address at rest                          |
+| Record access to personal data | `ctx.v.audit(shop, purpose, actor)`                                                                     |
+| Signed link tokens             | `ctx.token`, or `signLink` / `verifyLink` in `feature-kit.js` (same style as `alert-link.js`)           |
+| Shopify Admin GraphQL          | `ctx.g`, `ctx.offline()`, built on `graphql()` in `shop.js`                                             |
+| Typed refusals                 | `ctx.fail`, or `FeatureError` in `feature-kit.js`                                                       |
+| Billing                        | `ctx.entitlement()`, or `entitlement()` in `billing.js`                                                 |
 
 A feature in this repository may also import these directly, for example
 `import { FeatureError } from "../../feature-kit.js"`.
@@ -286,6 +366,7 @@ export default {
     greeting:
       ctx.d.one("SELECT greeting FROM hello_settings WHERE shop=?", ctx.shop)
         ?.greeting ?? null,
+    owner: Boolean(ctx.staff.owner),
   }),
   panel: "panel.html",
 };
@@ -296,7 +377,34 @@ export default {
 ```html
 <section id="helloPanel" hidden>
   <h2>Hello</h2>
+  <p id="helloGreeting"></p>
+  <button id="helloReset" type="button">Reset greeting</button>
+  <p id="helloStatus" role="status"></p>
 </section>
+<script>
+  (window.psFeatures ??= {})["hello"] = (
+    parent,
+    view,
+    data,
+    request,
+    reload,
+  ) => {
+    const el = (id) => document.getElementById(id);
+    el("helloPanel").hidden = Boolean(view.failed);
+    el("helloGreeting").textContent = view.greeting ?? "";
+    // helloSave requires the owner. Anyone else would get a 403.
+    el("helloReset").hidden = !view.owner;
+    // Assign, do not addEventListener: the renderer runs more than once.
+    el("helloReset").onclick = async () => {
+      try {
+        await request({ action: "helloSave", greeting: "Hello" });
+        await reload();
+      } catch (error) {
+        el("helloStatus").textContent = error.message;
+      }
+    };
+  };
+</script>
 ```
 
 ## Testing a feature
@@ -399,7 +507,10 @@ Notes:
   `registry.test.mjs` shows how to accept it. Without those the gate is off.
 - Test every hook you use: the unauthenticated and wrong-role cases of each
   action, the unsigned case of each proxy route and webhook, the flag-off
-  case, and each `erase` hook.
+  case, each `erase` hook, and `expire` (call the returned `work()` with the
+  flag off and assert the old rows are gone).
+- To test a panel renderer, load the shell in JSDOM as the "admin shell
+  hands each enabled feature panel" test in `registry.test.mjs` does.
 
 ## Rules
 
