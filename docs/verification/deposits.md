@@ -1,0 +1,289 @@
+# Deposits: what a tester has to prove on a real store
+
+Feature: `features/deposits/` (flag `FEATURE_DEPOSITS`, off by default).
+Everything below is faked in the automated tests (`features/deposits/*.test.mjs`).
+Nothing here has been run against Shopify. Do the steps in order: the first
+ones decide whether the flag may be switched on at all.
+
+Last checked against the public Shopify documentation: Admin GraphQL reference
+`2026-10` (the version in `shop.js`), the deferred purchase options guides and
+the webhook reference, on 2026-12-26. See "Documentation check" at the end.
+
+## Before you start
+
+1. A development store on **Shopify Payments in test mode** (pre-orders with a
+   deferred balance need Shopify Payments, PayPal Express, Adyen or, for some
+   merchants, Stripe). Use the test cards from Shopify's documentation: one
+   that succeeds, one that is declined, and one that fails with insufficient
+   funds.
+2. The app installed with these scopes **in addition to** the default line in
+   `shopify.app.example.toml`:
+   `write_payment_mandate, read_payment_mandate, read_customer_payment_methods, read_payment_terms`.
+   `read_payment_terms` is new: the documentation says `Order.paymentTerms`
+   and `PaymentSchedule` need it, and the example configuration does not list
+   it yet (see "Owner actions"). Shopify must approve the payment mandate
+   scopes, and `PaymentTerms`, `PaymentSchedule` and `PaymentMandate` also need
+   protected customer data access.
+3. Webhook topics subscribed: `orders/create`, `orders/paid`,
+   `orders/cancelled`, `orders/fulfilled`, `orders/edited`, `refunds/create`.
+4. Environment: `FEATURE_DEPOSITS=1`, `DEPOSITS_STOREFRONT=1`,
+   `FEATURE_CANCELLATION=1`.
+5. A way to read the app database (`deposits_orders`, `deposits_events`) and
+   the server log, and the Shopify admin order page open beside the app.
+
+To make a balance fall due without waiting, publish the preorder with a ship
+date a few days ahead and set the balance to "On a date" = tomorrow, or run
+with a ship date of tomorrow. The worker runs every 30 seconds.
+
+## 1. One balance, one charge (do this first)
+
+1. Publish a preorder for a 100.00 product. In the app panel add terms:
+   20% deposit, balance on a date (tomorrow).
+2. Buy it on the storefront with the succeeding test card. (If the product
+   page block cannot sell a deposit plan yet, add the plan to the cart with
+   the Ajax cart API: `POST /cart/add.js` with `id` and `selling_plan`. Note
+   that this blocker is still open, see "Owner actions".)
+3. Check, and write down what you see:
+   - checkout showed 20.00 due today and 80.00 due on the date;
+   - the `orders/create` webhook payload: its `financial_status` (expected
+     `partially_paid`; anything except `paid`, `refunded`, `voided` works);
+   - in the admin GraphQL explorer, for that order:
+     `paymentTerms { paymentTermsType paymentSchedules(first:5){nodes{id dueAt completedAt}} }`
+     (expected type `FIXED`, one schedule, `dueAt` = the balance date,
+     `completedAt` null), and
+     `paymentCollectionDetails { vaultedPaymentMethods { id } }`
+     (expected exactly one `gid://shopify/PaymentMandate/...`);
+   - the app panel lists the order as "Balance scheduled" for that date.
+4. Wait for the date. Expected within a minute of the worker pass after
+   12:00 UTC: one "Charge attempt 1" entry, then "Balance paid". In Shopify:
+   exactly **one** new transaction for 80.00, order "Paid", the payment
+   schedule has `completedAt`.
+5. Write down what `orderCreateMandatePayment` returned (server log shows
+   nothing by design; read `deposits_orders.reference`): a non-empty
+   `paymentReferenceId` is expected. Then in the explorer run
+   `orderPaymentStatus(orderId:..., paymentReferenceId:...) { status }` and
+   note the status of a finished payment (the code treats only `ERROR`,
+   `RETRYABLE` and `VOIDED` as "failed, no money moved").
+6. Leave the worker running for ten more minutes, press "Collect now" if the
+   button is offered (it must not be), and confirm there is still exactly one
+   80.00 transaction.
+
+## 2. Idempotency key (the protection against a double charge)
+
+The code repeats a charge whose answer was lost **with the same idempotency
+key** and relies on the documented behaviour: "Subsequent calls with the same
+key return the original payment result rather than creating a new payment."
+
+1. Place a second deposit order and let it fall due, but stop the app first.
+2. In the GraphQL explorer (an app token with `write_payment_mandate`), send
+   `orderCreateMandatePayment(id, mandateId, idempotencyKey: "verify-1", paymentScheduleId)`
+   once. Note `job.id` and `paymentReferenceId`.
+3. Send exactly the same mutation again, immediately, then after 15 minutes,
+   then after 24 hours and after 7 days. Expected each time: the same
+   `paymentReferenceId`, and still **one** transaction on the order. Write
+   down after how long (if ever) a repeat starts a new payment or returns an
+   error: `resendAfter` (10 minutes) and the manual "Collect now" after an
+   unconfirmed attempt rely on at least minutes; a person may press it days
+   later, which is only safe because the order is read first.
+4. Send it once more with the same key but a different `mandateId` (a wrong
+   one). Note the answer (the code never does this on purpose, but a buyer
+   can replace their payment method between two sendings).
+
+## 3. A declined card: retries and buyer emails
+
+1. Place a deposit order with a card that will be declined on the later
+   charge (Shopify's "decline on subsequent charge" test card, or replace the
+   payment method).
+2. When the balance falls due, expected: attempt 1 fails. Write down exactly
+   how the failure shows in Shopify: is there an order transaction with
+   `status` `FAILURE` or `ERROR` and an `errorCode`, or no transaction at all
+   and only `orderPaymentStatus.status` = `ERROR`? Both are handled; we need
+   to know which one happens.
+3. The buyer receives **one** "We could not collect the balance" email with
+   the retry date and a link to the order status page. Open that link:
+   **can the buyer pay the outstanding balance or change the payment method
+   there?** The email promises it. If not, the wording in
+   `features/deposits/strings.js` must change.
+4. Retries happen 1, 3 and 5 days after each failure (4 attempts in all).
+   After the fourth: one "Action needed" email, state "Needs your attention",
+   and nothing more by itself. Total emails: 4.
+5. Press "Collect now" three times with the card still failing. Expected:
+   three more "Payment failed" timeline entries and **no** further email.
+6. Fix the card (buyer pays from the order page). Expected: the app shows
+   "Balance paid outside PreStockIt" after the `orders/paid` webhook.
+
+## 4. Never charge what is not owed
+
+For each case place a fresh deposit order, do the action **before** the
+balance date, and confirm on the date that no transaction is created.
+
+1. Merchant cancels the order in Shopify admin (with refund). Expected:
+   "Cancelled".
+2. Buyer cancels through the app's cancellation link. Expected: "Cancelled"
+   at once (the `preorder.cancelled` event), one timeline entry, deposit
+   refunded by the cancellation feature, no balance charge ever.
+3. Mixed order (one deposit item, one normal item): buyer cancels only the
+   preorder line. Expected: the order stays open in Shopify, the app shows
+   "Cancelled" for the balance, no charge.
+4. Merchant removes the deposit line with "Edit order". Expected the same.
+   Write down what `totalOutstandingSet` shows after the edit.
+5. Order with quantity 2: merchant removes one unit with "Edit order".
+   Expected: on the date exactly the **remaining** outstanding amount is
+   charged (the app sends no amount, Shopify decides). Write down the amount.
+6. Merchant refunds the deposit without cancelling. Write down
+   `displayFinancialStatus` (`REFUNDED` or `PARTIALLY_REFUNDED`?) and
+   `totalOutstandingSet`. Expected in the app: "Needs your attention, the
+   order was refunded or voided", no charge.
+7. Cancel an order in Shopify admin within the minute in which the charge is
+   sent (hard to hit: stop the app right after "Charge attempt" appears,
+   cancel, start it). Expected: if the money still arrives the order shows
+   "Refund the buyer"; nothing is refunded automatically.
+
+## 5. Several deposit items in one order
+
+1. Two preorders with different balance dates, both with a deposit, in one
+   cart. Write down the single `dueAt` Shopify gives (documented: the
+   earliest) and what checkout told the buyer. Expected: one row, one charge
+   on that date for the whole balance.
+2. Remove one of the two lines by order edit: the order stays scheduled with
+   the lower balance. Remove both: "Cancelled".
+
+## 6. Currency and rounding
+
+1. Enable a second market currency and buy in it. Expected: the buyer email
+   quotes the balance in the buyer's currency; the panel shows the shop
+   currency; the charged amount equals Shopify's presentment outstanding.
+2. A price where the percentage does not divide evenly (for example 33.33 at
+   20%, quantity 3, with tax). Write down the deposit Shopify charged and the
+   balance; the panel's "Today / later per unit" line is only an estimate.
+3. If the store can sell in a three-decimal currency (KWD, BHD), repeat 1.
+
+## 7. Balance "when the order ships"
+
+1. Terms with balance "when the order ships". Fulfil the order before the
+   ship date. Expected: charged within a minute of fulfilment, and only once
+   Shopify itself shows the order as `FULFILLED`.
+2. Partially fulfil a multi-item order: expected no charge (`orders/fulfilled`
+   is not sent; confirm).
+3. Postpone the ship date in the app: an unshipped order's charge date moves
+   with it. Check what the order's payment terms in Shopify admin show: the
+   app's date moves, Shopify's `dueAt` on existing orders does **not**
+   (known gap, see below).
+
+## 8. Terms on the selling plan
+
+1. After "Apply terms", read the plan in the explorer and compare with the
+   panel: `billingPolicy { ... on SellingPlanFixedBillingPolicy { checkoutCharge { type value { ... } } remainingBalanceChargeTrigger remainingBalanceChargeExactTime } }`
+   and `pricingPolicies`. Expected: one pricing policy at most.
+2. Apply terms with a discount to a plan, then (in the explorer only) send
+   `sellingPlanGroupUpdate` with another `pricingPolicies` entry without an
+   `id`. Does Shopify replace the policy or add a second one? The app does
+   not offer changing a discount because this is undocumented; the answer
+   decides whether "remove / change terms" can be built.
+3. Set a balance date before, equal to and after the ship date. Does Shopify
+   accept all three?
+4. Shopify API 2026-01 added `remainingBalanceChargeTrigger: ON_FULFILLMENT`
+   for pre-orders. The app deliberately still writes `EXACT_TIME` = ship date.
+   If the owner wants the native trigger: create one plan with it by hand,
+   place an order and record `paymentTerms.paymentTermsType` and `dueAt`
+   (expected `FULFILLMENT`, null). The collector currently refuses to charge
+   such orders ("due on fulfillment" is shown to the merchant).
+
+## 9. Access and privacy
+
+1. Remove `read_payment_terms` (or install without it): orders must still
+   appear, with "the store owner must approve the updated app permissions",
+   and nothing is charged. Grant it: collection resumes.
+2. Same for `read_payment_mandate`.
+3. A staff member without order access must not see the order list; one
+   without edit access must not see "Collect now".
+4. `customers/redact` with the order in `orders_to_redact`: the row and its
+   timeline are gone. Uninstall: all three `deposits_*` tables are empty.
+5. With `FEATURE_DEPOSITS` unset: no panel, the six topics answer 400 unless
+   another feature handles them, and a due order is **not** charged.
+6. An order older than 60 days without `read_all_orders`: shown as
+   unreadable, never charged, never deleted.
+
+## 10. Storefront
+
+1. Product page: the Preorder block with a deposit plan (today it only
+   accepts a full checkout charge).
+2. Cart page: the cart terms block (`extensions/preorder/blocks/cart-terms.liquid`)
+   shows deposit, balance and date in the theme language. It cannot appear in
+   cart drawers.
+
+## Owner actions and decisions
+
+- **Scope**: add `read_payment_terms` to the deposits scope list, justify it
+  to Shopify, and request protected customer data access for payment terms.
+- **Storefront**: the Preorder block must sell deposit plans before
+  `DEPOSITS_STOREFRONT=1`. Until then keep `FEATURE_DEPOSITS` off or use it
+  for discounts only.
+- **Who may press "Collect now"**: today any staff member with product edit
+  and order read access. Shopify's own permission for charging a vaulted card
+  is `pay_orders_by_vaulted_card`. Decide whether to require the store owner.
+- **Changing a balance date** moves only the app's charge date. Shopify's
+  payment schedule on existing orders and the buyer are not updated. Decide
+  whether to notify buyers or to update the payment terms.
+- **Native "due on fulfillment"** (section 8.4): adopt or keep the ship-date
+  model.
+- **Data request export**: already covered by `features/_privacy/export.js`
+  (order ID, amounts, state and timeline). The columns added for an attempt
+  in flight (payment mandate ID, payment reference, transaction ID list) are
+  internal and are not exported; the mandate ID is cleared as soon as the
+  attempt is decided. Mention them in `docs/data-processing.md` if that
+  document lists stored fields.
+
+## Documentation check (2026-12-26, API 2026-10)
+
+Confirmed as the code assumed:
+
+- `orderCreateMandatePayment(id, mandateId, idempotencyKey, paymentScheduleId, amount, autoCapture)`;
+  payload `job`, `paymentReferenceId`, `userErrors { field message code }`.
+  `amount` is Shopify Plus only, so the app sends none. Error examples
+  ("Payment method was revoked", "No vaulted payment method found for this
+  order.") come with `code: null`, `job: null`, `paymentReferenceId: null`.
+  The only enum value of the code is `ORDER_MANDATE_PAYMENT_ERROR_CODE`.
+- Needs `write_payment_mandate`; the user needs `pay_orders_by_vaulted_card`.
+- The mandate ID is `Order.paymentCollectionDetails.vaultedPaymentMethods[].id`
+  (`PaymentMandate`, needs `read_payment_mandate`).
+- `PaymentSchedule { id dueAt completedAt }` under
+  `Order.paymentTerms.paymentSchedules`.
+- `SellingPlanFixedBillingPolicyInput`, `SellingPlanCheckoutChargeInput`
+  (`PERCENTAGE` | `PRICE`, value `percentage` | `fixedValue`),
+  `SellingPlanFixedPricingPolicyInput` (`PERCENTAGE` | `FIXED_AMOUNT` | `PRICE`),
+  `sellingPlanGroupUpdate(input.sellingPlansToUpdate[{ id, billingPolicy, pricingPolicies }])`.
+  A pre-order plan can have only one fixed pricing policy.
+- `OrderTransaction { id kind status createdAt errorCode }`, kinds `SALE`,
+  `CAPTURE`, `AUTHORIZATION`, error codes such as `CARD_DECLINED`.
+- REST `financial_status` values include `partially_paid`; webhook payloads
+  `orders/edited` → `order_edit.order_id`, `refunds/create` → `order_id`.
+- An order has one deferred due date: with several selling plan lines the
+  earliest date applies, and "due on fulfillment" takes precedence.
+- Only removing a pre-order product is supported by order edits.
+
+Corrected in the code:
+
+- `Order.paymentTerms` needs the **`read_payment_terms`** scope. The order
+  read now falls back to a read without payment terms and reports the missing
+  scope instead of failing every pass.
+- Idempotency: a repeat with the same key returns the original payment. An
+  unconfirmed attempt is therefore repeated under its own key instead of
+  being abandoned (worker, once) or replaced by a new key (manual collect).
+- `paymentReferenceId` is stored and polled with `orderPaymentStatus`, the
+  documented way to follow the asynchronous payment, so a payment that fails
+  without leaving a transaction is recognised.
+- `OrderTransactionStatus` also has `AWAITING_RESPONSE` and `UNKNOWN`; both
+  now count as "a payment is still in progress" like `PENDING`.
+- `totalOutstandingSet` can be negative (the shop owes the buyer): read as
+  nothing to collect.
+- `displayFinancialStatus` `REFUNDED`, `VOIDED`, `EXPIRED` now stop collection.
+- `remainingBalanceChargeTrigger` has `ON_FULFILLMENT` since 2026-01; the
+  comment that said Shopify has no such trigger was wrong. Orders whose
+  payment terms are of type `FULFILLMENT` are never charged by the app.
+
+Not documented, needs the store (sections above): how long an idempotency key
+is remembered; whether a failed mandate payment leaves a transaction; what
+`financial_status` a deposit order has at creation; whether the order status
+page lets the buyer pay a balance; how `pricingPolicies` on an update replaces
+an existing policy; whether the balance time may differ from the ship date.

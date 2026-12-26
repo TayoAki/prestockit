@@ -99,7 +99,7 @@ test("a read of Shopify replaces the provisional count", async (t) => {
   const { order, payload } = fake.checkout("11", 3);
   recordCreated(ctx(), payload);
   // The buyer's order was edited down to one unit before we read it.
-  fake.orders.get(order).lines[0].quantity = 1;
+  fake.edit(order, "11", 1);
   assert.deepEqual(await confirmOrders(ctx()), { read: 1, failed: false });
   assert.equal(sold(d, shop, rule(d)), 1);
   assert.equal(d.one("SELECT dirty FROM quantity_caps_orders").dirty, 0);
@@ -169,8 +169,9 @@ test("reaching the cap writes the checkout guard and pauses the offer", async (t
     d.one("SELECT state,reason FROM quantity_caps_pauses").state,
     "done",
   );
-  // With no live offer there is nothing left to limit.
-  assert.deepEqual(guard(fake), { v: 1 });
+  // The plan is gone, but a cart filled before the pause may still carry
+  // it: the Function keeps refusing that plan, and only that plan.
+  assert.deepEqual(guard(fake), { v: 1, plan: "700", left: 0, max: null });
   assert.equal(fake.unitsSold("11"), 5);
 });
 
@@ -528,3 +529,48 @@ for (const [what, broken] of [
     assert.equal(d.one("SELECT plan FROM items WHERE id='11'").plan, null);
     assert.ok(retryPause < 30000);
   });
+
+test("a stock-source variant that stops tracking inventory is drift, and a local hint brings the check forward", async (t) => {
+  const { d, ctx, fake } = setup(t, {
+    item: { stock: 9, source: "stock" },
+    rule: { cap: null, source: "stock" },
+  });
+  let now = Date.now();
+  await enforce(ctx(now));
+  assert.equal(rule(d).drift, null);
+  assert.notEqual(fake.offerFor("11"), undefined);
+  // Untracked: DENY no longer limits anything in Shopify.
+  fake.variants.get("11").tracked = false;
+  assert.equal(fake.checkout("11", 50).ok, true);
+  await enforce(ctx((now += 600001)));
+  assert.equal(rule(d).drift, "policy");
+  assert.equal(fake.offerFor("11"), undefined);
+  assert.equal(
+    d.one("SELECT reason FROM quantity_caps_pauses").reason,
+    "drift",
+  );
+
+  // The policy flips to CONTINUE one second after a check. The app's own
+  // catalog sync notices: the next worker pass asks Shopify at once.
+  const hinted = setup(t, {
+    item: { stock: 9, source: "stock" },
+    rule: { cap: null, source: "stock" },
+  });
+  await enforce(hinted.ctx(now));
+  hinted.fake.variants.get("11").policy = "CONTINUE";
+  await enforce(hinted.ctx(now + 1000));
+  assert.notEqual(hinted.fake.offerFor("11"), undefined, "not yet known");
+  hinted.d.run("UPDATE items SET policy='CONTINUE' WHERE id='11'");
+  await enforce(hinted.ctx(now + 31000));
+  assert.equal(hinted.fake.offerFor("11"), undefined);
+  // A wrong hint costs one read and pauses nothing.
+  const wrong = setup(t, {
+    item: { stock: 9, source: "stock" },
+    rule: { cap: null, source: "stock" },
+  });
+  await enforce(wrong.ctx(now));
+  wrong.d.run("UPDATE items SET policy='CONTINUE' WHERE id='11'");
+  await enforce(wrong.ctx(now + 31000));
+  assert.notEqual(wrong.fake.offerFor("11"), undefined);
+  assert.equal(rule(wrong.d).drift, null);
+});

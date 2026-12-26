@@ -9,7 +9,14 @@
 //      by reading, from the next run or from the worker tick.
 // Deciding what to do is a pure function of a fresh read, so repeating a
 // whole job after any failure finds the finished parts already done.
-import { randomBytes } from "node:crypto";
+//
+// What is never done, whatever the job:
+//   - a release without hold IDs (Shopify would release every hold), or of
+//     a hold this feature did not place;
+//   - a split of a fulfillment order that carries a hold;
+//   - an open outside "release" and the documented first step of "hold" on
+//     a scheduled fulfillment order that Shopify does not let us hold.
+import { createHash, randomBytes } from "node:crypto";
 
 const day = 86400000;
 export const retention = 30 * day;
@@ -22,24 +29,51 @@ const giveUp = day;
 // to a fulfillment service is not returned without the third-party scope,
 // so a preorder line that is in no visible fulfillment order is the only
 // sign that someone else ships it.
-const stateFields = (location) => `id name cancelledAt displayFinancialStatus
- lineItems(first:50){nodes{id currentQuantity unfulfilledQuantity variant{id} sellingPlan{sellingPlanId}}}
- fulfillmentOrders(first:8){pageInfo{hasNextPage} nodes{
-  id status fulfillAt requestStatus supportedActions{action}
+//
+// Shapes checked against the Admin GraphQL 2026-10 reference:
+//   Order.fulfillmentOrders, FulfillmentOrder { status fulfillAt updatedAt
+//   requestStatus supportedActions{action} fulfillmentHolds{id handle
+//   heldByRequestingApp} assignedLocation{location{fulfillmentService{type}}}
+//   lineItems{nodes{id remainingQuantity lineItem{id}}} } and the root
+//   fulfillmentOrder(id:) query. Page sizes keep one query under the
+//   1000-point single-query limit; larger orders are read page by page.
+const orderLine = `id currentQuantity unfulfilledQuantity variant{id} sellingPlan{sellingPlanId}`;
+const groupLine = `id remainingQuantity lineItem{id variant{id} sellingPlan{sellingPlanId}}`;
+const page = `pageInfo{hasNextPage endCursor}`;
+const groupFields = (
+  location,
+) => `id status fulfillAt updatedAt requestStatus supportedActions{action}
   fulfillmentHolds{id handle heldByRequestingApp}${
     location ? " assignedLocation{location{fulfillmentService{type}}}" : ""
   }
-  lineItems(first:20){pageInfo{hasNextPage} nodes{id remainingQuantity lineItem{id variant{id} sellingPlan{sellingPlanId}}}}}}`;
+  lineItems(first:20){${page} nodes{${groupLine}}}`;
+const stateFields = (
+  location,
+) => `id name cancelledAt updatedAt displayFinancialStatus
+ lineItems(first:50){${page} nodes{${orderLine}}}
+ fulfillmentOrders(first:8){${page} nodes{${groupFields(location)}}}`;
+const groupsPage = (name, location) =>
+  `query ${name}($id:ID!,$after:String!){order(id:$id){id updatedAt fulfillmentOrders(first:8,after:$after){${page} nodes{${groupFields(location)}}}}}`;
+// userErrors: every payload here has its own typed error with a code,
+// except fulfillmentOrderOpen, whose userErrors are plain UserError
+// (field and message only). Asking it for a code would fail the request.
+const typed = `userErrors{field message code}`;
 export const queries = {
   state: `query FulfillmentState($id:ID!){order(id:$id){${stateFields(true)}}}`,
   // Used only when the staff token may not read locations. Third-party
   // detection then relies on the request status and supported actions.
   stateWithoutLocation: `query FulfillmentStateBasic($id:ID!){order(id:$id){${stateFields(false)}}}`,
-  open: `mutation FulfillmentOpen($id:ID!){fulfillmentOrderOpen(id:$id){fulfillmentOrder{id status} userErrors{message}}}`,
-  hold: `mutation FulfillmentHold($id:ID!,$hold:FulfillmentOrderHoldInput!){fulfillmentOrderHold(id:$id,fulfillmentHold:$hold){fulfillmentHold{id} fulfillmentOrder{id status} remainingFulfillmentOrder{id} userErrors{message}}}`,
-  releaseHold: `mutation FulfillmentReleaseHold($id:ID!,$holds:[ID!]){fulfillmentOrderReleaseHold(id:$id,holdIds:$holds){fulfillmentOrder{id status} userErrors{message}}}`,
-  split: `mutation FulfillmentSplit($splits:[FulfillmentOrderSplitInput!]!){fulfillmentOrderSplit(fulfillmentOrderSplits:$splits){fulfillmentOrderSplits{fulfillmentOrder{id} remainingFulfillmentOrder{id}} userErrors{message}}}`,
-  reschedule: `mutation FulfillmentReschedule($id:ID!,$at:DateTime!){fulfillmentOrderReschedule(id:$id,fulfillAt:$at){fulfillmentOrder{id fulfillAt} userErrors{message}}}`,
+  groups: groupsPage("FulfillmentStatePage", true),
+  groupsWithoutLocation: groupsPage("FulfillmentStatePageBasic", false),
+  groupLines: `query FulfillmentStateLines($id:ID!,$after:String!){fulfillmentOrder(id:$id){id status updatedAt lineItems(first:50,after:$after){${page} nodes{${groupLine}}}}}`,
+  orderLines: `query FulfillmentStateOrderLines($id:ID!,$after:String!){order(id:$id){id updatedAt lineItems(first:50,after:$after){${page} nodes{${orderLine}}}}}`,
+  open: `mutation FulfillmentOpen($id:ID!){fulfillmentOrderOpen(id:$id){fulfillmentOrder{id status} userErrors{field message}}}`,
+  hold: `mutation FulfillmentHold($id:ID!,$hold:FulfillmentOrderHoldInput!){fulfillmentOrderHold(id:$id,fulfillmentHold:$hold){fulfillmentHold{id handle} fulfillmentOrder{id status} remainingFulfillmentOrder{id} ${typed}}}`,
+  // holdIds is nullable in Shopify, and leaving it out releases EVERY hold.
+  // It is required here so that can never be sent by accident.
+  releaseHold: `mutation FulfillmentReleaseHold($id:ID!,$holds:[ID!]!){fulfillmentOrderReleaseHold(id:$id,holdIds:$holds){fulfillmentOrder{id status} ${typed}}}`,
+  split: `mutation FulfillmentSplit($splits:[FulfillmentOrderSplitInput!]!){fulfillmentOrderSplit(fulfillmentOrderSplits:$splits){fulfillmentOrderSplits{fulfillmentOrder{id} remainingFulfillmentOrder{id} replacementFulfillmentOrder{id}} ${typed}}}`,
+  reschedule: `mutation FulfillmentReschedule($id:ID!,$at:DateTime!){fulfillmentOrderReschedule(id:$id,fulfillAt:$at){fulfillmentOrder{id fulfillAt} ${typed}}}`,
 };
 const payloadField = {
   open: "fulfillmentOrderOpen",
@@ -48,6 +82,11 @@ const payloadField = {
   split: "fulfillmentOrderSplit",
   reschedule: "fulfillmentOrderReschedule",
 };
+// Every hold this feature places carries this handle prefix. Only such
+// holds are ever released here.
+export const holdPrefix = "prestockit-";
+// Reading stops at these sizes and the order is refused as too large.
+export const limits = { groupPages: 6, groupLinePages: 5, orderLinePages: 5 };
 
 const finished = new Set(["CLOSED", "CANCELLED", "INCOMPLETE"]);
 const serviceActions = new Set([
@@ -106,19 +145,115 @@ function ownedPlans(ctx) {
   );
 }
 
+const changed = () =>
+  Object.assign(Error("Order changed while it was read"), {
+    name: "FulfillmentReadChanged",
+  });
+
+// One complete picture of an order, read page by page where it is large.
+// The pages are separate requests, so a change between two of them could
+// hide or repeat a line. Every page therefore repeats a timestamp (the
+// order's, or the fulfillment order's with its status) and the read is
+// thrown away when one moved or an ID shows up twice.
+async function readPages(ctx, id, location) {
+  const gid = orderGid(id);
+  const { order } = await ctx.g(
+    queries[location ? "state" : "stateWithoutLocation"],
+    { id: gid },
+  );
+  if (!order) return null;
+  const same = (next) => {
+    if (!next || next.updatedAt !== order.updatedAt) throw changed();
+    return next;
+  };
+  const groups = order.fulfillmentOrders;
+  for (let n = 1; groups?.pageInfo?.hasNextPage && n < limits.groupPages; n++) {
+    const next = same(
+      (
+        await ctx.g(queries[location ? "groups" : "groupsWithoutLocation"], {
+          id: gid,
+          after: groups.pageInfo.endCursor,
+        })
+      ).order,
+    ).fulfillmentOrders;
+    groups.nodes.push(...next.nodes);
+    groups.pageInfo = next.pageInfo;
+  }
+  const lines = order.lineItems;
+  for (
+    let n = 0;
+    lines?.pageInfo?.hasNextPage && n < limits.orderLinePages;
+    n++
+  ) {
+    const next = same(
+      (
+        await ctx.g(queries.orderLines, {
+          id: gid,
+          after: lines.pageInfo.endCursor,
+        })
+      ).order,
+    ).lineItems;
+    lines.nodes.push(...next.nodes);
+    lines.pageInfo = next.pageInfo;
+  }
+  for (const node of groups?.nodes ?? []) {
+    const own = node.lineItems;
+    for (
+      let n = 0;
+      own?.pageInfo?.hasNextPage && n < limits.groupLinePages;
+      n++
+    ) {
+      const { fulfillmentOrder: next } = await ctx.g(queries.groupLines, {
+        id: node.id,
+        after: own.pageInfo.endCursor,
+      });
+      if (
+        !next ||
+        next.updatedAt !== node.updatedAt ||
+        next.status !== node.status
+      )
+        throw changed();
+      own.nodes.push(...next.lineItems.nodes);
+      own.pageInfo = next.lineItems.pageInfo;
+    }
+  }
+  const seen = new Set();
+  for (const node of groups?.nodes ?? [])
+    for (const key of [
+      node.id,
+      ...(node.lineItems?.nodes ?? []).map((l) => l.id),
+    ]) {
+      if (seen.has(key)) throw changed();
+      seen.add(key);
+    }
+  return order;
+}
+
+// Part of the order could not be read within the limits above.
+export const incomplete = (order) =>
+  Boolean(
+    order.fulfillmentOrders?.pageInfo?.hasNextPage ||
+    (order.fulfillmentOrders?.nodes ?? []).some(
+      (node) => node.lineItems?.pageInfo?.hasNextPage,
+    ),
+  );
+
 // Read one order's fulfillment orders. Returns { order } (order may be null)
 // or { denied: true } when the token may not read fulfillment orders.
 // Other failures throw: the caller leaves the target untouched for a retry.
 export async function readOrder(ctx, id, memo = {}) {
-  for (const name of memo.basic
-    ? ["stateWithoutLocation"]
-    : ["state", "stateWithoutLocation"]) {
-    try {
-      const { order } = await ctx.g(queries[name], { id: orderGid(id) });
-      return { order: order ?? null };
-    } catch (error) {
-      if (error?.name !== "ShopifyScopeDenied") throw error;
-      if (name === "state") memo.basic = true;
+  for (const location of memo.basic ? [false] : [true, false]) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return { order: await readPages(ctx, id, location) };
+      } catch (error) {
+        // Changed between two pages: read it all once more, then give up
+        // for now. Nothing is decided from a picture that may be mixed.
+        if (error?.name === "FulfillmentReadChanged" && attempt < 1) continue;
+        if (error?.name !== "ShopifyScopeDenied") throw error;
+        if (location) memo.basic = true;
+        break;
+      }
     }
   }
   return { denied: true };
@@ -201,6 +336,11 @@ const orderLines = (fo) => fo.selected.map((line) => line.lineItem.id);
 // are first moved to their own fulfillment order. The next step then acts
 // on that one, decided again from a fresh read.
 function apart(fo, base) {
+  // A fulfillment order that carries a hold is never split here. Shopify's
+  // reference does not say which part keeps the holds, and a part that lost
+  // one would be ready to ship although nobody released it.
+  if (fo.status === "ON_HOLD" || fo.holds.length)
+    return { refuse: "held_together" };
   if (!fo.actions.has("SPLIT")) return { refuse: "mixed_fulfillment_order" };
   return {
     op: "split",
@@ -220,15 +360,36 @@ function apart(fo, base) {
 //   { already: true }            nothing to do
 //   { refuse: reason }           not allowed, with a fixed reason code
 //   { op, variables, record }    one mutation and what to remember about it
-export function decide(job, fo) {
+// The same intent always gets the same handle. Shopify refuses a second hold
+// with a handle this app already uses on the fulfillment order, so even a
+// repeated request could not stack a duplicate hold.
+const holdHandle = (job, lines) =>
+  holdPrefix +
+  createHash("sha256")
+    .update(JSON.stringify([job.id ?? "", [...lines].sort()]))
+    .digest("hex")
+    .slice(0, 24);
+
+// Holds placed by this feature: by this app, with this feature's handle.
+export const ownHolds = (holds) =>
+  (holds ?? []).filter(
+    (hold) =>
+      hold.heldByRequestingApp === true &&
+      typeof hold.handle === "string" &&
+      hold.handle.startsWith(holdPrefix),
+  );
+
+export function decide(job, fo, now = Date.now()) {
   if (fo.thirdParty) return { refuse: "third_party" };
-  const mine = fo.holds.filter((hold) => hold.heldByRequestingApp);
+  const mine = ownHolds(fo.holds);
   const base = { fo: fo.id, lines: orderLines(fo) };
   if (job.kind === "release") {
     if (fo.status === "ON_HOLD") {
       if (!mine.length) return { refuse: "held_by_other" };
       if (!fo.actions.has("RELEASE_HOLD")) return { refuse: "not_supported" };
-      if (fo.others.length) return apart(fo, base);
+      // Releasing a hold frees every line of the fulfillment order, so
+      // lines outside the selection would ship with it.
+      if (fo.others.length) return { refuse: "held_together" };
       // Only this app's holds. Releasing every hold could ship an order
       // that another app or the merchant stopped for a different reason.
       const holds = mine.map((hold) => hold.id);
@@ -266,7 +427,7 @@ export function decide(job, fo) {
     // Shopify cannot hold part of a fulfillment order that is already held.
     if (fo.others.length && fo.status === "ON_HOLD")
       return { refuse: "held_by_other" };
-    const handle = "prestockit-" + randomBytes(12).toString("hex");
+    const handle = holdHandle(job, base.lines);
     return {
       op: "hold",
       variables: {
@@ -288,11 +449,16 @@ export function decide(job, fo) {
   }
   if (job.kind === "split") {
     if (!fo.others.length) return { already: true };
+    if (fo.status === "ON_HOLD" || fo.holds.length)
+      return { refuse: "held_together" };
     if (!fo.actions.has("SPLIT")) return { refuse: "not_supported" };
     return apart(fo, base);
   }
   if (fo.status !== "SCHEDULED") return { refuse: "not_scheduled" };
   if (fo.at === job.fulfill_at) return { already: true };
+  // Shopify only accepts a future time. A job continued after its date has
+  // passed is refused here, before anything is separated for it.
+  if (!(job.fulfill_at > now)) return { refuse: "date_passed" };
   if (fo.others.length) return apart(fo, base);
   return {
     op: "reschedule",
@@ -308,18 +474,24 @@ export function decide(job, fo) {
 export function verify(op, record, order) {
   if (!order) return null;
   const nodes = order.fulfillmentOrders?.nodes ?? [];
-  if (order.fulfillmentOrders?.pageInfo?.hasNextPage) return null;
+  if (incomplete(order)) return null;
   const wanted = new Set(record.lines);
   const remaining = (node) =>
     (node.lineItems?.nodes ?? []).filter((line) => line.remainingQuantity > 0);
   const has = (node) =>
     remaining(node).some((line) => wanted.has(line.lineItem?.id));
   const same = nodes.find((node) => node.id === record.fo);
+  // The handle is the same for every attempt of one intent, so it only
+  // counts on a fulfillment order that still carries the recorded lines.
   if (op === "hold")
-    return nodes.some((node) =>
-      (node.fulfillmentHolds ?? []).some(
-        (hold) => hold.handle === record.handle,
-      ),
+    return nodes.some(
+      (node) =>
+        !finished.has(node.status) &&
+        has(node) &&
+        (node.fulfillmentHolds ?? []).some(
+          (hold) =>
+            hold.handle === record.handle && hold.heldByRequestingApp !== false,
+        ),
     );
   if (op === "reschedule")
     return nodes.some(
@@ -390,7 +562,42 @@ function setTarget(ctx, target, state, reason = null, applied = 0) {
 // Record intent, send once, then confirm by reading.
 // Returns { state: "confirmed", order } | { state: "rejected", reason }
 //       | { state: "uncertain" }.
+// What a typed user error says about the fulfillment order. Shopify changed
+// nothing in each of these cases.
+const moved = new Set([
+  "FULFILLMENT_ORDER_NOT_FOUND",
+  "FULFILLMENT_ORDER_NOT_SPLITTABLE",
+  "INVALID_LINE_ITEM_QUANTITY",
+]);
+const refusal = (errors) =>
+  errors.some((error) => moved.has(error?.code))
+    ? "changed_meanwhile"
+    : errors.some(
+          (error) => error?.code === "FULFILLMENT_ORDER_HOLD_LIMIT_REACHED",
+        )
+      ? "hold_limit"
+      : "shopify_refused";
+
+// A plan that must never leave this process, whatever produced it.
+export function unsafe(plan) {
+  if (plan.op === "releaseHold") {
+    // Without hold IDs Shopify releases every hold, also those of other
+    // apps and of the merchant.
+    const { holds } = plan.variables;
+    return !Array.isArray(holds) || !holds.length || holds.some((h) => !h);
+  }
+  if (plan.op === "split")
+    return plan.variables.splits.some(
+      (split) =>
+        !split.fulfillmentOrderLineItems.length ||
+        split.fulfillmentOrderLineItems.some((line) => !(line.quantity > 0)),
+    );
+  if (plan.op === "hold") return !plan.variables.hold.handle;
+  return false;
+}
+
 async function write(ctx, target, id, plan, memo) {
+  if (unsafe(plan)) return { state: "rejected", reason: "not_supported" };
   const writeId = randomBytes(12).toString("hex");
   ctx.d.run(
     `INSERT INTO fulfillment_writes(shop,id,job,seq,order_tag,op,payload,state,created,updated)
@@ -410,8 +617,17 @@ async function write(ctx, target, id, plan, memo) {
     const result = data?.[payloadField[plan.op]];
     if (!result) throw Error("Missing mutation payload");
     if (result.userErrors?.length) {
-      setWrite(ctx, writeId, "rejected");
-      return { state: "rejected", reason: "shopify_refused" };
+      // This exact hold is already there: an earlier attempt of the same
+      // intent was applied. The read below proves it.
+      const duplicate =
+        plan.op === "hold" &&
+        result.userErrors.every(
+          (error) => error?.code === "DUPLICATE_FULFILLMENT_HOLD_HANDLE",
+        );
+      if (!duplicate) {
+        setWrite(ctx, writeId, "rejected");
+        return { state: "rejected", reason: refusal(result.userErrors) };
+      }
     }
   } catch (error) {
     const reason = definite(error);
@@ -481,7 +697,16 @@ export async function reconcile(ctx, tag, memo = {}) {
     } else if (proof === null && age >= giveUp) {
       setWrite(ctx, row.id, "unknown");
       setTarget(ctx, target, "review", "check_in_shopify");
-    } else settled = false;
+    } else {
+      settled = false;
+      // Checked now: the worker looks at the longest-unchecked ones first.
+      ctx.d.run(
+        "UPDATE fulfillment_writes SET updated=? WHERE shop=? AND id=?",
+        Date.now(),
+        ctx.shop,
+        row.id,
+      );
+    }
   }
   return settled;
 }
@@ -494,7 +719,7 @@ export async function closeIfComplete(ctx, target, memo = {}) {
   if (!job) return;
   const read = await readOrder(ctx, open(ctx, target).id, memo);
   if (!read.order || read.order.cancelledAt) return;
-  if (read.order.fulfillmentOrders?.pageInfo?.hasNextPage) return;
+  if (incomplete(read.order)) return;
   const groups = relevant(read.order, ownedPlans(ctx), job);
   if (groups.every((fo) => decide(job, fo).already))
     setTarget(ctx, target, "done");
@@ -550,11 +775,7 @@ export async function processTarget(ctx, job, target, memo = {}) {
   // picked from.
   if (job.kind === "release" && order.displayFinancialStatus !== "PAID")
     return setTarget(ctx, target, "refused", "payment_pending");
-  const tooLarge = (o) =>
-    o.fulfillmentOrders?.pageInfo?.hasNextPage ||
-    (o.fulfillmentOrders?.nodes ?? []).some(
-      (node) => node.lineItems?.pageInfo?.hasNextPage,
-    );
+  const tooLarge = incomplete;
   if (tooLarge(order)) return setTarget(ctx, target, "refused", "too_large");
   const owned = ownedPlans(ctx);
   const first = relevant(order, owned, job);
@@ -572,6 +793,17 @@ export async function processTarget(ctx, job, target, memo = {}) {
   // A hold job that opened a scheduled fulfillment order and has not held
   // it yet. If the job stops here, the result must say so.
   let opened = false;
+  // The same, found again after an interruption between the two steps.
+  const openedBefore = () =>
+    Boolean(
+      ctx.d.one(
+        `SELECT 1 FROM fulfillment_writes WHERE shop=? AND job=? AND seq=?
+         AND op='open' AND state='confirmed'`,
+        ctx.shop,
+        target.job,
+        target.seq,
+      ),
+    );
   const skip = new Set();
   // One fulfillment order needs at most three steps (separate, release its
   // hold or open it, then open or hold it). Every step is decided from the
@@ -616,7 +848,9 @@ export async function processTarget(ctx, job, target, memo = {}) {
         ctx,
         target,
         "failed",
-        opened ? "opened_not_held" : result.reason,
+        opened || (plan.op === "hold" && openedBefore())
+          ? "opened_not_held"
+          : result.reason,
         applied,
       );
     }
@@ -750,7 +984,7 @@ export async function inspect(ctx, id) {
     label: String(order.name ?? "").slice(0, 40),
     adminUrl: adminUrl(ctx.shop, id),
     cancelled: Boolean(order.cancelledAt),
-    complete: !order.fulfillmentOrders?.pageInfo?.hasNextPage,
+    complete: !incomplete(order),
     paid: order.displayFinancialStatus === "PAID",
     // Preorder items no visible fulfillment order carries: most likely a
     // fulfillment service ships them.
@@ -760,7 +994,7 @@ export async function inspect(ctx, id) {
       fulfillAt: fo.at,
       preorderUnits: units(fo.selected),
       otherUnits: units(fo.others),
-      heldByApp: fo.holds.some((hold) => hold.heldByRequestingApp),
+      heldByApp: ownHolds(fo.holds).length > 0,
       thirdParty: fo.thirdParty,
       can: Object.fromEntries(
         ["hold", "release", "split", "reschedule"].map((kind) => {

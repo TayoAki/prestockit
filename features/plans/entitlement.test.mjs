@@ -19,6 +19,12 @@ const shop = {
   id: "gid://shopify/Shop/11",
   myshopifyDomain: "qa.myshopify.com",
 };
+// Fixtures follow the Partner API 2026-10 reference (read 2026-12-26):
+// https://shopify.dev/docs/api/partner/2026-10/active-subscription and the
+// ActiveSubscription, SubscriptionItem, Price, FlatRatePrice, TieredPrice,
+// PriceTier, SubscriptionDiscount, Usage, BillingCycle and PendingUpdate
+// object pages. A usage meter is its own item whose handle is the event
+// handle ("the plan or event handle"), with a TieredPrice and `usage`.
 const flat = (handle, amount, discount = null) => ({
   handle,
   price: { __typename: "FlatRatePrice", active: true, currency: "USD", amount },
@@ -36,8 +42,10 @@ const meter = (handle, amountPerUnit, usage = null) => ({
     active: true,
     currency: "USD",
     tiersMode: "GRADUATED",
-    tiers: [{ upTo: null, amountPerUnit, amount: null }],
+    // PriceTier.amount and amountPerUnit are non-null Decimals (strings).
+    tiers: [{ upTo: null, amountPerUnit, amount: "0.00" }],
   },
+  discount: null,
   usage,
 });
 const cycle = {
@@ -517,4 +525,124 @@ test("the plan part of the next charge is the list price only when nothing chang
     ),
     { plan: 29 },
   );
+});
+
+test("both queries select only fields the Partner API 2026-10 reference documents", () => {
+  // Field names per type, copied from the 2026-10 reference pages.
+  const documented = new Set([
+    // ActiveSubscription
+    "activeSubscription",
+    "app",
+    "billingPeriod",
+    "cancelAtEndOfCycle",
+    "currentBillingCycle",
+    "items",
+    "legacySubscriptionId",
+    "pendingUpdate",
+    "shop",
+    "trialEndsAt",
+    // BillingCycle
+    "startTime",
+    "endTime",
+    // ShopReference
+    "id",
+    "myshopifyDomain",
+    // SubscriptionItem
+    "description",
+    "discount",
+    "handle",
+    "price",
+    "usage",
+    // Price, FlatRatePrice, TieredPrice, PriceTier
+    "__typename",
+    "active",
+    "currency",
+    "amount",
+    "tiersMode",
+    "tiers",
+    "upTo",
+    "amountPerUnit",
+    // SubscriptionDiscount
+    "percentage",
+    "originalDiscountCycles",
+    "remainingDiscountCycles",
+    "discountEndsAt",
+    // Usage, Money
+    "quantity",
+    "cost",
+    "currencyCode",
+  ]);
+  for (const query of [subscription, tieredSubscription]) {
+    assert.match(query, /^query \w+\(\$appId:ID!,\$shopId:ID!\)/);
+    assert.match(query, /activeSubscription\(appId:\$appId,shopId:\$shopId\)/);
+    assert.doesNotMatch(query, /mutation/);
+    const body = query
+      .slice(query.indexOf("{"))
+      .replace(/\(appId:\$appId,shopId:\$shopId\)/, "")
+      .replace(/\.\.\. on (FlatRatePrice|TieredPrice)/g, "");
+    for (const [name] of body.matchAll(/[A-Za-z_]+/g))
+      assert.ok(documented.has(name), "undocumented field: " + name);
+  }
+  // `active` and `currency` are on the Price interface. `amount` is only on
+  // FlatRatePrice and `tiers` only on TieredPrice, so both need a fragment.
+  assert.match(
+    tieredSubscription,
+    /price\{__typename active currency \.\.\. on FlatRatePrice\{amount\} \.\.\. on TieredPrice\{tiersMode tiers\{upTo amountPerUnit amount\}\}\}/,
+  );
+});
+
+test("the reference's own example response verifies, and a trial is a null cycle with trialEndsAt", async () => {
+  // The example from the 2026-10 "Active subscription" page, with only the
+  // shop made to match and the cycle moved around today. `description` and
+  // `legacySubscriptionId` are not requested by billing.js.
+  const now = Date.now();
+  const day = 86400000;
+  const example = {
+    shop,
+    billingPeriod: "EVERY_30_DAYS",
+    cancelAtEndOfCycle: false,
+    trialEndsAt: null,
+    currentBillingCycle: {
+      startTime: new Date(now - 10 * day).toISOString().replace(".000", ""),
+      endTime: new Date(now + 20 * day).toISOString().replace(".000", ""),
+    },
+    items: [
+      {
+        handle: "pro_plan",
+        price: {
+          __typename: "FlatRatePrice",
+          active: true,
+          currency: "USD",
+          amount: "29.00",
+        },
+        discount: null,
+        usage: null,
+      },
+    ],
+    pendingUpdate: null,
+  };
+  const options = {
+    PLAN_TIERS: JSON.stringify({ pro: { handle: "pro_plan" } }),
+  };
+  const result = await check(example, options);
+  assert.equal(result.allowed, true);
+  assert.equal(result.tier, "pro");
+  assert.equal(result.price, 29);
+  assert.equal(result.trial, undefined);
+  assert.deepEqual(result.charge, { plan: 29 });
+  assert.equal(result.cycle.end - result.cycle.start, 30 * day);
+  // "While a subscription is in its trial period, currentBillingCycle is
+  // null and trialEndsAt is set to the end of the trial."
+  const ends = new Date(now + 14 * day).toISOString();
+  const trial = await check(
+    { ...example, currentBillingCycle: null, trialEndsAt: ends },
+    options,
+  );
+  assert.equal(trial.allowed, true);
+  assert.deepEqual(trial.trial, { ends: Date.parse(ends) });
+  assert.equal(trial.cycle, undefined);
+  // No contract: null, which is "choose a plan", never an error.
+  const none = await check(null, options);
+  assert.equal(none.allowed, false);
+  assert.match(none.mode, /Plan required/);
 });

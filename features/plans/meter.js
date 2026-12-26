@@ -150,13 +150,37 @@ function utcMonth(now) {
     cycle: false,
   };
 }
-// The metering period that contains `now`: the Shopify billing cycle when
-// the snapshot has a current one, otherwise the UTC calendar month (free
-// plans, trials, and a snapshot whose cycle has already ended).
+// A monthly Shopify billing cycle is 30 days. Anything longer (a yearly
+// plan) cannot be the metering period: the included amounts are monthly, and
+// Shopify does not combine usage charges with yearly billing.
+const CYCLE_MAX = 32 * day;
+// The metering period that contains `now`.
+// - Inside a monthly Shopify billing cycle: that cycle (cycle: true). Only
+//   such a period can carry overage charges.
+// - After the snapshot's monthly cycle ended and before the next plan check
+//   succeeds: the period that follows it, of the same length, and unbillable
+//   (cycle: false). The count therefore resets exactly once, at the cycle
+//   end, whether or not Shopify can be reached at that moment, and the
+//   refreshed snapshot (whose cycle starts where the old one ended) continues
+//   the same period.
+// - Otherwise (free plans without a cycle, trials, yearly billing): the UTC
+//   calendar month, unbillable.
 export function periodOf(snapshot, now) {
   const cycle = snapshot?.cycle;
-  if (cycle && cycle.start <= now && now < cycle.end)
-    return { start: cycle.start, end: cycle.end, cycle: true };
+  if (
+    cycle &&
+    Number.isSafeInteger(cycle.start) &&
+    Number.isSafeInteger(cycle.end) &&
+    cycle.end > cycle.start &&
+    cycle.end - cycle.start <= CYCLE_MAX &&
+    cycle.start <= now
+  ) {
+    if (now < cycle.end)
+      return { start: cycle.start, end: cycle.end, cycle: true };
+    const length = cycle.end - cycle.start;
+    const start = cycle.end + Math.floor((now - cycle.end) / length) * length;
+    return { start, end: start + length, cycle: false };
+  }
   return utcMonth(now);
 }
 
@@ -206,9 +230,12 @@ function billable(d, shop, row, kind, period, now) {
 // on every request:
 //   planGate(d, env, shop, "orders")  before offering a NEW preorder
 //   planGate(d, env, shop, "alerts")  before accepting a NEW alert signup
-// It never blocks on missing evidence: with the flag off, no verified plan or
-// no limit, the answer is allowed. reason is one of "off", "unverified",
-// "unlimited", "within", "overage", "limit".
+// Pausing is fail-open: it never blocks on missing evidence. With the flag
+// off, no verified plan, no limit, or a plan that could not be verified for a
+// day (FRESH), the answer is allowed. Charging is the opposite (billable()):
+// without fresh proof no charge is written, so a unit counted on stale
+// evidence is not billed. reason is one of "off", "unverified", "unlimited",
+// "within", "stale", "overage", "limit".
 export function planGate(d, env, shop, kind, now = Date.now()) {
   if (!KINDS.includes(kind)) throw TypeError("Unknown usage kind");
   if (env?.FEATURE_PLANS !== "1") return { allowed: true, reason: "off" };
@@ -220,6 +247,9 @@ export function planGate(d, env, shop, kind, now = Date.now()) {
   const period = periodOf(snapshot, now);
   if (used(d, shop, kind, period) < limit)
     return { allowed: true, reason: "within" };
+  // The plan may have been upgraded since it was last verified. A store is
+  // not paused on evidence that old.
+  if (!(now - row.checked < FRESH)) return { allowed: true, reason: "stale" };
   if (billable(d, shop, row, kind, period, now))
     return { allowed: true, reason: "overage" };
   return { allowed: false, reason: "limit" };
@@ -393,6 +423,9 @@ export function summary(d, env, shop, now = Date.now()) {
     reported: snapshot.reported,
     charges: { waiting: open.waiting, unbilled: open.unbilled },
     checked: row.checked,
+    // The plan could not be verified for a day: nothing pauses, nothing is
+    // billed, and the card says so instead of "paused" or "billed".
+    stale: !(now - row.checked < FRESH),
     ordersUnavailable: row.orders_failed >= 3,
   };
 }

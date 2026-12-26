@@ -3,22 +3,36 @@
 # extension being deployed, but without it one checkout can still take more
 # units than a cap has left.
 #
-# Not yet deployed or built by anyone. Before `shopify app deploy` the owner
-# must: let the CLI assign `uid`, add the JavaScript Function build dependency
-# (see README.md), and activate the validation on each store.
+# Checked against https://shopify.dev/docs/api/functions/2026-10 (section
+# "Configuration") and .../2026-10/cart-and-checkout-validation in December
+# 2026. Not yet built or deployed by anyone: see README.md and
+# docs/verification/quantity-caps.md.
+#
+# There is no `uid` line on purpose. The CLI generates one from `handle` and
+# writes it here the first time `shopify app dev` or `shopify app deploy`
+# loads the app. Commit that line. Never add an empty `uid = ""`.
 api_version = "2026-10"
 
 [[extensions]]
 name = "t:name"
 description = "t:description"
+# Never change the handle after the first deploy. The server looks for a
+# validation of the Function with this handle (functionHandle in
+# features/quantity-caps/engine.js).
 handle = "prestockit-cap-guard"
 type = "function"
 
 [[extensions.targeting]]
 target = "cart.validations.generate.run"
 input_query = "src/cart_validations_generate_run.graphql"
+# Kebab-case of the camelCase function that src/index.js exports
+# (cartValidationsGenerateRun). The CLI maps one to the other.
 export = "cart-validations-generate-run"
 
+# A JavaScript Function has no build command of its own: the CLI recognises
+# it by src/index.js and compiles it with Javy. The empty command is what
+# `shopify app generate extension --template cart_checkout_validation`
+# writes for JavaScript, with this path.
 [extensions.build]
 command = ""
 path = "dist/function.wasm"

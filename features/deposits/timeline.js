@@ -30,6 +30,10 @@ export function nextAction(order) {
             retries_exhausted: "contact_buyer",
             refund_due: "refund_buyer",
             no_schedule: "collect_in_shopify",
+            foreign_terms: "collect_in_shopify",
+            partial: "check_balance",
+            refunded: "order_reversed",
+            voided: "order_reversed",
           }[order.reason] ?? "check_shopify",
         by: "merchant",
         at: null,
@@ -58,7 +62,13 @@ export function summary(order, now = Date.now()) {
     collectable:
       ["scheduled", "failed", "action"].includes(order.state) &&
       order.blocked !== "order_unreadable" &&
-      !["refund_due", "no_schedule"].includes(order.reason) &&
+      ![
+        "refund_due",
+        "no_schedule",
+        "foreign_terms",
+        "refunded",
+        "voided",
+      ].includes(order.reason) &&
       chargeable(order, now),
     next: nextAction(order),
   };

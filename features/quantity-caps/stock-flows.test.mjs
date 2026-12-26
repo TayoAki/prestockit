@@ -12,8 +12,10 @@ import {
   planContents,
   publish,
   recoveryOwner,
+  stockSourceIds,
   sync,
 } from "../../shop.js";
+import { maxStockSources } from "./engine.js";
 import {
   batchDrafts,
   reconcileKnownOffers,
@@ -346,4 +348,84 @@ test("the product status keeps a stocked variant blocked with the flag off, and 
     version: 2,
   }).expect(200);
   assert.equal(body.mode, "blocked");
+});
+
+// publicPlans (campaigns.js) binds every declared stock variant three times
+// in one statement, and SQLite accepts 32,766 bound values. The feature
+// keeps the list inside that: the save action refuses a declaration past
+// maxStockSources, and the resolver never hands over more.
+test("the storefront keeps answering for a shop with the largest number of declared stock variants, and beyond", async (t) => {
+  const { app, d, admin } = await liveStockOffer(t);
+  const declare = (id) =>
+    d.run(
+      "INSERT INTO quantity_caps_rules(shop,id,source,started,updated) VALUES(?,?,'stock',0,0)",
+      shop,
+      id,
+    );
+  d.atomic(() => {
+    // Variant 21 is declared already. Fill up to the limit with IDs that
+    // sort after it.
+    for (let n = 1; n < maxStockSources; n++) declare(String(5000000 + n));
+  });
+  assert.equal(stockSourceIds(d, shop).length, maxStockSources);
+  const status = async () =>
+    (await storefront(app, "status", { id: "21", version: 2 }).expect(200)).body
+      .mode;
+  assert.equal(await status(), "preorder");
+  const cart = await storefront(app, "cart", {
+    version: 2,
+    variants: ["21"],
+  }).expect(200);
+  assert.equal(cart.body.variants[0].mode, "preorder");
+
+  // One more is refused with a reason the panel explains, and stores nothing.
+  d.run(
+    `INSERT INTO items(shop,id,title,url,stock,policy,planonly,variant_count,has_group,product_gid)
+     VALUES(?,?,?,?,3,'DENY',1,1,0,?)`,
+    shop,
+    "31",
+    "Cap",
+    "https://" + shop + "/products/cap",
+    "gid://shopify/Product/31",
+  );
+  const { body } = await admin({
+    action: "quantityCapsSave",
+    id: "31",
+    cap: null,
+    perOrder: null,
+    holdBack: 0,
+    source: "stock",
+  }).expect(200);
+  assert.deepEqual(body, { ok: false, reason: "too_many_stock" });
+  assert.equal(
+    d.one("SELECT count(*) n FROM quantity_caps_rules WHERE id='31'").n,
+    0,
+  );
+  // A declared variant can still be edited at the limit.
+  const edit = await admin({
+    action: "quantityCapsSave",
+    id: "21",
+    cap: 4,
+    perOrder: null,
+    holdBack: 0,
+    source: "stock",
+  }).expect(200);
+  assert.equal(edit.body.ok, true);
+
+  // Rows beyond the limit (written by an older version, or by hand) cannot
+  // break the statement: the storefront still answers. A variant that falls
+  // outside the list is treated as undeclared, so it is not offered. It is
+  // never offered without its stock check.
+  d.atomic(() => {
+    // These sort before "21".
+    for (let n = 0; n < maxStockSources; n++) declare(String(1000000 + n));
+  });
+  assert.equal(stockSourceIds(d, shop).length, maxStockSources);
+  assert.equal(stockSourceIds(d, shop).includes("21"), false);
+  assert.equal(await status(), "blocked");
+  const hidden = await storefront(app, "cart", {
+    version: 2,
+    variants: ["21"],
+  }).expect(200);
+  assert.notEqual(hidden.body.variants[0].mode, "preorder");
 });

@@ -124,6 +124,8 @@
         },
         over: (unit, units, total) =>
           `Limit reached. As you chose, each extra unit is billed at ${unit}. Billed so far: ${units} (${total}).`,
+        stale:
+          "Limit reached, but your plan could not be confirmed with Shopify for more than a day. Until it is confirmed again, nothing is paused and nothing extra is billed.",
         capReached:
           "Your spending cap for extra usage is reached, so new activity is paused.",
         freeExtra: (n) => `${n} above the included amount were not billed.`,
@@ -262,6 +264,8 @@
         },
         over: (unit, units, total) =>
           `Limite atteinte. Comme vous l’avez choisi, chaque unité supplémentaire est facturée ${unit}. Facturé à ce jour : ${units} (${total}).`,
+        stale:
+          "Limite atteinte, mais votre forfait n’a pas pu être confirmé auprès de Shopify depuis plus d’un jour. Tant qu’il n’est pas confirmé de nouveau, rien n’est suspendu et aucun supplément n’est facturé.",
         capReached:
           "Votre plafond de dépenses pour l’utilisation supplémentaire est atteint, la nouvelle activité est donc suspendue.",
         freeExtra: (n) =>
@@ -405,6 +409,8 @@
         },
         over: (unit, units, total) =>
           `Límite alcanzado. Como eligió, cada unidad adicional se factura a ${unit}. Facturado hasta ahora: ${units} (${total}).`,
+        stale:
+          "Límite alcanzado, pero su plan no se ha podido confirmar con Shopify desde hace más de un día. Hasta que se confirme de nuevo, no se pausa nada y no se factura ningún extra.",
         capReached:
           "Se alcanzó su tope de gasto por uso adicional, por lo que la nueva actividad está en pausa.",
         freeExtra: (n) =>
@@ -733,18 +739,20 @@
           } else if (usage.level === "limit") {
             // usage.atLimit: the limit gate is closed. usage.paused: and the
             // storefront really consults it.
-            const text = usage.paused
-              ? t.paused[kind] +
-                (usage.mode === "overage" && view.cap != null && !view.trial
-                  ? " " + t.capReached
-                  : "")
-              : usage.atLimit
-                ? t.limitOpen[kind]
-                : t.over(
-                    money(usage.unit ?? 0),
-                    usage.billedUnits,
-                    money(usage.billed),
-                  );
+            const text = view.stale
+              ? t.stale
+              : usage.paused
+                ? t.paused[kind] +
+                  (usage.mode === "overage" && view.cap != null && !view.trial
+                    ? " " + t.capReached
+                    : "")
+                : usage.atLimit
+                  ? t.limitOpen[kind]
+                  : t.over(
+                      money(usage.unit ?? 0),
+                      usage.billedUnits,
+                      money(usage.billed),
+                    );
             const note = add(body, "p", text, "plans-limit");
             note.dataset.level = "limit";
             note.dataset.kind = kind;

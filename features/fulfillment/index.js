@@ -1,11 +1,19 @@
 // Fulfillment control for preorders (parity rows 21, 22 and 34).
 // Contract: features/README.md. Logic and safety notes: engine.js.
 //
-// Owner tasks (access scopes, Partner Dashboard and shopify.app.example.toml):
+// Owner tasks (access scopes, Partner Dashboard and shopify.app.example.toml).
+// Checked against the 2026-10 Admin GraphQL reference:
 //   write_merchant_managed_fulfillment_orders  every mutation here
+//     (fulfillmentOrderOpen, Hold, ReleaseHold, Split, Reschedule). Each one
+//     also requires the staff member's "fulfill and ship orders" permission,
+//     which Shopify enforces because the writes use the staff token.
+//   read_merchant_managed_fulfillment_orders   every read, also the worker's.
+//     The FulfillmentOrder object needs protected customer data access.
 //   read_third_party_fulfillment_orders        read only. Without it Shopify
 //     does not return fulfillment orders assigned to a fulfillment service,
 //     so they are reported as "not_visible" instead of "third_party".
+// Tester steps for everything that needs a real store:
+// docs/verification/fulfillment.md.
 import { z } from "zod";
 import {
   closeIfComplete,
@@ -188,8 +196,9 @@ export default {
   // worker never sends a fulfillment mutation.
   async tick(ctx) {
     const pending = ctx.d.all(
-      `SELECT DISTINCT order_tag,job,seq FROM fulfillment_writes
-       WHERE shop=? AND state IN('sending','uncertain') ORDER BY created LIMIT 10`,
+      `SELECT order_tag,job,seq FROM fulfillment_writes
+       WHERE shop=? AND state IN('sending','uncertain')
+       GROUP BY order_tag,job,seq ORDER BY min(updated),min(created) LIMIT 10`,
       ctx.shop,
     );
     const memo = {};

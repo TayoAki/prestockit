@@ -39,11 +39,21 @@ function moveOrders(ctx, plan, terms, eta) {
   const day = balanceDay(terms, eta);
   if (!day) return;
   const at = Date.parse(day + "T12:00:00Z");
-  const open = ctx.d.all(
-    "SELECT order_id,agreed,due FROM deposits_orders WHERE shop=? AND plan=? AND state='scheduled'",
-    ctx.shop,
-    plan,
-  );
+  // An order with lines of several deposit plans keeps the single date
+  // Shopify gave it: one plan's new date does not speak for the others.
+  const open = ctx.d
+    .all(
+      "SELECT order_id,agreed,due,plans FROM deposits_orders WHERE shop=? AND plan=? AND state='scheduled'",
+      ctx.shop,
+      plan,
+    )
+    .filter((order) => {
+      try {
+        return (JSON.parse(order.plans ?? "[]")?.length ?? 0) <= 1;
+      } catch {
+        return false;
+      }
+    });
   for (const order of open) {
     const due = Math.max(at, order.agreed ?? 0);
     ctx.d.run(

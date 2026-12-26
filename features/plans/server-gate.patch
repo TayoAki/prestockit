@@ -1,0 +1,92 @@
+The storefront limit gate in server.js (features/plans).
+
+STATUS: ALREADY APPLIED. The integrator made this edit in commit 6d33e0a
+("Apply the shared server edits the teams asked for"), in the form below
+(a `withinPlan` helper around planGate, so a build without the plans feature
+never pauses anything). Do not apply it again.
+
+This file is kept as the exact record of what the gate needs from server.js,
+refreshed against the current server.js on 2026-12-26:
+
+  git apply --check -R features/plans/server-gate.patch   # passes: it is in
+  git apply --check    features/plans/server-gate.patch   # fails: already in
+
+If the first command ever fails, a gate call was changed or removed. Then
+nothing pauses at a limit, meter.js notices (wiring.enforced) and the
+dashboard and the warning email stop saying "paused", and the wired tests in
+storefront.test.mjs are skipped. To restore the gate on a server.js that has
+lost it, apply this patch forwards.
+
+The gate is consulted in exactly these places, where NEW activity starts,
+and nowhere else (hardening.test.mjs checks that no other file asks it):
+  - /proxy/cart   (batch status): no preorder offered, mail false
+  - /proxy/status (one variant):  no preorder offered, mail false
+  - /proxy/subscribe:             a new alert signup answers 409
+
+diff --git a/server.js b/server.js
+index f736d46..8d3fedb 100644
+--- a/server.js
++++ b/server.js
+@@ -58,6 +58,7 @@ import {
+   locationReport,
+ } from "./inventory.js";
+ import { entitlement } from "./billing.js";
++import { planGate } from "./features/plans/meter.js";
+ import { tierGate } from "./features/plans/gates.js";
+ import { klaviyoChannel } from "./features/klaviyo/events.js";
+ import express from "express";
+@@ -249,6 +250,8 @@ export function build(env, createClient = client, options = {}) {
+   // The plan limit gate (features/plans). Only the plans feature's own
+   // tables can answer, so a build without it never pauses anything.
+   const planned = loaded.some(({ name }) => name === "plans");
++  const withinPlan = (shop, kind) =>
++    !planned || planGate(d, env, shop, kind).allowed;
+   // Klaviyo delivery (features/klaviyo): for a shop that chose it, buyer
+   // messages are handed to Klaviyo in place of the mail provider. Null for
+   // every other shop, and always without that feature or its two switches.
+@@ -1281,10 +1284,13 @@ export function build(env, createClient = client, options = {}) {
+         .filter((r) => r.plan && r.product_gid)
+         .map((r) => r.product_gid.split("/").pop()),
+     );
++    // At a plan limit (FEATURE_PLANS) no NEW preorder is offered.
+     const live = new Map(
+-      publicPlans(d, shop, [...products], serverNow).map((r) => [r.id, r]),
++      withinPlan(shop, "orders")
++        ? publicPlans(d, shop, [...products], serverNow).map((r) => [r.id, r])
++        : [],
+     );
+-    const mail = mailFor(shop);
++    const mail = mailFor(shop) && withinPlan(shop, "alerts");
+     res.json({
+       serverNow,
+       variants: variants.map((id) => {
+@@ -1356,15 +1362,18 @@ export function build(env, createClient = client, options = {}) {
+             }
+           : {},
+       );
++    // At a plan limit (FEATURE_PLANS) no NEW alert signup is offered.
+     const mail =
+       mailFor(req.query.shop) &&
+-      waitlistEnabled(d, req.query.shop, req.body.id);
++      waitlistEnabled(d, req.query.shop, req.body.id) &&
++      withinPlan(req.query.shop, "alerts");
+     // The pilot never advertises a paid option on mixed-stock products. This
+     // also protects the old proxy contract. It is not a checkout quantity cap.
+     const serverNow = Date.now();
+     const active = Boolean(
+       item.plan &&
+       item.product_gid &&
++      withinPlan(req.query.shop, "orders") &&
+       publicPlans(
+         d,
+         req.query.shop,
+@@ -1433,6 +1442,9 @@ export function build(env, createClient = client, options = {}) {
+       )
+         return res.sendStatus(403);
+       if (!waitlistEnabled(d, req.query.shop, id)) return res.sendStatus(409);
++      // At a plan limit (FEATURE_PLANS) no NEW signup is accepted. Signups
++      // already stored and alerts already queued are not touched.
++      if (!withinPlan(req.query.shop, "alerts")) return res.sendStatus(409);
+       const result = alerts.subscribePublic(
+         req.query.shop,
+         id,

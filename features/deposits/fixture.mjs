@@ -3,13 +3,17 @@ import { createHash } from "node:crypto";
 import { database } from "../../db.js";
 import { planContents, updateOffer, create } from "../../shop.js";
 import {
+  basicState,
   collectBalance,
   migrate,
   orderBuyer,
   orderMandate,
   orderState,
+  paymentStatus,
 } from "./collect.js";
 import { changeTerms, planTerms } from "./plan.js";
+import feature from "./index.js";
+import { charge, collectDue } from "./collect.js";
 
 export const shop = "demo.myshopify.com";
 export const day = 86400000;
@@ -138,16 +142,35 @@ const money = (amount, order) => ({
     currencyCode: order?.buyerCurrency ?? "EUR",
   },
 });
+const denied = () =>
+  Object.assign(Error("Admin GraphQL error"), { name: "ShopifyScopeDenied" });
 // Orders as Shopify would hold them, with a payment gateway that can be
-// told how the next charge ends.
+// told how the next charge ends. Shapes follow the Admin GraphQL reference
+// 2026-10: Order, PaymentTerms, PaymentSchedule, OrderTransaction,
+// OrderPaymentCollectionDetails.vaultedPaymentMethods (PaymentMandate),
+// orderCreateMandatePayment and orderPaymentStatus.
 export function remoteOrders() {
   const orders = new Map();
   const state = {
+    // Every orderCreateMandatePayment request that was sent.
     charges: [],
+    // Payments Shopify actually started. A request that repeats a known
+    // idempotency key starts none: it gets the first answer again.
+    payments: 0,
+    statusReads: 0,
     buyerReads: 0,
-    // "silent": accepted, and the gateway shows nothing yet.
-    outcome: "success", // success | decline | reject | lose | drop | silent
-    scopeDenied: false,
+    //   success  captured at once
+    //   decline  a failed transaction appears on the order
+    //   reject   userErrors, no payment started (code is null, as Shopify
+    //            answers for a revoked payment method)
+    //   error    accepted, fails before the gateway: no transaction at all,
+    //            only orderPaymentStatus says ERROR
+    //   silent   accepted, still processing, nothing to see yet
+    //   lose     captured, and the response is lost
+    //   drop     the request is lost before Shopify sees it
+    outcome: "success",
+    scopeDenied: false, // read_payment_mandate is missing
+    termsDenied: false, // read_payment_terms is missing
     clock: () => Date.now(),
   };
   function place(id, fields = {}) {
@@ -158,7 +181,12 @@ export function remoteOrders() {
       received: "20.00",
       refunded: "0.00",
       plan: "42",
+      // Overrides the two default lines: [{ plan, quantity }].
+      lines: null,
+      financial: null, // displayFinancialStatus, derived when null
+      fulfillment: "UNFULFILLED", // displayFulfillmentStatus
       dueAt: null,
+      termsType: "FIXED",
       schedule: true, // false: Shopify holds no payment schedule
       mandate: "gid://shopify/PaymentMandate/7",
       transactions: [],
@@ -176,6 +204,7 @@ export function remoteOrders() {
       id: "gid://shopify/OrderTransaction/" + ++serial,
       kind: "SALE",
       createdAt: new Date(state.clock()).toISOString(),
+      errorCode: null,
       ...fields,
     };
     order.transactions.push(entry);
@@ -186,46 +215,74 @@ export function remoteOrders() {
       ? "0.00"
       : (Number(order.total) - Number(order.received)).toFixed(2);
   const find = (id) => orders.get(id.split("/").pop());
+  const fields = (order) => ({
+    id: order.id,
+    cancelledAt: order.cancelledAt,
+    displayFinancialStatus:
+      order.financial ??
+      (Number(owed(order)) > 0 && !order.cancelledAt
+        ? "PARTIALLY_PAID"
+        : "PAID"),
+    displayFulfillmentStatus: order.fulfillment,
+    totalPriceSet: money(order.total, order),
+    totalReceivedSet: money(order.received, order),
+    totalRefundedSet: money(order.refunded, order),
+    totalOutstandingSet: money(owed(order), order),
+    lineItems: {
+      nodes: (
+        order.lines ?? [
+          { plan: null, quantity: 1 },
+          { plan: order.plan, quantity: 1 },
+        ]
+      ).map((line) => ({
+        currentQuantity: line.quantity,
+        sellingPlan: line.plan
+          ? { sellingPlanId: "gid://shopify/SellingPlan/" + line.plan }
+          : null,
+      })),
+    },
+    transactions: order.transactions,
+  });
+  // idempotencyKey -> the payment Shopify started for it.
+  const known = new Map();
+  const references = new Map();
   async function g(query, variables) {
+    if (query === paymentStatus) {
+      state.statusReads++;
+      const payment = references.get(variables.paymentReferenceId);
+      return {
+        orderPaymentStatus: payment ? { status: payment.status } : null,
+      };
+    }
     const order = find(variables.id);
-    if (query === orderState)
+    if (query === orderState || query === basicState) {
+      if (query === orderState && state.termsDenied) throw denied();
       return {
         order: order && {
-          id: order.id,
-          cancelledAt: order.cancelledAt,
-          totalPriceSet: money(order.total, order),
-          totalReceivedSet: money(order.received, order),
-          totalRefundedSet: money(order.refunded, order),
-          totalOutstandingSet: money(owed(order), order),
-          paymentTerms: order.schedule && {
-            paymentSchedules: {
-              nodes: [
-                {
-                  id: "gid://shopify/PaymentSchedule/9",
-                  dueAt: order.dueAt,
-                  completedAt: null,
-                },
-              ],
-            },
-          },
-          lineItems: {
-            nodes: [
-              { sellingPlan: null },
-              {
-                sellingPlan: order.plan && {
-                  sellingPlanId: "gid://shopify/SellingPlan/" + order.plan,
-                },
-              },
-            ],
-          },
-          transactions: order.transactions,
+          ...fields(order),
+          ...(query === orderState
+            ? {
+                paymentTerms: order.schedule
+                  ? {
+                      paymentTermsType: order.termsType,
+                      paymentSchedules: {
+                        nodes: [
+                          {
+                            id: "gid://shopify/PaymentSchedule/9",
+                            dueAt: order.dueAt,
+                            completedAt: null,
+                          },
+                        ],
+                      },
+                    }
+                  : null,
+              }
+            : {}),
         },
       };
+    }
     if (query === orderMandate) {
-      if (state.scopeDenied)
-        throw Object.assign(Error("Admin GraphQL error"), {
-          name: "ShopifyScopeDenied",
-        });
+      if (state.scopeDenied) throw denied();
       return {
         order: {
           paymentCollectionDetails: {
@@ -242,6 +299,7 @@ export function remoteOrders() {
           email: order.email,
           customerLocale: order.locale,
           statusPageUrl: "https://example.test/orders/status",
+          cancelledAt: order.cancelledAt,
           totalOutstandingSet: money(owed(order), order),
         },
       };
@@ -249,25 +307,52 @@ export function remoteOrders() {
     if (query === collectBalance) {
       state.charges.push(variables);
       if (state.outcome === "drop") throw Error("Connection reset");
+      // A known key returns the original payment and starts nothing.
+      const before = known.get(variables.idempotencyKey);
+      if (before) {
+        if (state.outcome === "lose") throw Error("Connection reset");
+        return { orderCreateMandatePayment: before.answer };
+      }
       if (state.outcome === "reject")
         return {
           orderCreateMandatePayment: {
             job: null,
+            paymentReferenceId: null,
             userErrors: [
-              { field: null, code: null, message: "Payment method revoked" },
+              {
+                field: null,
+                code: null,
+                message: "Payment method was revoked",
+              },
             ],
           },
         };
-      if (state.outcome === "success" || state.outcome === "lose") {
-        order.received = order.total;
-        pay(order, { status: "SUCCESS" });
-      }
-      if (state.outcome === "decline")
-        pay(order, { status: "FAILURE", errorCode: "CARD_DECLINED" });
-      if (state.outcome === "lose") throw Error("Connection reset");
-      return {
-        orderCreateMandatePayment: { job: { id: "job" }, userErrors: [] },
+      state.payments++;
+      const payment = {
+        status: "PROCESSING",
+        answer: {
+          job: { id: "gid://shopify/Job/" + state.payments },
+          paymentReferenceId: "ref-" + state.payments,
+          userErrors: [],
+        },
       };
+      known.set(variables.idempotencyKey, payment);
+      references.set(payment.answer.paymentReferenceId, payment);
+      if (state.outcome === "success" || state.outcome === "lose") {
+        // No amount is sent: Shopify takes what is outstanding.
+        order.received = order.cancelledAt
+          ? (Number(order.received) + 80).toFixed(2)
+          : order.total;
+        pay(order, { status: "SUCCESS" });
+        payment.status = "SUCCESS";
+      }
+      if (state.outcome === "decline") {
+        pay(order, { status: "FAILURE", errorCode: "CARD_DECLINED" });
+        payment.status = "ERROR";
+      }
+      if (state.outcome === "error") payment.status = "ERROR";
+      if (state.outcome === "lose") throw Error("Connection reset");
+      return { orderCreateMandatePayment: payment.answer };
     }
     throw Error("Unexpected Shopify request");
   }
@@ -305,4 +390,89 @@ export function context(d, g, overrides = {}) {
     ...overrides,
   };
   return ctx;
+}
+
+// Everything a test needs to drive balance collection without a server:
+// a database with one published preorder (variant 10, plan 42) that has
+// confirmed deposit terms, fake Shopify orders with a payment gateway, and
+// the feature's own entry points.
+//   const h = harness();
+//   h.remote.place(1);                         an order in Shopify, 20 of 100 paid
+//   h.hook("orders/create", { id: 1, financial_status: "partially_paid" });
+//   await h.tick();                            intake: the order is scheduled
+//   await h.tick(h.at(11 * day));              the worker, 11 days later: charges
+//   await h.collectNow(1, h.at(11 * day));     a merchant's "Collect now"
+//   h.emit({ orderId: "1", whole: true });     the preorder.cancelled event
+//   h.order(1), h.kinds(1)                     the row and its timeline kinds
+//   h.remote.state.payments                    payments Shopify really started
+// at(offset) returns the context at ctx.now + offset milliseconds and moves
+// the fake gateway's clock with it. plans adds further deposit plans:
+// [{ plan: "43", balance: { mode: "date", date } }].
+export function harness({
+  balance = { mode: "date", date: iso(10) },
+  deposit = { type: "percentage", value: 20 },
+  plans = [],
+} = {}) {
+  const d = memory();
+  const item = seed(d);
+  const insert = (plan, terms) =>
+    d.run(
+      `insert into deposits_plans(shop,plan,id,groupid,state,terms,eta,created,updated)
+       values(?,?,'10','gid://shopify/SellingPlanGroup/54','active',?,?,1,1)`,
+      shop,
+      plan,
+      JSON.stringify(terms),
+      item().eta,
+    );
+  insert("42", { deposit, balance, discount: null });
+  for (const extra of plans)
+    insert(extra.plan, {
+      deposit: extra.deposit ?? deposit,
+      balance: extra.balance ?? balance,
+      discount: null,
+    });
+  const remote = remoteOrders();
+  const ctx = context(d, remote.g);
+  const at = (offset) => {
+    const now = ctx.now + offset;
+    remote.state.clock = () => now;
+    return { ...ctx, now };
+  };
+  return {
+    d,
+    item,
+    remote,
+    ctx,
+    at,
+    hook: (topic, payload, when = ctx) =>
+      feature.webhooks[topic](when, payload, {}),
+    emit: (payload, when = ctx) =>
+      feature.events["preorder.cancelled"](when, payload),
+    // The collection half of feature.tick (plan reconciliation needs
+    // remotePlan() and is not part of charging).
+    tick: (when = ctx, g = remote.g) => collectDue(when, g),
+    collectNow: (id, when = ctx, g = remote.g) =>
+      charge(when, g, String(id), true),
+    order: (id = "1") =>
+      d.one(
+        "select * from deposits_orders where shop=? and order_id=?",
+        shop,
+        String(id),
+      ),
+    kinds: (id = "1") =>
+      d
+        .all(
+          "select kind from deposits_events where order_id=? order by n",
+          String(id),
+        )
+        .map(({ kind }) => kind),
+    details: (id = "1", kind) =>
+      d
+        .all(
+          "select kind,detail from deposits_events where order_id=? order by n",
+          String(id),
+        )
+        .filter((entry) => !kind || entry.kind === kind)
+        .map((entry) => JSON.parse(entry.detail)),
+  };
 }
