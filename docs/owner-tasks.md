@@ -203,8 +203,9 @@ Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
       `extensions/flow-*`. Commit the generated `uid`s. Flow extensions are reviewed as
       part of app review, so deploy them before submission if Flow is to be in the first
       listing. `application_url` must be the HTTPS app host.
-- [ ] **Checkout rule for quantity caps** (`extensions/prestockit-cap-guard`): add the
-      `@shopify/shopify_function` build dependency, set the `[extensions.build]` command,
+- [ ] **Checkout rule for quantity caps** (`extensions/prestockit-cap-guard`): run `npm install`
+      in that directory (its `package.json` declares `@shopify/shopify_function`; the
+      `[extensions.build]` section has no command, as Shopify documents for JavaScript),
       let the CLI assign a `uid`, deploy. Then each store activates it under Settings,
       Checkout, Checkout rules. Set `QUANTITY_CAPS_CHECKOUT_RULE=1` only when it is active
       on the stores using caps; the server cannot check each store.

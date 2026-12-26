@@ -15,6 +15,7 @@ type = "function"
   input_query = "src/cart_validations_generate_run.graphql"
   export = "cart-validations-generate-run"
 
+  # No `command` for a JavaScript function (the CLI builds src/index.js with
+  # Javy). `path` is the documented default output.
   [extensions.build]
-  command = ""
-  path = "dist/function.wasm"
+  path = "dist/index.wasm"

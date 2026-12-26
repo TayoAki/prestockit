@@ -30,7 +30,8 @@ The directory is not picked up by the Shopify CLI because the
 configuration file is named `shopify.extension.toml.example`. To ship it,
 the owner has to:
 
-1. Add `@shopify/shopify_function` (a new dependency) and generate a
+1. Run `npm install` in this directory (`package.json` declares
+   `@shopify/shopify_function`; never installed or built here) and generate a
    function with `shopify app generate extension --template
 cart_checkout_validation --flavor vanilla-js` in a scratch app, then
    compare its `shopify.extension.toml`, `package.json` and `src/index.js`

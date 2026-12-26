@@ -435,8 +435,9 @@ metafield(namespace, key) { value } } }` and
   `type = "function"`, `name`, `handle`, optional `uid` (written by the CLI;
   an empty placeholder is an error), `[[extensions.targeting]]` with
   `target`, `input_query`, `export` (kebab-case for JavaScript),
-  `[extensions.build]` with `command` (may be empty for JavaScript, which
-  the CLI recognises by `src/index.js`) and `path`.
+  `[extensions.build]` with `command` (left out for JavaScript, which
+  the CLI recognises by `src/index.js`) and `path` (default
+  `dist/index.wasm`).
 - A validation is switched on by the merchant under Settings, Checkout,
   Checkout rules, or by `validationCreate` (`functionHandle`, `enable`,
   `blockOnFailure`; scope `write_validations`). At most 25 can be active per

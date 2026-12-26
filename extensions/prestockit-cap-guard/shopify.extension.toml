@@ -29,10 +29,12 @@ input_query = "src/cart_validations_generate_run.graphql"
 # (cartValidationsGenerateRun). The CLI maps one to the other.
 export = "cart-validations-generate-run"
 
-# A JavaScript Function has no build command of its own: the CLI recognises
-# it by src/index.js and compiles it with Javy. The empty command is what
-# `shopify app generate extension --template cart_checkout_validation`
-# writes for JavaScript, with this path.
+# A JavaScript Function has no build command: Shopify's Functions
+# configuration reference says to leave `command` out, and the CLI then
+# recognises src/index.js and compiles it with Javy. `path` is where the CLI
+# writes the Wasm file; this is the documented default, stated so that the
+# file to look for after a build is not a guess. The build needs the
+# @shopify/shopify_function package from package.json (run `npm install` in
+# this directory first).
 [extensions.build]
-command = ""
-path = "dist/function.wasm"
+path = "dist/index.wasm"

@@ -55,11 +55,12 @@ the automatic pause alone, exactly as the panel then says.
 ## Not done here. Owner tasks
 
 1. **Dependencies.** A JavaScript Function is compiled to Wasm by the Shopify
-   CLI (Javy) and needs the `@shopify/shopify_function` package. No dependency
-   was added to this repository. Add a `package.json` in this directory with
-   that dependency (generate a sample with
-   `shopify app generate extension --template cart_checkout_validation` and
-   copy its `package.json`), then `npm install` here.
+   CLI (Javy) and needs the `@shopify/shopify_function` package.
+   `package.json` in this directory declares it (version range written from
+   the npm registry on 2026-12-26, never installed or built here, no lockfile
+   committed). Run `npm install` here, and compare the file with the one
+   `shopify app generate extension --template cart_checkout_validation`
+   writes if the build complains.
 2. **Schema and types.** `shopify app function schema` writes
    `schema.graphql`; `shopify app function typegen` checks the input query
    against it. A field the schema does not know fails here, before deploy.
