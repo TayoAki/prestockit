@@ -68,6 +68,12 @@
           none: "Nothing to do.",
         },
         entry: {
+          due_write: "Asked Shopify to move the due date on the order to {due}",
+          due_moved: "Shopify shows the new due date: {due}",
+          due_told: "The buyer was emailed the new balance date: {due}",
+          due_failed: "The due date was not moved to {due}: {reason}",
+          due_skipped: "The order keeps its date instead of {due}: {reason}",
+          due_done: "Due date moved to {due}, but {reason}",
           deposit: "Deposit paid at checkout: {amount}",
           scheduled: "Balance of {owed} scheduled for {due}",
           attempt: "Charge attempt {attempt} for {owed}",
@@ -119,7 +125,28 @@
         atShipping: "When the order ships",
         onDate: "On a date",
         moveOrders:
-          "Also move unpaid orders (never earlier than the buyer agreed)",
+          "Also move unpaid orders and email their buyers the new date",
+        moveRule:
+          "Orders already placed: a later date postpones the charge at once. An earlier date needs at least {days} days' notice, and a change that would give less is refused. PreStockIt moves the due date on each Shopify order, emails the buyer once, and only then charges on an earlier date. If the buyer cannot be told, the order keeps its date. An order with a pending cancellation is never moved.",
+        moveProgress:
+          "Date change on existing orders: {moved} of {total} moved in Shopify, {told} buyers told, {waiting} in progress, {failed} failed, {skipped} kept their date.",
+        moveRetry: "Try the failed orders again",
+        moveRetried: "Orders that will be tried again: {queued}.",
+        moveNothing: "No order can be tried again.",
+        moveReason: {
+          missing_scope:
+            "the store owner must approve the permission to change payment terms",
+          unreadable: "Shopify did not let PreStockIt read the order",
+          no_schedule: "the order has no fixed payment schedule in Shopify",
+          no_template:
+            "Shopify offers no fixed-date payment terms for this store",
+          rejected: "Shopify refused the new date",
+          unconfirmed: "Shopify did not confirm the new date",
+          buyer_not_told: "the buyer could not be emailed",
+          short_notice: "less than the required notice was left",
+          not_open: "the order is no longer waiting for its balance",
+          unchanged: "the date was already right",
+        },
         save: "Save",
         add: "Add payment terms to a preorder",
         noEligible:
@@ -138,6 +165,8 @@
         apply: "Apply terms",
         applied: "Terms confirmed in Shopify.",
         reason: {
+          short_notice:
+            "An order already placed would be charged earlier with less than {days} days' notice. Choose a date at least {days} days away, or untick moving unpaid orders.",
           already_applied: "This preorder already has payment terms.",
           mismatch:
             "The plan in Shopify no longer matches. Check it in Shopify.",
@@ -229,6 +258,14 @@
           none: "Rien à faire.",
         },
         entry: {
+          due_write:
+            "Demande envoyée à Shopify : déplacer l’échéance de la commande au {due}",
+          due_moved: "Shopify affiche la nouvelle échéance : {due}",
+          due_told:
+            "L’acheteur a reçu la nouvelle date du solde par e-mail : {due}",
+          due_failed: "L’échéance n’a pas été déplacée au {due} : {reason}",
+          due_skipped: "La commande garde sa date au lieu du {due} : {reason}",
+          due_done: "Échéance déplacée au {due}, mais {reason}",
           deposit: "Acompte payé à la commande : {amount}",
           scheduled: "Solde de {owed} planifié pour le {due}",
           attempt: "Tentative de prélèvement {attempt} pour {owed}",
@@ -282,7 +319,29 @@
         atShipping: "À l’expédition de la commande",
         onDate: "À une date",
         moveOrders:
-          "Déplacer aussi les commandes impayées (jamais avant la date acceptée par l’acheteur)",
+          "Déplacer aussi les commandes impayées et envoyer la nouvelle date à leurs acheteurs",
+        moveRule:
+          "Commandes déjà passées : une date plus tardive reporte le prélèvement immédiatement. Une date plus proche exige un préavis d’au moins {days} jours, et un changement qui en laisserait moins est refusé. PreStockIt déplace l’échéance sur chaque commande Shopify, envoie un seul e-mail à l’acheteur, et seulement ensuite prélève à une date plus proche. Si l’acheteur ne peut pas être prévenu, la commande garde sa date. Une commande dont l’annulation est en cours n’est jamais déplacée.",
+        moveProgress:
+          "Changement de date sur les commandes existantes : {moved} sur {total} déplacées dans Shopify, {told} acheteurs prévenus, {waiting} en cours, {failed} en échec, {skipped} ont gardé leur date.",
+        moveRetry: "Réessayer les commandes en échec",
+        moveRetried: "Commandes qui seront réessayées : {queued}.",
+        moveNothing: "Aucune commande ne peut être réessayée.",
+        moveReason: {
+          missing_scope:
+            "le propriétaire de la boutique doit approuver l’autorisation de modifier les conditions de paiement",
+          unreadable: "Shopify n’a pas laissé PreStockIt lire la commande",
+          no_schedule:
+            "la commande n’a pas d’échéancier à date fixe dans Shopify",
+          no_template:
+            "Shopify ne propose pas de conditions de paiement à date fixe pour cette boutique",
+          rejected: "Shopify a refusé la nouvelle date",
+          unconfirmed: "Shopify n’a pas confirmé la nouvelle date",
+          buyer_not_told: "l’acheteur n’a pas pu être prévenu par e-mail",
+          short_notice: "le préavis restant était inférieur au minimum",
+          not_open: "la commande n’attend plus son solde",
+          unchanged: "la date était déjà la bonne",
+        },
         save: "Enregistrer",
         add: "Ajouter des conditions de paiement à une précommande",
         noEligible:
@@ -301,6 +360,8 @@
         apply: "Appliquer",
         applied: "Conditions confirmées dans Shopify.",
         reason: {
+          short_notice:
+            "Une commande déjà passée serait prélevée plus tôt avec moins de {days} jours de préavis. Choisissez une date à au moins {days} jours, ou décochez le déplacement des commandes impayées.",
           already_applied:
             "Cette précommande a déjà des conditions de paiement.",
           mismatch:
@@ -394,6 +455,14 @@
           none: "Nada que hacer.",
         },
         entry: {
+          due_write:
+            "Se pidió a Shopify mover el vencimiento del pedido al {due}",
+          due_moved: "Shopify muestra el nuevo vencimiento: {due}",
+          due_told: "Se envió al comprador la nueva fecha del saldo: {due}",
+          due_failed: "El vencimiento no se movió al {due}: {reason}",
+          due_skipped:
+            "El pedido conserva su fecha en lugar del {due}: {reason}",
+          due_done: "Vencimiento movido al {due}, pero {reason}",
           deposit: "Depósito pagado al comprar: {amount}",
           scheduled: "Saldo de {owed} programado para el {due}",
           attempt: "Intento de cobro {attempt} por {owed}",
@@ -449,7 +518,29 @@
         atShipping: "Cuando se envíe el pedido",
         onDate: "En una fecha",
         moveOrders:
-          "Mover también los pedidos sin pagar (nunca antes de lo que aceptó el comprador)",
+          "Mover también los pedidos sin pagar y enviar la nueva fecha a sus compradores",
+        moveRule:
+          "Pedidos ya realizados: una fecha posterior aplaza el cobro de inmediato. Una fecha anterior exige un aviso de al menos {days} días, y un cambio que deje menos se rechaza. PreStockIt mueve el vencimiento en cada pedido de Shopify, envía un único correo al comprador y solo después cobra en una fecha anterior. Si no se puede avisar al comprador, el pedido conserva su fecha. Un pedido con una cancelación pendiente nunca se mueve.",
+        moveProgress:
+          "Cambio de fecha en los pedidos existentes: {moved} de {total} movidos en Shopify, {told} compradores avisados, {waiting} en curso, {failed} con error, {skipped} conservaron su fecha.",
+        moveRetry: "Reintentar los pedidos con error",
+        moveRetried: "Pedidos que se reintentarán: {queued}.",
+        moveNothing: "No se puede reintentar ningún pedido.",
+        moveReason: {
+          missing_scope:
+            "el propietario de la tienda debe aprobar el permiso para cambiar las condiciones de pago",
+          unreadable: "Shopify no dejó que PreStockIt leyera el pedido",
+          no_schedule:
+            "el pedido no tiene un calendario de pago con fecha fija en Shopify",
+          no_template:
+            "Shopify no ofrece condiciones de pago con fecha fija para esta tienda",
+          rejected: "Shopify rechazó la nueva fecha",
+          unconfirmed: "Shopify no confirmó la nueva fecha",
+          buyer_not_told: "no se pudo avisar al comprador por correo",
+          short_notice: "quedaba menos aviso del exigido",
+          not_open: "el pedido ya no espera su saldo",
+          unchanged: "la fecha ya era la correcta",
+        },
         save: "Guardar",
         add: "Añadir condiciones de pago a un pedido anticipado",
         noEligible:
@@ -468,6 +559,8 @@
         apply: "Aplicar",
         applied: "Condiciones confirmadas en Shopify.",
         reason: {
+          short_notice:
+            "Un pedido ya realizado se cobraría antes con menos de {days} días de aviso. Elige una fecha a al menos {days} días, o desmarca mover los pedidos sin pagar.",
           already_applied:
             "Este pedido anticipado ya tiene condiciones de pago.",
           mismatch: "El plan en Shopify ya no coincide. Revísalo en Shopify.",
@@ -636,6 +729,7 @@
                       paid: sum(entry.paid, detail.currency),
                       due: day(entry.due),
                       retry: day(entry.retry),
+                      reason: t.moveReason[entry.reason] ?? entry.reason,
                     }),
                 );
               }
@@ -683,7 +777,11 @@
         return parts.join(", ");
       };
       const refused = (answer) =>
-        answer.ok ? t.applied : (t.reason[answer.reason] ?? t.error);
+        answer.ok
+          ? t.applied
+          : fill(t.reason[answer.reason] ?? t.error, {
+              days: view.noticeDays,
+            });
       function balanceFields(root) {
         const mode = add(root, "select", undefined, {
           "aria-label": t.balance,
@@ -719,6 +817,23 @@
               later: sum(plan.estimate.later, plan.currency),
             }),
           );
+        // The latest date change on the orders that were already placed.
+        if (plan.moves) {
+          const moves = plan.moves;
+          add(row, "p", fill(t.moveProgress, moves), { "data-moves": "" });
+          const why = add(row, "ul", undefined, { "data-move-reasons": "" });
+          for (const [reason, count] of Object.entries(moves.reasons))
+            add(why, "li", count + " × " + (t.moveReason[reason] ?? reason));
+          if (view.canEdit && moves.failed)
+            button(row, t.moveRetry, async () => {
+              const result = await run(
+                { action: "depositsMoveRetry", plan: plan.plan },
+                (answer) =>
+                  answer.ok ? fill(t.moveRetried, answer) : t.moveNothing,
+              );
+              if (result?.ok) await reload();
+            });
+        }
         if (plan.state === "intended") add(row, "p", t.pending);
         if (plan.state === "mismatch") add(row, "p", t.mismatch);
         if (!plan.live) add(row, "p", t.ended);
@@ -735,6 +850,9 @@
           const move = add(label, "input", undefined, { type: "checkbox" });
           move.checked = true;
           label.append(" " + t.moveOrders);
+          add(form, "p", fill(t.moveRule, { days: view.noticeDays }), {
+            "data-move-rule": "",
+          });
           button(form, t.save, async () => {
             const result = await run(
               {
