@@ -1270,73 +1270,69 @@ test("with the flag off the feature is inert but still purges and erases", async
   assert.equal(d.one("select count(*) n from sms_orders").n, 0);
 });
 
+const extension = (path) =>
+  new URL("../../extensions/" + path, import.meta.url);
+
 test("the signup block shows the consent wording the server records", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const block = read("./storefront/sms-signup.liquid");
+  const read = (path) => readFileSync(extension(path), "utf8");
+  const block = read("preorder/blocks/sms-signup.liquid");
   for (const wording of Object.values(consentText))
     assert.ok(block.includes(wording));
   assert.ok(block.includes(`data-consent="${consentVersion}"`));
-  assert.ok(block.includes('"javascript": "sms.js"'));
   // The consent box is never pre-ticked.
   assert.ok(!/type="checkbox"[^>]*checked/.test(block));
-  const source = read("./storefront/sms.js");
+  const source = read("storefront-source/sms.js");
   assert.ok(source.includes("/f/sms/subscribe"));
   assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(source));
   JSON.parse(/{% schema %}([\s\S]*){% endschema %}/.exec(block)[1]);
 });
 
-// The block cannot ship without a size budget for its script: build.mjs
-// enforces one budget per asset and a documented total, both listed in
-// extensions/storefront-source/budget.mjs. Until the block is given a budget
-// there, the block, its style sheet and its script source stay in
-// features/sms/storefront, outside the extension.
-test("the signup block is in the extension only with its script inside the budget", async () => {
-  const at = (path) => new URL("../../extensions/" + path, import.meta.url);
-  const read = (url) => readFileSync(url, "utf8");
-  const { budget, total: allowed } = await import(
-    at("storefront-source/budget.mjs")
-  );
+// The block ships with its script inside a size budget: build.mjs enforces
+// one budget per asset and a documented total, both listed in
+// extensions/storefront-source/budget.mjs.
+test("the signup block is in the extension with its script built and inside the budget", async () => {
+  const read = (path) => readFileSync(extension(path), "utf8");
+  const {
+    budget,
+    total: allowed,
+    eager,
+  } = await import(extension("storefront-source/budget.mjs"));
   // The same options and the same sum as build.mjs.
-  const { code } = await minify(
-    read(new URL("./storefront/sms.js", import.meta.url)),
-    {
-      ecma: 2022,
-      compress: { passes: 2 },
-      mangle: { properties: { regex: /^_psi/ } },
-      format: { comments: false },
-    },
-  );
-  const others = Object.keys(budget).filter((name) => name !== "sms");
-  assert.ok(others.includes("stock"), "budget.mjs no longer lists the scripts");
-  const total =
-    gzipSync(code + "\n").length +
-    others.reduce(
-      (sum, name) =>
-        sum + gzipSync(read(at("preorder/assets/" + name + ".js"))).length,
-      0,
-    );
-  const shipped = existsSync(at("preorder/blocks/sms-signup.liquid"));
-  if (!shipped) {
-    // Nothing of the block may be half-installed.
-    assert.ok(!existsSync(at("preorder/assets/sms.js")));
-    assert.ok(!existsSync(at("preorder/assets/sms.css")));
-    return;
-  }
+  const { code } = await minify(read("storefront-source/sms.js"), {
+    ecma: 2022,
+    compress: { passes: 2 },
+    mangle: { properties: { regex: /^_psi/ } },
+    format: { comments: false },
+  });
   assert.ok(budget.sms, "sms.js has no budget in budget.mjs");
+  assert.ok(budget.stock, "budget.mjs no longer lists the scripts");
   assert.ok(
-    gzipSync(code + "\n").length <= budget.sms.gzip,
-    "sms.js exceeds its compressed budget",
+    Buffer.byteLength(code + "\n") <= budget.sms.raw &&
+      gzipSync(code + "\n").length <= budget.sms.gzip,
+    "sms.js exceeds its budget",
+  );
+  const total = Object.keys(budget).reduce(
+    (sum, name) =>
+      sum + gzipSync(read("preorder/assets/" + name + ".js")).length,
+    0,
   );
   assert.ok(total <= allowed, "storefront scripts exceed the total: " + total);
-  const block = read(at("preorder/blocks/sms-signup.liquid"));
+  // The shipped script is the current build of the source.
+  assert.equal(read("preorder/assets/sms.js"), code + "\n");
+  // Nothing of the block is left half-installed in the feature directory.
+  assert.ok(!existsSync(new URL("./storefront", import.meta.url)));
+  const block = read("preorder/blocks/sms-signup.liquid");
   const schema = JSON.parse(
     /{% schema %}([\s\S]*){% endschema %}/.exec(block)[1],
   );
-  // Every asset the block names exists, and the script is a built one.
-  for (const asset of [schema.javascript, schema.stylesheet])
-    assert.ok(existsSync(at("preorder/assets/" + asset)), asset);
-  assert.ok(/"sms"/.test(names[1]), "build.mjs does not build sms.js");
-  assert.equal(read(at("preorder/assets/sms.js")), code + "\n");
+  assert.ok(existsSync(extension("preorder/assets/" + schema.stylesheet)));
+  // The script is optional: no schema loads it and it is not counted among
+  // the scripts every page with a block loads. The block names the asset
+  // and its loader asks the app first.
+  assert.equal(schema.javascript, undefined);
+  assert.ok(!eager.includes("sms"));
+  assert.ok(block.includes(`data-src="{{ 'sms.js' | asset_url | escape }}"`));
+  assert.doesNotMatch(block, /<script[^>]*src=/);
 });
 
 test("config views and link taps never use up the signup budget", async (t) => {

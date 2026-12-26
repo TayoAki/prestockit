@@ -1,11 +1,19 @@
 {% comment %}
-  Restock alerts by text message (features/sms). A separate block so that
-  the Preorder block and its script stay unchanged. Script source: sms.js
-  beside this file. Staged here, outside the extension, until its script
-  fits the extension's 10 KB script budget: see "Storefront block" in
-  features/sms/README.md. The consent wording must stay identical to
-  consentText in features/sms/messages.js, and data-consent to its
-  consentVersion: features/sms/sms.test.mjs checks both.
+  Restock alerts by text message (features/sms, FEATURE_SMS). A separate
+  block so that the Preorder block and its script stay unchanged. Script
+  source: extensions/storefront-source/sms.js, built to assets/sms.js.
+
+  The script is optional and has its own size budget. The block's schema
+  does not load it: the short loader below asks the app whether this store
+  has text messages switched on, and requests sms.js only then, and only on
+  a product with a sold-out variant. With the feature or the store's setting
+  off the form stays hidden and the script is never fetched.
+
+  The consent wording must stay identical to consentText in
+  features/sms/messages.js, and data-consent to its consentVersion:
+  features/sms/sms.test.mjs checks both. That wording exists in English,
+  French and Spanish; every other storefront language gets the English
+  text, which is also what the server records for it.
 {% endcomment %}
 {% if product and template.name == 'product' %}
   {% assign sms_lang = request.locale.iso_code | downcase | split: '-' | first %}
@@ -14,6 +22,8 @@
   {% if request.design_mode %}
     <p>Text alerts appear here for sold-out variants once text messages are turned on in the PreStockIt dashboard. Buyers must tick the consent box.</p>
   {% endif %}
+  {% assign sms_out = sms_out | strip %}
+  {% if sms_out != blank %}
   {% case sms_lang %}
     {% when 'fr' %}
       {% assign sms_label = 'Numéro de mobile pour un SMS de retour en stock' %}
@@ -47,7 +57,8 @@
     data-proxy="{{ block.settings.proxy | escape }}"
     data-section="{{ section.id | escape }}"
     data-selected="{{ product.selected_or_first_available_variant.id }}"
-    data-out="{{ sms_out | strip | escape }}"
+    data-out="{{ sms_out | escape }}"
+    data-src="{{ 'sms.js' | asset_url | escape }}"
     data-locale="{{ request.locale.iso_code | escape }}"
     data-consent="sms-restock-v1"
     data-msg-ok="{{ sms_ok | escape }}"
@@ -77,25 +88,57 @@
     </form>
     {% comment %}End PreStockIt SMS phone field{% endcomment %}
   </prestockit-sms>
+  <script>
+    (() => {
+      // One answer per app proxy path and page, shared with sms.js.
+      const answers = (window.PreStockItSms ||= new Map());
+      for (const block of document.querySelectorAll("prestockit-sms:not([data-asked])")) {
+        block.dataset.asked = "1";
+        const proxy = block.dataset.proxy || "/apps/stock-options";
+        if (!answers.has(proxy))
+          answers.set(
+            proxy,
+            fetch(proxy + "/f/sms/config", { headers: { Accept: "application/json" } })
+              .then((response) => (response.ok ? response.json() : {}))
+              .catch(() => ({})),
+          );
+        answers.get(proxy).then((config) => {
+          // Only a store with text messages on, showing the consent wording
+          // the server expects, gets the script. Once per page.
+          if (
+            config.enabled !== true ||
+            config.consent !== block.dataset.consent ||
+            !block.dataset.src ||
+            document.querySelector("script[data-prestockit-sms]")
+          )
+            return;
+          const script = document.createElement("script");
+          script.src = block.dataset.src;
+          script.dataset.prestockitSms = "";
+          document.head.append(script);
+        });
+      }
+    })();
+  </script>
+  {% endif %}
 {% endif %}
 {% schema %}
 {
-  "name": "Restock text alerts",
+  "name": "t:sms.name",
   "target": "section",
   "enabled_on": { "templates": ["product"] },
-  "javascript": "sms.js",
   "stylesheet": "sms.css",
   "settings": [
     {
       "type": "text",
       "id": "proxy",
-      "label": "App proxy path",
+      "label": "t:sms.proxy.label",
       "default": "/apps/stock-options"
     },
     {
       "type": "checkbox",
       "id": "translate",
-      "label": "Localize buyer text in French and Spanish",
+      "label": "t:sms.translate.label",
       "default": true
     }
   ]

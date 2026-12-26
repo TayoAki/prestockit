@@ -43,18 +43,23 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 
 [budget.mjs](budget.mjs) is the single source for the limits. The build and the tests (`storefront-budget.test.mjs`, `storefront-cards.test.mjs`, `storefront-cart.test.mjs`, `storefront-state.test.mjs`) all read it.
 
-| Asset     | Loaded by                                                         | Budget, bytes before compression | Budget, gzip bytes | Built, gzip bytes |
-| --------- | ----------------------------------------------------------------- | -------------------------------- | ------------------ | ----------------- |
-| stock.js  | Preorder block (product pages)                                    | 10,400                           | 3,950              | 3,910             |
-| cards.js  | Collection and featured badges                                    | 10,000                           | 2,400              | 2,368             |
-| review.js | Offer and cart review blocks                                      | 10,000                           | 3,850              | 3,828             |
-| signup.js | stock.js, on demand, the first time a restock alert form is shown | 1,500                            | 750                | 703               |
-| quick.js  | Quick cards and quick featured blocks, opt-in                     | 12,600                           | 4,850              | 4,811             |
+| Asset     | Loaded by                                                                     | Budget, bytes before compression | Budget, gzip bytes | Built, gzip bytes |
+| --------- | ----------------------------------------------------------------------------- | -------------------------------- | ------------------ | ----------------- |
+| stock.js  | Preorder block (product pages)                                                | 10,400                           | 3,950              | 3,910             |
+| cards.js  | Collection and featured badges                                                | 10,000                           | 2,400              | 2,368             |
+| review.js | Offer and cart review blocks                                                  | 10,000                           | 3,850              | 3,828             |
+| signup.js | stock.js, on demand, the first time a restock alert form is shown             | 1,500                            | 750                | 703               |
+| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 12,600                           | 4,850              | 4,811             |
+| sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 2,400                            | 1,130              | 1,091             |
 
-Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,917). All scripts: at most 15,800 (built: 15,620). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,106 bytes, 106 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,917). All scripts: at most 16,930 (built: 16,711). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,106 bytes, 106 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 
 ### signup.js
 
 The first name field, the marketing consent box and the confirmation-email notice (features/signup) are in signup.js. The Preorder block passes its URL in `data-signup-src`. stock.js adds the script tag the first time a block shows the alert form, then calls `window.PreStockItSignup(block)` for each such block. signup.js asks the app for its options once per page. If the app has options it shows the fields and sets `block.signup` with `extras()`, `clear()` and `check`, which stock.js reads on submit. If the script has not loaded yet, or the app has no options, the built-in signup route is used unchanged.
+
+### sms.js
+
+The "Restock text alerts" block (features/sms) names its script in `data-src` and prints a short inline loader, only on a product with a sold-out variant. The loader asks the app's `/f/sms/config` once per page and adds the script tag only when the store has text messages on and the page shows the consent wording the server expects. sms.js reuses that answer (`window.PreStockItSms`). With `FEATURE_SMS` off the route answers 404 and nothing is loaded.

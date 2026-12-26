@@ -1,11 +1,14 @@
-// Restock alerts by text message. Source for the "Restock text alerts"
-// block (sms-signup.liquid beside this file). Not in the extension yet:
-// see "Storefront block" in ../README.md.
+// Restock alerts by text message: the "Restock text alerts" block
+// (../preorder/blocks/sms-signup.liquid). Optional, with its own budget in
+// budget.mjs. The block's loader requests this file only when the store has
+// text messages switched on, so no block schema loads it.
 // It is independent of stock.js: it reads nothing from and writes nothing
 // to the Preorder block, the cart, storage or cookies. The number is sent
 // once, to the app proxy, and is not kept in the page afterwards.
 if (!customElements.get("prestockit-sms")) {
-  const configs = new Map();
+  // The block's loader has already asked the app for this page's answer.
+  // Reuse it. Without the loader the script asks for itself.
+  const configs = (window.PreStockItSms ||= new Map());
   customElements.define(
     "prestockit-sms",
     class extends HTMLElement {

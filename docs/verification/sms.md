@@ -82,7 +82,11 @@ not settle are steps 2, 4 and 5.
   needs a decision and a billing change.
 - Only US and CA have a price (`features/sms/prices.json`), so only those
   can be texted.
-- The signup block is staged in `features/sms/storefront/` and is not in
-  the theme extension (see `features/sms/README.md`, "Storefront block").
+- The signup block ("Restock text alerts") is in the theme extension
+  (`extensions/preorder/blocks/sms-signup.liquid`). Its script is requested
+  only when the store has text messages on (see `features/sms/README.md`,
+  "Storefront block"). It was never rendered in a real theme: add it to a
+  product template on a development store and check a sold-out variant with
+  text messages on and off.
 - US toll-free or 10DLC registration of the sender is required by carriers
   before production traffic.

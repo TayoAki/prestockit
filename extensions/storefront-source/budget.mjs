@@ -21,6 +21,13 @@ import { gzipSync } from "node:zlib";
 //              to. Never loaded with stock.js or review.js. Its own asset
 //              and budget: no existing per-asset limit changed for it.
 //
+//   sms.js     Optional. The "Restock text alerts" block (features/sms). No
+//              block schema loads it: the block's own loader requests it
+//              only after the app has answered that the store has text
+//              messages switched on, and only on a product with a sold-out
+//              variant. Its own asset and budget: no existing per-asset
+//              limit changed for it, and the eager total is unchanged.
+//
 // To add a capability: keep stock.js lean, put optional code in its own
 // asset that loads only when its block or setting is used, give it a budget
 // here, and update the totals below. Raising a number needs the same
@@ -33,6 +40,7 @@ export const budget = {
   review: { raw: 10000, gzip: 3850 }, //   8,479 / 3,828
   signup: { raw: 1500, gzip: 750 }, //    1,372 /   703
   quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
+  sms: { raw: 2400, gzip: 1130 }, //    2,286 / 1,091
 };
 // Scripts a block's schema loads on its own page type. Together they sit at
 // 10,106 gzip bytes, 106 over Shopify's suggested 10 KB: stock.js grew by
@@ -46,8 +54,9 @@ export const budget = {
 // 7,179 gzip bytes built, under the suggested 10 KB.
 export const eager = ["stock", "cards", "review", "quick"];
 export const eagerTotal = 15050;
-// Everything in the assets directory, including on-demand scripts.
-export const total = 15800;
+// Everything in the assets directory, including on-demand scripts. It grew
+// by exactly the budget of sms.js (1,130): 15,800 to 16,930.
+export const total = 16930;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
 }

@@ -6,8 +6,8 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 ## What it does
 
 - **Signup.** The "Restock text alerts" theme block
-  (`storefront/sms-signup.liquid`, script source `storefront/sms.js`; **not in
-  the extension yet**, see "Storefront block" below) posts to
+  (`extensions/preorder/blocks/sms-signup.liquid`, script source
+  `extensions/storefront-source/sms.js`, see "Storefront block" below) posts to
   `/apps/stock-options/f/sms/subscribe`. The server requires the exact consent
   version shown (`consentVersion` in `messages.js`), a full E.164 number and a
   priced destination country. The answer is the same for a new, repeated or
@@ -70,30 +70,27 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 
 ## Storefront block
 
-The block, its style sheet and its script source are in
-`features/sms/storefront/`, **outside the theme extension, so buyers cannot
-sign up for texts yet.** Each storefront script has its
-own size budget, and the scripts together have a documented total, in
-`extensions/storefront-source/budget.mjs` (the earlier single 10,000 byte
-total was replaced when the signup options were split into `signup.js`).
-`sms.js` builds to about 1,073 compressed bytes with that build's options and
-has no budget yet. Theme blocks also cannot follow `FEATURE_SMS`, so the block
-must not be published before the flag is on.
+The block is `extensions/preorder/blocks/sms-signup.liquid`, with
+`assets/sms.css` and the script source `extensions/storefront-source/sms.js`
+(built to `assets/sms.js` by `build.mjs`, budget `sms` in `budget.mjs`). A
+merchant adds "Restock text alerts" to the product template in the theme
+editor. It shows a phone field, the consent wording with an unticked box, and
+a link to the store's privacy policy.
 
-To ship it, the integrator and the storefront team need to:
+The script is optional and no block schema loads it. On a product with a
+sold-out variant the block prints a short loader that asks
+`/f/sms/config` once per page. Only when the answer says the store has text
+messages on, with the consent version the page shows, does it request
+`sms.js`. With `FEATURE_SMS` off the route does not exist, the form stays
+hidden and the script is never fetched, so the block may sit in a theme before
+the flag goes on.
 
-1. move `storefront/sms-signup.liquid` to `extensions/preorder/blocks/`,
-   `storefront/sms.css` to `extensions/preorder/assets/` and
-   `storefront/sms.js` to `extensions/storefront-source/`;
-2. give `sms` a budget in `budget.mjs`, update the totals there and say why
-   in its comment (the block loads its own script, only on pages that carry
-   the block), then run `build.mjs` and commit
-   `extensions/preorder/assets/sms.js`;
-3. point the three paths in `sms.test.mjs` and `ui.test.mjs` at the new
-   locations.
+The consent wording exists in English, French and Spanish, the three
+languages the server records consent in. Every other storefront language
+shows the English wording.
 
-`sms.test.mjs` fails if the block is in the extension without a built script
-inside the budget.
+Not verified: the block in a real theme (JSDOM only, `ui.test.mjs`), and the
+build by the Shopify CLI.
 
 ## Environment
 

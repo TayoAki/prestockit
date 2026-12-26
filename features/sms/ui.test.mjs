@@ -160,7 +160,7 @@ function storefront(t, { config, out = "11", selected = "11" }) {
       json: async () => next.body,
     };
   };
-  w.eval(read("./storefront/sms.js"));
+  w.eval(read("../../extensions/storefront-source/sms.js"));
   const element = w.document.querySelector("prestockit-sms");
   const submit = async () => {
     element
@@ -261,4 +261,77 @@ test("the panel has the same strings in English, French and Spanish", () => {
   assert.ok(keys("en").length > 20);
   assert.deepEqual(keys("fr"), keys("en"));
   assert.deepEqual(keys("es"), keys("en"));
+});
+
+// The block's own loader (the inline script of sms-signup.liquid): sms.js is
+// an optional asset and is requested only for a store with text messages on.
+function loader(t, config, { consent = consentVersion, status = 200 } = {}) {
+  const block = read("../../extensions/preorder/blocks/sms-signup.liquid");
+  const script = /<script>([\s\S]*?)<\/script>/.exec(block)[1];
+  const element = (id) =>
+    `<prestockit-sms hidden id="${id}" data-proxy="/apps/stock-options" data-selected="11" data-out="11"
+       data-src="https://cdn.example.test/sms.js" data-consent="${consent}">
+       <form novalidate><input type="tel"><input type="checkbox"><button type="submit">Go</button><p role="status"></p></form>
+     </prestockit-sms>`;
+  const w = new JSDOM(
+    `<div class="shopify-section"><form action="/cart/add"><input name="id" value="11"></form>${element("a")}${element("b")}</div>`,
+    {
+      runScripts: "outside-only",
+      url: "https://shop.example.com/products/mug",
+    },
+  ).window;
+  t.after(() => w.close());
+  const calls = [];
+  w.fetch = async (url) => {
+    calls.push(url);
+    if (status === 0) throw Error("offline");
+    return { ok: status === 200, json: async () => config };
+  };
+  // Shopify prints the script once per block on the page.
+  w.eval(script);
+  w.eval(script);
+  return {
+    w,
+    calls,
+    tags: () => [...w.document.querySelectorAll("script[data-prestockit-sms]")],
+  };
+}
+
+test("the text alert script is requested only when the store has text messages on", async (t) => {
+  const on = { enabled: true, consent: consentVersion, countries: ["US"] };
+  const ready = loader(t, on);
+  await turn();
+  // One question to the app and one script tag, however many blocks.
+  assert.deepEqual(ready.calls, ["/apps/stock-options/f/sms/config"]);
+  assert.equal(ready.tags().length, 1);
+  assert.equal(ready.tags()[0].src, "https://cdn.example.test/sms.js");
+  // The script reuses the loader's answer instead of asking again.
+  ready.w.eval(read("../../extensions/storefront-source/sms.js"));
+  await turn();
+  assert.equal(ready.calls.length, 1);
+  assert.equal(ready.w.document.getElementById("a").hidden, false);
+
+  for (const [config, options] of [
+    [{ enabled: false, consent: consentVersion }, {}],
+    // The feature flag is off: the route does not exist.
+    [{}, { status: 404 }],
+    [{}, { status: 0 }],
+    // This page shows wording the server no longer accepts.
+    [on, { consent: "sms-restock-v0" }],
+    [{ enabled: "true", consent: consentVersion }, {}],
+  ]) {
+    const off = loader(t, config, options);
+    await turn();
+    assert.equal(off.calls.length, 1);
+    assert.equal(off.tags().length, 0);
+    assert.equal(off.w.document.getElementById("a").hidden, true);
+  }
+
+  // A product with nothing sold out prints no form, no loader and no request.
+  const block = read("../../extensions/preorder/blocks/sms-signup.liquid");
+  const body = block.split("{% schema %}")[0];
+  const guard = body.indexOf("{% if sms_out != blank %}");
+  assert.ok(guard > 0);
+  assert.ok(body.indexOf("<prestockit-sms") > guard);
+  assert.ok(body.indexOf("<script>") > guard);
 });

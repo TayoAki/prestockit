@@ -48,4 +48,16 @@ test("storefront budgets are per asset, and optional scripts load on demand", ()
   const stock = readFileSync("extensions/storefront-source/stock.js", "utf8");
   assert.match(stock, /state\.mail === true && this\.dataset\.signupSrc/);
   assert.doesNotMatch(stock, /f\/signup\/config/);
+  // sms.js: the text alert block only names it. Its loader adds the script
+  // tag after the app has answered that the store has text messages on.
+  const sms = read("blocks/sms-signup.liquid");
+  assert.match(sms, /data-src="{{ 'sms.js' \| asset_url \| escape }}"/);
+  assert.doesNotMatch(sms, /<script[^>]*sms\.js/);
+  assert.match(sms, /config\.enabled !== true/);
+  // Every script that no schema loads has its own budget, and nothing ships
+  // without one.
+  const shipped = readdirSync("extensions/preorder/assets")
+    .filter((file) => file.endsWith(".js"))
+    .map((file) => file.replace(/\.js$/, ""));
+  assert.deepEqual(shipped.sort(), Object.keys(budget).sort());
 });

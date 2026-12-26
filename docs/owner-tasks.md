@@ -212,9 +212,11 @@ Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
 - [ ] **POS** (`extensions/prestockit-pos`): set `backend` in its `src/config.js` to the
       app URL, deploy, commit the `uid`, add the tile to the POS smart grid on a test
       store, and allow staff accounts to use the app in POS.
-- [ ] **Text signup block**: `features/sms/storefront/` is deliberately outside the theme
-      extension. Shipping it needs a size budget entry in
-      `extensions/storefront-source/budget.mjs` and a decision to exceed 10 KB further.
+- [ ] **Text signup block** ("Restock text alerts",
+      `extensions/preorder/blocks/sms-signup.liquid`): now in the theme extension. Its script
+      (`sms.js`, 1,091 gzip bytes) is requested only on a store with text messages on, so
+      other stores load nothing more. Deploy the extension, add the block to a product
+      template on a development store and check it with text messages on and off.
 - [ ] Merchant onboarding needs a step that links to placing the order status block, the
       "Cart payment terms" block and the "Waitlist signup" block. None of these appears
       until the merchant adds it.
