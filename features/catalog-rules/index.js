@@ -12,6 +12,7 @@ import {
   eraseShop,
   excludeProduct,
   expireJobs,
+  exportRows,
   findJob,
   latestJob,
   listRows,
@@ -60,6 +61,12 @@ const rowsInput = z.strictObject({
   job,
   view: z.enum(["all", "included", "excluded"]).default("all"),
   product: numeric.optional(),
+  after: numeric.optional(),
+});
+const exportInput = z.strictObject({
+  action: z.literal("catalogRulesExport"),
+  job,
+  part: z.enum(["products", "variants"]),
   after: numeric.optional(),
 });
 const excludeInput = z.strictObject({
@@ -148,6 +155,13 @@ export default {
       handler(ctx) {
         guard(ctx);
         return listRows(ctx.d, ctx.shop, rowsInput.parse(ctx.body));
+      },
+    },
+    // The exclusion list in pages, for the panel's CSV export.
+    catalogRulesExport: {
+      handler(ctx) {
+        guard(ctx);
+        return exportRows(ctx.d, ctx.shop, exportInput.parse(ctx.body));
       },
     },
     catalogRulesExclude: {

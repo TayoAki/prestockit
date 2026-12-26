@@ -9,6 +9,10 @@
 // every request below is a query. The per-variant checks are the ones the
 // small-store review uses (targetVerdict in targeting.js and batchFact in
 // campaigns.js), so both paths accept and refuse the same variants.
+//
+// Shopify shapes and limits were read in the 2026-10 documentation. See
+// docs/verification/catalog-rules.md for the URLs and for what still needs
+// a real store.
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { batchFact, writeBatchDraft } from "../../campaigns.js";
 import {
@@ -22,13 +26,19 @@ import {
   targetVerdict,
 } from "../../targeting.js";
 
-export const scanProducts = `query CatalogRulesScan($after:String){
+// Both scans sort by ID: a cursor is a position in the sort order, and only
+// a key that an update cannot change gives every node exactly once
+// (https://shopify.dev/docs/api/usage/pagination-graphql, "Read every node
+// in a list"). `products` sorts by ID by default. `Collection.products`
+// defaults to COLLECTION_DEFAULT (best selling, manual order, ...), which
+// moves while a job pages, so the key is named in both.
+export const scanProducts = `query CatalogRulesScan($first:Int!,$after:String,$query:String){
   shop{currencyCode}
-  products(first:250,sortKey:ID,after:$after){pageInfo{hasNextPage endCursor} nodes{${productFields} tags vendor productType}}
+  products(first:$first,sortKey:ID,after:$after,query:$query){pageInfo{hasNextPage endCursor} nodes{${productFields} tags vendor productType}}
 }`;
-export const scanCollection = `query CatalogRulesCollection($id:ID!,$after:String){
+export const scanCollection = `query CatalogRulesCollection($id:ID!,$first:Int!,$after:String){
   shop{currencyCode}
-  collection(id:$id){id title products(first:250,after:$after){pageInfo{hasNextPage endCursor} nodes{${productFields}}}}
+  collection(id:$id){id title products(first:$first,sortKey:ID,after:$after){pageInfo{hasNextPage endCursor} nodes{${productFields}}}}
 }`;
 export const recheckProducts = `query CatalogRulesRecheck($ids:[ID!]!){
   shop{currencyCode}
@@ -43,10 +53,34 @@ export { targetVariants as readVariants };
 export const limits = {
   products: 100_000, // matched products in one job
   csvRows: 50_000,
+  // One page of a scan. 250 is the documented maximum of `first`. The
+  // requested cost of every query at these sizes is derived and asserted in
+  // catalog-rules.test.mjs ("every query stays under the single-query cost
+  // limit"): the largest is about 700 of the 1,000 points one query may ask.
+  page: 250,
+  // After a failed read the next attempt asks for half as much, down to
+  // these floors: Shopify documents that a large page can fail during
+  // execution although its requested cost is within the limit, and says to
+  // request fewer objects per page.
+  pageFloor: 25,
+  variantsFloor: 25,
+  // Shopify pages a list of objects up to 25,000 objects deep
+  // (https://shopify.dev/docs/api/usage/pagination-graphql, "Pagination
+  // limits"). A scan starts a new list behind the last product it read
+  // before a cursor gets that deep.
+  pageDepth: 25_000,
   variantsPerRead: 100, // one nodes() request
+  // Nodes of an interrupted multi-request step are reused for this long,
+  // the age the small-store path allows between its preview and its save.
+  liveAge: 300_000,
   variantsPerStep: 100, // soft target, a product is never split
   productsPerStep: 50,
   csvPerStep: 250,
+  // The local check of one variant compares it with every sibling, so a
+  // product with n variants costs n x n. One step does about this many
+  // comparisons (a quarter of a second) and a larger product is checked
+  // and saved over several steps, so the process never stalls on it.
+  factWork: 50_000,
   failures: 6, // consecutive failed steps before a job stops
   reviewAge: 86_400_000, // a review older than this must be rebuilt
   keepDone: 7 * 86_400_000,
@@ -90,6 +124,34 @@ export function migrate(db) {
     CREATE INDEX IF NOT EXISTS catalog_rules_row_queue ON catalog_rules_rows(shop,job,state,line,id);
     CREATE INDEX IF NOT EXISTS catalog_rules_row_product ON catalog_rules_rows(shop,job,product);
   `);
+  // Added after the first release: where the current list of a scan starts
+  // (a product number) and how many objects were paged in that list.
+  const columns = new Set(
+    db
+      .prepare("PRAGMA table_info(catalog_rules_jobs)")
+      .all()
+      .map((column) => column.name),
+  );
+  if (!columns.has("anchor"))
+    db.exec("ALTER TABLE catalog_rules_jobs ADD COLUMN anchor TEXT");
+  if (!columns.has("paged"))
+    db.exec(
+      "ALTER TABLE catalog_rules_jobs ADD COLUMN paged INTEGER NOT NULL DEFAULT 0",
+    );
+  // Variant nodes of a step that needs several requests (a product with
+  // hundreds of variants), as a JSON object by variant GID, with the time
+  // of its oldest answer. Kept until the product's step commits, so an
+  // interrupted step continues instead of starting over. Catalog data only.
+  const product = new Set(
+    db
+      .prepare("PRAGMA table_info(catalog_rules_products)")
+      .all()
+      .map((column) => column.name),
+  );
+  if (!product.has("live"))
+    db.exec("ALTER TABLE catalog_rules_products ADD COLUMN live TEXT");
+  if (!product.has("live_read"))
+    db.exec("ALTER TABLE catalog_rules_products ADD COLUMN live_read INTEGER");
 }
 
 // The review strings of the small-store path, as stable codes. The panel
@@ -275,10 +337,52 @@ function countRows(d, job) {
 
 // ---------------------------------------------------------------- steps
 
-async function variants(g, ids) {
+// A smaller request after each failed step, never below the floor.
+const shrink = (size, floor, failures) =>
+  Math.max(Math.min(size, floor), size >> Math.min(failures, 8));
+function pause() {
+  return Object.assign(Error("Step paused"), { name: "CatalogRulesPause" });
+}
+// Read the live variant nodes of one step. `groups` lists the variant GIDs
+// of each product. A step that fits one request keeps nothing. A larger one
+// (a product with hundreds of variants) stores each answered request with
+// its product, so a failed read, a throttled one, a restart or the end of
+// the time budget continues behind the last answered request.
+async function variants(d, job, g, groups, until) {
   const live = new Map();
-  for (let at = 0; at < ids.length; at += limits.variantsPerRead) {
-    const part = ids.slice(at, at + limits.variantsPerRead);
+  const size = shrink(
+    limits.variantsPerRead,
+    limits.variantsFloor,
+    job.failures,
+  );
+  const owner = new Map();
+  for (const { product, ids } of groups)
+    for (const id of ids) owner.set(id, product);
+  const ids = [...owner.keys()];
+  const keep = ids.length > size;
+  // product -> { nodes, read }: what is stored for it and since when.
+  const held = new Map();
+  if (keep) {
+    const fresh = Date.now() - limits.liveAge;
+    for (const { product } of groups) {
+      const row = d.one(
+        `SELECT live,live_read FROM catalog_rules_products
+         WHERE shop=? AND job=? AND product=? AND live IS NOT NULL AND live_read>?`,
+        job.shop,
+        job.id,
+        product,
+        fresh,
+      );
+      if (!row) continue;
+      const nodes = JSON.parse(row.live);
+      held.set(product, { nodes, read: row.live_read });
+      for (const [id, node] of Object.entries(nodes))
+        if (owner.get(id) === product) live.set(id, node);
+    }
+  }
+  const missing = ids.filter((id) => !live.has(id));
+  for (let at = 0; at < missing.length; at += size) {
+    const part = missing.slice(at, at + size);
     const nodes = (await g(targetVariants, { ids: part }))?.nodes;
     if (
       !Array.isArray(nodes) ||
@@ -287,9 +391,41 @@ async function variants(g, ids) {
     )
       throw malformed();
     nodes.forEach((node, i) => live.set(part[i], node));
+    if (!keep) continue;
+    const read = Date.now();
+    const touched = new Set();
+    nodes.forEach((node, i) => {
+      const product = owner.get(part[i]);
+      if (!held.has(product)) held.set(product, { nodes: {}, read });
+      held.get(product).nodes[part[i]] = node;
+      touched.add(product);
+    });
+    d.atomic(() => {
+      for (const product of touched)
+        d.run(
+          `UPDATE catalog_rules_products SET live=?,live_read=?
+           WHERE shop=? AND job=? AND product=?`,
+          JSON.stringify(held.get(product).nodes),
+          held.get(product).read,
+          job.shop,
+          job.id,
+          product,
+        );
+    });
+    // The shop lock is held during a step: hand it back between requests
+    // once the caller's time is used up.
+    if (at + size < missing.length && read >= until) throw pause();
   }
   return live;
 }
+const forget = (d, job, product) =>
+  d.run(
+    `UPDATE catalog_rules_products SET live=NULL,live_read=NULL
+     WHERE shop=? AND job=? AND product=? AND live IS NOT NULL`,
+    job.shop,
+    job.id,
+    product,
+  );
 // Whole products only, up to about one variant read per step.
 function take(rows) {
   const batch = [];
@@ -306,6 +442,19 @@ function signature(product, verdict) {
     .update(JSON.stringify([product, verdict.rows]))
     .digest("hex");
 }
+const slice = (family) =>
+  Math.max(1, Math.floor(limits.factWork / Math.max(family, 1)));
+// CSV rows of one step: as many as fit the same amount of comparisons.
+function within(rows) {
+  let work = 0;
+  const part = [];
+  for (const row of rows) {
+    work += row.family ?? 1;
+    if (part.length && work > limits.factWork) break;
+    part.push(row);
+  }
+  return part;
+}
 // batchFact refuses a structurally broken family by throwing.
 function fact(d, shop, row, now) {
   try {
@@ -321,9 +470,16 @@ function fact(d, shop, row, now) {
 // live variants only for products that can still qualify.
 async function collect(d, job, g) {
   const scan = job.kind !== "collection";
+  const first = shrink(limits.page, limits.pageFloor, job.failures);
   const data = scan
-    ? await g(scanProducts, { after: job.cursor })
-    : await g(scanCollection, { id: job.value, after: job.cursor });
+    ? await g(scanProducts, {
+        first,
+        after: job.cursor,
+        // Only after a restart behind the documented paging depth. `id` is
+        // a documented range filter of `products` and equals the sort key.
+        query: job.anchor ? "id:>" + job.anchor : null,
+      })
+    : await g(scanCollection, { id: job.value, first, after: job.cursor });
   const currency = data?.shop?.currencyCode;
   if (typeof currency !== "string" || !currency) throw malformed();
   if (!scan && data.collection === null) return stop(d, job, "source");
@@ -338,16 +494,36 @@ async function collect(d, job, g) {
     end = source?.pageInfo?.endCursor;
   if (
     !Array.isArray(source?.nodes) ||
-    source.nodes.length > 250 ||
+    source.nodes.length > first ||
     typeof more !== "boolean" ||
-    (more && (typeof end !== "string" || !end || end === job.cursor))
+    (more &&
+      (typeof end !== "string" ||
+        !end ||
+        end === job.cursor ||
+        !source.nodes.length))
   )
     throw malformed();
   if (job.currency && job.currency !== currency)
     return stop(d, job, "currency");
+  // targetProduct validates every node, member or not.
   const members = source.nodes
     .map((p) => targetProduct(p, job.kind, job.value))
     .filter(Boolean);
+  // A scan must arrive in ascending ID order, behind everything read so
+  // far. Anything else would make the restart below skip products.
+  let last = job.anchor ? BigInt(job.anchor) : 0n;
+  if (scan)
+    for (const node of source.nodes) {
+      const id = BigInt(number(node.id));
+      if (id <= last) throw malformed();
+      last = id;
+    }
+  const paged = job.paged + source.nodes.length;
+  // The next page would pass the paging depth: a scan continues in a new
+  // list that starts behind the last product. A collection has no such
+  // filter, so a larger collection is refused instead of read in part.
+  const deep = more && paged + limits.page > limits.pageDepth;
+  if (deep && !scan) return stop(d, job, "collection_limit");
   let within = true;
   d.atomic(() => {
     for (const p of members) {
@@ -375,7 +551,9 @@ async function collect(d, job, g) {
     ).n;
     within = matched <= limits.products;
     touch(d, job, {
-      cursor: more ? end : null,
+      cursor: more && !deep ? end : null,
+      anchor: deep ? String(last) : job.anchor,
+      paged: deep ? 0 : paged,
       currency,
       scanned: job.scanned + source.nodes.length,
       label: scan ? job.label : data.collection.title.slice(0, 255),
@@ -396,15 +574,19 @@ function review(d, job) {
   return false;
 }
 
-async function check(d, job, g) {
+async function check(d, job, g, until) {
   const now = Date.now();
   if (job.kind === "csv") {
-    const rows = d.all(
-      `SELECT id,sku,date FROM catalog_rules_rows WHERE shop=? AND job=? AND state='pending'
-       ORDER BY line,id LIMIT ?`,
-      job.shop,
-      job.id,
-      limits.csvPerStep,
+    const rows = within(
+      d.all(
+        `SELECT r.id,r.sku,r.date,
+          (SELECT i.variant_count FROM items i WHERE i.shop=r.shop AND i.id=r.id) family
+         FROM catalog_rules_rows r WHERE r.shop=? AND r.job=? AND r.state='pending'
+         ORDER BY r.line,r.id LIMIT ?`,
+        job.shop,
+        job.id,
+        limits.csvPerStep,
+      ),
     );
     if (!rows.length) return review(d, job);
     d.atomic(() => {
@@ -437,10 +619,16 @@ async function check(d, job, g) {
   ).map((row) => ({ ...row, p: JSON.parse(row.facts) }));
   if (!batch.length) return review(d, job);
   const live = await variants(
+    d,
+    job,
     g,
-    batch.flatMap(({ p }) =>
-      localFamily(d, job.shop, p.id, allFamily).map((i) => variantGid(i.id)),
-    ),
+    batch.map(({ product, p }) => ({
+      product,
+      ids: localFamily(d, job.shop, p.id, allFamily).map((i) =>
+        variantGid(i.id),
+      ),
+    })),
+    until,
   );
   d.atomic(() => {
     for (const { product, p } of batch) {
@@ -449,8 +637,20 @@ async function check(d, job, g) {
       const items = localFamily(d, job.shop, p.id, allFamily);
       const verdict = targetVerdict(p, items, job.currency, live);
       const reason = code(verdict.reason);
-      if (!reason)
-        for (const row of verdict.rows) {
+      const stored = `FROM catalog_rules_rows INDEXED BY catalog_rules_row_product
+        WHERE shop=? AND job=? AND product=?`;
+      if (reason)
+        // Rows of an earlier part of a large product no longer apply.
+        d.run("DELETE " + stored, job.shop, job.id, product);
+      else {
+        // A large product is checked in parts. Its rows so far are kept.
+        const known = new Set(
+          d
+            .all("SELECT id " + stored, job.shop, job.id, product)
+            .map((row) => row.id),
+        );
+        const todo = verdict.rows.filter((row) => !known.has(row.id));
+        for (const row of todo.slice(0, slice(items.length))) {
           const input = { id: row.id, sku: row.sku, date: job.date };
           const result = row.reason
             ? { code: code(row.reason) }
@@ -471,6 +671,11 @@ async function check(d, job, g) {
             result.fingerprint ?? null,
           );
         }
+        if (todo.length > slice(items.length)) {
+          // The product stays in the queue for its next part.
+          continue;
+        }
+      }
       d.run(
         `UPDATE catalog_rules_products SET state=?,reason=?,sig=?
          WHERE shop=? AND job=? AND product=?`,
@@ -481,6 +686,7 @@ async function check(d, job, g) {
         job.id,
         product,
       );
+      forget(d, job, product);
     }
     touch(d, job, { failures: 0 }, now);
   });
@@ -519,15 +725,19 @@ function finish(d, job) {
   return false;
 }
 
-async function apply(d, job, g) {
+async function apply(d, job, g, until) {
   const now = Date.now();
   if (job.kind === "csv") {
-    const rows = d.all(
-      `SELECT id,sku,date,revision,fingerprint FROM catalog_rules_rows
-       WHERE shop=? AND job=? AND state='checked' ORDER BY line,id LIMIT ?`,
-      job.shop,
-      job.id,
-      limits.csvPerStep,
+    const rows = within(
+      d.all(
+        `SELECT r.id,r.sku,r.date,r.revision,r.fingerprint,
+          (SELECT i.variant_count FROM items i WHERE i.shop=r.shop AND i.id=r.id) family
+         FROM catalog_rules_rows r WHERE r.shop=? AND r.job=? AND r.state='checked'
+         ORDER BY r.line,r.id LIMIT ?`,
+        job.shop,
+        job.id,
+        limits.csvPerStep,
+      ),
     );
     if (!rows.length) return finish(d, job);
     d.atomic(() => {
@@ -556,7 +766,7 @@ async function apply(d, job, g) {
   if (!queue.length) return finish(d, job);
   const applied = (product) =>
     d.run(
-      "UPDATE catalog_rules_products SET state='applied' WHERE shop=? AND job=? AND product=?",
+      "UPDATE catalog_rules_products SET state='applied',live=NULL,live_read=NULL WHERE shop=? AND job=? AND product=?",
       job.shop,
       job.id,
       product,
@@ -598,31 +808,55 @@ async function apply(d, job, g) {
       : null,
   );
   const live = await variants(
+    d,
+    job,
     g,
-    members
-      .filter(Boolean)
-      .flatMap((p) =>
-        localFamily(d, job.shop, p.id, allFamily).map((i) => variantGid(i.id)),
-      ),
+    batch.flatMap(({ product }, index) =>
+      members[index]
+        ? [
+            {
+              product,
+              ids: localFamily(d, job.shop, members[index].id, allFamily).map(
+                (i) => variantGid(i.id),
+              ),
+            },
+          ]
+        : [],
+    ),
+    until,
   );
   d.atomic(() => {
+    // A large product is saved in parts and stays in the queue meanwhile.
+    const unfinished = new Set();
     batch.forEach(({ product, sig }, index) => {
       const p = members[index];
       const rows = ready(product);
+      // Drafts this job saved for an earlier part of a large product are
+      // not a change of the product: without this, saving the first part
+      // would turn the rest into "existing draft kept".
+      const saved = new Set(
+        d
+          .all(
+            `SELECT id FROM catalog_rules_rows INDEXED BY catalog_rules_row_product
+             WHERE shop=? AND job=? AND product=? AND state='saved'`,
+            job.shop,
+            job.id,
+            product,
+          )
+          .map((row) => row.id),
+      );
+      const items = p
+        ? localFamily(d, job.shop, p.id, allFamily).map((item) =>
+            saved.has(item.id) ? { ...item, drafted: 0 } : item,
+          )
+        : [];
       const unchanged =
-        p &&
-        sig ===
-          signature(
-            p,
-            targetVerdict(
-              p,
-              localFamily(d, job.shop, p.id, allFamily),
-              currency,
-              live,
-            ),
-          );
-      if (unchanged) save(d, job, rows, now);
-      else
+        p && sig === signature(p, targetVerdict(p, items, currency, live));
+      if (unchanged) {
+        const part = rows.slice(0, slice(items.length));
+        save(d, job, part, now);
+        if (part.length < rows.length) unfinished.add(product);
+      } else
         d.run(
           `UPDATE catalog_rules_rows INDEXED BY catalog_rules_row_product SET state='skipped',reason='moved'
            WHERE shop=? AND job=? AND product=? AND state='checked'`,
@@ -631,7 +865,8 @@ async function apply(d, job, g) {
           product,
         );
     });
-    for (const row of queue) applied(row.product);
+    for (const row of queue)
+      if (!unfinished.has(row.product)) applied(row.product);
     touch(d, job, { failures: 0 }, now);
   });
   return true;
@@ -656,10 +891,15 @@ export async function advance(d, shop, g, { budget = 2500, steps = 1000 }) {
           : job.state === "checking"
             ? check
             : apply;
-      if (!(await step(d, job, g))) return;
+      if (!(await step(d, job, g, until))) return;
     } catch (error) {
-      // Throttling is not a fault: keep the cursor and continue later.
-      if (error?.name === "ShopifyThrottled") return;
+      // Throttling is not a fault: keep the cursor and continue later. The
+      // same holds for a long step that handed the shop lock back.
+      if (
+        error?.name === "ShopifyThrottled" ||
+        error?.name === "CatalogRulesPause"
+      )
+        return;
       const failures = job.failures + 1;
       if (failures >= limits.failures) stop(d, job, "read", job.state);
       else touch(d, job, { failures });
@@ -706,6 +946,11 @@ export function confirmJob(d, shop, editor, input, now = Date.now()) {
     return { ok: true }; // a repeated confirmation
   if (job.state !== "review" || job.stamp !== input.stamp)
     return { ok: false, reason: "changed" };
+  // A reinstall replaced the synced catalog the review was built on.
+  if (catalogState(d, shop)?.generation !== job.generation) {
+    stop(d, job, "reinstalled");
+    return { ok: false, reason: "reinstalled" };
+  }
   if (job.reviewed <= now - limits.reviewAge)
     return { ok: false, reason: "stale" };
   if (job.date && !future(job.date, now)) return { ok: false, reason: "date" };
@@ -722,10 +967,13 @@ export function cancelJob(d, shop, input) {
 }
 
 // Continue a job that stopped after repeated failed reads.
-export function retryJob(d, shop, editor, input) {
+export function retryJob(d, shop, editor, input, now = Date.now()) {
   const job = mine(d, shop, editor, input.job, "failed");
   if (!job || !working.has(job.resume)) return { ok: false, reason: "state" };
   if (openJob(d, shop)) return { ok: false, reason: "active" };
+  // Saving continues only under a review that could still be confirmed.
+  if (job.resume === "applying" && job.reviewed <= now - limits.reviewAge)
+    return { ok: false, reason: "stale" };
   touch(d, job, { state: job.resume, resume: null, fault: null, failures: 0 });
   return { ok: true };
 }
@@ -878,6 +1126,43 @@ export function listRows(d, shop, input) {
   const more = rows.length > size;
   if (more) rows.pop();
   return { ok: true, rows, next: more ? rows.at(-1).id : null };
+}
+
+// One page of the exclusion list for a file export: first the products the
+// whole of which is excluded (by a check or by the editor), then the single
+// variants and CSV rows with a reason. Catalog data only.
+export function exportRows(d, shop, input) {
+  const job = findJob(d, shop, input.job);
+  if (!job) return { ok: false, reason: "missing" };
+  const size = 400,
+    after = input.after ?? "";
+  const rows =
+    input.part === "products"
+      ? d.all(
+          `SELECT product,title,variants,coalesce(reason,'excluded') reason
+           FROM catalog_rules_products
+           WHERE shop=? AND job=? AND product>? AND (reason IS NOT NULL OR excluded=1)
+           ORDER BY product LIMIT ?`,
+          shop,
+          job.id,
+          after,
+          size + 1,
+        )
+      : d.all(
+          `SELECT id,product,title,sku,date,line,reason FROM catalog_rules_rows
+           WHERE shop=? AND job=? AND id>? AND reason IS NOT NULL ORDER BY id LIMIT ?`,
+          shop,
+          job.id,
+          after,
+          size + 1,
+        );
+  const more = rows.length > size;
+  if (more) rows.pop();
+  return {
+    ok: true,
+    rows,
+    next: more ? (rows.at(-1).product ?? rows.at(-1).id) : null,
+  };
 }
 
 // ---------------------------------------------------------------- retention

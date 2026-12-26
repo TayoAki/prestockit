@@ -22,6 +22,7 @@
       ><span id="catalogRulesFileLabel"></span>
       <input id="catalogRulesFile" type="file" accept=".csv,text/csv"
     /></label>
+    <p id="catalogRulesPlanNote" hidden></p>
     <button id="catalogRulesStart" type="submit"></button>
   </form>
   <div id="catalogRulesJob" hidden>
@@ -38,6 +39,7 @@
       ></label>
       <ul id="catalogRulesList"></ul>
       <button id="catalogRulesMore" type="button" hidden></button>
+      <button id="catalogRulesExport" type="button"></button>
       <label id="catalogRulesAckBox"
         ><input id="catalogRulesAck" type="checkbox" />
         <span id="catalogRulesAckLabel"></span
@@ -120,6 +122,8 @@
           source: "The collection no longer exists.",
           currency: "The shop currency changed during the job.",
           too_large: "The source matches more than 100,000 products.",
+          collection_limit:
+            "This collection has more products than Shopify lets an app read in one list (25,000). Use a tag, vendor or product type instead.",
           reinstalled: "The app was reinstalled. Start a new job.",
         },
         refusals: {
@@ -132,6 +136,7 @@
           too_many_rows: "A CSV can contain up to 50,000 rows.",
           state: "This step is no longer available. The view was refreshed.",
           missing: "This job no longer exists.",
+          reinstalled: "The app was reinstalled. Start a new job.",
         },
         view: "Show",
         views: { included: "Included", excluded: "Excluded", all: "All" },
@@ -157,6 +162,21 @@
         csvQuote: "Line {n}: missing closing quote.",
         needFile: "Choose a CSV file.",
         needValue: "Enter a value.",
+        planNote:
+          "Collection and whole-catalog sources need the Lite plan or higher. Vendor, product type, tag and CSV sources are included in every plan.",
+        export: "Download the exclusion list (CSV)",
+        exporting: "Preparing the file… {n} lines",
+        exportEmpty: "Nothing is excluded.",
+        exportHead: {
+          product: "Product ID",
+          variant: "Variant ID",
+          title: "Title",
+          sku: "SKU",
+          line: "CSV line",
+          count: "Variants",
+          code: "Reason code",
+          reason: "Reason",
+        },
       },
       fr: {
         title: "Brouillons à l’échelle du catalogue",
@@ -227,6 +247,8 @@
           source: "La collection n’existe plus.",
           currency: "La devise de la boutique a changé pendant la tâche.",
           too_large: "La source correspond à plus de 100 000 produits.",
+          collection_limit:
+            "Cette collection contient plus de produits que Shopify ne permet à une application d’en lire dans une liste (25 000). Utilisez plutôt une balise, un fournisseur ou un type de produit.",
           reinstalled:
             "L’application a été réinstallée. Lancez une nouvelle tâche.",
         },
@@ -242,6 +264,8 @@
           state:
             "Cette étape n’est plus disponible. L’affichage a été actualisé.",
           missing: "Cette tâche n’existe plus.",
+          reinstalled:
+            "L’application a été réinstallée. Lancez une nouvelle tâche.",
         },
         view: "Afficher",
         views: { included: "Inclus", excluded: "Exclus", all: "Tous" },
@@ -270,6 +294,21 @@
         csvQuote: "Ligne {n} : guillemet fermant manquant.",
         needFile: "Choisissez un fichier CSV.",
         needValue: "Saisissez une valeur.",
+        planNote:
+          "Les sources Collection et Tout le catalogue nécessitent le forfait Lite ou supérieur. Les sources Fournisseur, Type de produit, Balise et CSV sont incluses dans tous les forfaits.",
+        export: "Télécharger la liste des exclusions (CSV)",
+        exporting: "Préparation du fichier… {n} lignes",
+        exportEmpty: "Rien n’est exclu.",
+        exportHead: {
+          product: "ID du produit",
+          variant: "ID de la variante",
+          title: "Titre",
+          sku: "SKU",
+          line: "Ligne du CSV",
+          count: "Variantes",
+          code: "Code du motif",
+          reason: "Motif",
+        },
       },
       es: {
         title: "Borradores a escala de catálogo",
@@ -339,6 +378,8 @@
           source: "La colección ya no existe.",
           currency: "La moneda de la tienda cambió durante la tarea.",
           too_large: "El origen coincide con más de 100 000 productos.",
+          collection_limit:
+            "Esta colección tiene más productos de los que Shopify permite leer a una aplicación en una lista (25 000). Usa una etiqueta, un proveedor o un tipo de producto.",
           reinstalled: "La aplicación se reinstaló. Inicia una tarea nueva.",
         },
         refusals: {
@@ -352,6 +393,7 @@
           too_many_rows: "Un CSV puede contener hasta 50 000 filas.",
           state: "Este paso ya no está disponible. La vista se actualizó.",
           missing: "Esta tarea ya no existe.",
+          reinstalled: "La aplicación se reinstaló. Inicia una tarea nueva.",
         },
         view: "Mostrar",
         views: { included: "Incluidos", excluded: "Excluidos", all: "Todos" },
@@ -379,6 +421,21 @@
         csvQuote: "Línea {n}: falta la comilla de cierre.",
         needFile: "Elige un archivo CSV.",
         needValue: "Introduce un valor.",
+        planNote:
+          "Los orígenes Colección y Todo el catálogo requieren el plan Lite o superior. Los orígenes Proveedor, Tipo de producto, Etiqueta y CSV están incluidos en todos los planes.",
+        export: "Descargar la lista de exclusiones (CSV)",
+        exporting: "Preparando el archivo… {n} líneas",
+        exportEmpty: "No hay nada excluido.",
+        exportHead: {
+          product: "ID del producto",
+          variant: "ID de la variante",
+          title: "Título",
+          sku: "SKU",
+          line: "Línea del CSV",
+          count: "Variantes",
+          code: "Código del motivo",
+          reason: "Motivo",
+        },
       },
     };
     // Shopify passes the staff member's locale to an embedded app. The
@@ -419,6 +476,8 @@
       listFor: null,
       next: null,
       busy: false,
+      plans: false,
+      exporting: false,
     };
     let prepared = false;
     function prepare() {
@@ -433,6 +492,9 @@
       el("Start").textContent = t.start;
       el("ViewLabel").textContent = t.view;
       el("More").textContent = t.more;
+      el("Export").textContent = t.export;
+      el("Export").onclick = exportList;
+      el("PlanNote").textContent = t.planNote;
       el("AckLabel").textContent = t.ack;
       el("Retry").textContent = t.retry;
       el("Cancel").textContent = t.cancel;
@@ -473,6 +535,9 @@
         kind === "collection" ? t.collection : t.value;
       el("DateBox").hidden = kind === "csv";
       el("FileBox").hidden = kind !== "csv";
+      // Shown only where plans are enforced (the plans feature is loaded).
+      el("PlanNote").hidden =
+        !state.plans || (kind !== "collection" && kind !== "catalog");
     }
     const say = (message) => (el("Status").textContent = message ?? "");
     function refusal(result) {
@@ -747,6 +812,93 @@
         say(t.failed);
       }
     }
+    // One spreadsheet cell. Titles and SKUs are merchant text: control
+    // characters become spaces, and a value a spreadsheet would run as a
+    // formula gets a leading apostrophe (the rule of csvCell in reports.js).
+    function cell(raw) {
+      let s = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, " ");
+      if (/^[\s\p{Cf}]*[=+@\-＝＋＠－]/u.test(s.normalize("NFKC"))) s = "'" + s;
+      return '"' + s.replaceAll('"', '""') + '"';
+    }
+    // The exclusion list as a file. It is read in pages because one job can
+    // exclude tens of thousands of products.
+    async function exportList() {
+      const job = state.job;
+      if (!job || state.exporting) return;
+      state.exporting = true;
+      paint();
+      const h = t.exportHead;
+      const lines = [
+        [
+          h.product,
+          h.variant,
+          h.title,
+          h.sku,
+          h.line,
+          h.count,
+          h.code,
+          h.reason,
+        ]
+          .map(cell)
+          .join(","),
+      ];
+      try {
+        for (const part of job.kind === "csv"
+          ? ["variants"]
+          : ["products", "variants"]) {
+          let after;
+          do {
+            const page = await state.request({
+              action: "catalogRulesExport",
+              job: job.id,
+              part,
+              ...(after ? { after } : {}),
+            });
+            if (!page.ok) throw Error("export");
+            for (const row of page.rows)
+              lines.push(
+                [
+                  row.product,
+                  row.id,
+                  row.title,
+                  row.sku,
+                  row.line,
+                  row.variants,
+                  row.reason,
+                  t.reasons[row.reason] ?? row.reason,
+                ]
+                  .map(cell)
+                  .join(","),
+              );
+            after = page.next;
+            say(fill(t.exporting, lines.length - 1));
+          } while (after);
+        }
+        if (lines.length === 1) return say(t.exportEmpty);
+        // The byte order mark makes spreadsheet software read UTF-8.
+        const href = URL.createObjectURL(
+          new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], {
+            type: "text/csv;charset=utf-8",
+          }),
+        );
+        const link = add(el("Review"), "a");
+        try {
+          link.href = href;
+          link.download = "preorder-draft-exclusions.csv";
+          link.hidden = true;
+          link.click();
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(href), 1000);
+        }
+        say("");
+      } catch {
+        say(t.failed);
+      } finally {
+        state.exporting = false;
+        paint();
+      }
+    }
     function line(body, label, value) {
       const row = add(body, "tr");
       add(row, "th", label).scope = "row";
@@ -843,6 +995,7 @@
       el("Confirm").textContent = fill(t.confirm, job.included.variants);
       el("Confirm").disabled =
         state.busy || !el("Ack").checked || !job.included.variants;
+      el("Export").disabled = state.exporting;
       const key = job.id + ":" + job.state + ":" + job.stamp;
       if (listed && state.listFor !== key) {
         state.listFor = key;
@@ -875,6 +1028,11 @@
       }
       prepare();
       state.request = request;
+      const plans = Boolean(data.features?.plans);
+      if (plans !== state.plans) {
+        state.plans = plans;
+        shape();
+      }
       // Keep a newer job state from the panel's own polling.
       if (!state.job || !view.job || view.job.updated >= state.job.updated)
         state.job = view.job ?? null;
