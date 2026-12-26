@@ -84,6 +84,8 @@
         restock: "Offer restock alerts by text",
         confirm:
           "Text a preorder confirmation to buyers who accepted SMS at checkout",
+        confirmNotices:
+          "Text a preorder confirmation with the cancel link, and a notice when the ship date moves, to buyers who accepted SMS at checkout",
         brand: "Sender name shown in each text",
         cap: "Monthly budget in US dollars (nothing is sent beyond it)",
         link: "Link domain in texts",
@@ -138,6 +140,8 @@
         restock: "Proposer les alertes de retour en stock par SMS",
         confirm:
           "Envoyer par SMS une confirmation de précommande aux acheteurs ayant accepté les SMS au paiement",
+        confirmNotices:
+          "Envoyer par SMS une confirmation de précommande avec le lien d’annulation, et un avis lorsque la date d’expédition change, aux acheteurs ayant accepté les SMS au paiement",
         brand: "Nom d’expéditeur affiché dans chaque SMS",
         cap: "Budget mensuel en dollars américains (rien n’est envoyé au-delà)",
         link: "Domaine des liens dans les SMS",
@@ -194,6 +198,8 @@
         restock: "Ofrecer avisos de reposición por mensaje de texto",
         confirm:
           "Enviar por SMS una confirmación del pedido anticipado a quienes aceptaron SMS en el pago",
+        confirmNotices:
+          "Enviar por SMS una confirmación del pedido anticipado con el enlace de cancelación, y un aviso cuando cambie la fecha de envío, a quienes aceptaron SMS en el pago",
         brand: "Nombre del remitente en cada mensaje",
         cap: "Presupuesto mensual en dólares estadounidenses (no se envía nada por encima)",
         link: "Dominio de los enlaces en los mensajes",
@@ -253,7 +259,7 @@
       ["smsPricesCaption", "prices"],
       ["smsEnabledLabel", "enabled"],
       ["smsRestockLabel", "restock"],
-      ["smsConfirmLabel", "confirm"],
+      ["smsConfirmLabel", view.orderTexts ? "confirmNotices" : "confirm"],
       ["smsBrandLabel", "brand"],
       ["smsCapLabel", "cap"],
       ["smsLinkLabel", "link"],

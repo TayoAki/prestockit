@@ -136,7 +136,7 @@ when a feature that handles it is on.
 | Topic | Features that handle it | What stops working without it |
 | --- | --- | --- |
 | `orders/paid` | Order mail, `ORDER_TAGS`, attribution, plans, alert triggers, Klaviyo, deposits, Flow, SMS | No confirmation email or text, no order tags, no attribution, no "Preorder placed". Plans still count orders from an hourly sweep, up to an hour late |
-| `orders/create` | Order mail, plans, quantity caps, deposits, alert triggers, Flow | An order not paid at checkout (authorized only, pending, deposit) gets its confirmation and emailed cancel link only once it is paid. Deposit orders are never discovered. Caps count sold units late |
+| `orders/create` | Order mail, plans, quantity caps, deposits, alert triggers, Flow, SMS (order texts) | An order not paid at checkout (authorized only, pending, deposit) gets its confirmation (email and text) and emailed cancel link only once it is paid. Deposit orders are never discovered. Caps count sold units late |
 | `orders/cancelled` | Cancellation, quantity caps, deposits, attribution, Klaviyo, Flow | Cancellations reconcile only by reading; caps do not release units promptly |
 | `orders/edited`, `refunds/create` | Cancellation, quantity caps, deposits; attribution (`refunds/create`) | The same for partial cancellations and refunds. A refunded order keeps counting in full as recovered revenue |
 | `orders/fulfilled` | Deposits | A balance sold "at fulfillment" never falls due |
