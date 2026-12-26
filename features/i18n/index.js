@@ -62,6 +62,8 @@ export default {
   load(ctx) {
     return {
       languages: locales.length,
+      // The codes, for any panel that offers a language choice.
+      locales,
       reviewed: legacyLocales,
       machine: machineTranslated,
       owner: !!ctx.staff.owner,

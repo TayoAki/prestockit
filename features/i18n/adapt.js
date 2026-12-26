@@ -2,11 +2,18 @@
 //
 // Mechanism: the merchant-written copy of the fallback mail design (subject
 // and body, per message kind) is published as text metafields on the Shop
-// resource. Shop metafields are translatable resources, so they appear in
-// Translate & Adapt under "Store metadata", where the merchant translates
-// them like any other store content. The worker reads the translations back
+// resource. A metafield that Shopify reports as translatable appears in
+// Translate & Adapt under "Store metadata", where the merchant translates it
+// like any other store content. The worker reads the translations back
 // through translatableResourcesByIds and stores the valid ones in
 // mail_translations, which mail.js uses for buyers in that language.
+//
+// Shopify decides translatability per metafield, from its type and from
+// whether the owner resource allows metafield translations. The app does not
+// assume it: every read selects Metafield.translatable (Admin API 2026-10 and
+// later), the answer is stored with the row, and anything but true makes
+// sync answer not_translatable instead of success and keeps the worker from
+// reading translations for it.
 //
 // Storefront strings need nothing from this file: theme app extension locale
 // files and theme editor block settings are already translatable in
@@ -19,7 +26,11 @@ import { copyTag, fallbackDesign, translatedCopyValid } from "../../mail.js";
 import { locales, resolveLocale } from "./t.js";
 
 export const namespace = "prestockit";
-export const kinds = ["restock", "delay"];
+// Restock only. A delay message does not know the buyer's language yet
+// (delays.js passes none to applyMailDesign), so publishing its wording
+// would invite translations that no message ever uses. Add "delay" here once
+// applyMailDesign can resolve a language for it.
+export const kinds = ["restock"];
 const fields = {
   subject: "single_line_text_field",
   body: "multi_line_text_field",
@@ -44,10 +55,19 @@ export function migrateAdapt(db) {
       state TEXT NOT NULL CHECK(state IN('running','done','failed')),
       translated INTEGER NOT NULL DEFAULT 0,invalid INTEGER NOT NULL DEFAULT 0);
   `);
+  // 1 only when Shopify answered Metafield.translatable = true for the
+  // confirmed metafield. NULL means not known yet.
+  if (
+    !db
+      .prepare("pragma table_info(i18n_adapt)")
+      .all()
+      .some((column) => column.name === "translatable")
+  )
+    db.exec("ALTER TABLE i18n_adapt ADD COLUMN translatable INTEGER");
 }
 
 const readQuery = `query I18nAdaptRead($namespace: String!) {
-  shop { id metafields(first: 20, namespace: $namespace) { nodes { id key value } } }
+  shop { id metafields(first: 20, namespace: $namespace) { nodes { id key value type translatable } } }
 }`;
 const writeMutation = `mutation I18nAdaptWrite($metafields: [MetafieldsSetInput!]!) {
   metafieldsSet(metafields: $metafields) { metafields { id key } userErrors { field message code } }
@@ -74,6 +94,35 @@ function desired(d, shop, env) {
       });
   }
   return out;
+}
+
+// Store what Shopify says about each confirmed metafield. Only a literal
+// true counts: a missing or null answer must not look like success.
+function record(d, shop, nodes) {
+  for (const node of nodes)
+    if (typeof node?.key === "string" && typeof node.id === "string")
+      d.run(
+        "update i18n_adapt set translatable=? where shop=? and key=? and state='confirmed' and metafield=? and value=?",
+        node.translatable === true ? 1 : 0,
+        shop,
+        node.key,
+        node.id,
+        String(node.value),
+      );
+}
+// The answer for a sync whose wording is in Shopify.
+function verdict(d, shop, want, written) {
+  const flags = new Map(
+    d
+      .all(
+        "select key,translatable from i18n_adapt where shop=? and state='confirmed'",
+        shop,
+      )
+      .map((r) => [r.key, r.translatable]),
+  );
+  return want.every((w) => flags.get(w.key) === 1)
+    ? { ok: true, written }
+    : { ok: false, reason: "not_translatable" };
 }
 
 // Confirm pending writes by reading Shopify. A matching value confirms the
@@ -108,6 +157,7 @@ export async function reconcile(d, shop, g, now = Date.now()) {
       );
     else open++;
   }
+  record(d, shop, nodes);
   return { open };
 }
 
@@ -137,13 +187,20 @@ export async function sync(d, shop, env, g, now = Date.now()) {
       row.source !== w.source
     );
   });
-  if (!changed.length) return { ok: true, written: 0 };
   let owner;
   try {
-    owner = (await g(readQuery, { namespace }))?.shop?.id;
+    const current = (await g(readQuery, { namespace }))?.shop;
+    owner = current?.id;
+    // Translatability can change in Shopify (a definition added or removed),
+    // so every deliberate sync refreshes it.
+    if (Array.isArray(current?.metafields?.nodes))
+      record(d, shop, current.metafields.nodes);
   } catch {
+    // With nothing to write, the last stored answer still stands.
+    if (!changed.length) return verdict(d, shop, want, 0);
     return { ok: false, reason: "unavailable" };
   }
+  if (!changed.length) return verdict(d, shop, want, 0);
   if (typeof owner !== "string" || !owner.startsWith("gid://shopify/Shop/"))
     return { ok: false, reason: "unavailable" };
   // Intent first. From here on the rows stay pending until a read confirms
@@ -154,7 +211,7 @@ export async function sync(d, shop, env, g, now = Date.now()) {
         `insert into i18n_adapt(shop,key,kind,field,value,source,state,started,updated)
          values(?,?,?,?,?,?,'pending',?,?)
          on conflict(shop,key) do update set value=excluded.value,source=excluded.source,
-           state='pending',metafield=null,started=excluded.started,updated=excluded.updated`,
+           state='pending',metafield=null,translatable=null,started=excluded.started,updated=excluded.updated`,
         shop,
         w.key,
         w.kind,
@@ -200,10 +257,10 @@ export async function sync(d, shop, env, g, now = Date.now()) {
   }
   // Fetch translations on the next worker pass instead of waiting an hour.
   d.run("delete from i18n_adapt_fetch where shop=?", shop);
-  return { ok: true, written: changed.length };
+  return verdict(d, shop, want, changed.length);
 }
 
-// Read merchant translations back. Bounded: at most four metafields and 23
+// Read merchant translations back. Bounded: at most two metafields and 23
 // languages, at most once an hour per shop.
 export async function fetchTranslations(d, shop, env, g, now = Date.now()) {
   const last = d.one("select fetched from i18n_adapt_fetch where shop=?", shop);
@@ -212,7 +269,7 @@ export async function fetchTranslations(d, shop, env, g, now = Date.now()) {
   const confirmed = new Map(
     d
       .all(
-        "select key,value,source,metafield from i18n_adapt where shop=? and state='confirmed' and metafield is not null",
+        "select key,value,source,metafield from i18n_adapt where shop=? and state='confirmed' and metafield is not null and translatable=1",
         shop,
       )
       .map((r) => [r.key, r]),
@@ -243,6 +300,17 @@ export async function fetchTranslations(d, shop, env, g, now = Date.now()) {
       current?.source ?? "",
     );
   }
+  // Copy for a kind that is not translated (see kinds) is never kept.
+  for (const { kind } of d.all(
+    "select distinct kind from mail_translations where shop=?",
+    shop,
+  ))
+    if (!kinds.includes(kind))
+      d.run(
+        "delete from mail_translations where shop=? and kind=?",
+        shop,
+        kind,
+      );
   if (!live.length) return "idle";
   // The attempt is recorded before the request, so a failing read is not
   // repeated on every 30-second pass.
@@ -378,10 +446,20 @@ export function status(d, shop, env) {
     templates: env.MAIL_TEMPLATES === "1",
     entries: d
       .all(
-        "select kind,field,state from i18n_adapt where shop=? order by key",
+        "select kind,field,state,translatable from i18n_adapt where shop=? order by key",
         shop,
       )
-      .map(({ kind, field, state }) => ({ kind, field, state })),
+      .filter(({ kind }) => kinds.includes(kind))
+      .map(({ kind, field, state, translatable }) => ({
+        kind,
+        field,
+        state,
+        // true or false once Shopify has answered, null before that.
+        translatable:
+          state === "confirmed" && translatable !== null
+            ? translatable === 1
+            : null,
+      })),
     fetch: fetch
       ? {
           state: fetch.state,
@@ -394,6 +472,7 @@ export function status(d, shop, env) {
         "select kind,locale from mail_translations where shop=? order by kind,locale",
         shop,
       )
+      .filter(({ kind }) => kinds.includes(kind))
       .map(({ kind, locale }) => ({ kind, locale })),
   };
 }

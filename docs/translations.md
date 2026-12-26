@@ -127,21 +127,26 @@ stored definition differs).
 Merchants translate in Shopify **Translate & Adapt**. The app does not have
 its own translation screen.
 
-| Merchant-written text                                       | How it becomes translatable                                                                                                                                                              |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Notes and labels typed into the theme editor block settings | Already translatable. Shopify lists theme editor text settings in Translate & Adapt under the theme.                                                                                     |
-| The app's built-in storefront text                          | Already translatable. Shopify lists the theme app extension's locale strings in Translate & Adapt, so a merchant can override any of the 24 shipped translations or add a 25th language. |
-| Email design subject and body                               | The owner presses **Send email wording to Translate & Adapt** in the Languages panel. The wording appears in Translate & Adapt under **Store metadata** (namespace `prestockit`).        |
+| Merchant-written text                                       | How it becomes translatable                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Notes and labels typed into the theme editor block settings | Already translatable. Shopify lists theme editor text settings in Translate & Adapt under the theme.                                                                                                                                                                                                 |
+| The app's built-in storefront text                          | Already translatable. Shopify lists the theme app extension's locale strings in Translate & Adapt, so a merchant can override any of the 24 shipped translations or add a 25th language.                                                                                                             |
+| Restock email design subject and body                       | The owner presses **Send email wording to Translate & Adapt** in the Languages panel. If Shopify reports the metafields as translatable, the wording appears in Translate & Adapt under **Store metadata** (namespace `prestockit`). If it does not, the panel says so instead of reporting success. |
 
 How the email path works (`features/i18n/adapt.js`):
 
 1. The subject and body of the fallback design (the one buyers get when
-   their language has no design of its own) are written to four text
-   metafields on the shop: `prestockit.mail_restock_subject`,
-   `mail_restock_body`, `mail_delay_subject`, `mail_delay_body`.
+   their language has no design of its own) are written to two text
+   metafields on the shop: `prestockit.mail_restock_subject` and
+   `prestockit.mail_restock_body`. Only the restock email is published,
+   because it is the only one that knows the buyer's language (see Limits).
+   Every read asks Shopify for `Metafield.translatable` (Admin API 2026-10)
+   and stores the answer. Unless Shopify answers `true` for both metafields
+   the action returns `{ ok: false, reason: "not_translatable" }`, the panel
+   explains it on every visit, and the worker does not ask for translations.
 2. The merchant translates them in Translate & Adapt. The lines in square
-   brackets (`[stock]`, `[variant]`, `[withdrawal]`, `[delay]`, `[date]`,
-   `[items]`, `[cancellation]`) must stay exactly as they are.
+   brackets (`[stock]`, `[variant]`, `[withdrawal]`) must stay exactly as
+   they are.
 3. About once an hour the app reads the translations for the store's
    published languages. A translation is used only if it is not marked
    outdated, still belongs to the current wording, and passes the same
@@ -158,21 +163,38 @@ An unconfirmed write is never repeated automatically.
 ### Limits
 
 - Delay emails do not yet know the buyer's language (`delays.js` does not
-  pass one), so they use the fallback design. Translations of the delay
-  wording are stored and ready.
+  pass one to `applyMailDesign`), so they use the fallback design. Their
+  wording is therefore not published to Translate & Adapt and the panel
+  says that delay emails are not translated yet. To enable it: have
+  `delays.js` pass the buyer's language, accept it in `applyMailDesign`,
+  and add `"delay"` to `kinds` in `adapt.js`.
 - The built-in email text used when email designs are off
   (`MAIL_TEMPLATES` not `1`) is English only. It lives in `alerts.js` and
   `delays.js`.
-- The design editor's language picker (`mail-admin.html`) still lists three
-  languages. The server accepts all 24 once `FEATURE_I18N=1`.
+- **Open, for the integrator:** the design editor's language picker
+  (`mail-admin.html`, a shared file this feature may not edit) still lists
+  three languages and its `selectionKey` check still accepts only
+  `en`, `es`, `fr`. The server accepts all 24 once `FEATURE_I18N=1`, but no
+  merchant can create a design in the 21 new languages from the UI until
+  the picker, that check and the preview language fallback are widened.
+  The load response carries the list to drive it from:
+  `features.i18n.locales` (present only with the flag on, so flag-off
+  stays at three languages).
 - Theme editor labels (the block's settings sidebar) are English only.
 
 ## Owner checklist
 
 - Add the `read_translations` and `read_locales` access scopes. Without
   them the hourly read fails and the panel says so. Nothing else breaks.
-- Confirm on a development store that the four `prestockit.*` shop
-  metafields appear in Translate & Adapt under Store metadata. If they do
-  not, add metafield definitions for them (Settings, Custom data, Shop).
+- Confirm on a development store that pressing **Send email wording to
+  Translate & Adapt** reports success and that the two `prestockit.*` shop
+  metafields appear in Translate & Adapt under Store metadata. Shopify's
+  documentation does not say whether shop-owned metafields without a
+  definition are translatable. If the panel reports that Shopify does not
+  offer the wording for translation, do not switch the flag on for
+  merchants: the mechanism then has to change to a documented translatable
+  owner (a metafield definition with storefront access, or an app-owned
+  metaobject with translatable fields). Row 99 stays unproven until this
+  check passes.
 - Set `FEATURE_I18N=1` after that check.
 - Commission native review, top markets first, and update the table above.

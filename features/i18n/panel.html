@@ -14,7 +14,11 @@
         summary:
           "Storefront blocks, emails and buyer pages are available in {n} languages. English, Spanish and French are reviewed. The others are machine translated.",
         adapt:
-          "To translate your own email wording, send it to Shopify Translate & Adapt. It appears there under Store metadata. Translations you save are used for buyers in that language within about an hour.",
+          "To translate your own restock email wording, send it to Shopify Translate & Adapt. It appears there under Store metadata. Translations you save are used for buyers in that language within about an hour.",
+        delay:
+          "Delay emails are not translated yet. They are sent in the wording of your delay email design.",
+        not_translatable:
+          "Shopify stored the wording but does not offer it for translation, so it will not appear in Translate & Adapt. Translated restock emails are not available for this store yet. Contact support.",
         templates:
           "Publish an email design first. Then you can send its wording to Translate & Adapt.",
         sync: "Send email wording to Translate & Adapt",
@@ -40,6 +44,7 @@
           confirmed: "in Shopify",
           unconfirmed: "not confirmed, send again",
           refused: "refused by Shopify",
+          not_translatable: "in Shopify, but not offered for translation",
         },
         kinds: { restock: "Restock email", delay: "Delay email" },
         fields: { subject: "subject", body: "body" },
@@ -49,7 +54,11 @@
         summary:
           "Les blocs de la boutique, les e-mails et les pages destinées aux acheteurs sont disponibles en {n} langues. L’anglais, l’espagnol et le français sont relus. Les autres sont traduites automatiquement.",
         adapt:
-          "Pour traduire votre propre texte d’e-mail, envoyez-le à Shopify Translate & Adapt. Il y apparaît sous Métadonnées de la boutique. Les traductions enregistrées sont utilisées pour les acheteurs de cette langue en une heure environ.",
+          "Pour traduire votre propre texte d’e-mail de réassort, envoyez-le à Shopify Translate & Adapt. Il y apparaît sous Métadonnées de la boutique. Les traductions enregistrées sont utilisées pour les acheteurs de cette langue en une heure environ.",
+        delay:
+          "Les e-mails de retard ne sont pas encore traduits. Ils sont envoyés avec le texte de votre modèle d’e-mail de retard.",
+        not_translatable:
+          "Shopify a enregistré le texte mais ne le propose pas à la traduction : il n’apparaîtra pas dans Translate & Adapt. Les e-mails de réassort traduits ne sont pas encore disponibles pour cette boutique. Contactez l’assistance.",
         templates:
           "Publiez d’abord un modèle d’e-mail. Vous pourrez ensuite envoyer son texte à Translate & Adapt.",
         sync: "Envoyer le texte des e-mails à Translate & Adapt",
@@ -77,6 +86,7 @@
           confirmed: "dans Shopify",
           unconfirmed: "non confirmé, à renvoyer",
           refused: "refusé par Shopify",
+          not_translatable: "dans Shopify, mais non proposé à la traduction",
         },
         kinds: { restock: "E-mail de réassort", delay: "E-mail de retard" },
         fields: { subject: "objet", body: "corps" },
@@ -86,7 +96,11 @@
         summary:
           "Los bloques de la tienda, los correos y las páginas para compradores están disponibles en {n} idiomas. El inglés, el español y el francés están revisados. Los demás son traducciones automáticas.",
         adapt:
-          "Para traducir tu propio texto de correo, envíalo a Shopify Translate & Adapt. Aparece allí en Metadatos de la tienda. Las traducciones que guardes se usan para los compradores de ese idioma en aproximadamente una hora.",
+          "Para traducir tu propio texto del correo de reposición, envíalo a Shopify Translate & Adapt. Aparece allí en Metadatos de la tienda. Las traducciones que guardes se usan para los compradores de ese idioma en aproximadamente una hora.",
+        delay:
+          "Los correos de retraso aún no se traducen. Se envían con el texto de tu diseño de correo de retraso.",
+        not_translatable:
+          "Shopify guardó el texto, pero no lo ofrece para traducir, así que no aparecerá en Translate & Adapt. Los correos de reposición traducidos aún no están disponibles para esta tienda. Contacta con soporte.",
         templates:
           "Publica primero un diseño de correo. Después podrás enviar su texto a Translate & Adapt.",
         sync: "Enviar el texto de los correos a Translate & Adapt",
@@ -114,6 +128,7 @@
           confirmed: "en Shopify",
           unconfirmed: "sin confirmar, envíalo de nuevo",
           refused: "rechazado por Shopify",
+          not_translatable: "en Shopify, pero no se ofrece para traducir",
         },
         kinds: { restock: "Correo de reposición", delay: "Correo de retraso" },
         fields: { subject: "asunto", body: "cuerpo" },
@@ -150,7 +165,9 @@
         $("status").textContent = "";
         return;
       }
-      $("adapt").textContent = adapt.templates ? c.adapt : c.templates_off;
+      $("adapt").textContent = adapt.templates
+        ? c.adapt + " " + c.delay
+        : c.templates_off;
       for (const entry of adapt.entries) {
         const item = document.createElement("li");
         item.textContent =
@@ -158,11 +175,20 @@
           ", " +
           c.fields[entry.field] +
           ": " +
-          (c.states[entry.state] || entry.state);
+          (entry.translatable === false
+            ? c.states.not_translatable
+            : c.states[entry.state] || entry.state);
         list.append(item);
       }
       const lines = [];
       if (note) lines.push(note);
+      // Shown on every load, not only after a press: nothing the merchant
+      // sent can be translated in Shopify.
+      if (
+        note !== c.not_translatable &&
+        adapt.entries.some((entry) => entry.translatable === false)
+      )
+        lines.push(c.not_translatable);
       if (adapt.fetch?.state === "failed") lines.push(c.fetch_failed);
       if (adapt.fetch?.invalid)
         lines.push(c.invalid.replace("{n}", adapt.fetch.invalid));

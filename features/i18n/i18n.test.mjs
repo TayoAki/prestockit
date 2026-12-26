@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { JSDOM } from "jsdom";
 import request from "supertest";
 import { build } from "../../server.js";
 import { database } from "../../db.js";
@@ -569,12 +570,17 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
     userErrors: [],
     denied: false,
     offline: false,
+    // What Shopify answers for Metafield.translatable. undefined leaves the
+    // field out of the answer.
+    translatable: true,
+    reads: [],
   };
   const id = (key) => "gid://shopify/Metafield/" + key;
   state.id = id;
   state.g = async (query, variables) => {
     if (state.offline) throw Error("network");
-    if (query.includes("I18nAdaptRead"))
+    if (query.includes("I18nAdaptRead")) {
+      state.reads.push(query);
       return {
         shop: {
           id: "gid://shopify/Shop/1",
@@ -583,10 +589,15 @@ function shopify(published = ["en", "de", "fr", "ja", "sw"]) {
               id: id(key),
               key,
               value,
+              type: "single_line_text_field",
+              ...(state.translatable === undefined
+                ? {}
+                : { translatable: state.translatable }),
             })),
           },
         },
       };
+    }
     if (query.includes("I18nAdaptWrite")) {
       state.writes.push(variables.metafields);
       if (state.userErrors.length)
@@ -932,6 +943,7 @@ test("load reports coverage and hides the sync state from non-owners", () => {
   assert.equal(owner.languages, 24);
   assert.deepEqual(owner.reviewed, ["en", "es", "fr"]);
   assert.equal(owner.machine.length, 21);
+  assert.deepEqual(owner.locales, locales);
   assert.deepEqual(owner.adapt, {
     templates: true,
     entries: [],
@@ -982,4 +994,307 @@ test("erasure and retention remove the stored copy, flag on or off", async () =>
     readFileSync(new URL("./adapt.js", import.meta.url), "utf8"),
     /email|recipient|customer|console\./i,
   );
+});
+
+// ------------------------------------- translatability is checked, not assumed
+
+const delayDesign = {
+  ...design,
+  subject: "Your order is late",
+  body: "[delay]\n[date]\n[items]\n[cancellation]\nSorry",
+};
+
+test("sync refuses to report success when Shopify does not offer the metafields for translation", async () => {
+  for (const answer of [false, undefined, null]) {
+    const { d, env } = fixture("1");
+    publish(d, "en");
+    const s = shopify();
+    s.translatable = answer;
+    const now = Date.now();
+    assert.deepEqual(await adapt.sync(d, shop, env, s.g, now), {
+      ok: false,
+      reason: "not_translatable",
+    });
+    // The question is really asked of Shopify.
+    assert.ok(s.reads.length);
+    for (const query of s.reads) assert.match(query, /\btype translatable\b/);
+    // The wording is in Shopify, and the panel is told it cannot be used.
+    assert.equal(s.writes.length, 1);
+    assert.deepEqual(adapt.status(d, shop, env).entries, [
+      {
+        kind: "restock",
+        field: "body",
+        state: "confirmed",
+        translatable: false,
+      },
+      {
+        kind: "restock",
+        field: "subject",
+        state: "confirmed",
+        translatable: false,
+      },
+    ]);
+    // Pressing again neither writes again nor turns into a success.
+    assert.deepEqual(await adapt.sync(d, shop, env, s.g, now + 1), {
+      ok: false,
+      reason: "not_translatable",
+    });
+    assert.equal(s.writes.length, 1);
+    // The worker does not ask for translations of such a metafield, and
+    // copy stored earlier is not used any more.
+    d.run(
+      "insert into mail_translations(shop,kind,locale,source,subject,body,fetched) values(?,'restock','de','old','a','b',?)",
+      shop,
+      now,
+    );
+    await feature.tick({ d, shop, env, g: s.g, now: now + 2 });
+    assert.equal(s.lookups.length, 0);
+    assert.equal(d.one("select count(*) n from mail_translations").n, 0);
+    // Once Shopify offers them (for example after a definition is added),
+    // a deliberate sync notices without writing again.
+    s.translatable = true;
+    assert.deepEqual(await adapt.sync(d, shop, env, s.g, now + 3), {
+      ok: true,
+      written: 0,
+    });
+    assert.equal(s.writes.length, 1);
+    assert.ok(
+      adapt.status(d, shop, env).entries.every((e) => e.translatable === true),
+    );
+    await feature.tick({ d, shop, env, g: s.g, now: now + 4 });
+    assert.equal(s.lookups.length, 1);
+  }
+});
+
+test("a write confirmed later by the worker also records translatability, and a rewrite forgets the old answer", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  const s = shopify();
+  s.translatable = false;
+  s.lose = "after";
+  const now = Date.now();
+  assert.equal(
+    (await adapt.sync(d, shop, env, s.g, now)).reason,
+    "awaiting_confirmation",
+  );
+  assert.ok(
+    adapt.status(d, shop, env).entries.every((e) => e.translatable === null),
+  );
+  s.lose = null;
+  await feature.tick({ d, shop, env, g: s.g, now: now + 1 });
+  assert.ok(
+    adapt
+      .status(d, shop, env)
+      .entries.every(
+        (e) => e.state === "confirmed" && e.translatable === false,
+      ),
+  );
+  assert.equal(s.lookups.length, 0);
+  // New wording while Shopify cannot be read back: the stored "false" (or a
+  // stored "true") must not be carried over to the unconfirmed write.
+  d.run("update i18n_adapt set translatable=1");
+  d.run(
+    "update mail_designs set live=? where locale='en'",
+    JSON.stringify({ ...design, subject: "It is back" }),
+  );
+  s.lose = "after";
+  await adapt.sync(d, shop, env, s.g, now + 2);
+  assert.deepEqual(
+    d.all("select translatable t from i18n_adapt").map((r) => r.t),
+    [null, null],
+  );
+});
+
+test("an older i18n_adapt table gains the translatable column once", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE stores(shop TEXT PRIMARY KEY);
+    CREATE TABLE i18n_adapt(
+      shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+      key TEXT NOT NULL,kind TEXT NOT NULL,field TEXT NOT NULL,
+      value TEXT NOT NULL,source TEXT NOT NULL,state TEXT NOT NULL,
+      metafield TEXT,started INTEGER NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(shop,key));
+    INSERT INTO stores VALUES('a');
+    INSERT INTO i18n_adapt VALUES('a','k','restock','subject','v','s','confirmed','m',1,1);`);
+  adapt.migrateAdapt(db);
+  adapt.migrateAdapt(db);
+  assert.deepEqual(
+    { ...db.prepare("select key,translatable from i18n_adapt").get() },
+    { key: "k", translatable: null },
+  );
+});
+
+// --------------------------------------------- delay wording is not published
+
+test("delay wording is neither published nor reported as translated, because delay emails cannot use it", async () => {
+  const { d, env } = fixture("1");
+  publish(d, "en");
+  publish(d, "en", "delay", delayDesign);
+  const s = shopify();
+  const now = Date.now();
+  assert.deepEqual(adapt.kinds, ["restock"]);
+  assert.deepEqual(await adapt.sync(d, shop, env, s.g, now), {
+    ok: true,
+    written: 2,
+  });
+  assert.deepEqual(
+    s.writes.flat().map((m) => m.key),
+    ["mail_restock_subject", "mail_restock_body"],
+  );
+  // Rows left by an earlier build that did publish the delay wording.
+  for (const field of ["subject", "body"])
+    d.run(
+      "insert into i18n_adapt(shop,key,kind,field,value,source,state,metafield,started,updated,translatable) values(?,?,'delay',?,?,'s','confirmed',?,?,?,1)",
+      shop,
+      "mail_delay_" + field,
+      field,
+      delayDesign[field],
+      s.id("mail_delay_" + field),
+      now,
+      now,
+    );
+  d.run(
+    "insert into mail_translations(shop,kind,locale,source,subject,body,fetched) values(?,'delay','de','s','Verspätet',?,?)",
+    shop,
+    delayDesign.body,
+    now,
+  );
+  // The panel is never told that a delay translation is in use.
+  let view = adapt.status(d, shop, env);
+  assert.deepEqual(view.translations, []);
+  assert.ok(view.entries.every((e) => e.kind === "restock"));
+  // The worker asks Shopify about the restock metafields only and drops
+  // the unusable delay copy.
+  assert.equal(await adapt.fetchTranslations(d, shop, env, s.g, now), "done");
+  assert.deepEqual(s.lookups[0].ids, [
+    s.id("mail_restock_subject"),
+    s.id("mail_restock_body"),
+  ]);
+  assert.equal(d.one("select count(*) n from mail_translations").n, 0);
+  view = adapt.status(d, shop, env);
+  assert.deepEqual(view.translations, []);
+  // What the claim would have to match: a delay email has no buyer language.
+  const mail = applyMailDesign(
+    d,
+    shop,
+    env,
+    "delay",
+    {
+      when: "2099-01-08",
+      lines: [{ title: "Tee", count: 1, original: "2099-01-01" }],
+      order: "#1001",
+    },
+    {},
+  );
+  assert.match(mail.subject, /^Your order is late/);
+});
+
+// ------------------------------------------------------------------ panel
+
+function panel(language = "en") {
+  const dom = new JSDOM(
+    "<!doctype html><body><div id='cards'></div>" +
+      features[0].panel +
+      "</body>",
+    {
+      runScripts: "dangerously",
+      beforeParse(window) {
+        Object.defineProperty(window.navigator, "language", {
+          value: language,
+        });
+      },
+    },
+  );
+  const { document } = dom.window;
+  const text = (id) => document.getElementById("i18n-" + id).textContent;
+  const view = (adaptView) => ({
+    languages: 24,
+    locales,
+    reviewed: legacyLocales,
+    machine: machineTranslated,
+    owner: true,
+    adapt: adaptView,
+  });
+  let current;
+  let answer;
+  const render = (adaptView) => {
+    current = view(adaptView);
+    dom.window.psFeatures.i18n(
+      document.getElementById("cards"),
+      current,
+      {},
+      async () => answer,
+      async () => render(current.adapt),
+    );
+  };
+  const press = async (result, next) => {
+    answer = result;
+    current = view(next);
+    document.getElementById("i18n-sync").click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { text, render, press };
+}
+const entries = (translatable) =>
+  ["body", "subject"].map((field) => ({
+    kind: "restock",
+    field,
+    state: "confirmed",
+    translatable,
+  }));
+const adaptView = (translatable, translations = []) => ({
+  templates: true,
+  entries: entries(translatable),
+  fetch: null,
+  translations,
+});
+
+test("the panel never claims success for wording Shopify does not offer for translation", async () => {
+  const wording = {
+    en: [/does not offer it for translation/, /not offered for translation/],
+    fr: [/ne le propose pas à la traduction/, /non proposé à la traduction/],
+    es: [/no lo ofrece para traducir/, /no se ofrece para traducir/],
+  };
+  for (const [language, [message, state]] of Object.entries(wording)) {
+    const p = panel(language);
+    p.render({ templates: true, entries: [], fetch: null, translations: [] });
+    await p.press({ ok: false, reason: "not_translatable" }, adaptView(false));
+    assert.match(p.text("status"), message, language);
+    assert.doesNotMatch(p.text("status"), /Sent\.|Envoyé\.|Enviado\./);
+    // Said once, not twice.
+    assert.equal(p.text("status").split(message.source).length, 2);
+    assert.match(p.text("entries"), state, language);
+    // Still said on a later visit, without a press.
+    const later = panel(language);
+    later.render(adaptView(false));
+    assert.match(later.text("status"), message, language);
+    assert.match(later.text("entries"), state, language);
+  }
+  // The success message is kept for the translatable case.
+  const ok = panel("en");
+  ok.render({ templates: true, entries: [], fetch: null, translations: [] });
+  await ok.press({ ok: true, written: 2 }, adaptView(true));
+  assert.match(ok.text("status"), /^Sent\. Open Translate & Adapt/);
+  assert.match(
+    ok.text("entries"),
+    /^Restock email, body: in ShopifyRestock email, subject: in Shopify$/,
+  );
+  assert.doesNotMatch(ok.text("status"), /does not offer/);
+});
+
+test("the panel says in three languages that delay emails are not translated", () => {
+  const wording = {
+    en: /Delay emails are not translated yet\./,
+    fr: /Les e-mails de retard ne sont pas encore traduits\./,
+    es: /Los correos de retraso aún no se traducen\./,
+  };
+  for (const [language, sentence] of Object.entries(wording)) {
+    const p = panel(language);
+    p.render(adaptView(true, [{ kind: "restock", locale: "de" }]));
+    assert.match(p.text("adapt"), sentence, language);
+    assert.doesNotMatch(
+      p.text("status"),
+      /Delay email|E-mail de retard|Correo de retraso/,
+    );
+  }
 });
