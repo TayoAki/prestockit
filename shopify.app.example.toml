@@ -36,10 +36,48 @@ include_config_on_deploy = true
 #   write_order_edits   remove and refund only the preorder lines of a mixed order
 #   read_all_orders     preorders are often older than the 60-day read_orders window
 #
-# write_orders, write_order_edits and read_all_orders each need a written
-# justification in the Partner Dashboard, and read_all_orders plus buyer email
-# need protected customer data access. A person must request those.
-scopes = "read_products,write_products,read_inventory,read_purchase_options,write_purchase_options,read_orders,write_orders,write_order_edits,read_all_orders,read_merchant_managed_fulfillment_orders"
+#   read_customers      the "Manage preorder" block on the order status page
+#                       (extensions/prestockit-account, features/cancellation):
+#                       the customer in the session token and Order.customer,
+#                       to check that the order belongs to the signed-in buyer
+#
+# write_orders, write_order_edits, read_all_orders and read_customers each need
+# a written justification in the Partner Dashboard (docs/review-notes.md,
+# section 2), and read_all_orders, read_customers plus buyer email need
+# protected customer data access. A person must request those.
+scopes = "read_products,write_products,read_inventory,read_purchase_options,write_purchase_options,read_orders,write_orders,write_order_edits,read_all_orders,read_merchant_managed_fulfillment_orders,read_customers"
+
+# Scopes for feature modules that are OFF by default (features/<name>, one
+# FEATURE_* flag each, docs/flags.md). They are NOT in the line above on
+# purpose: every scope must be justified to Shopify (requirement 5.4.3), some
+# need Shopify's approval first, and a store should not be asked for access a
+# switched-off feature cannot use. Add a scope to the line above, and its
+# justification to docs/review-notes.md, when its feature is switched on.
+#
+#   scope                                      feature (flag)                 what it is used for
+#   read_customers                             signup (FEATURE_SIGNUP)        find an existing customer before saving a consenting signup
+#   write_customers                            signup (FEATURE_SIGNUP)        customerCreate and the email marketing consent update
+#   read_customers                             sms (FEATURE_SMS)              the order's customer phone number and SMS consent, for confirmations
+#   write_payment_mandate,
+#   read_payment_mandate,
+#   read_customer_payment_methods              deposits (FEATURE_DEPOSITS)    charge the saved payment method when a balance falls due.
+#                                                                             Shopify must approve these three before they can be requested
+#   write_merchant_managed_fulfillment_orders  fulfillment (FEATURE_FULFILLMENT)  hold, release, split and reschedule fulfillment orders
+#   read_locales, read_translations            i18n (FEATURE_I18N)            the shop's languages and the email wording translated in Translate & Adapt
+#   read_locales                               cancellation (optional)        the merchant's language for the after-the-fact notice. English without it
+#   read_publications                          channels (FEATURE_CHANNELS)    which sales channels a product is published to
+#   write_draft_orders, read_draft_orders      channels (FEATURE_CHANNELS)    the B2B draft order for a wholesale preorder
+#   (company read scope, name unconfirmed:
+#    read_companies or read_customers)         channels (FEATURE_CHANNELS)    company and company location search for that draft order
+#   read_locations (optional, unconfirmed)     alert-triggers, fulfillment    location names in the inventory source report, and whether a
+#                                                                             location is served by a third-party fulfillment service
+#
+# No extra scope: quantity-caps (write_products covers its app-owned variant
+# metafield, to be confirmed on a dev store), metafields, flow, plans,
+# order-mail, klaviyo, omnisend, mailchimp, attribution, digests, public-api.
+#
+# The line above with every feature switched on would be:
+# scopes = "read_products,write_products,read_inventory,read_purchase_options,write_purchase_options,read_orders,write_orders,write_order_edits,read_all_orders,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders,read_customers,write_customers,write_payment_mandate,read_payment_mandate,read_customer_payment_methods,read_locales,read_translations,read_publications,write_draft_orders,read_draft_orders"
 # The server exchanges session tokens for expiring offline and online tokens
 # (shop.js sessionManager and staffSession). No OAuth redirect is used.
 use_legacy_install_flow = false
@@ -63,19 +101,55 @@ api_version = "2026-10" # matches `version` in shop.js
 compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
 uri = "/hooks"
 
-# Topics POST /hooks accepts today.
-#   orders/paid is processed only when ORDER_TAGS=1 and is rejected otherwise.
-#   Remove it from this list if order tags stay off and no feature uses it.
+# Topics the server itself handles, whatever the feature flags.
 [[webhooks.subscriptions]]
 topics = [
   "app/uninstalled",
   "products/create",
   "products/update",
   "products/delete",
-  "fulfillment_orders/rescheduled",
-  "orders/paid",
+  "fulfillment_orders/rescheduled", # delay notices (delays.js). Also: klaviyo (Preorder Delayed)
 ]
 uri = "/hooks"
+
+# Topics for buyer cancellation and the order confirmation (App Store
+# requirements 5.4.8 and 5.4.9). The server answers 400 to a topic while no
+# enabled feature handles it, so keep this block only while
+# FEATURE_CANCELLATION=1 and FEATURE_ORDER_MAIL=1 (or ORDER_TAGS=1 for
+# orders/paid).
+[[webhooks.subscriptions]]
+topics = [
+  # order-mail (the confirmation with the cancellation link), ORDER_TAGS
+  # (paid-preorder tags). Also: attribution, plans (order metering),
+  # alert-triggers (stop reminders after a purchase), klaviyo (Preorder
+  # Placed), deposits (balance paid), flow (Preorder placed), sms
+  # (order confirmation text).
+  "orders/paid",
+  # cancellation (reconcile a cancellation by reading). Also: quantity-caps
+  # (release units), deposits (stop collection), attribution, klaviyo
+  # (Preorder Cancelled), flow (Preorder cancelled by buyer).
+  "orders/cancelled",
+  # cancellation (a mixed order's preorder lines were removed). Also:
+  # quantity-caps (recount the order), deposits (deposit lines removed).
+  "orders/edited",
+  # cancellation (the refund arrived). Also: quantity-caps, deposits.
+  "refunds/create",
+]
+uri = "/hooks"
+
+# Topics only feature modules that are off by default handle. Uncomment a
+# topic when the first feature that needs it is switched on. Subscribed
+# earlier, every delivery is answered 400.
+# [[webhooks.subscriptions]]
+# topics = [
+#   # plans (order metering at checkout), quantity-caps (count sold units
+#   # at once), deposits (discover a deposit order), alert-triggers (stop
+#   # reminders after a purchase), flow (Preorder placed at checkout).
+#   "orders/create",
+#   # deposits (a balance sold "at fulfillment" falls due when the order ships).
+#   "orders/fulfilled",
+# ]
+# uri = "/hooks"
 
 # inventory_levels/update is NOT declared here. The server registers and
 # moves that subscription itself through the Admin API so that it points at
@@ -88,10 +162,23 @@ uri = "/hooks"
 [pos]
 embedded = false
 
+# Review this for extensions/prestockit-pos (features/channels): a POS UI
+# extension needs the app to be usable from POS.
+
 # Extensions are discovered from extensions/*/shopify.extension.toml:
 #   extensions/preorder             theme app extension, "Preorder and stock alerts"
 #   extensions/prestockit-plans     admin action, admin.product-details.action.render
 #   extensions/prestockit-purchase  admin action, admin.product-purchase-option.action.render
 #                                   and admin.product-variant-purchase-option.action.render
+#   extensions/prestockit-account   customer account UI extension,
+#                                   customer-account.order-status.block.render (features/cancellation).
+#                                   Needs network access approval, and its app URL set in src/config.js
+#   extensions/prestockit-cap-guard checkout validation Function (features/quantity-caps).
+#                                   Source only: needs a build step and activation per store
+#   extensions/prestockit-pos       POS UI extension (features/channels). App URL in src/config.js
+#   extensions/flow-trigger-*       seven Shopify Flow triggers (features/flow)
+#   extensions/flow-action-*        three Shopify Flow actions (features/flow), POST /f/flow/action
+#   extensions/flow-lifecycle       Flow trigger lifecycle callback (features/flow), POST /f/flow/lifecycle
+# The CLI assigns each new extension its uid on the first deploy. Commit them.
 # extensions/shared-admin and extensions/storefront-source are shared sources
 # and build inputs, not extensions.

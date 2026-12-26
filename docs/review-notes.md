@@ -81,11 +81,14 @@ Requested scopes, from `shopify.app.example.toml`:
 read_products, write_products, read_inventory,
 read_purchase_options, write_purchase_options,
 read_orders, write_orders, write_order_edits, read_all_orders,
-read_merchant_managed_fulfillment_orders
+read_merchant_managed_fulfillment_orders, read_customers
 ```
 
 The app uses token exchange with expiring offline and online tokens. It requests no
-theme, customer, discount, payment or subscription-contract scope.
+theme, discount, payment or subscription-contract scope, and no customer write scope.
+Feature modules that are switched off need further scopes when they are switched on.
+`shopify.app.example.toml` lists each of them with its feature. None is requested until
+then, and each needs its own paragraph here first.
 
 **read_products.** The app lists the store's products and variants so the merchant can
 choose which variants take pre-orders or stock alerts, and keeps a small catalog copy
@@ -145,6 +148,14 @@ the buyer's own customer-account session, and reports keep their rolling window.
 items to detect that a pre-order shipment moved later, which triggers the delay email
 (5.4.17). It also reads scheduled fulfillment dates for the merchant's shipping
 commitment report. The app does not create, move, hold or release fulfillments.
+
+**read_customers.** Required by 5.4.9 for the "Manage preorder" block on the order status
+page. That block sends the buyer's customer-account session token to the app. The app
+reads the customer ID in the token and the customer of the order (`Order.customer { id }`)
+to confirm that the order belongs to the signed-in buyer before it shows or cancels
+anything. Without the scope the block answers "sign in" for every buyer and only the
+email link works. The app reads no other customer field with it and writes nothing to a
+customer.
 
 **Protected customer data.** The app needs protected customer data access including the
 **email** field (level 2): the order email for the delay and confirmation emails, and the email in
