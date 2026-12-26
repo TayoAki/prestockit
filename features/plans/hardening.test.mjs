@@ -548,7 +548,12 @@ const sources = (directory, into = []) => {
   for (const entry of readdirSync(new URL(directory, root), {
     withFileTypes: true,
   })) {
-    if (["node_modules", ".git", "docs", "coverage"].includes(entry.name))
+    // Hidden directories hold no app code (.git, and tool checkouts of this
+    // same repository under .claude/worktrees).
+    if (
+      entry.name.startsWith(".") ||
+      ["node_modules", "docs", "coverage"].includes(entry.name)
+    )
       continue;
     const path = directory + entry.name;
     if (entry.isDirectory()) sources(path + "/", into);
@@ -621,12 +626,34 @@ test("the feature writes to its own tables only, and the limit gate is consulted
     ),
     ["plans_usage", "plans_charges", "plans_events"],
   );
-  // Outside the feature, only server.js (the storefront routes) and the
-  // registry (the admin tier gate) know the gate. The mailer, the alert
-  // sender, campaigns, deposits, fulfillment and cancellation never ask it,
-  // so nothing that already exists can be held back by a limit.
+  // Outside the feature, the gate is known to server.js (the storefront
+  // routes), the registry (the admin tier gate, and ctx.withinPlan which it
+  // hands to features) and the places where another channel accepts a NEW
+  // alert signup, which pause at the limit exactly as /proxy/subscribe does.
+  // The mailer, the alert sender, campaigns, deposits, fulfillment and
+  // cancellation never ask it, so nothing that already exists can be held
+  // back by a limit.
   const users = sources("")
     .filter((file) => /\b(planGate|withinPlan)\b/.test(read(file)))
     .filter((file) => !file.startsWith("features/plans/"));
-  assert.deepEqual(users.sort(), ["registry.js", "server.js"]);
+  assert.deepEqual(users.sort(), [
+    "features/alert-triggers/index.js",
+    "features/channels/pos.js",
+    "features/flow/index.js",
+    "features/public-api/index.js",
+    "features/public-api/state.js",
+    "features/signup/index.js",
+    "features/sms/index.js",
+    "registry.js",
+    "server.js",
+  ]);
+  // In those features the gate is only ever asked about new alert signups
+  // (and, in the public API's read of the storefront state, new preorders).
+  for (const file of users.filter((file) => file.startsWith("features/"))) {
+    const text = read(file);
+    for (const [call, kind] of text.matchAll(
+      /\bwithinPlan\(\s*[A-Za-z.]+,\s*"([a-z]+)"\s*\)/g,
+    ))
+      assert.equal(kind, "alerts", file + ": " + call);
+  }
 });
