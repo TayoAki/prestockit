@@ -5,3 +5,7 @@ Shopify preorder management and restock notifications. Public source snapshot fo
 The public source uses support and local client placeholders. The Docker build requires PUBLIC_SUPPORT_EMAIL and APPROVED_QA_CLIENT as non-secret build arguments to restore the approved identifiers. Do not enable merchant access by deploying a staging image to production. The production image has its own closed entry point. Never run a worker against a copied live database.
 
 New features are added as one directory under `features/` and are discovered at startup. The contract, shared helpers and rules are in `features/README.md`. `shopify.app.example.toml` is a template of the Shopify app configuration the code expects. It is not the live configuration.
+
+## Cancellation and payment safeguards
+
+See [test evidence](TESTING.md), [remaining release work](TASKS.md), and [agreement rollover](docs/verification/cancellation-rollover.md). Use the lockfile and Node 24. The reviewed branch is separate from the earlier local pilot. Use restricted staging and synthetic test payments. Keep merchant access closed pending store verification and approval.

@@ -89,6 +89,7 @@
     "unavailable": "Diese Variante kann hier gerade nicht bestellt werden. Details findest du auf der Produktseite.",
     "none": "Derzeit gibt es nichts vorzubestellen und keine Benachrichtigung zum Anmelden.",
     "withdraw": "Zum späteren Zurückziehen öffne die Produktseite und gib diesen Code ein.",
+    "confirm": "Prüfe deinen Posteingang. Wenn deine Anfrage die Voraussetzungen erfüllt, aktiviere die Benachrichtigung über den Bestätigungslink.",
     "editor_off": "Schnelle Vorbestellung und Benachrichtigung sind ausgeschaltet. Schalte sie in den Blockeinstellungen ein und prüfe vor dem Speichern ein Vorbestellprodukt und ein ausverkauftes Produkt.",
     "editor_cards": "Schnelle Vorbestellung und Benachrichtigung sind eingeschaltet. Unter jeder Produktkarte mit einer Vorbestellung oder einer ausverkauften Variante mit Benachrichtigung erscheint eine Schaltfläche. Füge zuerst den Block Preorder zu deiner Produktvorlage hinzu.",
     "editor_product": "Wähle ein veröffentlichtes Produkt für diesen Block.",

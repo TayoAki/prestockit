@@ -89,6 +89,7 @@
     "unavailable": "Hiện chưa thể đặt phiên bản này tại đây. Hãy mở trang sản phẩm để xem chi tiết.",
     "none": "Hiện không có gì để đặt trước hoặc đăng ký nhận thông báo.",
     "withdraw": "Để rút lại sau này, hãy mở trang sản phẩm và nhập mã này.",
+    "confirm": "Kiểm tra email của bạn. Nếu yêu cầu đủ điều kiện, hãy dùng liên kết xác nhận để bật thông báo.",
     "editor_off": "Đặt trước và thông báo nhanh đang tắt. Hãy bật trong phần cài đặt khối, rồi kiểm tra một sản phẩm đặt trước và một sản phẩm hết hàng trước khi lưu.",
     "editor_cards": "Đặt trước và thông báo nhanh đang bật. Một nút sẽ hiện dưới mỗi thẻ sản phẩm có đặt trước hoặc có phiên bản hết hàng kèm thông báo. Trước tiên hãy thêm khối Preorder vào mẫu sản phẩm của bạn.",
     "editor_product": "Chọn một sản phẩm đã xuất bản cho khối này.",

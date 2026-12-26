@@ -16,6 +16,7 @@ import {
   stop,
 } from "./collect.js";
 import { applyTerms, changeBalance } from "./apply.js";
+import { rememberTerms, forgetTerms } from "../_wiring/deposit-publish.js";
 import { exact, minor } from "./plan.js";
 import { summary } from "./timeline.js";
 import {
@@ -227,6 +228,50 @@ test("a lost answer is settled by the same request under the same key, never a n
       [h.order().state, h.order().reason],
       ["failed", "insufficient_funds"],
     );
+  }
+});
+
+test("a lost request is never resent against a changed schedule or removed deposit", async () => {
+  for (const change of [
+    "postponed",
+    "removed",
+    "gone",
+    "closed",
+    "replaced",
+    "foreign",
+    "unreadable",
+  ]) {
+    const h = await due();
+    const order = h.remote.orders.get("1");
+    h.remote.state.outcome = "drop";
+    await h.tick(h.at(start));
+    assert.equal(h.order().state, "charging");
+    h.remote.state.outcome = "success";
+    if (change === "postponed")
+      order.dueAt = new Date(h.ctx.now + 20 * day).toISOString();
+    if (change === "removed" || change === "gone") {
+      order.lines = [{ plan: null, quantity: 1 }];
+      if (change === "removed") order.lines.push({ plan: "42", quantity: 0 });
+    }
+    if (change === "closed") order.schedule = false;
+    if (change === "foreign") order.termsType = "FULFILLMENT";
+    if (change === "unreadable") h.remote.state.termsDenied = true;
+    const read = async (query, args) => {
+      const answer = await h.remote.g(query, args);
+      const schedule = answer.order?.paymentTerms?.paymentSchedules.nodes[0];
+      if (change === "replaced" && schedule)
+        schedule.id = "gid://shopify/PaymentSchedule/10";
+      return answer;
+    };
+    await h.tick(h.at(start + 12 * minute), read);
+    assert.equal(h.remote.state.charges.length, 1, change);
+    assert.equal(h.remote.state.payments, 0, change);
+    assert.equal(h.order().resent, 0, change);
+    // The first request could still land. Keep reading it, never start a
+    // new attempt, and let the usual confirmation window expire.
+    await h.tick(h.at(start + 7 * hour), read);
+    assert.equal(h.order().reason, "unconfirmed", change);
+    assert.equal(h.remote.state.charges.length, 1, change);
   }
 });
 
@@ -467,6 +512,48 @@ test("a deposit line removed by an order edit is not charged", async () => {
     assert.equal(h.order().state, "paid");
     await h.tick(h.at(start));
     assert.equal(h.remote.state.charges.length, 0);
+  }
+});
+
+test("a known plan does not hide a second plan still being published", async () => {
+  for (const full of [true, false]) {
+    const h = harness();
+    const terms = JSON.parse(h.d.one("select terms from deposits_plans").terms);
+    if (full)
+      h.d.run(
+        "update deposits_plans set terms=?",
+        JSON.stringify({
+          deposit: { type: "full" },
+          balance: null,
+          discount: { type: "percentage", value: 10 },
+        }),
+      );
+    rememberTerms(h.d, shop, "11", terms);
+    h.remote.place(1, {
+      lines: [
+        { plan: "42", quantity: 1 },
+        { plan: "43", quantity: 1 },
+      ],
+      total: full ? "190.00" : "200.00",
+      received: full ? "110.00" : "40.00",
+    });
+    h.hook("orders/create", created(1));
+    await h.tick();
+    assert.equal(h.order()?.state, "new");
+    assert.ok(h.order().next > h.ctx.now);
+    h.d.run(
+      `insert into deposits_plans(shop,plan,id,groupid,state,terms,created,updated)
+       values(?,'43','11','gid://shopify/SellingPlanGroup/55','active',?,1,1)`,
+      shop,
+      JSON.stringify(terms),
+    );
+    forgetTerms(h.d, shop, "11");
+    await h.tick(h.at(11 * minute));
+    assert.equal(h.order().state, "scheduled");
+    assert.deepEqual(JSON.parse(h.order().plans), full ? ["43"] : ["42", "43"]);
+    assert.equal(h.order().owed, full ? "80.00" : "160.00");
+    await h.tick(h.at(start));
+    assert.equal(h.remote.state.payments, 1);
   }
 });
 

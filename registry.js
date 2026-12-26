@@ -161,6 +161,8 @@ export function featureRuntime(loaded, host) {
     planGate,
     channel,
     withinPlan,
+    allowUnits,
+    cancellationAuthority,
   } = host;
   const enabled = loaded.filter(
     ({ feature }) => !feature.flag || env[feature.flag] === "1",
@@ -257,6 +259,8 @@ export function featureRuntime(loaded, host) {
         throw new FeatureError(code, status);
       },
       serial,
+      allowUnits,
+      cancellationAuthority,
       accepted,
       permitted,
       offline: async (shop) => graphql(shop, await access(shop)),
@@ -453,12 +457,21 @@ export function featureRuntime(loaded, host) {
 
     // One pass per shop inside the worker's lock. Returns false when any
     // feature failed. The others still run.
-    async tick(shop, g) {
+    async tick(shop, g, { existingOrdersOnly = false } = {}) {
       let ok = true;
       for (const item of enabled) {
+        if (
+          existingOrdersOnly &&
+          !["cancellation", "order-mail", "deposits"].includes(item.name)
+        )
+          continue;
         if (!item.feature.tick) continue;
         try {
-          await item.feature.tick({ ...forShop(item, shop), g });
+          await item.feature.tick({
+            ...forShop(item, shop),
+            g,
+            existingOrdersOnly,
+          });
         } catch (error) {
           ok = false;
           report("Feature tick failed", item.name, error);

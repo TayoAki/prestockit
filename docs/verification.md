@@ -3,10 +3,7 @@
 Updated 2026-12-26, after all 24 feature teams, the six hardening sessions and the two
 shared-edit passes were merged.
 
-**Nothing in this repository has been run against a real Shopify store, theme, POS
-device, the Shopify CLI or any provider.** Every test uses a stand-in written from
-documentation. This file says what a tester must see on a development store, and in
-provider test accounts, before each flag is set in production.
+See [the latest test and staging evidence](../TESTING.md). The checks below describe the original integration plan. A unit test is not proof that a provider or a store accepted a request. Record an observed result for each live case.
 
 How to use it:
 

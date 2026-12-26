@@ -35,26 +35,19 @@ import { gzipSync } from "node:zlib";
 //
 //                 raw    gzip   (built 2026-12-26: raw / gzip)
 export const budget = {
-  stock: { raw: 10400, gzip: 3950 }, //  10,334 / 3,907
+  stock: { raw: 10000, gzip: 3950 }, //   9,941 / 3,932
   cards: { raw: 10000, gzip: 2400 }, //   5,161 / 2,368
   review: { raw: 10000, gzip: 3850 }, //   8,522 / 3,848
   signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
-  quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
+  quick: { raw: 10000, gzip: 4850 }, //   9,901 / 3,920
   sms: { raw: 2400, gzip: 1130 }, //    2,286 / 1,091
 };
-// Scripts a block's schema loads on its own page type. Together they sit at
-// 10,123 gzip bytes, 123 over Shopify's suggested 10 KB: stock.js grew by
-// 165 bytes for the hooks signup.js needs (load on demand, extra request
-// fields, the confirmation notice). Deposit plans (features/deposits) cost
-// no budget: Liquid prints the deposit sentence and stock.js only chooses
-// between it and the pay-in-full words (8 bytes smaller than before), and
-// review.js gained 20 bytes for the cart review's deposit wording.
-//
-// quick.js is loaded by its blocks' schema, so it is listed here, and both
-// totals grew by exactly its budget (4,850): 10,200 to 15,050 and 10,950 to
-// 15,800. Without the quick blocks a store loads what it loaded before. A
-// collection page with badges and quick cards loads cards.js and quick.js:
-// 7,179 gzip bytes built, under the suggested 10 KB.
+// Theme Check enforces 10,000 raw bytes per script named in a block
+// schema. The quick dialog markup and fallback copy live in a shared
+// Liquid template. The stock and quick scripts use a local block reference
+// in long methods so the minifier can shorten repeated element references.
+// The three original block scripts cost 10,148 gzip bytes in total.
+// A collection page with both badges and quick cards loads 6,288 gzip bytes.
 export const eager = ["stock", "cards", "review", "quick"];
 export const eagerTotal = 15050;
 // Everything in the assets directory, including on-demand scripts. It grew

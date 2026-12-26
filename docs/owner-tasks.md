@@ -308,19 +308,7 @@ Data Processing Agreement. The document version is `2026-12-26.1`.
 - [ ] Have every installed shop's owner (today: the pilot store) ready to re-accept at
       deploy time. Until a shop's owner accepts the new revision, its storefront block
       and alert signup are off and its emails are skipped.
-- [ ] **Buyer cancellation stops too until re-acceptance. Decide whether it should.**
-      For a shop that has not accepted the current revision the emailed "Manage or
-      cancel your preorder" link answers "This link is not valid", the order status block
-      is hidden, no cancellation confirmation is sent and a cancellation in flight waits.
-      A buyer then has to contact the store, which is what review requirement 5.4.8 and
-      the dashboard text say never happens. Today the rule is: re-accept on the review
-      store and the pilot store right after every agreement bump, before anyone tests.
-      The alternative is to keep the buyer cancel routes open like `/withdraw` (remove
-      the `ctx.accepted` condition in `features/cancellation/routes.js` and let the
-      cancellation pass run for such a shop). That lets the app cancel and refund for a
-      merchant who has not accepted the terms that authorize it, so it needs your and
-      counsel's decision. `features/_wiring/cancellation-agreement.test.mjs` pins the
-      current behaviour.
+- [ ] Verify continuing authority for all open orders before a revision changes. The historical grant must include explicit authority to cancel and refund. Record each approved hash and its exclusive order creation cutoff as described in [the rollover runbook](verification/cancellation-rollover.md). The old merchant-mediated wording does not qualify. Resolve any uncovered obligations before release.
 - [ ] Collect every further change to the merchant documents into one version per
       release, so merchants re-accept once. Still waiting for a version: the real support
       address (`agreement.js` says `support@example.test`), retention figures for the new
@@ -360,26 +348,26 @@ pass.
 
 | Script | Loaded | Gzip bytes | Gzip budget | Raw bytes | Raw budget |
 | --- | --- | --- | --- | --- | --- |
-| `stock.js` | Preorder block, product pages | 3,907 | 3,950 | 10,334 | 10,400 |
+| `stock.js` | Preorder block, product pages | 3,932 | 3,950 | 9,941 | 10,000 |
 | `cards.js` | Collection and featured badges | 2,368 | 2,400 | 5,161 | 10,000 |
 | `review.js` | Offer and cart review blocks | 3,848 | 3,850 | 8,522 | 10,000 |
-| `quick.js` | Only pages where a merchant added a quick block | 4,811 | 4,850 | 12,455 | 12,600 |
+| `quick.js` | Only pages where a merchant added a quick block | 3,920 | 4,850 | 9,901 | 10,000 |
 | `signup.js` | On demand, when a restock form is shown | 708 | 750 | 1,393 | 1,500 |
 | `sms.js` | On demand, only on a store with text messages on | 1,091 | 1,130 | 2,286 | 2,400 |
 
-- The three original block scripts together: 10,123 gzip bytes, 123 over 10 KB.
-- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,934 of a
-  15,050 limit. All six scripts: 16,733 of 16,930.
-- No single page loads them all. A product page loads `stock.js` (3,907, plus 708 if a
-  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 7,179.
+- The three original block scripts together: 10,148 gzip bytes, 148 over 10 KB.
+- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,068 of a
+  15,050 limit. All six scripts: 15,867 of 16,930.
+- No single page loads them all. A product page loads `stock.js` (3,932, plus 708 if a
+  restock form is shown and `FEATURE_SIGNUP` is on). A collection page with badges and quick cards loads 6,288.
 - The developer embed adds about 5 KB of inline script outside these budgets, on stores
   that switch it on.
-- Largest locale file: `th.json`, 13,851 of Shopify's 15,000 bytes. Liquid: 83,941 bytes
+- Largest locale file: `th.json`, 14,088 of Shopify's 15,000 bytes. Liquid: 86,087 bytes
   of Shopify's 100 KB.
 
 - [ ] Accept the per-page reading of the 10 KB suggestion, or ask for the scripts to be
       cut. A reviewer may measure the whole extension.
-- [ ] `review.js` has 2 gzip bytes left and `stock.js` 48. Any further storefront change
+- [ ] `review.js` has 2 gzip bytes left and `stock.js` 18. Any further storefront change
       needs a raised budget or trimming first. One is already waiting: switching the
       scripts to full-sentence translations
       (`docs/verification/open-shared-edits.md`, S5-6), which fixes word order in several

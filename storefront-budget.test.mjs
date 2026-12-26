@@ -34,7 +34,10 @@ test("storefront budgets are per asset, and optional scripts load on demand", ()
   const loaded = new Set();
   for (const file of readdirSync("extensions/preorder/blocks")) {
     const script = schema(read("blocks/" + file)).javascript;
-    if (script) loaded.add(script.replace(/\.js$/, ""));
+    if (script) {
+      loaded.add(script.replace(/\.js$/, ""));
+      assert.ok(Buffer.byteLength(read("assets/" + script)) <= 10000, script);
+    }
   }
   assert.deepEqual([...loaded].sort(), [...eager].sort());
   // signup.js: the Preorder block only names it. stock.js adds the script
@@ -48,7 +51,7 @@ test("storefront budgets are per asset, and optional scripts load on demand", ()
   const stock = readFileSync("extensions/storefront-source/stock.js", "utf8");
   assert.match(
     stock,
-    /state\.mail === true &&\s+state\.signup === true &&\s+this\.dataset\.signupSrc/,
+    /state\.mail === true &&\s+state\.signup === true &&\s+block\.dataset\.signupSrc/,
   );
   assert.doesNotMatch(stock, /f\/signup\/config/);
   // sms.js: the text alert block only names it. Its loader adds the script

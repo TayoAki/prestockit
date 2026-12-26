@@ -89,6 +89,7 @@
     "unavailable": "Cette option ne peut pas être commandée ici pour le moment. Ouvrez la page du produit pour en savoir plus.",
     "none": "Rien à précommander ni à suivre pour le moment.",
     "withdraw": "Pour retirer votre demande plus tard, ouvrez la page du produit et saisissez ce code.",
+    "confirm": "Consultez votre boîte de réception. Si la demande est admissible, utilisez le lien de confirmation pour activer votre alerte.",
     "editor_off": "La précommande et l’alerte rapides sont désactivées. Activez-les dans les paramètres du bloc, puis vérifiez un produit en précommande et un produit épuisé avant d’enregistrer.",
     "editor_cards": "La précommande et l’alerte rapides sont activées. Un bouton apparaît sous chaque fiche produit proposant une précommande ou une option épuisée avec alerte. Ajoutez d’abord le bloc Preorder à votre modèle de produit.",
     "editor_product": "Choisissez un produit publié pour ce bloc.",

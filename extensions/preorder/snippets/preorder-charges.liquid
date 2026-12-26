@@ -1,0 +1,38 @@
+{% for allocation in allocations %}
+  {% if choice and guard_offer and allocations.size != 1 %}{% break %}{% endif %}
+  {% if allocation.checkout_charge_amount == allocation.price %}
+    <span hidden data-full-charge="{{ allocation.selling_plan.id }}">{{ allocation.checkout_charge_amount | money_with_currency | strip_html | escape }}</span>
+  {% elsif allocation.checkout_charge_amount > 0 and allocation.remaining_balance_charge_amount > 0 %}
+    {% comment %}
+      A deposit plan. Both amounts are Shopify's own for this buyer's
+      currency. The balance date is the one the app wrote into the plan
+      description ("... balance due YYYY-MM-DD"), as the Cart payment
+      terms block reads it. Without a readable date nothing is printed
+      and the script refuses to sell, as it did before deposits.
+    {% endcomment %}
+    {% assign psi_plan_text = allocation.selling_plan.description | default: '' %}
+    {% assign psi_due = '' %}
+    {% if psi_plan_text contains 'balance due ' %}
+      {% assign psi_due = psi_plan_text | split: 'balance due ' | last | slice: 0, 10 %}
+      {% assign psi_due_check = psi_due | date: '%Y-%m-%d' %}
+      {% if psi_due_check != psi_due %}{% assign psi_due = '' %}{% endif %}
+    {% endif %}
+    {% if psi_due != '' %}
+      {% assign psi_today = allocation.checkout_charge_amount | money_with_currency | strip_html %}
+      {% assign psi_later = allocation.remaining_balance_charge_amount | money_with_currency | strip_html %}
+      {% assign psi_deposit = '' %}
+      {% if translate %}
+        {% if psi_plan_text contains 'balance at shipping' %}
+          {% assign psi_deposit = 'preorder.deposit_ship' | t %}
+        {% else %}
+          {% assign psi_deposit = 'preorder.deposit_date' | t %}
+        {% endif %}
+        {% comment %}The sentence carries three markers. Without all of them the English sentence is used.{% endcomment %}
+        {% unless psi_deposit contains '[today]' and psi_deposit contains '[later]' and psi_deposit contains '[date]' %}{% assign psi_deposit = '' %}{% endunless %}
+        {% if psi_deposit contains 'Translation missing' or psi_deposit contains '{{' %}{% assign psi_deposit = '' %}{% endif %}
+        {% assign psi_deposit = psi_deposit | replace: '[today]', psi_today | replace: '[later]', psi_later | replace: '[date]', psi_due %}
+      {% endif %}
+      <span hidden data-part="{{ allocation.selling_plan.id }}">{% if psi_deposit != '' %}{{ psi_deposit | strip_html | escape }}{% elsif psi_plan_text contains 'balance at shipping' %}{{ psi_today | escape }} per item is charged today as a deposit. The remaining {{ psi_later | escape }} per item is charged to the payment method you use at checkout when your order ships, no later than {{ psi_due | escape }}. Amounts are before discounts. Expected ship date{% else %}{{ psi_today | escape }} per item is charged today as a deposit. The remaining {{ psi_later | escape }} per item is charged to the payment method you use at checkout on {{ psi_due | escape }}. Amounts are before discounts. Expected ship date{% endif %}</span>
+    {% endif %}
+  {% endif %}
+{% endfor %}

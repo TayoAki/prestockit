@@ -473,19 +473,21 @@ export default {
         if (!billing?.allowed) return { ok: false, reason: "unverified" };
         meter.saveSnapshot(ctx.d, ctx.shop, billing, ctx.now);
         const wants = (kind) => input[kind] === "overage";
-        if ((wants("orders") || wants("alerts")) && !billing.overage)
+        if (meter.KINDS.some((kind) => wants(kind) && !billing.overage?.[kind]))
           return { ok: false, reason: "not_offered" };
+        const consent = meter.nextConsent(
+          meter.state(ctx.d, ctx.shop),
+          input,
+          billing.overage,
+          ctx.now,
+        );
         ctx.d.run(
           `UPDATE plans_state SET orders_mode=?,alerts_mode=?,cap=?,consent=?,
            language=coalesce(?,language) WHERE shop=?`,
           input.orders,
           input.alerts,
           wants("orders") || wants("alerts") ? input.cap : null,
-          JSON.stringify({
-            orders: wants("orders") ? billing.overage.orders : null,
-            alerts: wants("alerts") ? billing.overage.alerts : null,
-            at: ctx.now,
-          }),
+          JSON.stringify(consent),
           input.language ?? null,
           ctx.shop,
         );

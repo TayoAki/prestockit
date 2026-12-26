@@ -110,7 +110,7 @@ function fixture(flag = "1") {
       orders,
       alerts,
       cap,
-      JSON.stringify({ orders: 0.2, alerts: 0.01 }),
+      JSON.stringify({ orders: 0.2, alerts: 0.01, at: now - 1000 }),
       shop,
     );
   const status = async (id) =>

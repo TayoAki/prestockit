@@ -17,9 +17,9 @@ choice, without editing theme code.
 | Styles                       | `extensions/preorder/assets/quick.css`                        |
 | Buyer and editor text        | `extensions/preorder/locales/*.json`, `*.schema.json`         |
 
-`extensions/preorder/assets/quick.js` is a build output and is not committed
-by this team. Run `node extensions/storefront-source/build.mjs` once after
-merging. The tests here evaluate the source file.
+`extensions/preorder/assets/quick.js` is generated from the source file.
+Run `node extensions/storefront-source/build.mjs` after editing the source
+and include the rebuilt asset. The tests here evaluate the source file.
 
 ## How it behaves
 
@@ -37,9 +37,12 @@ merging. The tests here evaluate the source file.
   `/proxy/cart` for each variant's mode, `/proxy/status` again right before
   the cart write, and uses `/proxy/subscribe` for signups, so eligibility,
   rate limits, sealing and retention are the existing ones.
-- The price shown is the one Shopify formatted in Liquid: from the featured
-  block itself, or from the Preorder block on the product page (fetched and
-  parsed in an inert template). No verified price, no sale from the card.
+- Shopify formats the price in Liquid. The featured block can show its own
+  price initially. Both blocks fetch the product page's Preorder block before
+  adding to cart. If the amount changes, the buyer must acknowledge it again.
+  If the price cannot be verified, the dialog links to the product page.
+- When the shop requires email confirmation, the dialog prompts the buyer to
+  check their inbox. It neither displays nor stores the placeholder receipt.
 - "Open this dialog from the theme's quick add and quick view" is a separate
   opt-in. It applies only to products with a live preorder, which the theme's
   own quick add cannot add to the cart without a selling plan.

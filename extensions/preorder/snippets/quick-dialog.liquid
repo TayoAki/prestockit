@@ -1,0 +1,85 @@
+{% comment %}
+  Inert until a buyer opens a quick card. Both blocks use the same controls.
+  Keep fallback text for missing translations alongside the translated words.
+{% endcomment %}
+<template
+      data-t-preorder="{{ 'quick.preorder' | t | escape }}"
+      data-t-notify="{{ 'quick.notify' | t | escape }}"
+      data-t-both="{{ 'quick.both' | t | escape }}"
+      data-t-title="{{ 'quick.title' | t | escape }}"
+      data-t-variant="{{ 'quick.variant' | t | escape }}"
+      data-t-quantity="{{ 'quick.quantity' | t | escape }}"
+      data-t-details="{{ 'quick.details' | t | escape }}"
+      data-t-close="{{ 'quick.close' | t | escape }}"
+      data-t-loading="{{ 'quick.loading' | t | escape }}"
+      data-t-unavailable="{{ 'quick.unavailable' | t | escape }}"
+      data-t-none="{{ 'quick.none' | t | escape }}"
+      data-t-withdraw="{{ 'quick.withdraw' | t | escape }}"
+      data-t-terms="{{ 'preorder.terms' | t | escape }}"
+      data-t-each="{{ 'preorder.each' | t | escape }}"
+      data-t-acknowledge="{{ 'preorder.acknowledge' | t | escape }}"
+      data-t-buy="{{ 'preorder.buy' | t | escape }}"
+      data-t-email="{{ 'preorder.email' | t | escape }}"
+      data-t-disclosure="{{ 'preorder.disclosure' | t | escape }}"
+      data-t-received="{{ 'preorder.received' | t | escape }}"
+      data-t-confirm="{{ 'quick.confirm' | t | escape }}"
+      data-t-save="{{ 'preorder.save' | t | escape }}"
+      data-t-changed="{{ 'preorder.changed' | t | escape }}"
+      data-t-cart="{{ 'preorder.cart' | t | escape }}"
+      data-t-unsaved="{{ 'preorder.unsaved' | t | escape }}"
+      data-t-unconfirmed="{{ 'preorder.unconfirmed' | t | escape }}"
+      data-t-amount="{{ 'preorder.quantity' | t | escape }}"
+      data-en-preorder="Preorder"
+      data-en-notify="Notify me"
+      data-en-both="Preorder or get notified"
+      data-en-title="Choose an option"
+      data-en-variant="Option"
+      data-en-quantity="Quantity"
+      data-en-details="View full details"
+      data-en-close="Close"
+      data-en-loading="Checking availability…"
+      data-en-unavailable="See the product page for availability."
+      data-en-none="No offers available."
+      data-en-withdraw="Enter it on the product page to withdraw."
+      data-en-terms="Pay in full today. Expected ship date"
+      data-en-each="per item before discounts."
+      data-en-acknowledge="I understand I’ll pay in full today and the ship date is an estimate."
+      data-en-buy="Preorder now"
+      data-en-email="Email for one restock alert"
+      data-en-disclosure="No charge. This does not reserve stock."
+      data-en-received="If eligible, you’ll get one restock email. Keep your original code."
+      data-en-confirm="Check your email to confirm your alert."
+      data-en-save="Save this private code."
+      data-en-changed="Offer changed. Review the new terms."
+      data-en-cart="Check your cart before trying again."
+      data-en-unsaved="Could not save this alert. Please try again."
+      data-en-unconfirmed="Check your cart before paying. The preorder plan could not be confirmed."
+      data-en-amount="Enter a whole number from 1 to 99."
+  >
+  <dialog class="psi-quick-dialog" aria-labelledby="psi-quick-{{ block_id | escape }}-h">
+    <button data-quick="close" type="button" class="psi-quick-close" data-word="close"></button>
+    <h2 id="psi-quick-{{ block_id | escape }}-h" data-word="title"></h2>
+    <p data-quick="pick" hidden>
+      <label for="psi-quick-{{ block_id | escape }}-v" data-word="variant"></label>
+      <select data-quick="select" id="psi-quick-{{ block_id | escape }}-v"></select>
+    </p>
+    <div data-quick="sale" hidden>
+      <p data-quick="terms" id="psi-quick-{{ block_id | escape }}-t" aria-live="polite"></p>
+      <label><input data-quick="ack" type="checkbox" aria-describedby="psi-quick-{{ block_id | escape }}-t" required> <span data-word="acknowledge"></span></label>
+      <p>
+        <label for="psi-quick-{{ block_id | escape }}-q" data-word="quantity"></label>
+        <input data-quick="quantity" type="number" id="psi-quick-{{ block_id | escape }}-q" min="1" max="99" step="1" value="1" inputmode="numeric" required>
+      </p>
+      <button data-quick="buy" type="button" class="button" data-word="buy" aria-describedby="psi-quick-{{ block_id | escape }}-t"></button>
+    </div>
+    <div data-quick="alert" hidden>
+      <label for="psi-quick-{{ block_id | escape }}-e" data-word="email"></label>
+      <input data-quick="email" id="psi-quick-{{ block_id | escape }}-e" type="email" autocomplete="email" maxlength="254" required aria-describedby="psi-quick-{{ block_id | escape }}-d">
+      <p id="psi-quick-{{ block_id | escape }}-d" data-word="disclosure"></p>
+      <button data-quick="send" type="button" class="button" data-word="notify"></button>
+      <p data-quick="receipt" hidden><span data-word="save"></span> <code data-quick="code"></code> <span data-word="withdraw"></span></p>
+    </div>
+    <p data-quick="status" role="status"></p>
+    <a data-quick="link" data-word="details"></a>
+  </dialog>
+</template>

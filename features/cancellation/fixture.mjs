@@ -117,6 +117,7 @@ export function shopify(orders, options = {}) {
       cancelledAt: o.cancelledAt,
       taxesIncluded: true,
       presentmentCurrencyCode: o.currency,
+      createdAt: o.createdAt,
       netPaymentSet: bag(net(o), o.currency),
       currentTotalPriceSet: bag(total(o), o.currency),
       transactions: o.transactions.map((tx) => ({

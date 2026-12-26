@@ -89,6 +89,7 @@
     "unavailable": "Tätä vaihtoehtoa ei voi tilata täältä juuri nyt. Katso lisätiedot tuotesivulta.",
     "none": "Juuri nyt ei ole mitään ennakkotilattavaa eikä ilmoituksia tilattavaksi.",
     "withdraw": "Jos haluat perua ilmoituksen myöhemmin, avaa tuotesivu ja anna tämä koodi.",
+    "confirm": "Tarkista sähköpostisi. Jos pyyntösi täyttää ehdot, aktivoi ilmoitus vahvistuslinkistä.",
     "editor_off": "Pikaennakkotilaus ja saatavuusilmoitus ovat pois käytöstä. Ota ne käyttöön lohkon asetuksissa ja tarkista ennakkotilattava tuote ja loppuunmyyty tuote ennen tallennusta.",
     "editor_cards": "Pikaennakkotilaus ja saatavuusilmoitus ovat käytössä. Painike näkyy jokaisen sellaisen tuotekortin alla, jossa on ennakkotilaus tai loppuunmyyty vaihtoehto ilmoituksineen. Lisää ensin Preorder-lohko tuotemalliisi.",
     "editor_product": "Valitse tälle lohkolle julkaistu tuote.",

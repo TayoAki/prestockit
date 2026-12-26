@@ -89,6 +89,7 @@
     "unavailable": "Denne variant kan ikke bestilles her lige nu. Åbn produktsiden for at se mere.",
     "none": "Der er ikke noget at forudbestille eller tilmelde sig lige nu.",
     "withdraw": "Hvis du vil trække beskeden tilbage senere, skal du åbne produktsiden og indtaste denne kode.",
+    "confirm": "Tjek din indbakke. Hvis din anmodning opfylder kravene, kan du aktivere beskeden via bekræftelseslinket.",
     "editor_off": "Hurtig forudbestilling og lagerbesked er slået fra. Slå det til i blokkens indstillinger, og tjek et produkt i forudbestilling og et udsolgt produkt, før du gemmer.",
     "editor_cards": "Hurtig forudbestilling og lagerbesked er slået til. Der vises en knap under hvert produktkort, der har en forudbestilling eller en udsolgt variant med lagerbesked. Føj først blokken Preorder til din produktskabelon.",
     "editor_product": "Vælg et publiceret produkt til denne blok.",

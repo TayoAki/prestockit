@@ -420,6 +420,36 @@ test("marketing consent and first name are stored only when enabled and asked fo
   assert.equal(f.d.one("select name from signup_profiles").name, null);
 });
 
+test("rejoining pauses at the alert limit and the same link works after an upgrade", async (t) => {
+  const { saveSnapshot } = await import("../plans/meter.js");
+  const f = fixture(t, { extra: { FEATURE_PLANS: "1" }, plans: true });
+  await f.save({ rejoin: true }).expect(200);
+  await f.signup({}).expect(202);
+  const { code } = f.d.one("select code from alerts");
+  f.d.run("update alerts set sent=?,email=''", Date.now());
+  const path = new URL(rejoinLink(f.env, f.v, shop, code, buyer)).pathname;
+  const limit = (alerts) =>
+    saveSnapshot(
+      f.d,
+      shop,
+      { allowed: true, tier: "free", limits: { alerts } },
+      Date.now(),
+    );
+  assert.match((await request(f.app).get(path)).text, /Alert me again/);
+  limit(0);
+  assert.match(
+    (await request(f.app).post(path)).text,
+    /Please try again later/,
+  );
+  assert.ok(f.d.one("select sent from alerts where code=?", code).sent);
+  limit(10);
+  assert.match((await request(f.app).post(path)).text, /Request received/);
+  assert.notEqual(
+    f.d.one("select code from alerts where sent is null").code,
+    code,
+  );
+});
+
 test("a used alert can be rejoined once from its restock email", async (t) => {
   const f = fixture(t);
   await f.save({ confirm: "off", rejoin: true }).expect(200);

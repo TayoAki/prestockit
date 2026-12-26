@@ -1,9 +1,5 @@
-// The buyer's cancel routes and the merchant agreement gate. Release gate G6
-// in docs/review-notes.md and section 9.1 of docs/owner-tasks.md state this
-// behaviour: until a shop's owner has accepted the current agreement
-// revision, the emailed cancel link and the order status block do not work
-// for that shop. Changing it is an owner decision; if it changes, change
-// those documents and the dashboard's "How buyers cancel a preorder" too.
+// A shop without a qualifying grant cannot service buyer cancellation.
+// The rollover tests cover earlier authorized preorders independently.
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -65,15 +61,14 @@ test("buyer cancel routes are closed while the shop has not accepted the current
   // and nothing is asked of Shopify.
   const page = await request(app).get(link).expect(404);
   assert.match(page.text, /not valid/i);
-  await request(app)
-    .post(link + "/cancel")
-    .expect(404);
+  await request(app).post(link).expect(404);
   await account().expect(401, { error: "unauthorized" });
   assert.equal(state.reads, 0);
 
   // Accepted: the same link and token pass the gate.
   state.accepted = true;
   assert.notEqual((await request(app).get(link)).status, 404);
+  assert.notEqual((await request(app).post(link)).status, 404);
   assert.notEqual((await account()).status, 401);
   assert.ok(state.reads > 0);
 });

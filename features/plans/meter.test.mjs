@@ -21,7 +21,9 @@ function setup(billing, choose) {
       choose.orders ?? "pause",
       choose.alerts ?? "pause",
       choose.cap ?? null,
-      JSON.stringify(choose.consent ?? { orders: 0.2, alerts: 0.01 }),
+      JSON.stringify(
+        choose.consent ?? { orders: 0.2, alerts: 0.01, at: cycle.start },
+      ),
       shop,
     );
   let n = 0;
@@ -184,7 +186,7 @@ test("overage is billed only by the owner's choice, at the accepted price, insid
   // A unit dated in a closed period is counted there and never billed.
   assert.deepEqual(add("orders", 1, cycle.start - 1), ["counted"]);
 
-  // Each of these may not be billed. The first four are proven by a fresh
+  // Each of these may not be billed. The first five are proven by a fresh
   // plan check, so new activity pauses. The last two have no fresh proof
   // (the plan could not be verified for a day; the verified cycle is over),
   // so nothing is billed AND nothing is paused: the extra units are free.
@@ -198,6 +200,13 @@ test("overage is billed only by the owner's choice, at the accepted price, insid
     ],
     ["free", free, { orders: "overage" }, now, true],
     ["no consent", lite, { orders: "overage", consent: {} }, now, true],
+    [
+      "undated",
+      lite,
+      { orders: "overage", consent: { orders: 0.2 } },
+      now,
+      true,
+    ],
     [
       "price rose",
       { ...lite, overage: { orders: 0.5, alerts: 0.01 } },
@@ -441,13 +450,27 @@ test("erasing an order keeps the count and forgets the identifier, and retention
   meter.forgetOrder(d, shop, "504");
   meter.forgetOrder(d, shop, "504");
   meter.forgetOrder(d, shop, "not-a-number");
-  const text = JSON.stringify([
-    d.all("select * from plans_usage where shop=?", shop),
-    d.all("select * from plans_charges where shop=?", shop),
-    d.all("select * from plans_events where shop=?", shop),
+  // A random replacement or charge ID may legitimately contain "504".
+  // Check the actual identifiers, including the relation between the rows.
+  const usage = d
+    .all("select key from plans_usage where shop=?", shop)
+    .map((row) => row.key);
+  const charge = d.one("select key from plans_charges where shop=?", shop);
+  assert.deepEqual(usage.filter((key) => !key.startsWith("redacted:")).sort(), [
+    "501",
+    "502",
+    "503",
   ]);
-  assert.ok(!text.includes("504"));
-  assert.match(text, /redacted:[0-9a-f]{24}/);
+  assert.match(charge.key, /^redacted:[0-9a-f]{24}$/);
+  assert.equal(usage.filter((key) => key === charge.key).length, 1);
+  assert.equal(
+    d.one(
+      "select count(*) n from plans_events where shop=? and order_id=?",
+      shop,
+      "504",
+    ).n,
+    0,
+  );
   assert.equal(meter.used(d, shop, "orders", cycle), 4);
   assert.equal(
     d.one("select count(*) n from plans_charges where shop=?", shop).n,

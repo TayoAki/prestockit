@@ -465,6 +465,118 @@ test("a lost commit or refund answer is confirmed by reading, and a refund is ne
   assert.equal(e.fake.net(o), 6000);
 });
 
+test("after a dropped refund a partial merchant credit blocks the original amount", async (t) => {
+  for (const status of ["SUCCESS", "PENDING"]) {
+    let credit;
+    const mixed = order(1, [preorder(1, { price: "40.00" }), regular(2)]);
+    const f = fixture(t, [mixed], {
+      faults: { CancellationRefund: "dropped" },
+      afterCommit: (_, refund) => {
+        credit = refund;
+      },
+    });
+    await request(f.app)
+      .post(path(manageLink(f.ctx, shop, "1")))
+      .expect(303);
+    const original = f.row(1);
+    assert.equal(original.step, "refund_sent");
+    assert.equal(f.fake.total(mixed), 6000);
+    credit(1000, status);
+    delete f.fake.faults.CancellationRefund;
+    f.d.run("UPDATE cancellation_requests SET sent=sent-61000");
+    await f.work();
+    await f.work();
+    assert.equal(f.fake.count("CancellationRefund"), 1);
+    assert.equal(f.fake.net(mixed), status === "SUCCESS" ? 9000 : 10000);
+    assert.equal(f.row(1).refund_key, original.refund_key);
+    assert.equal(f.row(1).refund_plan, original.refund_plan);
+    assert.equal(f.row(1).state, "review");
+    assert.match(f.mail[0].text, /Action needed/);
+  }
+});
+
+test("pending credits on commit and after a lost refund wait for settlement", async (t) => {
+  for (const onCommit of [true, false]) {
+    for (const status of ["FAILURE", "SUCCESS"]) {
+      const mixed = order(1, [preorder(1, { price: "40.00" }), regular(2)]);
+      const f = fixture(
+        t,
+        [mixed],
+        onCommit
+          ? { afterCommit: (_, refund) => refund(4000, "PENDING") }
+          : { pendingRefund: true, faults: { CancellationRefund: "lost" } },
+      );
+      const link = path(manageLink(f.ctx, shop, "1"));
+      await request(f.app).post(link).expect(303);
+      f.d.run("UPDATE cancellation_requests SET sent=sent-61000");
+      await f.work();
+      assert.equal(f.row(1).refund_state, "pending");
+      assert.equal(f.mail.length, 0);
+      assert.match((await request(f.app).get(link)).text, /is on its way/);
+      mixed.transactions.find((tx) => tx.kind === "REFUND").status = status;
+      await f.hook("refunds/create", { order_id: 1 }).expect(200);
+      await f.work();
+      if (status === "SUCCESS") {
+        assert.equal(f.row(1).refund_state, "verified");
+        assert.equal(f.fake.net(mixed), 6000);
+        assert.match(f.mail[0].text, /No action is needed/);
+      } else {
+        assert.notEqual(f.row(1).refund_state, "verified");
+        assert.equal(f.fake.net(mixed), 10000);
+        f.d.run(
+          "UPDATE cancellation_requests SET updated=updated-86401000, recheck=1",
+        );
+        await f.work();
+        assert.equal(f.row(1).state, "review");
+        assert.match(f.mail[0].text, /Action needed/);
+      }
+      assert.equal(f.fake.count("CancellationRefund"), onCommit ? 0 : 1);
+    }
+  }
+});
+
+test("an order edit cannot verify a failed refund by absorbing the overpayment", async (t) => {
+  const mixed = order(1, [preorder(1), regular(2)]);
+  const f = fixture(t, [mixed], { pendingRefund: true });
+  await request(f.app)
+    .post(path(manageLink(f.ctx, shop, "1")))
+    .expect(303);
+  mixed.transactions.find((tx) => tx.kind === "REFUND").status = "FAILURE";
+  mixed.lines[1].price += 6000;
+  assert.equal(f.fake.net(mixed), f.fake.total(mixed));
+  await f.hook("orders/edited", { order_edit: { order_id: 1 } }).expect(200);
+  await f.work();
+  assert.notEqual(f.row(1).refund_state, "verified");
+  assert.equal(f.mail.length, 0);
+});
+
+test("a credit already pending when the refund is planned must settle too", async (t) => {
+  const mixed = order(1, [preorder(1, { price: "40.00" }), regular(2)]);
+  const f = fixture(t, [mixed], {
+    afterCommit: (_, refund) => refund(1000, "PENDING"),
+  });
+  await request(f.app)
+    .post(path(manageLink(f.ctx, shop, "1")))
+    .expect(303);
+  assert.equal(f.fake.net(mixed), 7000);
+  assert.equal(f.row(1).refund_state, "pending");
+  assert.deepEqual(
+    mixed.transactions
+      .filter((tx) => tx.kind === "REFUND")
+      .map((tx) => [tx.amount, tx.status]),
+    [
+      [1000, "PENDING"],
+      [3000, "SUCCESS"],
+    ],
+  );
+  mixed.transactions.find((tx) => tx.status === "PENDING").status = "SUCCESS";
+  await f.hook("refunds/create", { order_id: 1 }).expect(200);
+  await f.work();
+  assert.equal(f.row(1).refund_state, "verified");
+  assert.equal(f.fake.count("CancellationRefund"), 1);
+  assert.equal(f.fake.net(mixed), f.fake.total(mixed));
+});
+
 test("a refund that cannot be confirmed is escalated to the merchant, not hidden", async (t) => {
   const { app, ctx, fake, row, work, d, mail } = fixture(
     t,

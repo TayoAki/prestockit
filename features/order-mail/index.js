@@ -59,7 +59,7 @@ const paid = z.object({
 export const orderQuery = `query OrderMailOrder($id:ID!,$after:String){
  shop{name}
  order(id:$id){
-   id name email test cancelledAt customerLocale
+   id name email test createdAt cancelledAt customerLocale
    totalReceivedSet{presentmentMoney{amount currencyCode}}
    totalOutstandingSet{presentmentMoney{amount currencyCode}}
    lineItems(first:50,after:$after){
@@ -135,6 +135,11 @@ async function prepare(ctx, row) {
       : null;
   } while (after);
   if (!lines.length) return "unaffected";
+  if (
+    ctx.cancellationAuthority &&
+    !ctx.cancellationAuthority.bind(shop, id.split("/").pop(), order)
+  )
+    return "blocked";
   if (!z.email().max(254).safeParse(order.email).success) return "no_contact";
   const manage = await manageLink({ d, v, env }, shop, id);
   const locale = localeOf(order.customerLocale);
@@ -197,6 +202,21 @@ async function deliver(ctx, row) {
     )
       ? "uncertain"
       : "expired";
+  if (row.message && ctx.cancellationAuthority) {
+    const id = v.open(shop, row.order_ref);
+    const numeric = id.split("/").pop();
+    if (!ctx.cancellationAuthority.covers(shop, numeric)) {
+      // An already composed retry can predate the order binding migration.
+      // Recover the grant without altering its provider idempotency payload.
+      const { order } = await ctx.g(orderQuery, { id, after: null });
+      if (!order) throw Error("Order not readable yet");
+      if (
+        order.cancelledAt ||
+        !ctx.cancellationAuthority.bind(shop, numeric, order)
+      )
+        return "blocked";
+    }
+  }
   const message = row.message
     ? v.open(shop, row.message)
     : await prepare(ctx, row);

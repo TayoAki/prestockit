@@ -316,7 +316,7 @@ export default {
   },
 
   async tick(ctx) {
-    await reconcilePlans(ctx, ctx.g);
+    if (ctx.existingOrdersOnly !== true) await reconcilePlans(ctx, ctx.g);
     await collectDue(ctx, ctx.g);
   },
 

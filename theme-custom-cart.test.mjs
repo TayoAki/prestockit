@@ -51,7 +51,10 @@ if (process.env.PS_THEME_RENDER === "1") {
     12: { plan: "72", eta: "2099-03-27", amount: "24.00 CAD" },
   };
   function render(language, choice, id = "11", options = {}) {
-    const engine = new Liquid();
+    const engine = new Liquid({
+      root: "extensions/preorder/snippets",
+      extname: ".liquid",
+    });
     const words = { ...copy(language), ...options.words };
     engine.registerFilter("t", (key) => words[key.split(".")[1]]);
     engine.registerFilter("money_with_currency", (v) => v);

@@ -69,7 +69,10 @@ function render(
  <p role="status"></p></div>
  <details data-withdraw><p data-receipt><code></code></p><textarea></textarea><button data-remove></button><p role="status"></p></details>
  </stock-options>`;
-  const engine = new Liquid();
+  const engine = new Liquid({
+    root: "extensions/preorder/snippets",
+    extname: ".liquid",
+  });
   engine.registerFilter("t", (key) => words(lang)[key.split(".")[1]]);
   engine.registerFilter("money_with_currency", (v) => v);
   return engine.parseAndRenderSync(liquid, {

@@ -89,6 +89,7 @@
     "unavailable": "Esta opción no se puede pedir aquí ahora mismo. Abre la página del producto para más información.",
     "none": "No hay nada que reservar ni avisos disponibles ahora mismo.",
     "withdraw": "Para retirar tu solicitud más adelante, abre la página del producto e introduce este código.",
+    "confirm": "Revisa tu correo. Si la solicitud es válida, usa el enlace de confirmación para activar tu aviso.",
     "editor_off": "La reserva y el aviso rápidos están desactivados. Actívalos en los ajustes del bloque y comprueba un producto en preventa y otro agotado antes de guardar.",
     "editor_cards": "La reserva y el aviso rápidos están activados. Aparece un botón bajo cada tarjeta de producto con preventa o con una opción agotada con avisos. Añade primero el bloque Preorder a tu plantilla de producto.",
     "editor_product": "Elige un producto publicado para este bloque.",

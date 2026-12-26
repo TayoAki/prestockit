@@ -364,6 +364,18 @@ test("the export holds every feature's records for this buyer and nobody else's,
     .expect(303);
   await settled();
 
+  d.run(
+    "INSERT INTO cancellation_authority(shop,order_id,proof,created) VALUES(?,?,?,?)",
+    shop,
+    "5001",
+    vault(Buffer.from(env.DATA_KEY, "base64")).seal(shop, {
+      shop,
+      order: "5001",
+      placed: 12345,
+      revision: "never-export-merchant-evidence",
+    }),
+    Date.now(),
+  );
   const customer = { id: 7, email: buyer, phone: number };
   await f
     .hook("customers/data_request", {
@@ -391,7 +403,11 @@ test("the export holds every feature's records for this buyer and nobody else's,
       "restock_reminders",
     ],
     attribution: ["order_after_restock_alert"],
-    cancellation: ["cancellation", "manage_link_issued"],
+    cancellation: [
+      "cancellation",
+      "manage_link_issued",
+      "preorder_cancellation_coverage",
+    ],
     channels: ["preorder_link_sent_from_point_of_sale"],
     deposits: ["deposit_order"],
     flow: ["shopify_flow_event", "shopify_flow_order_check"],
@@ -466,6 +482,7 @@ test("the export holds every feature's records for this buyer and nobody else's,
   assert.ok(!raw.includes(nonce));
   assert.ok(!raw.includes(recipientDigest(env.DATA_KEY, shop, buyer)));
   assert.ok(!raw.includes(alert.code));
+  assert.ok(!raw.includes("never-export-merchant-evidence"));
 
   // The erasure webhook, with the same subject, removes all of it.
   await f
