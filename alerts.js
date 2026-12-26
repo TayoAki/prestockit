@@ -16,6 +16,14 @@ import {
 import { privateAlertLink } from "./alert-link.js";
 import { sync } from "./shop.js";
 import { z } from "zod";
+import {
+  confirmationNeeded,
+  holdSignup,
+  recordSignup,
+  signupExtras,
+  signupPolicy,
+  withRejoin,
+} from "./features/signup/core.js";
 const pendingLifetime = 90 * 86400000;
 export const confirmAvailability = `query ConfirmAvailability($ids:[ID!]!){nodes(ids:$ids){... on ProductVariant{id sellableOnlineQuantity inventoryItem{tracked} product{status requiresSellingPlan onlineStoreUrl publishedAt}}}}`;
 export function recipientDigest(key, shop, email) {
@@ -53,8 +61,12 @@ export function notifications(d, v, env, deliver = fetch) {
     publicRequest = false,
     previousReceipt,
     requestedUnits,
+    // Prepared by signupExtras or by a signed link: { name, consent,
+    // confirmed }. Ignored while FEATURE_SIGNUP is off.
+    extras,
   ) {
     if (!waitlistEnabled(d, shop, id)) return false;
+    const policy = signupPolicy(d, env, shop);
     const email = z.email().max(254).parse(address.trim());
     // A shop-wide limit must affect all recipients equally, including anyone
     // already registered or suppressed by an earlier provider event.
@@ -110,6 +122,16 @@ export function notifications(d, v, env, deliver = fetch) {
         );
       if (result.changes && env.MAIL_TEMPLATES === "1")
         rememberLocale(d, shop, code, locale);
+      // Name, consent record and the Shopify customer intent belong to this
+      // generation of the alert only. See features/signup.
+      if (result.changes && policy)
+        recordSignup(d, v, policy, shop, {
+          id,
+          recipient,
+          code,
+          email,
+          extras,
+        });
       if (withReceipt)
         result.receipt = makeReceipt(d, code, result.changes, {
           shop,
@@ -120,6 +142,21 @@ export function notifications(d, v, env, deliver = fetch) {
     });
     return result;
   }
+  function hold(shop, id, address, locale, units, extras) {
+    if (!waitlistEnabled(d, shop, id)) return false;
+    const email = z.email().max(254).parse(address.trim());
+    if (shopAtLimit(shop)) return false;
+    const recipient = digest(shop, email);
+    if (suppressed(shop, recipient)) return null;
+    return holdSignup(d, v, shop, {
+      id,
+      recipient,
+      email,
+      locale,
+      units,
+      extras,
+    });
+  }
   function subscribePublic(
     shop,
     id,
@@ -128,7 +165,30 @@ export function notifications(d, v, env, deliver = fetch) {
     locale,
     previousReceipt,
     requestedUnits,
+    // Unverified storefront input: { name, consent, country }. The built-in
+    // /proxy/subscribe route sends none, which counts as an unknown country.
+    // The country can only skip confirmation for a plain alert: a signup
+    // with marketing consent is always held unless confirmation is off.
+    signup,
   ) {
+    const policy = signupPolicy(d, env, shop);
+    const extras = policy ? signupExtras(policy, signup, locale) : undefined;
+    if (
+      policy &&
+      confirmationNeeded(policy, signup?.country, Boolean(extras.consent))
+    ) {
+      // Double opt-in. Nothing becomes an alert until the buyer opens the
+      // signed link. The answer never depends on the address.
+      const held = hold(shop, id, address, locale, requestedUnits, extras);
+      if (held === false) return false;
+      return {
+        accepted: true,
+        confirm: true,
+        ...(withReceipt ? { receipt: makeReceipt(d, null, false) } : {}),
+        // For the caller that mails the link. Never send it to the buyer.
+        ...(held ? { confirmation: held } : {}),
+      };
+    }
     const result = subscribe(
       shop,
       id,
@@ -138,6 +198,7 @@ export function notifications(d, v, env, deliver = fetch) {
       true,
       previousReceipt,
       requestedUnits,
+      extras,
     );
     if (result === false) return false;
     // Never reveal an address-specific quota, bounce, or previous request.
@@ -411,30 +472,41 @@ export function notifications(d, v, env, deliver = fetch) {
           throw Error("Unsupported storefront destination");
         }
         variantLink.searchParams.set("variant", id);
+        const address = prior ? null : v.open(shop, row.email);
+        // The rejoin link (features/signup) is added once, before the body
+        // is stored, so a retry repeats the identical message.
         const message =
           prior?.message ??
-          applyMailDesign(
+          withRejoin(
             d,
-            shop,
+            v,
             env,
-            "restock",
-            {
-              code,
-              title,
-              variantLink: variantLink.href,
-              forget: privateAlertLink(env, shop, code),
-            },
-            {
-              from: env.MAIL_FROM,
-              to: [v.open(shop, row.email)],
-              subject: "Back in stock at " + shop,
-              text:
-                title +
-                " is available again. Stock may change.\n" +
-                variantLink.href +
-                "\n\nThis is your one-time stock alert. Remove your details at " +
-                privateAlertLink(env, shop, code),
-            },
+            shop,
+            row,
+            address,
+            applyMailDesign(
+              d,
+              shop,
+              env,
+              "restock",
+              {
+                code,
+                title,
+                variantLink: variantLink.href,
+                forget: privateAlertLink(env, shop, code),
+              },
+              {
+                from: env.MAIL_FROM,
+                to: [address],
+                subject: "Back in stock at " + shop,
+                text:
+                  title +
+                  " is available again. Stock may change.\n" +
+                  variantLink.href +
+                  "\n\nThis is your one-time stock alert. Remove your details at " +
+                  privateAlertLink(env, shop, code),
+              },
+            ),
           );
         if (env.localInbox) {
           if (
