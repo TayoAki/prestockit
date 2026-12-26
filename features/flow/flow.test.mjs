@@ -405,7 +405,7 @@ test("a genuine request is accepted whatever its JSON spelling", async (t) => {
   ).expect(204);
   await send(
     "action",
-    `{"shopify_domain":"${shop}","action_run_id":"r1","handle":"add-restock-subscriber","properties":{"variant_id":"42","email":"buyer\\u0040example.test"}}`,
+    `{"shopify_domain":"${shop}","action_run_id":"r1","handle":"add-restock-subscriber","properties":{"variant":"42","email":"buyer\\u0040example.test"}}`,
   ).expect(200);
 });
 
@@ -1134,7 +1134,7 @@ test("action requests must carry Shopify's signature", async (t) => {
     shopify_domain: shop,
     action_run_id: "r1",
     handle: "send-restock-alert",
-    properties: { variant_id: "42" },
+    properties: { variant: "42" },
   };
   await request(f.app).post("/f/flow/action").send(body).expect(401);
   await f.post("action", body, { signature: "" }).expect(401);
@@ -1184,7 +1184,7 @@ test("a missing client secret refuses every Flow request", async (t) => {
 
 test("add a subscriber uses the signup rules and is idempotent per run", async (t) => {
   const f = fixture(t);
-  const properties = { variant_id: variantGid, email: " " + buyer + " " };
+  const properties = { variant: variantGid, email: " " + buyer + " " };
   await f.act("add-restock-subscriber", properties, "run-a").expect(200, {});
   await f.act("add-restock-subscriber", properties, "run-a").expect(200, {});
   await f.act("add-restock-subscriber", properties, "run-b").expect(200, {});
@@ -1197,14 +1197,14 @@ test("add a subscriber uses the signup rules and is idempotent per run", async (
   assert.ok(!JSON.stringify(runs).includes("example.test"));
   // A run ID cannot be reused for another action.
   await f
-    .act("send-restock-alert", { variant_id: 42 }, "run-a")
+    .act("send-restock-alert", { variant: 42 }, "run-a")
     .expect(422, { message: messages.en.invalid_input });
 
   await f
-    .act("add-restock-subscriber", { variant_id: "42", email: "nope" })
+    .act("add-restock-subscriber", { variant: "42", email: "nope" })
     .expect(422, { message: messages.en.invalid_input });
   await f
-    .act("add-restock-subscriber", { variant_id: "999", email: buyer })
+    .act("add-restock-subscriber", { variant: "999", email: buyer })
     .expect(422, { message: messages.en.unknown_variant });
   // Refusals are written in the language the merchant saved.
   await f.admin({ action: "flowSave", delivery: "email", locale: "fr" });
@@ -1212,14 +1212,14 @@ test("add a subscriber uses the signup rules and is idempotent per run", async (
   await f
     .act(
       "add-restock-subscriber",
-      { variant_id: "42", email: "b@example.test" },
+      { variant: "42", email: "b@example.test" },
       "run-c",
     )
     .expect(422, { message: messages.fr.not_sold_out });
   await f
     .act(
       "add-restock-subscriber",
-      { variant_id: "42", email: "b@example.test" },
+      { variant: "42", email: "b@example.test" },
       "run-c",
     )
     .expect(422, { message: messages.fr.not_sold_out });
@@ -1230,7 +1230,7 @@ test("add a subscriber uses the signup rules and is idempotent per run", async (
   );
   await f
     .act("add-restock-subscriber", {
-      variant_id: "42",
+      variant: "42",
       email: "b@example.test",
     })
     .expect(422, { message: messages.fr.not_accepted });
@@ -1248,22 +1248,18 @@ test("send restock alerts now releases pacing and asks for a fresh stock reading
     shop,
     Date.now(),
   );
-  await f
-    .act("send-restock-alert", { variant_id: "42" }, "run-a")
-    .expect(200, {});
+  await f.act("send-restock-alert", { variant: "42" }, "run-a").expect(200, {});
   assert.equal(f.d.one("select last_claim from alert_pacing").last_claim, null);
   assert.equal(f.d.one("select dirty from stores").dirty, 1);
   // Flow delivers the same run again: nothing more happens.
-  await f
-    .act("send-restock-alert", { variant_id: "42" }, "run-a")
-    .expect(200, {});
+  await f.act("send-restock-alert", { variant: "42" }, "run-a").expect(200, {});
   assert.equal(f.d.one("select dirty from stores").dirty, 1);
 });
 
 test("pause an offer writes once and answers a repeated run from its record", async (t) => {
   const f = fixture(t);
   await f
-    .act("pause-preorder-offer", { variant_id: "42" })
+    .act("pause-preorder-offer", { variant: "42" })
     .expect(422, { message: messages.en.no_offer });
   offer(f.d);
   f.d.run(
@@ -1271,13 +1267,13 @@ test("pause an offer writes once and answers a repeated run from its record", as
     shop,
   );
   await f
-    .act("pause-preorder-offer", { variant_id: "42" })
+    .act("pause-preorder-offer", { variant: "42" })
     .expect(422, { message: messages.en.offer_busy });
   f.d.run("delete from pending_plans");
   const removes = () => f.calls.filter((c) => c.name === "Remove");
   assert.equal(removes().length, 0);
   await f
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-p")
+    .act("pause-preorder-offer", { variant: "42" }, "run-p")
     .expect(200, {});
   assert.deepEqual(
     removes().map((c) => c.variables),
@@ -1292,7 +1288,7 @@ test("pause an offer writes once and answers a repeated run from its record", as
     },
   );
   await f
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-p")
+    .act("pause-preorder-offer", { variant: "42" }, "run-p")
     .expect(200, {});
   assert.equal(removes().length, 1);
 });
@@ -1304,13 +1300,11 @@ test("pause refuses an offer Shopify no longer describes the same way", async (t
     sellingPlanGroup: { ...planGroup(), products: { nodes: [{ id: "x" }] } },
   });
   await f
-    .act("pause-preorder-offer", { variant_id: "42" })
+    .act("pause-preorder-offer", { variant: "42" })
     .expect(422, { message: messages.en.offer_mismatch });
   // A failed read changes nothing and asks Flow to try the run again.
   f.shopify.PlanContents = () => new Response("", { status: 500 });
-  await f
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-r")
-    .expect(503);
+  await f.act("pause-preorder-offer", { variant: "42" }, "run-r").expect(503);
   assert.equal(f.calls.filter((c) => c.name === "Remove").length, 0);
   assert.equal(
     f.d.all("select * from flow_runs where run_id='run-r'").length,
@@ -1318,7 +1312,7 @@ test("pause refuses an offer Shopify no longer describes the same way", async (t
   );
   f.shopify.PlanContents = () => ({ sellingPlanGroup: planGroup() });
   await f
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-r")
+    .act("pause-preorder-offer", { variant: "42" }, "run-r")
     .expect(200, {});
 });
 
@@ -1330,7 +1324,7 @@ test("a pause with a lost answer is settled by reading, never by a second delete
   a.shopify.Remove = () => Promise.reject(new TypeError("fetch failed"));
   a.shopify.CheckGroup = () => ({ sellingPlanGroup: null });
   await a
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(200, {});
   assert.equal(a.d.one("select plan from items").plan, null);
 
@@ -1339,10 +1333,10 @@ test("a pause with a lost answer is settled by reading, never by a second delete
   offer(b.d);
   b.shopify.Remove = () => new Response("", { status: 503 });
   await b
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(422, { message: messages.en.pause_unconfirmed });
   await b
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(422, { message: messages.en.pause_unconfirmed });
   assert.equal(removes(b), 1);
   assert.equal(b.d.one("select plan from items").plan, "5");
@@ -1353,10 +1347,10 @@ test("a pause with a lost answer is settled by reading, never by a second delete
   c.shopify.Remove = () => Promise.reject(new TypeError("fetch failed"));
   c.shopify.CheckGroup = () => new Response("", { status: 500 });
   await c
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(202, {});
   await c
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(202, {});
   await c.work();
   assert.equal(c.d.one("select state from flow_runs").state, "uncertain");
@@ -1365,7 +1359,7 @@ test("a pause with a lost answer is settled by reading, never by a second delete
   assert.equal(c.d.one("select state from flow_runs").state, "done");
   assert.equal(c.d.one("select plan from items").plan, null);
   await c
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(200, {});
   assert.equal(removes(c), 1);
 
@@ -1380,7 +1374,7 @@ test("a pause with a lost answer is settled by reading, never by a second delete
     Date.now(),
   );
   await e
-    .act("pause-preorder-offer", { variant_id: "42" }, "run-1")
+    .act("pause-preorder-offer", { variant: "42" }, "run-1")
     .expect(202, {});
   await e.work();
   assert.equal(
@@ -1431,7 +1425,7 @@ test("with the flag off the feature is inert", async (t) => {
     );
     assert.equal(emit(f.ctx, shop, "preorder_cap_reached", capPayload), "off");
     await f.listen("Preorder placed").expect(404);
-    await f.act("send-restock-alert", { variant_id: "42" }).expect(404);
+    await f.act("send-restock-alert", { variant: "42" }).expect(404);
     await f
       .admin({ action: "flowSave", delivery: "flow", locale: "en" })
       .expect(400);
@@ -1496,7 +1490,7 @@ test("customer, order and shop erasure remove what the feature holds", async (t)
     ["1002"],
   );
   // Uninstall removes the store row and everything hanging from it.
-  await f.act("send-restock-alert", { variant_id: "42" }).expect(200);
+  await f.act("send-restock-alert", { variant: "42" }).expect(200);
   await f.admin({ action: "flowSave", delivery: "flow", locale: "en" });
   await f.hook("app/uninstalled", {}).expect(200);
   for (const table of [
@@ -1648,5 +1642,46 @@ test("the dashboard panel renders in three languages and saves through the shell
       { action: "flowDecide", choice: "email" },
     ]);
     assert.equal(reloads, 3);
+  }
+});
+
+test("during a client-secret rotation the previous secret is accepted, and nothing else", async (t) => {
+  const f = fixture(t);
+  const body = {
+    shop_id: 690933842,
+    shopify_domain: shop,
+    action_run_id: "rotation-1",
+    action_definition_id: "Send restock alerts now",
+    handle: "send-restock-alert",
+    // Present only when a custom configuration page is set. Shopify may
+    // add fields to this envelope, so an extra one must not be refused.
+    step_reference: "320d4f8a-aaab-40ff-9ed2-2bc079633705",
+    properties: { variant: "42" },
+  };
+  const raw = JSON.stringify(body);
+  const previous = "previous-client-" + "secret";
+  // Without a configured previous secret only the current one signs.
+  await f
+    .post("action", body, { signature: f.sign(raw, previous) })
+    .expect(401);
+  const rotating = (extra) =>
+    build({ ...f.env, ...extra }, () => ({}), { features }).app;
+  const send = (app, key) =>
+    request(app)
+      .post("/f/flow/action")
+      .set("Content-Type", "application/json")
+      .set("x-shopify-hmac-sha256", f.sign(raw, key))
+      .send(raw);
+  const app = rotating({ SHOPIFY_API_SECRET_PREVIOUS: previous });
+  // A second app has its own empty database: a signed request for a store
+  // it does not have passes the signature check and stops at the store
+  // check (403), an unsigned or wrongly signed one stops before it (401).
+  await send(app, previous).expect(403);
+  await send(app, f.env.SHOPIFY_API_SECRET).expect(403);
+  await send(app, "some-other-secret").expect(401);
+  // An empty or very short previous secret is never a key.
+  for (const weak of ["", "short"]) {
+    const loose = rotating({ SHOPIFY_API_SECRET_PREVIOUS: weak });
+    await send(loose, weak).expect(401);
   }
 });

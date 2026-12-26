@@ -134,3 +134,55 @@ test("the lifecycle callback and no stray Flow extension exist", () => {
   for (const name of Object.keys(found))
     assert.ok(existsSync(new URL(name + "/shopify.extension.toml", root)));
 });
+
+// Rules read from shopify.dev (Flow triggers reference, actions reference
+// and "Track lifecycle events"), so `shopify app deploy` does not refuse a
+// file for its spelling.
+test("extension files follow Shopify's documented naming rules", () => {
+  const references = new Set([
+    "customer_reference",
+    "order_reference",
+    "product_reference",
+  ]);
+  const triggerTypes = new Set([
+    "boolean",
+    "email",
+    "single_line_text_field",
+    "number_decimal",
+    "url",
+  ]);
+  const actionTypes = new Set([
+    ...triggerTypes,
+    "multi_line_text_field",
+    "number_integer",
+  ]);
+  for (const [name, extension] of Object.entries(found)) {
+    // "Must only contain alphanumeric characters and hyphens."
+    assert.match(extension.handle, /^[a-z0-9]+(-[a-z0-9]+)*$/, name);
+    assert.ok(extension.name, name);
+    if (extension.type === "flow_trigger_lifecycle_callback") continue;
+    assert.ok(extension.description, name);
+    for (const field of extension.fields) {
+      if (references.has(field.type)) {
+        // A reference field takes no key: its payload key is fixed.
+        assert.equal(field.key, undefined, name);
+        continue;
+      }
+      if (extension.type === "flow_trigger") {
+        assert.ok(triggerTypes.has(field.type), name + " " + field.type);
+        // "Should only contain alphabetic values or spaces."
+        assert.match(field.key, /^[A-Za-z]+( [A-Za-z]+)*$/, name);
+        // Trigger fields have no name or required property.
+        assert.equal(field.name, undefined, name);
+        assert.equal(field.required, undefined, name);
+      } else {
+        assert.ok(actionTypes.has(field.type), name + " " + field.type);
+        assert.match(field.key, /^[a-z]+$/, name);
+      }
+    }
+    // A relative URL starts with exactly one slash.
+    if (extension.type === "flow_action")
+      assert.match(extension.runtime_url, /^\/[^/]/, name);
+  }
+  assert.match(found["flow-lifecycle"].url, /^\/[^/]/);
+});

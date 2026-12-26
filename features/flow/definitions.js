@@ -124,13 +124,16 @@ const variantInput = z
   )
   .pipe(id);
 
+// Field keys are single lower-case words. Shopify documents trigger keys as
+// "alphabetic values or spaces" and shows action keys as one word or with
+// hyphens. It does not say that an underscore is accepted, so none is used.
 // handle -> the properties each action accepts. Unknown properties are
 // stripped, not rejected: Shopify owns this envelope and may add to it.
 export const actions = Object.freeze({
-  "send-restock-alert": z.object({ variant_id: variantInput }),
-  "pause-preorder-offer": z.object({ variant_id: variantInput }),
+  "send-restock-alert": z.object({ variant: variantInput }),
+  "pause-preorder-offer": z.object({ variant: variantInput }),
   "add-restock-subscriber": z.object({
-    variant_id: variantInput,
+    variant: variantInput,
     email: z.string().trim().pipe(z.email().max(254)),
   }),
 });

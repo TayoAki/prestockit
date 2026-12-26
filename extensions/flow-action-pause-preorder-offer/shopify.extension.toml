@@ -12,7 +12,7 @@ runtime_url = "/f/flow/action"
 
   [[settings.fields]]
   type = "single_line_text_field"
-  key = "variant_id"
+  key = "variant"
   name = "Variant ID"
   description = "The product variant's numeric ID or its GID (gid://shopify/ProductVariant/...)."
   required = true

@@ -64,17 +64,24 @@ secret). Idempotent on `action_run_id` (`flow_runs`, kept 7 days).
 200 done, 422 with a `message` for a refusal, 202 while a lost Shopify answer
 is being settled by reading, 5xx when nothing happened and Flow should retry.
 
-**Before turning the flag on (integrator).** Shopify signs the exact bytes it
-sends. `server.js` parses JSON before feature routes run and keeps the raw
-bytes only for `/hooks`, so this feature can only check the signature against
-`JSON.stringify(req.body)`. A genuine request spelled any other way
-(whitespace, `\u0040`-style escapes, `1.0`) gets 401, and a 401 on
-`/f/flow/lifecycle` means no workflow can be enabled. The fix is one line in
-`server.js`: `express.json({ limit: "4kb", verify: (req, _res, buf) => {
-req.rawBody = buf; } })`. `signedBy` already prefers `req.rawBody`, and the
-`todo` test "a genuine request is accepted whatever its JSON spelling" passes
-with that line (checked locally, not committed). Then confirm one lifecycle
-callback and one action request from a dev store.
+Shopify signs the exact bytes it sends. `server.js` keeps them as
+`req.rawBody` and `signedBy` verifies against them, so a genuine request is
+accepted whatever its JSON spelling (test "a genuine request is accepted
+whatever its JSON spelling").
+
+**Client-secret rotation.** While a rotated secret is rolling out, set the
+old one as `SHOPIFY_API_SECRET_PREVIOUS`. A request is accepted when it is
+signed with the current secret or, failing that, with the previous one
+(Shopify's documented order). Remove the variable when the rotation is done.
+
+**Field keys.** Trigger field keys are words separated by spaces and action
+field keys are one lower-case word (`variant`, `email`): Shopify documents
+"alphabetic values or spaces" for trigger keys and never shows an
+underscore in an action key. `extensions.test.mjs` enforces both, and that
+reference fields carry no key.
+
+The steps that need a store and the Shopify CLI are in
+`docs/verification/flow.md`.
 
 ## Flow delivery (row 76)
 
