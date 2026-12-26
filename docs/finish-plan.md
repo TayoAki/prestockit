@@ -4,6 +4,51 @@ Written 2026-12-26. Sources: the code in this repo, the Railway deployment, the 
 case-study spreadsheet, Shopify Developer Support's reply on requirement 5.4.8, and the
 Shopify docs read on the same day.
 
+## Status (2026-12-26, after integration)
+
+This section is newer than the rest of the plan. Where they disagree, this is current.
+
+**Merged into `claude/practical-johnson-x5dxie`: 22 of 24 team branches**, then wired
+together. Nothing has been pushed or deployed.
+
+- Wave 0 (feature registry) and all six Wave 1 teams: cancellation, order mail, account
+  extension, plans, compliance, and enabling the existing flags.
+- Parity teams: inventory, deposits, catalog, signup, messaging, languages, triggers,
+  fulfillment, reporting, developer, Flow, marketing sync, channels, SMS, AI assist,
+  support.
+- Cross-feature wiring: in-process events between features, one plan tier map, the sender
+  on every mail path, Klaviyo as a sending channel, the privacy export and erasure for
+  every feature, and the shared `server.js` edits the teams asked for.
+- Tests: 1,691, with the one known failure.
+
+**Pending: `team/markets` and `team/placement`.** They are not ready and are not merged.
+Rows 23, 47, 62, 75 and 46, 87, 88 wait on them, as does the scheduled storefront check.
+
+**Parity matrix now:** of 110 rows, 34 Built, 52 Flagged, 15 Partial, 2 Missing (staffing)
+and 7 Pending merge. Before this work it was 33, 9, 21 and 47.
+
+**What this does not mean.** Every new feature is off behind a flag, and none has been
+run on a real store or against a real provider. Wave 2 (the dev-store run and the
+adversarial review of cancellation on a store) has not happened. M1 is not reached until
+the owner tasks are done and a buyer cancellation has been proven with a real refund.
+
+**Still open in code,** with the reason for each in `parity-matrix.md`:
+
+- Deposits cannot be sold: the Preorder block and the headless SDK refuse deposit plans.
+- Presale from stock has no path through the dashboard screens.
+- Timed launch still needs an operator channel review per product.
+- The text-message signup block is outside the theme extension for lack of size budget.
+- The quantity-cap checkout Function is source only.
+- Delay emails fall back to the old "contact the store" wording when cancellation is off,
+  and are not sent in the buyer's language.
+
+**Where to go next:**
+
+- `owner-tasks.md`: everything only the owner can do, ordered by what blocks submission.
+- `verification.md`: the dev-store checks each feature needs before its flag goes on.
+- `parity-matrix.md`: status of every row, with what is missing and why.
+- `flags.md` section 7 and `review-notes.md` for flags and the review checklist.
+
 ## 1. Goal and milestones
 
 The target is **full parity with every row of STOQ's published feature map, and a
