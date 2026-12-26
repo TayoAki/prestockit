@@ -227,3 +227,216 @@ test("the panel sends the language it is shown in with a saved limit", async () 
     assert.equal(calls[0].language, sent);
   }
 });
+
+// Presale from stock through the panel: the form shows what the chosen
+// variant holds, a declared variant says what is still open, and the case
+// that is not supported (ordinary in-stock siblings) is refused in words.
+function openWith(language, items) {
+  const dom = new JSDOM("<main id=wrap></main>" + html, {
+    runScripts: "dangerously",
+  });
+  const { window } = dom;
+  const calls = [];
+  const draw = (view, answer = { ok: true }) =>
+    window.psFeatures["quantity-caps"](
+      window.document.getElementById("wrap"),
+      view,
+      { items, preferences: { tour: { values: { language } } } },
+      async (body) => {
+        calls.push(JSON.parse(JSON.stringify(body)));
+        return answer;
+      },
+      async () => {},
+    );
+  const el = (id) => window.document.getElementById("quantity-caps-" + id);
+  const change = (id, value) => {
+    el(id).value = value;
+    el(id).dispatchEvent(new window.Event("change", { bubbles: true }));
+  };
+  return {
+    window,
+    calls,
+    draw,
+    el,
+    change,
+    text: () => el("panel").textContent,
+  };
+}
+const catalog = [
+  { id: "21", title: "Tee · S", stock: 5, policy: "DENY" },
+  { id: "22", title: "Tee · M", stock: 0, policy: "DENY" },
+  { id: "23", title: "Tee · L", stock: 4, policy: "CONTINUE" },
+];
+const stockRule = {
+  ...rule,
+  id: "21",
+  title: "Tee · S",
+  cap: 5,
+  perOrder: null,
+  source: "stock",
+  sold: 0,
+  left: 5,
+  over: 0,
+  stock: 5,
+  pause: null,
+  next: "protect",
+  siblings: [],
+  moreSiblings: false,
+};
+
+test("the form shows the stock of each variant and what choosing stock on hand means", () => {
+  for (const [language, inStock, cannot, whole, policy, none] of [
+    [
+      "en",
+      "Tee · S · 5 in stock",
+      "5 in stock. A limit cannot be higher than that.",
+      "cannot keep selling as ordinary items",
+      "continues selling when out of stock",
+      "has no stock on hand",
+    ],
+    [
+      "fr",
+      "Tee · S · 5 en stock",
+      "5 en stock. Une limite ne peut pas dépasser ce nombre.",
+      "ne peuvent pas continuer à se vendre comme articles ordinaires",
+      "continue à se vendre en rupture de stock",
+      "n’a aucun stock disponible",
+    ],
+    [
+      "es",
+      "Tee · S · 5 en existencias",
+      "5 en existencias. Un límite no puede ser mayor.",
+      "no pueden seguir vendiéndose como artículos normales",
+      "sigue vendiéndose sin existencias",
+      "no tiene existencias disponibles",
+    ],
+  ]) {
+    const { draw, el, change } = openWith(language, catalog);
+    draw({ canEdit: true, canReport: true, rules: [] });
+    const options = [...el("variant").options].map((node) => node.textContent);
+    assert.equal(options[0], inStock, language);
+    assert.equal(options[1], "Tee · M", "a sold-out variant shows no count");
+    // Incoming stock is the default: no note.
+    assert.equal(el("hint").hidden, true);
+    change("source", "stock");
+    assert.equal(el("hint").hidden, false);
+    assert.ok(el("hint").textContent.includes(cannot), language);
+    assert.ok(el("hint").textContent.includes(whole), language);
+    change("variant", "22");
+    assert.ok(el("hint").textContent.includes(none), language);
+    change("variant", "23");
+    assert.ok(el("hint").textContent.includes(policy), language);
+    change("source", "backorder");
+    assert.equal(el("hint").hidden, true);
+  }
+});
+
+test("a refused declaration is explained, with the stock the server counted", async () => {
+  for (const [answer, expected] of [
+    [
+      { ok: false, reason: "cap_over_stock", stock: 5 },
+      "Only 5 units are in stock. Lower the limit",
+    ],
+    [{ ok: false, reason: "stock_policy" }, "Turn that off in Shopify"],
+    [{ ok: false, reason: "no_stock" }, "Add the units in Shopify and sync"],
+  ]) {
+    const { draw, el, text, calls, window } = openWith("en", catalog);
+    draw({ canEdit: true, canReport: true, rules: [] }, answer);
+    el("source").value = "stock";
+    el("cap").value = "9";
+    el("form").dispatchEvent(
+      new window.Event("submit", { cancelable: true, bubbles: true }),
+    );
+    await flush();
+    assert.equal(calls[0].source, "stock");
+    assert.equal(calls[0].cap, 9);
+    assert.ok(text().includes(expected), expected);
+  }
+});
+
+test("a declared variant says what is still open, in three languages", () => {
+  for (const [language, protect, publish, empty, siblings] of [
+    [
+      "en",
+      "Ready for a draft",
+      "Ready to publish",
+      "No stock on hand",
+      "In stock on the same product and not declared: Tee · L, 24 and more. They would keep selling as ordinary items beside the presale, which is not supported.",
+    ],
+    [
+      "fr",
+      "Prête pour un brouillon",
+      "Prête à publier",
+      "Aucun stock disponible",
+      "non déclarées : Tee · L, 24 et d’autres. Elles continueraient à se vendre comme articles ordinaires",
+    ],
+    [
+      "es",
+      "Lista para un borrador",
+      "Lista para publicar",
+      "Sin existencias disponibles",
+      "sin declarar: Tee · L, 24 y otras. Seguirían vendiéndose como artículos normales",
+    ],
+  ]) {
+    const { draw, text } = openWith(language, catalog);
+    const shown = (next, extra = {}) => {
+      draw({
+        canEdit: true,
+        canReport: true,
+        rules: [{ ...stockRule, next, ...extra }],
+      });
+      return text();
+    };
+    assert.ok(shown("protect").includes(protect), language);
+    assert.ok(shown("publish").includes(publish), language);
+    assert.ok(shown("empty").includes(empty), language);
+    assert.ok(
+      shown("siblings", {
+        siblings: [
+          { id: "23", title: "Tee · L", stock: 4 },
+          { id: "24", title: null, stock: 1 },
+        ],
+        moreSiblings: true,
+      }).includes(siblings),
+      language,
+    );
+    // Live (no open step) and limits on incoming stock say none of it.
+    for (const quiet of [
+      shown(null, { live: true }),
+      shown("protect", { source: "backorder" }),
+    ])
+      for (const phrase of [protect, publish, empty])
+        assert.equal(quiet.includes(phrase), false, language);
+  }
+});
+
+test("a ready variant can be shown in the catalog when the dashboard offers that", () => {
+  const { draw, window } = openWith("en", catalog);
+  const buttons = () =>
+    [...window.document.querySelectorAll("article button")].map(
+      (node) => node.textContent,
+    );
+  const view = { canEdit: true, canReport: true, rules: [stockRule] };
+  // Alone (no dashboard function): no button, nothing breaks.
+  draw(view);
+  assert.equal(buttons().includes("Show in catalog"), false);
+  const shown = [];
+  window.psFindVariant = (id) => shown.push(id);
+  draw(view);
+  window.document.querySelector("article button").click();
+  assert.deepEqual(shown, ["21"]);
+  // Not while a sibling blocks the product, and not for read-only staff.
+  draw({
+    ...view,
+    rules: [
+      {
+        ...stockRule,
+        next: "siblings",
+        siblings: [{ id: "23", title: "Tee · L", stock: 4 }],
+      },
+    ],
+  });
+  assert.equal(buttons().includes("Show in catalog"), false);
+  draw({ ...view, canEdit: false });
+  assert.equal(buttons().length, 0);
+});

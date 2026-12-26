@@ -617,6 +617,15 @@
         el("search").focus();
       }
       function findVariant(id){filterCatalog("gid://shopify/ProductVariant/"+id)}
+      window.psFindVariant=findVariant;
+      // Variants the merchant declared as presold from stock on hand
+      // (features/quantity-caps). No variant is, without that feature: every
+      // check below then reads exactly as it did before.
+      const presoldSets=new WeakMap();
+      function presold(i){
+        if(!presoldSets.has(data))presoldSets.set(data,new Set(data.features?.["quantity-caps"]?.presold||[]));
+        return presoldSets.get(data).has(i.id);
+      }
       // Commitments are read on demand. Preserve an unresolved warning through
       // partial results or a failed refresh, never across a store/role change.
       let commitment;
@@ -711,13 +720,13 @@
           if(!v.product_gid||!v.url)continue;
           const family=families.get(v.product_gid)||{size:0,safe:true};
           family.size++;
-          if(!v.owned||!v.planonly||v.pending||v.stock==null||v.stock>0||v.groupMismatch||
+          if(!v.owned||!v.planonly||v.pending||v.stock==null||(v.stock>0&&!presold(v))||v.groupMismatch||
             repaired.has(v.id)||v.has_group!==(v.plan?1:0))family.safe=false;
           families.set(v.product_gid,family);
         }
         const confirmed=active.filter(v=>{
           const family=families.get(v.product_gid);
-          return v.url&&family?.safe&&family.size===v.variant_count&&v.policy==="CONTINUE"&&inspected(v);
+          return v.url&&family?.safe&&family.size===v.variant_count&&v.policy===(presold(v)?"DENY":"CONTINUE")&&inspected(v);
         });
         const published=currentCatalog&&active.length>0&&confirmed.length===active.length;
         const steps=[
@@ -782,7 +791,7 @@
         }
         const waiting=data.canViewAlerts&&data.operations?.waiting;
         if(waiting)add(wrap,"p",waiting.requests+" pending alert request"+(waiting.requests===1?"":"s")+" across "+waiting.addresses+" distinct email address"+(waiting.addresses===1?"":"es")+". One address can request several sizes.");
-        if(active.some(i=>i.stock>0))add(wrap,"p","Stock has returned. Review active offers and restore ordinary purchasing when ready.");
+        if(active.some(i=>i.stock>0&&!presold(i)))add(wrap,"p","Stock has returned. Review active offers and restore ordinary purchasing when ready.");
         if(data.operations?.needsReview?.length){
           const fault=add(wrap,"p","Review uncertain publication attempts before making another change.");
           fault.className="warning";
@@ -1381,13 +1390,13 @@
           const field=add(l,"input","");
           field.type="checkbox";l.append(text);return field;
         }
-        const capacity=confirm("I can fulfill every accepted preorder. There is no quantity cap.");
+        const capacity=confirm(presold(i)?"I can fulfill every accepted preorder. Shopify stops sales of this size when its stock on hand reaches zero.":"I can fulfill every accepted preorder. There is no quantity cap.");
         const channels=confirm("I checked all variants and sales channels, resolved any conflicts and accept removal from other channels. I will republish them manually.");
         const action=i.planonly?"publish":"protect";
         const commit=add(checks,"button",i.planonly?"Publish preorder":"Require selling plan");
         commit.setAttribute("aria-label",commit.textContent+" for "+i.title);
         checks.hidden=!eligible;
-        if(!eligible)add(box,"p",i.planonly?"Enable continued selling only for the intended protected size, then sync and save again.":"Disable continued selling for all variants, check stock and sync before protection.");
+        if(!eligible)add(box,"p",presold(i)&&i.planonly?"Keep continued selling off for this size and keep its stock on hand in Shopify, then sync and save again.":i.planonly?"Enable continued selling only for the intended protected size, then sync and save again.":"Disable continued selling for all variants, check stock and sync before protection.");
         const checkStatus=add(box,"button","Check status");
         checkStatus.onclick=()=>call("sync");
         const stale=add(box,"p","Sync products before changing checkout. Your last catalog check is out of date.");
@@ -1534,7 +1543,8 @@
           f.tracked=members.filter(i=>i.url).length;
           f.complete=members.every(i=>i.url&&i.variant_count===members.length);
           f.unknown=!f.complete||members.some(i=>!Number.isSafeInteger(i.stock));
-          f.inStock=members.some(i=>i.stock>0);
+          f.inStock=members.some(i=>i.stock>0&&!presold(i));
+          f.presold=members.some(presold);
           f.pending=members.some(i=>i.pending||pending.has(i.id));
           f.external=members.some(i=>i.planonly&&!i.owned);
           f.protected=members.every(i=>i.planonly&&i.owned);
@@ -1548,7 +1558,7 @@
             new Set(members.map(i=>i.id)).size===members.length&&
             members.every(i=>typeof i.id==="string"&&/^[1-9]\d{0,23}$/.test(i.id)&&!scheduled.has(i.id)&&
               i.price&&i.currency&&[0,1].includes(i.planonly)&&i.planonly===i.owned&&
-              (i.plan?i.groupid&&i.policy==="CONTINUE"&&Date.parse(i.eta+"T12:00Z")>Date.now():!i.groupid&&!i.eta)&&
+              (i.plan?i.groupid&&i.policy===(presold(i)?"DENY":"CONTINUE")&&Date.parse(i.eta+"T12:00Z")>Date.now():!i.groupid&&!i.eta)&&
               (!i.draft||Number.isSafeInteger(i.draft.revision)&&i.draft.revision>0));
         }
         records.sort((a,b)=>a.title.localeCompare(b.title)||a.i.id.length-b.i.id.length||a.i.id.localeCompare(b.i.id));
@@ -1577,8 +1587,14 @@
         if(f.external)return "Checkout protection is managed outside PreStockIt or has not been verified. Check purchase options in Shopify.";
         if(f.foreign)return "Review the existing selling plan or changed purchase options in Shopify for every size.";
         if(f.policyUnknown)return "Sync to verify inventory policies on every size.";
-        if(f.inStock)return "One or more sizes are in stock. Use alerts for sold-out sizes.";
+        if(f.inStock)return f.presold?"A size of this product is presold from stock on hand, and another size is in stock without that declaration. In-stock sizes cannot keep selling as ordinary items beside a presale on the same product. Declare every in-stock size under Preorder limits, or move it to a product of its own.":
+          "One or more sizes are in stock. Use alerts for sold-out sizes.";
         if(i.plan)return "Preorder dispatch · "+i.eta;
+        if(presold(i))return i.policy!=="DENY"?"Presold from stock on hand. Turn off continued selling for this size, then sync.":
+          !(i.stock>0)?"Presold from stock on hand, but none is left. Add the units in Shopify and sync, or remove the declaration under Preorder limits to take preorders on incoming stock.":
+          i.planonly?"Presold from stock on hand. Review the draft before publishing this size.":
+          f.clear?"Presold from stock on hand: Shopify stops sales at zero. Save a draft, then require the selling plan.":
+          "Turn off continued selling on all sizes before requiring a plan.";
         if(i.planonly)return i.policy==="CONTINUE"?"Review the draft before publishing this size.":"Enable continued selling for this size only after protection, then sync.";
         if(!f.clear)return "Turn off continued selling on all sizes before requiring a plan.";
         return "Sold out across all sizes. Use alerts if production has a hard limit.";
@@ -1891,7 +1907,7 @@
             continue;
           }
           if(i.pending)continue;
-          if(canDraft(i,f))draftPanel(row,i,i.planonly?f.protected&&i.policy==="CONTINUE":f.clear);
+          if(canDraft(i,f))draftPanel(row,i,i.planonly?f.protected&&(presold(i)?i.policy==="DENY"&&i.stock>0:i.policy==="CONTINUE"):f.clear);
           if(i.planonly)add(info,"small","Selling plan required. Pause all plans and turn off continued selling for every size before restoring ordinary sales.");
           if(f.clear&&f.protected){
             const resume=add(row,"button","Allow ordinary purchases");

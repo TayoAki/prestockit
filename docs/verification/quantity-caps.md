@@ -93,7 +93,7 @@ Why: this is the only exact limit. The design assumes a `DENY` variant with a
 atomically at checkout.
 
 1. In the panel declare product B as "Stock on hand" (no cap). Publish a
-   preorder offer on B.
+   preorder offer on B (section 10 walks through the dashboard steps).
 2. Confirm what was created:
 
    ```graphql
@@ -280,10 +280,57 @@ With the offer on B live:
 - Configure production mail (`RESEND_API_KEY`, `MAIL_FROM`) so the pause
   notice can be sent; check one notice in production, where it goes to the
   real store contact address.
-- Presale from stock has no path in the built-in dashboard yet for a product
-  that is not sold out (the candidate filter in `admin.html`). Until that is
-  changed, section 2 can only be reached through the family editor, batch
-  import or a timed launch.
+
+## 10. The dashboard path to a presale from stock
+
+Built and tested against a fake catalog only (`presale-path.test.mjs`,
+`dashboard.test.mjs`, `panel.test.mjs`). Needs a third test product **C**
+with three variants, inventory tracked, "continue selling" off on all:
+**C1** 5 in stock, **C2** sold out, **C3** 2 in stock. Sync after every
+change made in Shopify.
+
+1. With the flag **off** (a second deployment, or before switching it on):
+   find C1 in the catalog list. Expected: "One or more sizes are in stock.
+   Use alerts for sold-out sizes.", no draft editor, and no Preorder limits
+   panel. This is the behaviour before the feature.
+2. Flag on. In Preorder limits the variant list shows "… · 5 in stock" for
+   C1. Choose C1 and "Stock on hand". Expected: a note with the stock and
+   the sentence that in-stock variants cannot keep selling as ordinary items
+   on the same product.
+3. Enter a limit of 6 and save. Expected: refused, "Only 5 units are in
+   stock…". Save with 5 (or empty). Expected: saved; the rule card says the
+   product cannot be published yet and names C3.
+4. Try anyway: in the catalog list C1, C2 and C3 show no draft editor and
+   the sentence about ordinary items. **This is the refusal of ordinary
+   in-stock siblings.** Confirm on the storefront that C3 is still bought as
+   an ordinary item and nothing about the product changed in Shopify
+   (`requiresSellingPlan` is false, no selling plan group).
+5. Declare C3 as "Stock on hand" too. Expected: both cards say "Ready for a
+   draft" and show "Show in catalog", which lists that variant.
+6. In the catalog list save a draft for C1, tick both confirmations (the
+   first now reads "… Shopify stops sales of this size when its stock on hand
+   reaches zero.") and press "Require selling plan". Expected: accepted.
+   The card for C1 now says "Ready to publish". Publish C1.
+   If Shopify refuses to require a selling plan on a product that holds
+   stock, or the publish is refused, report the message: the server path was
+   only exercised against the fake.
+7. Run the query of section 2 step 2 for C1. Expected: `DENY`, quantity 5,
+   one `PRE_ORDER` plan with `reserve: ON_SALE`.
+8. The dashboard's store checks: no "Stock has returned" and no "An active
+   plan needs review" for C1 once its placement check is recent.
+9. C2 (sold out) beside it: switch C2 to "continue selling" in Shopify,
+   sync, draft and publish C2. Expected: both offers live, C2 on the usual
+   backorder terms (`reserve: ON_FULFILLMENT`).
+10. C3 was declared but has no offer. On the storefront C3 cannot be bought
+    (the product requires a plan and C3 has none). This is expected and is
+    what the note in step 2 warns about: publish C3 as well, or keep it on a
+    separate product.
+11. Try to declare a variant that continues selling when out of stock, and
+    one that is sold out. Expected: refused with "… continues selling when
+    out of stock …" and "… has no stock on hand …".
+
+The dependency of section 2 is unchanged: all of this is only a hard limit if
+Shopify refuses, atomically, the sale that would pass zero (section 2 step 4).
 
 ## Sign-off
 
@@ -297,3 +344,4 @@ With the offer on B live:
 | 6       |                                |                                               |              |
 | 7       |                                |                                               |              |
 | 8       |                                |                                               |              |
+| 10      |                                |                                               |              |
