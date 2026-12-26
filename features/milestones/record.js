@@ -28,6 +28,17 @@ export function migrate(db) {
       asked INTEGER NOT NULL, code TEXT,
       PRIMARY KEY(shop,asked));
   `);
+  // Whether the first order scan could see back to the install. Decided
+  // once, when order_from is first written, and never recomputed.
+  if (
+    !db
+      .prepare("PRAGMA table_info(milestones_state)")
+      .all()
+      .some((column) => column.name === "order_exact")
+  )
+    db.exec(
+      "ALTER TABLE milestones_state ADD COLUMN order_exact INTEGER CHECK(order_exact IN(0,1))",
+    );
 }
 
 export function installedAt(d, shop) {

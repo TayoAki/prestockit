@@ -9,6 +9,8 @@ import { mailWebhookReady } from "../../mail.js";
 import { inventorySignal } from "../../inventory.js";
 
 const day = 86400000;
+// How long one delivery failure is treated as a possibly open problem.
+const failureWindow = 2 * day;
 
 // The report produced by "Developer diagnostics" in diagnostics-admin.html.
 // It arrives from the browser, so it is evidence only, never authorization,
@@ -72,12 +74,33 @@ const blockOrder = [
 export function diagnose(d, env, shop, now = Date.now()) {
   const sender = senderState(env);
   const alerts = d.one(
-    `SELECT count(sent) sent,
-       count(CASE WHEN sent IS NULL AND attempt<7 THEN 1 END) waiting,
-       count(CASE WHEN sent IS NULL AND attempt>=7 THEN 1 END) failed
+    `SELECT count(sent) sent, max(sent) lastSent,
+       count(CASE WHEN sent IS NULL AND attempt<7 THEN 1 END) waiting
      FROM alerts WHERE shop=?`,
     shop,
   );
+  // attempt>=7 is every terminal state, and most are about one recipient:
+  // an unsubscribed address (suppressed) or an outcome the provider never
+  // confirmed (uncertain). Those are normal and nobody can clear them, so
+  // only recent refusals and exhausted retries count as failures.
+  // Sending is "failing" when nothing was sent around or after the newest
+  // of them. When another alert went out since that delivery began (or in
+  // the same batch, hence the hour of slack), the sender works and the
+  // failure was about that address: "some_failed", which blocks nothing.
+  const refused = d.one(
+    `SELECT count(*) n, max(coalesce(j.started,a.failed_at)) began
+     FROM alerts a
+     LEFT JOIN mail_jobs j ON j.shop=a.shop AND j.alert_code=a.code
+     WHERE a.shop=? AND a.sent IS NULL AND a.attempt>=7 AND a.failed_at>?
+       AND coalesce(j.state,'failed') NOT IN('suppressed','uncertain')`,
+    shop,
+    now - failureWindow,
+  );
+  const failing = !refused.n
+    ? null
+    : (alerts.lastSent ?? 0) > refused.began - 3600000
+      ? "some_failed"
+      : "failing";
   // The live storefront check for every variant that sells as a preorder
   // or has ever been inspected. A preview theme is never proof.
   const blocks = d.all(
@@ -119,8 +142,8 @@ export function diagnose(d, env, shop, now = Date.now()) {
       inventoryReceipt: receipt(inventorySignal(d, shop, now)),
       sender,
       mailWebhook: mailWebhookReady(env) ? "configured" : "disabled",
-      alerts: alerts.failed
-        ? "failing"
+      alerts: failing
+        ? failing
         : alerts.waiting && sender === "disabled"
           ? "no_sender"
           : alerts.waiting

@@ -107,6 +107,14 @@ const en = {
         "If every alert fails, ask support: the sending domain may need attention.",
       ],
     },
+    alerts_some_failed: {
+      title: "A few stock alerts could not be delivered",
+      why: "Nothing is broken: alerts sent after these went out normally. The email provider refused these particular addresses.",
+      steps: [
+        "Open the delivery log with the button below to see which alerts failed.",
+        "No action is needed unless you want to retry one from the log.",
+      ],
+    },
     alerts_no_sender: {
       title: "Alerts are waiting but email sending is off",
       why: "Buyers have signed up, but this installation has no working email sender. You cannot change this from the store.",
@@ -292,6 +300,14 @@ const fr = {
         "Ouvrez le journal d’envoi avec le bouton ci-dessous pour voir les alertes en échec.",
         "Relancez depuis le journal. Une alerte déjà acceptée n’est jamais envoyée deux fois.",
         "Si toutes les alertes échouent, demandez de l’aide : le domaine d’envoi doit peut-être être vérifié.",
+      ],
+    },
+    alerts_some_failed: {
+      title: "Quelques alertes de stock n’ont pas pu être remises",
+      why: "Rien n’est cassé : les alertes envoyées ensuite sont parties normalement. Le service d’envoi a refusé ces adresses en particulier.",
+      steps: [
+        "Ouvrez le journal d’envoi avec le bouton ci-dessous pour voir les alertes en échec.",
+        "Aucune action n’est nécessaire, sauf si vous souhaitez en relancer une depuis le journal.",
       ],
     },
     alerts_no_sender: {
@@ -483,6 +499,14 @@ const es = {
         "Abre el registro de envíos con el botón de abajo para ver qué avisos fallaron.",
         "Reintenta desde el registro. Un aviso ya aceptado nunca se envía dos veces.",
         "Si fallan todos los avisos, pide ayuda: puede que haya que revisar el dominio de envío.",
+      ],
+    },
+    alerts_some_failed: {
+      title: "Unos pocos avisos de stock no se pudieron entregar",
+      why: "No hay nada roto: los avisos enviados después salieron con normalidad. El proveedor de correo rechazó estas direcciones en concreto.",
+      steps: [
+        "Abre el registro de envíos con el botón de abajo para ver qué avisos fallaron.",
+        "No hace falta hacer nada, salvo que quieras reintentar alguno desde el registro.",
       ],
     },
     alerts_no_sender: {

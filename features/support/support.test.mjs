@@ -54,9 +54,12 @@ function check(d, id, outcome) {
     outcome,
   );
 }
+// fields.job is the mail_jobs state of the delivery, fields.failed how long
+// ago it ended for good, fields.began how long ago it was first tried.
 function alert(d, id, recipient, fields = {}) {
+  const failed = fields.failed ?? 0;
   d.run(
-    "insert into alerts(shop,id,recipient,email,code,created,sent,attempt) values(?,?,?,?,?,?,?,?)",
+    "insert into alerts(shop,id,recipient,email,code,created,sent,attempt,failed_at) values(?,?,?,?,?,?,?,?,?)",
     shop,
     String(id),
     recipient,
@@ -65,7 +68,18 @@ function alert(d, id, recipient, fields = {}) {
     Date.now(),
     fields.sent ?? null,
     fields.attempt ?? 0,
+    fields.attempt >= 7 ? Date.now() - failed : null,
   );
+  if (fields.job)
+    d.run(
+      "insert into mail_jobs(shop,job,kind,alert_code,state,started,updated) values(?,?,'restock',?,?,?,?)",
+      shop,
+      "job-" + recipient,
+      "code-" + recipient,
+      fields.job,
+      Date.now() - (fields.began ?? failed),
+      Date.now() - failed,
+    );
 }
 async function preview(admin, fields) {
   const { body } = await admin({
@@ -165,7 +179,7 @@ test("self-repair turns diagnostics codes into ordered fixes", async (t) => {
   assert.deepEqual(await repair(), [
     { id: "alerts_no_sender", fix: "ticket", blocking: true },
   ]);
-  alert(d, 11, "r2", { attempt: 7 });
+  alert(d, 11, "r2", { attempt: 7, job: "failed" });
   assert.deepEqual(await repair(), [
     { id: "alerts_failing", fix: "mail_log", blocking: true },
   ]);
@@ -202,6 +216,57 @@ test("self-repair turns diagnostics codes into ordered fixes", async (t) => {
     (await repair()).map(({ id }) => id),
     ["offer_repair", "inventory_overdue"],
   );
+});
+
+test("only a sender that is not delivering counts as failing alerts", (t) => {
+  const { d } = fixture(t, ["support"], {});
+  const hour = 3600000;
+  variant(d, 11);
+  const state = () => {
+    const found = diagnose(d, {}, shop);
+    return [
+      found.codes.alerts,
+      problems(found)
+        .filter(({ id }) => id.startsWith("alerts_"))
+        .map(({ blocking }) => blocking),
+    ];
+  };
+  // Terminal states about one recipient are not a problem at all: an
+  // unsubscribed address and a delivery the provider never confirmed.
+  alert(d, 11, "r1", { attempt: 7, job: "suppressed" });
+  alert(d, 11, "r2", { attempt: 7, job: "uncertain" });
+  assert.deepEqual(state(), ["idle", []]);
+  // A refusal with nothing delivered since: sending may be broken.
+  alert(d, 11, "r3", { attempt: 7, job: "failed", failed: 2 * hour });
+  assert.deepEqual(state(), ["failing", [true]]);
+  // An alert that went out days earlier proves nothing about today.
+  alert(d, 11, "r4", { sent: Date.now() - 30 * hour });
+  assert.deepEqual(state(), ["failing", [true]]);
+  // A later delivery shows the sender works. The merchant is told, and
+  // nothing is blocked.
+  alert(d, 11, "r5", { sent: Date.now() - hour });
+  assert.deepEqual(state(), ["some_failed", [false]]);
+  d.run("delete from alerts where recipient in('r4','r5')");
+  // So does one that went out while the failing address was still being
+  // retried: the refusal is newer than every sent alert.
+  d.run(
+    "update mail_jobs set started=? where job='job-r3'",
+    Date.now() - 4 * hour,
+  );
+  alert(d, 11, "r6", { sent: Date.now() - 3 * hour });
+  assert.deepEqual(state(), ["some_failed", [false]]);
+  d.run("delete from alerts where recipient='r6'");
+  // A row from before delivery jobs existed counts as a refusal.
+  d.run("delete from mail_jobs where job='job-r3'");
+  assert.deepEqual(state(), ["failing", [true]]);
+  // After two days it no longer holds anything back, although the row
+  // itself is kept for 30 days.
+  d.run(
+    "update alerts set failed_at=? where recipient='r3'",
+    Date.now() - 49 * hour,
+  );
+  assert.deepEqual(state(), ["idle", []]);
+  assert.equal(d.one("select count(*) n from alerts").n, 3);
 });
 
 test("problems() covers every block outcome", () => {
@@ -613,6 +678,25 @@ test("the support panel renders problems and the consent flow", async (t) => {
     link.href.startsWith("https://admin.shopify.com/store/demo/themes/"),
   );
   assert.equal(link.target, "_top");
+  // Only a missing block gets the link that inserts one. Every other
+  // repair opens the product template without adding a second block.
+  const insert =
+    "https://admin.shopify.com/store/demo/themes/current/editor?template=product&addAppBlockId=fixture/preorder&target=mainSection";
+  assert.equal(data.theme, insert);
+  const themeHref = (id) => {
+    render({
+      ...data.features.support,
+      problems: [{ id, fix: "theme_editor", blocking: true }],
+    });
+    return root.querySelector("li.support-problem a").href;
+  };
+  assert.equal(themeHref("block_missing"), insert);
+  for (const id of ["proxy_path", "block_hidden", "block_duplicate"])
+    assert.equal(
+      themeHref(id),
+      "https://admin.shopify.com/store/demo/themes/current/editor?template=product",
+    );
+  render();
 
   // The merchant fixes the path in the theme editor and checks again.
   d.run("update placement_checks set outcome='verified'");

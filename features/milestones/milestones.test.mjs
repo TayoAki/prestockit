@@ -76,8 +76,15 @@ test("the first alert sent is recorded once with the time since install", async 
   assert.deepEqual(body.features.milestones.milestones, [
     { kind: "preorder_order", reached: false, days: null },
     { kind: "alert_sent", reached: true, days: 2 },
-    { kind: "recovered_sale", reached: false, days: null },
   ]);
+  // Nothing detects a recovered sale yet, so it is not shown as an open
+  // goal. Once another feature reports one, it appears.
+  recordMilestone(d, shop, "recovered_sale", Date.now());
+  assert.deepEqual(
+    (await admin({ action: "load" }).expect(200)).body.features.milestones
+      .milestones[2],
+    { kind: "recovered_sale", reached: true, days: 3 },
+  );
   // Only counts and durations are kept: no recipient, variant or code.
   const stored = JSON.stringify([
     ...d.all("select * from milestones_events"),
@@ -155,6 +162,88 @@ test("the first preorder order is found from Shopify without storing the order",
   d.run("update milestones_state set order_tried=order_tried-?", 2 * hour);
   await work();
   assert.equal(pages.length, reads);
+});
+
+test("an order found on a later pass keeps the exactness of the first scan", async (t) => {
+  let nodes = [];
+  const filters = [];
+  const { d, work } = fixture(t, ["milestones"], on, {
+    graphql(query, variables) {
+      if (!/MilestoneOrders/.test(query)) return;
+      filters.push(variables.filter);
+      return { orders: { pageInfo: { hasNextPage: false }, nodes } };
+    },
+  });
+  // Installed long before the feature was switched on: the first scan
+  // reaches back 60 days, not to the install.
+  installed(d, 200 * day);
+  d.run("insert into plans(shop,plan) values(?,?)", shop, "501");
+  await work();
+  assert.equal(filters.length, 1);
+  assert.deepEqual(
+    {
+      ...d.one(
+        "select order_exact, order_from is not null scanned from milestones_state",
+      ),
+    },
+    { order_exact: 0, scanned: 1 },
+  );
+  // The first matching order arrives later and is found on the second pass.
+  nodes = [
+    {
+      createdAt: new Date().toISOString(),
+      test: false,
+      lineItems: {
+        nodes: [
+          { sellingPlan: { sellingPlanId: "gid://shopify/SellingPlan/501" } },
+        ],
+      },
+    },
+  ];
+  d.run("update milestones_state set order_tried=order_tried-?", 2 * hour);
+  await work();
+  assert.equal(filters.length, 2);
+  const [row] = events(d);
+  assert.equal(row.kind, "preorder_order");
+  assert.equal(row.exact, 0);
+  // Kept for the merchant, left out of the operator's median.
+  assert.deepEqual(summary(d).preorder_order, {
+    shops: 1,
+    measured: 0,
+    medianHours: null,
+  });
+});
+
+test("a recent install stays exact when the order is found on a later pass", async (t) => {
+  let nodes = [];
+  const { d, work } = fixture(t, ["milestones"], on, {
+    graphql(query) {
+      if (!/MilestoneOrders/.test(query)) return;
+      return { orders: { pageInfo: { hasNextPage: false }, nodes } };
+    },
+  });
+  installed(d, 5 * day);
+  d.run("insert into plans(shop,plan) values(?,?)", shop, "501");
+  await work();
+  assert.equal(
+    d.one("select order_exact from milestones_state").order_exact,
+    1,
+  );
+  nodes = [
+    {
+      createdAt: new Date().toISOString(),
+      test: false,
+      lineItems: {
+        nodes: [
+          { sellingPlan: { sellingPlanId: "gid://shopify/SellingPlan/501" } },
+        ],
+      },
+    },
+  ];
+  d.run("update milestones_state set order_tried=order_tried-?", 2 * hour);
+  await work();
+  assert.equal(events(d)[0].exact, 1);
+  assert.equal(summary(d).preorder_order.measured, 1);
 });
 
 test("a success that may predate tracking is kept but not measured", (t) => {
@@ -279,6 +368,34 @@ test("the review ask is recorded before the prompt and never repeated", async (t
   assert.equal(await ask(), false);
   assert.deepEqual(await begin(), { ok: false, reason: "open_problem" });
   d.run("update placement_checks set outcome='verified'");
+  // One buyer who unsubscribed, or one address the provider refused while
+  // other alerts keep going out, is not an open problem.
+  const ended = (recipient, state) => {
+    d.run(
+      "insert into alerts(shop,id,recipient,email,code,created,attempt,failed_at) values(?,'11',?,'',?,?,7,?)",
+      shop,
+      recipient,
+      "code-" + recipient,
+      Date.now() - hour,
+      Date.now() - hour,
+    );
+    d.run(
+      "insert into mail_jobs(shop,job,kind,alert_code,state,started,updated) values(?,?,'restock',?,?,?,?)",
+      shop,
+      "job-" + recipient,
+      "code-" + recipient,
+      state,
+      Date.now() - hour,
+      Date.now() - hour,
+    );
+  };
+  ended("gone", "suppressed");
+  assert.equal(await ask(), true);
+  ended("refused", "failed");
+  assert.equal(await ask(), false);
+  sentAlert(d, 11, "later", Date.now() - 60000);
+  assert.equal(await ask(), true);
+  d.run("delete from alerts");
   // ...or a recent support request.
   d.run(
     "insert into support_tickets(shop,id,topic,state,created,updated) values(?,?,?,?,?,?)",
@@ -429,7 +546,9 @@ test("the panel shows results and opens Shopify's prompt once, after a redraw", 
   await render();
   const root = window.document.getElementById("milestonesPanel");
   assert.equal(root.hidden, false);
-  assert.equal(root.querySelectorAll("li").length, 3);
+  // The recovered-sale goal is hidden: nothing can detect it yet.
+  assert.equal(root.querySelectorAll("li").length, 2);
+  assert.equal(root.querySelector('li[data-kind="recovered_sale"]'), null);
   assert.ok(
     root
       .querySelector('li[data-kind="alert_sent"]')

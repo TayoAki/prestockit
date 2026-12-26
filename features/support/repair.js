@@ -53,6 +53,8 @@ export function problems({ codes, blockVariant }, report) {
   if (codes.inventoryReceipt === "overdue")
     add("inventory_overdue", "sync", true);
   if (codes.alerts === "failing") add("alerts_failing", "mail_log", true);
+  else if (codes.alerts === "some_failed")
+    add("alerts_some_failed", "mail_log", false);
   else if (codes.alerts === "no_sender")
     add("alerts_no_sender", "ticket", true);
   else if (codes.alerts === "waiting") add("alerts_waiting", "wait", false);
@@ -72,6 +74,7 @@ export const problemIds = [
   "offer_repair",
   "inventory_overdue",
   "alerts_failing",
+  "alerts_some_failed",
   "alerts_no_sender",
   "alerts_waiting",
   "plan_blocked",

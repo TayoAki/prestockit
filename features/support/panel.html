@@ -39,6 +39,22 @@
       value.startsWith("https://admin.shopify.com/")
         ? value
         : null;
+    // The dashboard's theme link inserts a new Preorder block. That is the
+    // repair only when the block is missing. Every other repair works on
+    // the block that is already there, so the link must only open the
+    // product template: adding a second block would create a duplicate.
+    const themeLink = (value, insert) => {
+      const href = adminLink(value);
+      if (!href || insert) return href;
+      try {
+        const url = new URL(href);
+        url.searchParams.delete("addAppBlockId");
+        url.searchParams.delete("target");
+        return url.href;
+      } catch {
+        return null;
+      }
+    };
     // One live state per page. The renderer runs many times, so the form is
     // built once per language and only the problem list is redrawn.
     const state = { ticket: null, fixed: [], busy: false };
@@ -102,9 +118,10 @@
           }
         };
         if (problem.fix === "theme_editor" || problem.fix === "billing") {
-          const href = adminLink(
-            problem.fix === "billing" ? data.billing?.url : data.theme,
-          );
+          const href =
+            problem.fix === "billing"
+              ? adminLink(data.billing?.url)
+              : themeLink(data.theme, problem.id === "block_missing");
           if (!href) continue;
           const link = add(item, "a", label);
           link.href = href;

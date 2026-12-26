@@ -19,6 +19,11 @@ export { recordMilestone, summary } from "./record.js";
 
 const day = 86400000;
 const hour = 3600000;
+// Milestones nothing in the app can detect yet. "recovered_sale" needs the
+// order-to-alert attribution (parity row 93) to call recordMilestone(). An
+// open goal the app cannot observe is not shown to the merchant. Remove
+// the kind from this list when its reporter is wired.
+export const undetected = ["recovered_sale"];
 
 // No order ID, customer or address is requested: only when it was created,
 // whether it is a test, and which selling plan each line used.
@@ -80,8 +85,12 @@ async function detectOrder(ctx, row) {
   const window = ctx.now - 60 * day;
   const from = row.order_from ?? Math.max(installed ?? 0, window);
   // Exact only when the very first scan could see back to the install.
+  // That answer is stored with order_from: on a later pass the install may
+  // be far older than the window even though order_from is set.
   const exact =
-    installed !== null && (row.order_from !== null || installed >= window);
+    row.order_from === null
+      ? installed !== null && installed >= window
+      : row.order_exact === 1;
   ctx.d.run(
     "UPDATE milestones_state SET order_tried=? WHERE shop=?",
     ctx.now,
@@ -121,8 +130,10 @@ async function detectOrder(ctx, row) {
     return;
   }
   ctx.d.run(
-    "UPDATE milestones_state SET order_from=? WHERE shop=?",
+    `UPDATE milestones_state
+     SET order_from=?, order_exact=coalesce(order_exact,?) WHERE shop=?`,
     seen,
+    exact ? 1 : 0,
     ctx.shop,
   );
 }
@@ -239,13 +250,9 @@ export default {
   },
   load(ctx) {
     return {
-      milestones: milestones(ctx.d, ctx.shop).map(
-        ({ kind, reached, days }) => ({
-          kind,
-          reached,
-          days,
-        }),
-      ),
+      milestones: milestones(ctx.d, ctx.shop)
+        .filter(({ kind, reached }) => reached || !undetected.includes(kind))
+        .map(({ kind, reached, days }) => ({ kind, reached, days })),
       review: { ask: review(ctx).ask },
       copy,
     };
