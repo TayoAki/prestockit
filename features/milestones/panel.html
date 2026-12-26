@@ -1,0 +1,81 @@
+<section id="milestonesPanel" class="ps-tools" hidden>
+  <h2></h2>
+  <p></p>
+  <ul></ul>
+</section>
+<script>
+  (() => {
+    // Shopify's own review prompt. It is never tied to a button and never
+    // shown on the first render of a visit: only after the merchant has
+    // finished something and the dashboard has redrawn. The server decides
+    // whether to ask and records the attempt before the prompt opens.
+    let renders = 0;
+    let asked = false;
+    async function requestReview(request) {
+      if (asked || typeof window.shopify?.reviews?.request !== "function")
+        return;
+      asked = true;
+      try {
+        const begun = await request({ action: "milestonesReviewBegin" });
+        if (!begun?.ok || !Number.isSafeInteger(begun.attempt)) return;
+        const result = await window.shopify.reviews.request();
+        if (typeof result?.code !== "string") return;
+        await request({
+          action: "milestonesReviewResult",
+          attempt: begun.attempt,
+          code: result.code,
+        });
+      } catch {
+        // An unknown outcome is treated by the server as "asked".
+      }
+    }
+    (window.psFeatures ??= {})["milestones"] = (
+      parent,
+      view,
+      data,
+      request,
+    ) => {
+      const root = document.getElementById("milestonesPanel");
+      if (!view || view.failed || !view.copy) {
+        root.hidden = true;
+        return;
+      }
+      const wanted = data.preferences?.tour?.values?.language;
+      const lang = Object.hasOwn(view.copy, wanted ?? "")
+        ? wanted
+        : Object.hasOwn(view.copy, navigator.language?.slice(0, 2) ?? "")
+          ? navigator.language.slice(0, 2)
+          : "en";
+      const t = view.copy[lang];
+      root.lang = lang;
+      const [heading, intro, list] = root.children;
+      heading.textContent = t.heading;
+      intro.textContent = t.intro;
+      list.replaceChildren();
+      for (const row of view.milestones ?? []) {
+        if (!t.kinds[row.kind]) continue;
+        const item = document.createElement("li");
+        item.dataset.kind = row.kind;
+        item.dataset.reached = row.reached ? "yes" : "no";
+        const name = document.createElement("strong");
+        name.textContent = t.kinds[row.kind];
+        item.append(
+          name,
+          " — " +
+            (!row.reached
+              ? t.hints[row.kind]
+              : row.days === null
+                ? t.reached
+                : row.days === 0
+                  ? t.sameDay
+                  : row.days === 1
+                    ? t.oneDay
+                    : t.days.replace("{days}", row.days)),
+        );
+        list.append(item);
+      }
+      root.hidden = false;
+      if (++renders >= 2 && view.review?.ask === true) requestReview(request);
+    };
+  })();
+</script>

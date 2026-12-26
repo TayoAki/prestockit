@@ -1,0 +1,407 @@
+<style>
+  #supportPanel pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 22em;
+    overflow: auto;
+    border: 1px solid #72847e;
+    border-radius: 8px;
+    padding: 10px;
+  }
+  #supportPanel label {
+    display: block;
+    margin-block: 10px;
+  }
+  #supportPanel textarea,
+  #supportPanel input[type="email"] {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  #supportPanel li.support-problem {
+    margin-block: 14px;
+  }
+</style>
+<section id="supportPanel" class="ps-tools" hidden></section>
+<script>
+  (() => {
+    const add = (parent, tag, text, className) => {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (className) node.className = className;
+      parent.append(node);
+      return node;
+    };
+    const fill = (text, values) =>
+      String(text).replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
+    const adminLink = (value) =>
+      typeof value === "string" &&
+      value.startsWith("https://admin.shopify.com/")
+        ? value
+        : null;
+    // One live state per page. The renderer runs many times, so the form is
+    // built once per language and only the problem list is redrawn.
+    const state = { ticket: null, fixed: [], busy: false };
+    let ui;
+    const newTicket = () =>
+      [...crypto.getRandomValues(new Uint8Array(16))]
+        .map((n) => (n % 36).toString(36))
+        .join("");
+
+    // The owner's Developer diagnostics report, when the dashboard offers
+    // it. Status codes only. The server validates every field again.
+    async function clientReport() {
+      try {
+        const pane = window.diagnosticsPanel?.(state.data);
+        if (!pane) return;
+        const opened = pane.open;
+        if (!opened) pane.open = true;
+        let text;
+        for (let tries = 0; tries < 10 && !text; tries++) {
+          await new Promise((done) => setTimeout(done, 20));
+          text = pane.querySelector("textarea")?.value;
+        }
+        if (!opened) pane.open = false;
+        const report = JSON.parse(text);
+        return report?.format === "prestockit_diagnostics" ? report : undefined;
+      } catch {}
+    }
+
+    function drawProblems() {
+      const { t, list, status } = ui;
+      const { view, data } = state;
+      list.replaceChildren();
+      for (const title of state.fixed)
+        add(list, "li", t.fixed + title).dataset.fixed = "yes";
+      const found = Array.isArray(view.problems) ? view.problems : [];
+      if (!found.length && !state.fixed.length) status.textContent = t.allGood;
+      for (const problem of found) {
+        const words = t.problems[problem.id];
+        if (!words) continue;
+        const item = add(list, "li", null, "support-problem");
+        item.dataset.problem = problem.id;
+        add(item, "strong", words.title);
+        add(item, "p", words.why);
+        const steps = add(item, "ol");
+        for (const step of words.steps)
+          add(steps, "li", fill(step, { path: problem.path ?? "" }));
+        const label = t.fix[problem.fix];
+        if (!label) continue;
+        const run = async (work) => {
+          if (state.busy) return;
+          state.busy = true;
+          status.textContent = t.fixRunning;
+          try {
+            await work();
+            status.textContent = t.fixDone;
+            state.busy = false;
+            await recheck();
+          } catch {
+            state.busy = false;
+            status.textContent = t.fixFailed;
+          }
+        };
+        if (problem.fix === "theme_editor" || problem.fix === "billing") {
+          const href = adminLink(
+            problem.fix === "billing" ? data.billing?.url : data.theme,
+          );
+          if (!href) continue;
+          const link = add(item, "a", label);
+          link.href = href;
+          link.target = "_top";
+        } else if (problem.fix === "sync" && data.canEdit === true) {
+          const button = add(item, "button", label, "ps-alt");
+          button.type = "button";
+          button.onclick = () => run(() => state.request({ action: "sync" }));
+        } else if (
+          problem.fix === "check_placement" &&
+          data.canEdit === true &&
+          /^\d{1,24}$/.test(problem.variant ?? "")
+        ) {
+          const button = add(item, "button", label, "ps-alt");
+          button.type = "button";
+          button.onclick = () =>
+            run(() =>
+              state.request({ action: "verifyPlacement", id: problem.variant }),
+            );
+        } else if (problem.fix === "mail_log") {
+          const target = document.getElementById("mailCenter");
+          if (!target || target.hidden) continue;
+          const button = add(item, "button", label, "ps-alt");
+          button.type = "button";
+          button.onclick = () => {
+            target.scrollIntoView();
+            target.querySelector("#mailMessage")?.focus();
+          };
+        } else if (problem.fix === "ticket" && view.owner) {
+          const button = add(item, "button", label, "ps-alt");
+          button.type = "button";
+          button.onclick = () => {
+            ui.help.open = true;
+            ui.topic.value = "alerts";
+            ui.message.focus();
+          };
+        }
+      }
+    }
+    async function recheck() {
+      const { t, status } = ui;
+      if (state.busy) return;
+      state.busy = true;
+      status.textContent = t.checking;
+      const before = (state.view.problems ?? []).map(({ id }) => id);
+      try {
+        const report = await clientReport();
+        const result = await state.request({
+          action: "supportRepair",
+          ...(report ? { report } : {}),
+        });
+        if (!result?.ok || !Array.isArray(result.problems)) throw Error();
+        const now = new Set(result.problems.map(({ id }) => id));
+        for (const id of before) {
+          const title = t.problems[id]?.title;
+          if (!now.has(id) && title && !state.fixed.includes(title))
+            state.fixed.push(title);
+        }
+        state.view = { ...state.view, problems: result.problems };
+        status.textContent = "";
+        drawProblems();
+      } catch {
+        status.textContent = t.checkFailed;
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    function build(root, t, lang) {
+      root.replaceChildren();
+      root.lang = lang;
+      add(root, "h2", t.heading);
+      add(root, "p", t.intro);
+      const list = add(root, "ul");
+      const status = add(root, "p");
+      status.setAttribute("role", "status");
+      const again = add(root, "button", t.checkAgain, "ps-alt");
+      again.type = "button";
+      again.onclick = recheck;
+
+      const help = add(root, "details");
+      add(help, "summary", t.getHelp);
+      const ownerNote = add(help, "p", t.ownerOnly);
+      const form = add(help, "form");
+      form.noValidate = true;
+      const topic = add(add(form, "label", t.topic), "select");
+      for (const [value, label] of Object.entries(t.topics))
+        add(topic, "option", label).value = value;
+      const contact = add(add(form, "label", t.contact), "input");
+      contact.type = "email";
+      contact.maxLength = 120;
+      contact.autocomplete = "email";
+      const messageLabel = add(form, "label", t.message);
+      const message = add(messageLabel, "textarea");
+      message.rows = 5;
+      message.maxLength = 1200;
+      add(messageLabel, "small", t.messageHint);
+      const language = add(add(form, "label", t.language), "select");
+      for (const code of ["en", "fr", "es"])
+        add(language, "option", code.toUpperCase()).value = code;
+      language.value = lang;
+      const review = add(form, "button", t.review, "ps-alt");
+      review.type = "button";
+      const box = add(form, "section", null, "ps-box");
+      box.hidden = true;
+      const previewTitle = add(box, "strong");
+      add(box, "p", t.previewNote);
+      const preview = add(box, "pre");
+      preview.tabIndex = 0;
+      const consentLabel = add(box, "label");
+      const consent = add(consentLabel, "input");
+      consent.type = "checkbox";
+      consentLabel.append(" " + t.consent);
+      const send = add(box, "button", t.send);
+      send.type = "button";
+      send.disabled = true;
+      const feedback = add(help, "p");
+      feedback.setAttribute("role", "status");
+      const recent = add(help, "ul");
+      const chatButton = add(root, "button", t.chat, "ps-alt");
+      chatButton.type = "button";
+      const chatNote = add(root, "small", t.chatNote);
+
+      let digest = null;
+      const address = () => state.view.address ?? t.fallbackAddress;
+      const fields = async () => {
+        const report = await clientReport();
+        return {
+          ticket: (state.ticket ??= newTicket()),
+          topic: topic.value,
+          contact: contact.value.trim(),
+          language: language.value,
+          message: message.value,
+          ...(report ? { report } : {}),
+        };
+      };
+      const show = (result) => {
+        digest = result.digest;
+        preview.textContent = result.text;
+        previewTitle.textContent = fill(t.previewTitle, {
+          address: result.address ?? address(),
+        });
+        consent.checked = false;
+        send.disabled = true;
+        box.hidden = false;
+      };
+      const reset = () => {
+        digest = null;
+        box.hidden = true;
+        consent.checked = false;
+        send.disabled = true;
+      };
+      const refuse = (reason) => {
+        feedback.textContent = fill(t.reasons[reason] ?? t.reasons.failed, {
+          address: address(),
+        });
+      };
+      for (const field of [topic, contact, message, language])
+        field.oninput = reset;
+      consent.onchange = () => {
+        send.disabled = !consent.checked || !digest;
+      };
+      form.onsubmit = (event) => event.preventDefault();
+      review.onclick = async () => {
+        if (review.disabled) return;
+        review.disabled = true;
+        feedback.textContent = "";
+        try {
+          const result = await state.request({
+            action: "supportPreview",
+            ...(await fields()),
+          });
+          if (result?.ok) show(result);
+          else refuse(result?.reason);
+        } catch {
+          refuse("failed");
+        } finally {
+          review.disabled = false;
+        }
+      };
+      send.onclick = async () => {
+        if (send.disabled || !consent.checked || !digest) return;
+        send.disabled = true;
+        feedback.textContent = t.sending;
+        try {
+          const result = await state.request({
+            action: "supportSend",
+            ...(await fields()),
+            consent: true,
+            digest,
+          });
+          if (result?.ok) {
+            feedback.textContent = fill(
+              result.state === "sent" ? t.sent : t.pending,
+              { ticket: result.ticket },
+            );
+            state.ticket = null;
+            message.value = "";
+            reset();
+          } else if (result?.reason === "changed") {
+            show(result);
+            refuse("changed");
+          } else {
+            // A stored request that failed is final. The next try gets a
+            // new number. A refusal that stored nothing keeps this one.
+            if (result?.ticket) state.ticket = null;
+            refuse(result?.reason);
+            send.disabled = !consent.checked;
+          }
+        } catch {
+          // The answer was lost. Keep the same number so a second try
+          // resumes this request instead of opening another.
+          refuse("failed");
+          send.disabled = !consent.checked;
+        }
+      };
+      chatButton.onclick = () => {
+        const src = state.view.chat;
+        if (typeof src !== "string" || !src.startsWith("https://")) return;
+        const open = () => {
+          window.PreStockItChat?.open?.();
+          document.dispatchEvent(new CustomEvent("prestockit:chat-open"));
+        };
+        if (document.querySelector("script[data-prestockit-chat]"))
+          return open();
+        const script = document.createElement("script");
+        script.src = src;
+        script.async = true;
+        script.dataset.prestockitChat = "";
+        script.onload = open;
+        script.onerror = () => {
+          script.remove();
+          chatNote.textContent = t.chatFailed;
+        };
+        document.head.append(script);
+      };
+      return {
+        t,
+        lang,
+        list,
+        status,
+        help,
+        topic,
+        message,
+        update() {
+          const { view } = state;
+          form.hidden = !view.owner;
+          ownerNote.hidden = Boolean(view.owner);
+          chatButton.hidden = chatNote.hidden = !view.chat;
+          recent.replaceChildren();
+          for (const row of view.tickets ?? [])
+            add(
+              recent,
+              "li",
+              row.id +
+                " · " +
+                (t.topics[row.topic] ?? row.topic) +
+                " · " +
+                (t.states[row.state] ?? row.state),
+            );
+          if (recent.children.length) {
+            const heading = document.createElement("strong");
+            heading.textContent = t.recent;
+            recent.prepend(heading);
+          }
+        },
+      };
+    }
+
+    (window.psFeatures ??= {})["support"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const root = document.getElementById("supportPanel");
+      if (!view || view.failed || !view.copy) {
+        root.hidden = true;
+        return;
+      }
+      Object.assign(state, { view, data, request, reload });
+      const wanted = data.preferences?.tour?.values?.language;
+      const lang = Object.hasOwn(view.copy, wanted ?? "")
+        ? wanted
+        : Object.hasOwn(view.copy, navigator.language?.slice(0, 2) ?? "")
+          ? navigator.language.slice(0, 2)
+          : "en";
+      if (!ui || ui.lang !== lang || ui.shop !== data.shop) {
+        state.fixed = [];
+        ui = build(root, view.copy[lang], lang);
+        ui.shop = data.shop;
+      }
+      ui.update();
+      if (!state.busy) ui.status.textContent = "";
+      drawProblems();
+      root.hidden = false;
+    };
+  })();
+</script>
