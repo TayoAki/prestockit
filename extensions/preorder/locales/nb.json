@@ -43,7 +43,8 @@
     "cart": "Sjekk handlekurven før du prøver på nytt.",
     "unsaved": "Kunne ikke lagre dette varselet. Prøv på nytt.",
     "line_payment": "Full betaling i kassen. Sendingsdatoen er et anslag.",
-    "line_cancellation": "Du kan selv kansellere denne forhåndsbestillingen før den sendes, via lenken i bekreftelses-e-posten."
+    "line_cancellation": "Du kan selv kansellere denne forhåndsbestillingen før den sendes, via lenken i bekreftelses-e-posten.",
+    "or": "eller"
   },
   "cart_review": {
     "label": "Gå gjennom vilkårene for forhåndsbestilling",
@@ -66,5 +67,23 @@
   "markets": {
     "preorder_closed": "Denne varen kan ikke forhåndsbestilles i ditt område.",
     "signup_closed": "Lagervarsler tilbys ikke for denne varen i ditt område."
+  },
+  "quick": {
+    "preorder": "Forhåndsbestill",
+    "notify": "Varsle meg",
+    "both": "Forhåndsbestill eller få varsel",
+    "title": "Velg et alternativ",
+    "variant": "Variant",
+    "quantity": "Antall",
+    "details": "Se alle detaljer",
+    "close": "Lukk",
+    "loading": "Sjekker tilgjengelighet…",
+    "unavailable": "Denne varianten kan ikke bestilles her akkurat nå. Åpne produktsiden for mer informasjon.",
+    "none": "Det er ingenting å forhåndsbestille eller melde seg på akkurat nå.",
+    "withdraw": "Hvis du vil trekke varselet tilbake senere, åpner du produktsiden og skriver inn denne koden.",
+    "editor_off": "Rask forhåndsbestilling og lagervarsel er slått av. Slå det på i blokkinnstillingene, og sjekk et produkt i forhåndsbestilling og et utsolgt produkt før du lagrer.",
+    "editor_cards": "Rask forhåndsbestilling og lagervarsel er slått på. En knapp vises under hvert produktkort som har en forhåndsbestilling eller en utsolgt variant med varsel. Legg først til blokken Preorder i produktmalen.",
+    "editor_product": "Velg et publisert produkt for denne blokken.",
+    "editor_parent": "Velg det samme produktet som i seksjonen for utvalgt produkt."
   }
 }

@@ -43,7 +43,8 @@
     "cart": "Periksa keranjang Anda sebelum mencoba lagi.",
     "unsaved": "Pemberitahuan ini tidak dapat disimpan. Silakan coba lagi.",
     "line_payment": "Pembayaran penuh saat checkout. Tanggal pengiriman hanyalah perkiraan.",
-    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi."
+    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi.",
+    "or": "atau"
   },
   "cart_review": {
     "label": "Tinjau ketentuan pre-order",
@@ -66,5 +67,23 @@
   "markets": {
     "preorder_closed": "Pre-order untuk produk ini tidak tersedia di wilayah Anda.",
     "signup_closed": "Pemberitahuan stok untuk produk ini tidak tersedia di wilayah Anda."
+  },
+  "quick": {
+    "preorder": "Pre-order",
+    "notify": "Beri tahu saya",
+    "both": "Pre-order atau dapatkan pemberitahuan",
+    "title": "Pilih salah satu opsi",
+    "variant": "Varian",
+    "quantity": "Jumlah",
+    "details": "Lihat detail lengkap",
+    "close": "Tutup",
+    "loading": "Memeriksa ketersediaan…",
+    "unavailable": "Varian ini belum bisa dipesan di sini saat ini. Buka halaman produk untuk detailnya.",
+    "none": "Saat ini tidak ada yang bisa di-pre-order atau didaftarkan.",
+    "withdraw": "Untuk menarik permintaan nanti, buka halaman produk dan masukkan kode ini.",
+    "editor_off": "Pre-order dan pemberitahuan stok cepat nonaktif. Aktifkan di pengaturan blok, lalu periksa satu produk pre-order dan satu produk yang habis sebelum menyimpan.",
+    "editor_cards": "Pre-order dan pemberitahuan stok cepat aktif. Tombol muncul di bawah setiap kartu produk yang memiliki pre-order atau varian habis dengan pemberitahuan. Tambahkan dulu blok Preorder ke templat produk Anda.",
+    "editor_product": "Pilih produk yang sudah dipublikasikan untuk blok ini.",
+    "editor_parent": "Pilih produk yang sama dengan bagian produk unggulan."
   }
 }

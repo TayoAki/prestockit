@@ -43,7 +43,8 @@
     "cart": "Confira seu carrinho antes de tentar novamente.",
     "unsaved": "Não foi possível salvar este aviso. Tente novamente.",
     "line_payment": "Pagamento integral na finalização da compra. A data de envio é uma estimativa.",
-    "line_cancellation": "Você pode cancelar este pedido de pré-venda por conta própria antes do envio, pelo link no e-mail de confirmação."
+    "line_cancellation": "Você pode cancelar este pedido de pré-venda por conta própria antes do envio, pelo link no e-mail de confirmação.",
+    "or": "ou"
   },
   "cart_review": {
     "label": "Revisar os termos da pré-venda",
@@ -66,5 +67,23 @@
   "markets": {
     "preorder_closed": "A pré-venda deste item não está disponível na sua região.",
     "signup_closed": "Os avisos de reposição deste item não estão disponíveis na sua região."
+  },
+  "quick": {
+    "preorder": "Comprar na pré-venda",
+    "notify": "Avise-me",
+    "both": "Comprar na pré-venda ou receber um aviso",
+    "title": "Escolha uma opção",
+    "variant": "Variante",
+    "quantity": "Quantidade",
+    "details": "Ver todos os detalhes",
+    "close": "Fechar",
+    "loading": "Verificando a disponibilidade…",
+    "unavailable": "Esta variante não pode ser pedida aqui no momento. Abra a página do produto para ver os detalhes.",
+    "none": "Não há nada para comprar na pré-venda nem avisos disponíveis no momento.",
+    "withdraw": "Para retirar o pedido de aviso depois, abra a página do produto e informe este código.",
+    "editor_off": "A pré-venda e o aviso rápidos estão desativados. Ative-os nas configurações do bloco e confira um produto em pré-venda e um produto esgotado antes de salvar.",
+    "editor_cards": "A pré-venda e o aviso rápidos estão ativados. Um botão aparece abaixo de cada card de produto com pré-venda ou com uma variante esgotada com avisos. Adicione primeiro o bloco Preorder ao seu modelo de produto.",
+    "editor_product": "Escolha um produto publicado para este bloco.",
+    "editor_parent": "Escolha o mesmo produto da seção de produto em destaque."
   }
 }

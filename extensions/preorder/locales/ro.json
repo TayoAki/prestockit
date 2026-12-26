@@ -43,7 +43,8 @@
     "cart": "Verifică-ți coșul înainte de a încerca din nou.",
     "unsaved": "Această alertă nu a putut fi salvată. Te rugăm să încerci din nou.",
     "line_payment": "Plată integrală la finalizarea comenzii. Data expedierii este o estimare.",
-    "line_cancellation": "Poți anula chiar tu această precomandă înainte de expediere, folosind linkul din e-mailul de confirmare."
+    "line_cancellation": "Poți anula chiar tu această precomandă înainte de expediere, folosind linkul din e-mailul de confirmare.",
+    "or": "sau"
   },
   "cart_review": {
     "label": "Verifică termenii precomenzii",
@@ -66,5 +67,23 @@
   "markets": {
     "preorder_closed": "Precomenzile pentru acest articol nu sunt disponibile în regiunea ta.",
     "signup_closed": "Alertele de stoc pentru acest articol nu sunt disponibile în regiunea ta."
+  },
+  "quick": {
+    "preorder": "Precomandă",
+    "notify": "Anunță-mă",
+    "both": "Precomandă sau primește o alertă",
+    "title": "Alege o opțiune",
+    "variant": "Variantă",
+    "quantity": "Cantitate",
+    "details": "Vezi toate detaliile",
+    "close": "Închide",
+    "loading": "Se verifică disponibilitatea…",
+    "unavailable": "Această variantă nu poate fi comandată aici momentan. Deschide pagina produsului pentru detalii.",
+    "none": "Momentan nu există nimic de precomandat și nicio alertă la care să te înscrii.",
+    "withdraw": "Pentru a retrage cererea mai târziu, deschide pagina produsului și introdu acest cod.",
+    "editor_off": "Precomanda și alerta rapide sunt dezactivate. Activează-le din setările blocului, apoi verifică un produs la precomandă și un produs epuizat înainte de a salva.",
+    "editor_cards": "Precomanda și alerta rapide sunt activate. Sub fiecare card de produs cu precomandă sau cu o variantă epuizată cu alerte apare un buton. Adaugă mai întâi blocul Preorder în șablonul de produs.",
+    "editor_product": "Alege un produs publicat pentru acest bloc.",
+    "editor_parent": "Alege același produs ca în secțiunea produsului recomandat."
   }
 }

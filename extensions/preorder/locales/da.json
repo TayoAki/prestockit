@@ -43,7 +43,8 @@
     "cart": "Tjek din kurv, før du prøver igen.",
     "unsaved": "Denne besked kunne ikke gemmes. Prøv igen.",
     "line_payment": "Fuld betaling ved kassen. Afsendelsesdatoen er et skøn.",
-    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail."
+    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail.",
+    "or": "eller"
   },
   "cart_review": {
     "label": "Gennemgå vilkår for forudbestilling",
@@ -66,5 +67,23 @@
   "markets": {
     "preorder_closed": "Denne vare kan ikke forudbestilles i dit område.",
     "signup_closed": "Lagerbeskeder tilbydes ikke for denne vare i dit område."
+  },
+  "quick": {
+    "preorder": "Forudbestil",
+    "notify": "Giv mig besked",
+    "both": "Forudbestil eller få besked",
+    "title": "Vælg en mulighed",
+    "variant": "Variant",
+    "quantity": "Antal",
+    "details": "Se alle detaljer",
+    "close": "Luk",
+    "loading": "Tjekker tilgængelighed…",
+    "unavailable": "Denne variant kan ikke bestilles her lige nu. Åbn produktsiden for at se mere.",
+    "none": "Der er ikke noget at forudbestille eller tilmelde sig lige nu.",
+    "withdraw": "Hvis du vil trække beskeden tilbage senere, skal du åbne produktsiden og indtaste denne kode.",
+    "editor_off": "Hurtig forudbestilling og lagerbesked er slået fra. Slå det til i blokkens indstillinger, og tjek et produkt i forudbestilling og et udsolgt produkt, før du gemmer.",
+    "editor_cards": "Hurtig forudbestilling og lagerbesked er slået til. Der vises en knap under hvert produktkort, der har en forudbestilling eller en udsolgt variant med lagerbesked. Føj først blokken Preorder til din produktskabelon.",
+    "editor_product": "Vælg et publiceret produkt til denne blok.",
+    "editor_parent": "Vælg det samme produkt som i sektionen med det fremhævede produkt."
   }
 }
