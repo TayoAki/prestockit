@@ -22,6 +22,17 @@ const copy = {
       "The remaining balance is due and we have no saved payment method we are allowed to charge for this order. Please pay the balance from your order page:",
     cancel: "To cancel your preorder and get your deposit back, use this link:",
     help: "If you have questions, reply to this email or contact the store.",
+    date: {
+      subject: "The balance date for your preorder has changed",
+      changed: (date) =>
+        "The date on which we charge the remaining balance has changed. The new date is " +
+        date +
+        ".",
+      previous: (date) => "The date before this change was " + date + ".",
+      method:
+        "On the new date we will charge the payment method you used at checkout. The amount does not change, and you do not need to do anything.",
+      page: "Your order page:",
+    },
   },
   fr: {
     subject: {
@@ -46,6 +57,17 @@ const copy = {
     cancel:
       "Pour annuler votre précommande et récupérer votre acompte, utilisez ce lien :",
     help: "Pour toute question, répondez à cet e-mail ou contactez la boutique.",
+    date: {
+      subject: "La date du solde de votre précommande a changé",
+      changed: (date) =>
+        "La date à laquelle nous prélevons le solde restant a changé. La nouvelle date est le " +
+        date +
+        ".",
+      previous: (date) => "Avant ce changement, la date était le " + date + ".",
+      method:
+        "À la nouvelle date, nous débiterons le moyen de paiement utilisé lors de la commande. Le montant ne change pas et vous n’avez rien à faire.",
+      page: "La page de votre commande :",
+    },
   },
   es: {
     subject: {
@@ -71,6 +93,17 @@ const copy = {
     cancel:
       "Para cancelar tu pedido anticipado y recuperar tu depósito, usa este enlace:",
     help: "Si tienes preguntas, responde a este correo o contacta con la tienda.",
+    date: {
+      subject: "La fecha del saldo de tu pedido anticipado ha cambiado",
+      changed: (date) =>
+        "La fecha en la que cobramos el saldo pendiente ha cambiado. La nueva fecha es el " +
+        date +
+        ".",
+      previous: (date) => "Antes de este cambio, la fecha era el " + date + ".",
+      method:
+        "En la nueva fecha cobraremos el método de pago que usaste al comprar. El importe no cambia y no tienes que hacer nada.",
+      page: "La página de tu pedido:",
+    },
   },
 };
 export const languages = Object.keys(copy);
@@ -117,4 +150,53 @@ export function notice(
     text.help,
   ];
   return { subject: text.subject[kind], text: lines.join("\n") };
+}
+
+// The balance date of an order changed (move.js). `date` and `previous` are
+// instants; `previous` is left out when it is unknown or the same day.
+// `manage` is the buyer's own cancellation link, as in notice().
+export function dateNotice({
+  locale,
+  name,
+  date,
+  previous,
+  amount,
+  currency,
+  url,
+  manage,
+}) {
+  if (manage != null && !/^https:\/\/[^\s<>"']{1,2000}$/.test(manage))
+    throw Error("Unsupported transactional URL");
+  const lang = language(locale);
+  const text = copy[lang];
+  const day = (at) =>
+    new Intl.DateTimeFormat(lang, {
+      dateStyle: "long",
+      timeZone: "UTC",
+    }).format(at);
+  const sum = new Intl.NumberFormat(lang, {
+    style: "currency",
+    currency,
+  }).format(Number(amount));
+  const before =
+    Number.isFinite(previous) && day(previous) !== day(date)
+      ? [text.date.previous(day(previous))]
+      : [];
+  const lines = [
+    text.hello,
+    "",
+    text.order(name),
+    text.date.changed(day(date)),
+    ...before,
+    text.owed(sum),
+    "",
+    text.date.method,
+    "",
+    text.date.page,
+    url,
+    "",
+    ...(manage ? [text.cancel, manage, ""] : []),
+    text.help,
+  ];
+  return { subject: text.date.subject, text: lines.join("\n") };
 }

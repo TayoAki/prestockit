@@ -107,9 +107,25 @@ export function migrate(db) {
     ["resent", "INTEGER NOT NULL DEFAULT 0"],
     // Every deposit plan on the order, as a JSON array of plan IDs.
     ["plans", "TEXT"],
+    // A change of the plan's balance date that this order has to follow
+    // (move.js): the wanted due date, where it stands, why it stopped, the
+    // date the buyer knew before, when the Shopify write was sent, when to
+    // look again, whether the buyer was told, and the plan change it
+    // belongs to. Dates and codes only.
+    ["move_target", "INTEGER"],
+    ["move_state", "TEXT"],
+    ["move_reason", "TEXT"],
+    ["move_from", "INTEGER"],
+    ["move_sent", "INTEGER"],
+    ["move_next", "INTEGER NOT NULL DEFAULT 0"],
+    ["move_told", "TEXT"],
+    ["move_change", "INTEGER"],
   ])
     if (!columns.has(name))
       db.exec(`ALTER TABLE deposits_orders ADD COLUMN ${name} ${type}`);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS deposits_order_move ON deposits_orders(shop,move_state,move_next)",
+  );
 }
 
 // Order.paymentTerms needs the read_payment_terms scope. Everything else in

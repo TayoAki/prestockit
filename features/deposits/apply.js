@@ -15,6 +15,7 @@ import {
   refusal,
   termsInput,
 } from "./plan.js";
+import { queueMove, shortNotice } from "./move.js";
 
 const settleWindow = 300000;
 
@@ -38,8 +39,10 @@ const planRow = (ctx, plan) =>
     plan,
   );
 
-// Move open orders to a confirmed new balance date. An order is never
-// charged earlier than the date its buyer agreed to at checkout.
+// Move open orders to a confirmed new balance date. A later date postpones
+// the app's charge here and now. An order is never charged earlier than
+// the date its buyer knows: the worker (move.js) moves the date on the
+// Shopify order, tells the buyer, and only then brings a charge forward.
 function moveOrders(ctx, plan, terms, eta) {
   const day = balanceDay(terms, eta);
   if (!day) return;
@@ -48,7 +51,7 @@ function moveOrders(ctx, plan, terms, eta) {
   // Shopify gave it: one plan's new date does not speak for the others.
   const open = ctx.d
     .all(
-      "SELECT order_id,agreed,due,plans FROM deposits_orders WHERE shop=? AND plan=? AND state='scheduled'",
+      "SELECT * FROM deposits_orders WHERE shop=? AND plan=? AND state='scheduled'",
       ctx.shop,
       plan,
     )
@@ -79,6 +82,7 @@ function moveOrders(ctx, plan, terms, eta) {
         "moved",
         JSON.stringify({ due, cause: "balance_date" }),
       );
+    queueMove(ctx, order, at);
   }
 }
 
@@ -289,6 +293,16 @@ export async function changeBalance(ctx, g, { id, plan, balance, orders }) {
     now: ctx.now,
   });
   if (why) return { ok: false, reason: why };
+  // An earlier date for orders already placed needs seven days' notice.
+  if (
+    orders &&
+    shortNotice(
+      ctx,
+      plan,
+      Date.parse(balanceDay(wanted, item.eta) + "T12:00:00Z"),
+    )
+  )
+    return { ok: false, reason: "short_notice" };
   let current;
   try {
     current = await readPlan(g, item);
