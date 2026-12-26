@@ -966,11 +966,46 @@
     // At most six sets of plain form values. Never cache a server response,
     // product selection, revision, publication proof or rendered sample.
     const edits = new Map();
+    // The design languages the server accepts: three, or the 24 of
+    // features/i18n when that feature is on (its load view lists them).
+    const designLanguages = new Set(["en", "es", "fr"]);
+    function offerLanguages(codes) {
+      const wanted = Array.isArray(codes)
+        ? codes.filter(
+            (code) =>
+              typeof code === "string" && /^[a-z]{2}(-[A-Z]{2})?$/.test(code),
+          )
+        : [];
+      const select = $("DesignLocale");
+      for (const option of [...select.options])
+        if (
+          !["en", "es", "fr"].includes(option.value) &&
+          !wanted.includes(option.value)
+        ) {
+          if (select.value === option.value) select.value = "en";
+          designLanguages.delete(option.value);
+          option.remove();
+        }
+      let names;
+      try {
+        names = new Intl.DisplayNames(["en"], { type: "language" });
+      } catch {
+        // The code itself is shown.
+      }
+      for (const code of wanted) {
+        if (designLanguages.has(code)) continue;
+        designLanguages.add(code);
+        const option = document.createElement("option");
+        option.value = code;
+        option.textContent = names?.of(code) ?? code;
+        select.append(option);
+      }
+    }
     function selectionKey() {
       const kind = $("DesignKind").value,
         locale = $("DesignLocale").value;
       if (
-        !["en", "es", "fr"].includes(locale) ||
+        !designLanguages.has(locale) ||
         !(kind === "restock" || (kind === "delay" && state?.canReport === true))
       )
         return;
@@ -1281,7 +1316,7 @@
       }
       copy(body, raw.content, 0);
       if (!body.textContent.trim()) return;
-      const lang = ["es", "fr"].includes(locale) ? locale : "en";
+      const lang = designLanguages.has(locale) ? locale : "en";
       const policy =
         "default-src 'none'; script-src 'none'; img-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
       return (
@@ -1527,6 +1562,7 @@
       $("Designer").hidden = true;
       previewOnly = data?.mailDesignPreview === true;
       $("DesignMode").hidden = !previewOnly;
+      offerLanguages(data?.features?.i18n?.locales);
       resetEditor();
       if (!data?.canViewAlerts || !data.notifications) return;
       ready = !!data.mail;
