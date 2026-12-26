@@ -27,6 +27,16 @@ import {
 } from "./features/signup/core.js";
 const pendingLifetime = 90 * 86400000;
 export const confirmAvailability = `query ConfirmAvailability($ids:[ID!]!){nodes(ids:$ids){... on ProductVariant{id sellableOnlineQuantity inventoryItem{tracked} product{status requiresSellingPlan onlineStoreUrl publishedAt}}}}`;
+// EXTENSION POINT (features/alert-triggers). A feature may withhold a
+// built-in restock email by leasing a row here: code '' holds every request
+// for the variant, any other value holds that one request. A hold only
+// applies while until_ms is in the future, so a feature that is switched off
+// or stops running can never block alerts for good. Nothing else in this
+// file reads or writes the table.
+export const alertHolds = `CREATE TABLE IF NOT EXISTS alert_holds(
+  shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+  id TEXT NOT NULL,code TEXT NOT NULL DEFAULT '',until_ms INTEGER NOT NULL,
+  PRIMARY KEY(shop,id,code))`;
 export function recipientDigest(key, shop, email) {
   return createHmac("sha256", key)
     .update(shop + "|" + email.trim().toLowerCase())
@@ -34,6 +44,7 @@ export function recipientDigest(key, shop, email) {
 }
 export function notifications(d, v, env, deliver = fetch) {
   const waitingForCheck = new Map();
+  d.run(alertHolds);
   const digest = (shop, email) => recipientDigest(env.DATA_KEY, shop, email);
   function suppressed(shop, recipient) {
     // Do not send another stored request to an address that just hard-bounced.
@@ -234,6 +245,8 @@ export function notifications(d, v, env, deliver = fetch) {
       and (coalesce(limited,0)=0 or stock_ticket=cycle or used<stock)
       and coalesce(email_enabled,1)=1 and (last_claim is null or last_claim+gap_minutes*60000<=?)
       and stock>=coalesce(minimum,1) and planonly=0 and url is not null and not exists(select 1 from pending_plans p where p.shop=alerts.shop and p.id=alerts.id) and sent is null and retry<=? and attempt<7 and created>?
+      and not exists(select 1 from alert_holds h where h.shop=alerts.shop and h.id=alerts.id
+       and h.code in ('',alerts.code) and h.until_ms>?)
       and not exists(select 1 from mail_jobs j where j.shop=alerts.shop and j.alert_code=alerts.code
        and (j.state not in ('retry','queued') or j.provider_tag is not null or j.started<=?))
       order by max(retry,created,case when limited=1 and stock_ticket is not cycle
@@ -242,6 +255,7 @@ export function notifications(d, v, env, deliver = fetch) {
       Date.now(),
       Date.now(),
       Date.now() - pendingLifetime,
+      Date.now(),
       Date.now() - retryWindow,
     );
     // Online quantity can lag an inventory webhook. Wait one worker cycle and
