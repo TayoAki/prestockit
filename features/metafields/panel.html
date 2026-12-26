@@ -3,6 +3,7 @@
   <p id="metafieldsIntro"></p>
   <p><code id="metafieldsNamespace"></code></p>
   <p id="metafieldsProgress"></p>
+  <p id="metafieldsHealth" hidden></p>
   <label id="metafieldsToggle"
     ><input id="metafieldsEnabled" type="checkbox" />
     <span id="metafieldsEnabledText"></span
@@ -20,6 +21,11 @@
         progress:
           "Definitions ready: {d} of {w}. Products and variants in step: {s}. Waiting for confirmation: {p}.",
         off: "Off. Switching off removes the definitions and their values from your store.",
+        last: "Last compared with your catalog: {t}.",
+        stale:
+          "No update has completed in the last 15 minutes. The values in your store may be out of date until PreStockIt catches up.",
+        removing:
+          "Removing the definitions and their values from your store. This can take a few minutes.",
         ownerOnly: "Only the store owner can change this.",
         failed: "That did not work. Try again.",
       },
@@ -31,6 +37,11 @@
         progress:
           "Définitions prêtes : {d} sur {w}. Produits et variantes à jour : {s}. En attente de confirmation : {p}.",
         off: "Désactivé. La désactivation supprime les définitions et leurs valeurs de votre boutique.",
+        last: "Dernière comparaison avec votre catalogue : {t}.",
+        stale:
+          "Aucune mise à jour n’a abouti au cours des 15 dernières minutes. Les valeurs de votre boutique peuvent être dépassées jusqu’à ce que PreStockIt rattrape son retard.",
+        removing:
+          "Suppression des définitions et de leurs valeurs de votre boutique en cours. Cela peut prendre quelques minutes.",
         ownerOnly:
           "Seul le propriétaire de la boutique peut modifier ce réglage.",
         failed: "L’opération a échoué. Réessayez.",
@@ -43,6 +54,11 @@
         progress:
           "Definiciones listas: {d} de {w}. Productos y variantes al día: {s}. Pendientes de confirmación: {p}.",
         off: "Desactivado. Al desactivarlo se eliminan de tu tienda las definiciones y sus valores.",
+        last: "Última comparación con tu catálogo: {t}.",
+        stale:
+          "No se ha completado ninguna actualización en los últimos 15 minutos. Los valores de tu tienda pueden estar desactualizados hasta que PreStockIt se ponga al día.",
+        removing:
+          "Eliminando de tu tienda las definiciones y sus valores. Puede tardar unos minutos.",
         ownerOnly: "Solo el propietario de la tienda puede cambiar esto.",
         failed: "No ha funcionado. Inténtalo de nuevo.",
       },
@@ -72,6 +88,21 @@
             .replace("{s}", view.synced)
             .replace("{p}", view.pending)
         : t.off;
+      // One line about how current the values are, or about the cleanup.
+      const health = view.removing
+        ? t.removing
+        : view.stale
+          ? t.stale
+          : view.lastSync
+            ? t.last.replace(
+                "{t}",
+                new Date(view.lastSync).toLocaleString(
+                  copy[lang] ? lang : "en",
+                ),
+              )
+            : "";
+      el("metafieldsHealth").textContent = health;
+      el("metafieldsHealth").hidden = !health;
       const box = el("metafieldsEnabled");
       box.checked = view.enabled;
       // metafieldsSave requires the owner. Anyone else would get a 403.
