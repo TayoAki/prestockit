@@ -1,0 +1,94 @@
+<section id="metafieldsPanel" hidden>
+  <h2 id="metafieldsTitle"></h2>
+  <p id="metafieldsIntro"></p>
+  <p><code id="metafieldsNamespace"></code></p>
+  <p id="metafieldsProgress"></p>
+  <label id="metafieldsToggle"
+    ><input id="metafieldsEnabled" type="checkbox" />
+    <span id="metafieldsEnabledText"></span
+  ></label>
+  <p id="metafieldsStatus" role="status"></p>
+</section>
+<script>
+  (() => {
+    const copy = {
+      en: {
+        title: "Product and variant metafields",
+        intro:
+          "PreStockIt can keep three app-owned metafields on each product and variant: preorder_active, ship_date and waitlist_enabled. Your theme can read them in Liquid without calling PreStockIt. Other apps cannot read them. They are display hints. Checkout always follows the live offer.",
+        enable: "Keep metafields in step",
+        progress:
+          "Definitions ready: {d} of {w}. Products and variants in step: {s}. Waiting for confirmation: {p}.",
+        off: "Off. Switching off removes the definitions and their values from your store.",
+        ownerOnly: "Only the store owner can change this.",
+        failed: "That did not work. Try again.",
+      },
+      fr: {
+        title: "Champs méta des produits et des variantes",
+        intro:
+          "PreStockIt peut tenir à jour trois champs méta appartenant à l’application sur chaque produit et variante : preorder_active, ship_date et waitlist_enabled. Votre thème peut les lire en Liquid sans appeler PreStockIt. Les autres applications ne peuvent pas les lire. Ce sont des indications d’affichage. Le paiement suit toujours l’offre en cours.",
+        enable: "Tenir les champs méta à jour",
+        progress:
+          "Définitions prêtes : {d} sur {w}. Produits et variantes à jour : {s}. En attente de confirmation : {p}.",
+        off: "Désactivé. La désactivation supprime les définitions et leurs valeurs de votre boutique.",
+        ownerOnly:
+          "Seul le propriétaire de la boutique peut modifier ce réglage.",
+        failed: "L’opération a échoué. Réessayez.",
+      },
+      es: {
+        title: "Metacampos de productos y variantes",
+        intro:
+          "PreStockIt puede mantener tres metacampos propios de la aplicación en cada producto y variante: preorder_active, ship_date y waitlist_enabled. Tu tema puede leerlos en Liquid sin llamar a PreStockIt. Otras aplicaciones no pueden leerlos. Son indicaciones de visualización. El pago sigue siempre la oferta vigente.",
+        enable: "Mantener los metacampos al día",
+        progress:
+          "Definiciones listas: {d} de {w}. Productos y variantes al día: {s}. Pendientes de confirmación: {p}.",
+        off: "Desactivado. Al desactivarlo se eliminan de tu tienda las definiciones y sus valores.",
+        ownerOnly: "Solo el propietario de la tienda puede cambiar esto.",
+        failed: "No ha funcionado. Inténtalo de nuevo.",
+      },
+    };
+    const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+    const t = copy[lang] || copy.en;
+    const el = (id) => document.getElementById(id);
+    (window.psFeatures ??= {})["metafields"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const panel = el("metafieldsPanel");
+      panel.hidden = !view || Boolean(view.failed) || view === true;
+      if (panel.hidden) return;
+      el("metafieldsTitle").textContent = t.title;
+      el("metafieldsIntro").textContent = t.intro;
+      el("metafieldsEnabledText").textContent = t.enable;
+      el("metafieldsNamespace").textContent =
+        (view.resolved || view.namespace) + "." + view.keys.join(", ");
+      el("metafieldsProgress").textContent = view.enabled
+        ? t.progress
+            .replace("{d}", view.definitions)
+            .replace("{w}", view.definitionsWanted)
+            .replace("{s}", view.synced)
+            .replace("{p}", view.pending)
+        : t.off;
+      const box = el("metafieldsEnabled");
+      box.checked = view.enabled;
+      // metafieldsSave requires the owner. Anyone else would get a 403.
+      box.disabled = !view.owner;
+      el("metafieldsStatus").textContent = view.owner ? "" : t.ownerOnly;
+      // Assign, do not addEventListener: the renderer runs more than once.
+      box.onchange = async () => {
+        box.disabled = true;
+        try {
+          await request({ action: "metafieldsSave", enabled: box.checked });
+          await reload();
+        } catch {
+          box.checked = view.enabled;
+          box.disabled = false;
+          el("metafieldsStatus").textContent = t.failed;
+        }
+      };
+    };
+  })();
+</script>

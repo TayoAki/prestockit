@@ -1,0 +1,61 @@
+export type RestockApiErrorCode =
+  | "server_only"
+  | "invalid_input"
+  | "confirmation_required"
+  | "unauthorized"
+  | "forbidden"
+  | "alert_unavailable"
+  | "rate_limited"
+  | "unavailable"
+  | "write_unconfirmed";
+export class RestockApiError extends Error {
+  readonly code: RestockApiErrorCode;
+  constructor(code: RestockApiErrorCode);
+}
+export interface RestockClientOptions {
+  /** The base URL shown beside the key in the PreStockIt admin. Ends in /f/public-api/v1. */
+  readonly apiUrl: string;
+  /** A secret key. Read it from server configuration, never from a request. */
+  readonly apiKey: string;
+  /** Optional transport with the fetch signature. Defaults to the global fetch. */
+  readonly fetch?: typeof fetch;
+}
+export interface VariantState {
+  readonly variantId: string;
+  readonly productId: string | null;
+  readonly mode: "preorder" | "alert" | "native" | "blocked" | "unmanaged";
+  readonly offer: {
+    readonly sellingPlanId: string;
+    /** ISO calendar date. */
+    readonly expectedShipDate: string;
+    /** ISO timestamp of a scheduled cutoff, or null. */
+    readonly endsAt: string | null;
+  } | null;
+  readonly waitlist: {
+    /** The merchant allows signups for this variant. */
+    readonly enabled: boolean;
+    /** A signup would be accepted now (the variant is sold out). */
+    readonly open: boolean;
+    readonly count: number;
+  };
+}
+export interface RestockRequest {
+  /** Decimal ID or a ProductVariant GID. */
+  readonly variantId: string;
+  readonly email: string;
+  readonly locale?: "en" | "fr" | "es";
+  /** Must be true: the buyer submitted your signup form in this request. */
+  readonly confirmed: true;
+  /** A receipt this buyer already holds for the same variant and address. */
+  readonly previousReceipt?: string;
+}
+export interface RestockClient {
+  variantStates(variantIds: readonly string[]): Promise<VariantState[]>;
+  /** The receipt property is not enumerable, so it stays out of JSON and logs. */
+  requestRestock(input: RestockRequest): Promise<{ readonly receipt: string }>;
+  withdrawRestock(input: { readonly receipt: string }): Promise<void>;
+}
+/** Throws RestockApiError("server_only") in a browser. */
+export function createRestockClient(
+  options: RestockClientOptions,
+): RestockClient;

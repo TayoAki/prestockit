@@ -1,0 +1,16 @@
+{
+  "developer": {
+    "name": "Modo desarrollador de PreStockIt",
+    "about": "Para desarrolladores de temas. Añade atributos de datos, eventos personalizados y propiedades CSS personalizadas a los bloques de PreStockIt. No se modifica ningún archivo de tu tema y, al desactivarlo, vuelven los bloques estándar.",
+    "style": {
+      "label": "Estilo",
+      "info": "Las propiedades personalizadas solo se aplican donde tu tema las define. Sin estilo quita los bordes y espacios propios del bloque para que tu tema lo estilice todo. Los avisos obligatorios y los estados ocultos se mantienen siempre.",
+      "properties": "Aspecto estándar con propiedades personalizadas",
+      "unstyled": "Sin estilo"
+    },
+    "events": {
+      "label": "Enviar eventos personalizados",
+      "info": "Emite eventos prestockit: en los bloques. Nunca contienen una dirección de correo ni un código de baja."
+    }
+  }
+}

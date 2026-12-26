@@ -1,0 +1,206 @@
+// Server-only client for the PreStockIt public API (docs/api.md). Use it
+// from a Hydrogen loader or action, or any server route of a custom
+// storefront. The API key is a secret: this module refuses to run in a
+// browser. No storage, no logging and no automatic retries.
+export class RestockApiError extends Error {
+  constructor(code) {
+    super("PreStockIt: " + code);
+    this.name = "RestockApiError";
+    this.code = code;
+  }
+}
+
+const check = (valid, code = "unavailable") => {
+  if (!valid) throw new RestockApiError(code);
+};
+const numeric = (value) => {
+  const id =
+    typeof value === "string"
+      ? value.replace(/^gid:\/\/shopify\/ProductVariant\//, "")
+      : value;
+  check(typeof id === "string" && /^[1-9]\d{0,23}$/.test(id), "invalid_input");
+  return id;
+};
+const receipt = (value) =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
+const only = (input, fields) =>
+  check(
+    input !== null &&
+      typeof input === "object" &&
+      Object.keys(input).every((key) => fields.includes(key)),
+    "invalid_input",
+  );
+const modes = ["preorder", "alert", "native", "blocked", "unmanaged"];
+const refusals = {
+  400: "invalid_input",
+  401: "unauthorized",
+  403: "forbidden",
+  409: "alert_unavailable",
+  429: "rate_limited",
+};
+
+function variant(row, id) {
+  check(
+    row?.id === id &&
+      modes.includes(row.mode) &&
+      typeof row.waitlist?.enabled === "boolean" &&
+      typeof row.waitlist.open === "boolean" &&
+      Number.isSafeInteger(row.waitlist.count) &&
+      (row.mode === "preorder") === (row.offer != null),
+  );
+  const offer = row.offer;
+  if (offer)
+    check(
+      typeof offer.sellingPlanId === "string" &&
+        /^\d{4}-\d\d-\d\d$/.test(offer.expectedShipDate) &&
+        (offer.endsAt === null || typeof offer.endsAt === "string"),
+    );
+  return {
+    variantId: id,
+    productId: typeof row.productId === "string" ? row.productId : null,
+    mode: row.mode,
+    offer: offer
+      ? {
+          sellingPlanId: offer.sellingPlanId,
+          expectedShipDate: offer.expectedShipDate,
+          endsAt: offer.endsAt,
+        }
+      : null,
+    waitlist: {
+      enabled: row.waitlist.enabled,
+      open: row.waitlist.open,
+      count: row.waitlist.count,
+    },
+  };
+}
+
+/** options: { apiUrl, apiKey, fetch? }. apiUrl is the base shown beside the
+ * key in the PreStockIt admin, ending in /f/public-api/v1. */
+export function createRestockClient(options) {
+  check(typeof document === "undefined", "server_only");
+  only(options, ["apiUrl", "apiKey", "fetch"]);
+  const { apiUrl, apiKey } = options;
+  const transport = options.fetch ?? globalThis.fetch;
+  let base;
+  try {
+    base = new URL(apiUrl);
+  } catch {
+    check(false, "invalid_input");
+  }
+  check(
+    base.protocol === "https:" &&
+      !base.search &&
+      !base.hash &&
+      !base.username &&
+      /\/f\/public-api\/v1\/?$/.test(base.pathname) &&
+      typeof apiKey === "string" &&
+      /^psk_[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{43}$/.test(apiKey) &&
+      typeof transport === "function",
+    "invalid_input",
+  );
+  const root = base.href.replace(/\/$/, "");
+
+  async function call(method, path, body) {
+    const write = method === "POST";
+    // A lost answer to a write is reported as unconfirmed, never retried here.
+    let failure = write ? "write_unconfirmed" : "unavailable";
+    try {
+      const response = await transport(root + path, {
+        method,
+        // Not "error": the Workers runtime behind Oxygen throws on that
+        // value before sending. A redirect is never followed, so the key
+        // goes nowhere else, and the 3xx (or opaque) answer fails below.
+        redirect: "manual",
+        cache: "no-store",
+        headers: {
+          Authorization: "Bearer " + apiKey,
+          Accept: "application/json",
+          ...(write ? { "Content-Type": "application/json" } : {}),
+        },
+        signal: AbortSignal.timeout(8500),
+        ...(write ? { body: JSON.stringify(body) } : {}),
+      });
+      if (refusals[response.status]) failure = refusals[response.status];
+      // 503 is answered before anything is stored.
+      else if (response.status === 503) failure = "unavailable";
+      if (response.status === (write ? 202 : 200)) {
+        const data = await response.json();
+        if (data && typeof data === "object" && !Array.isArray(data))
+          return data;
+      }
+    } catch {
+      // Never forward transport errors, URLs, keys or request bodies.
+    }
+    throw new RestockApiError(failure);
+  }
+
+  return Object.freeze({
+    /** Current state of up to 50 variants, in the order asked. */
+    async variantStates(variantIds) {
+      check(
+        Array.isArray(variantIds) &&
+          variantIds.length > 0 &&
+          variantIds.length <= 50,
+        "invalid_input",
+      );
+      const ids = variantIds.map(numeric);
+      check(new Set(ids).size === ids.length, "invalid_input");
+      const data = await call("GET", "/variants?ids=" + ids.join(","));
+      check(
+        Number.isSafeInteger(data.serverNow) &&
+          Array.isArray(data.variants) &&
+          data.variants.length === ids.length,
+      );
+      return ids.map((id, index) => variant(data.variants[index], id));
+    },
+
+    /** Subscribe one buyer to one restock email for one variant. Call it
+     * only from the request in which the buyer submitted your form. */
+    async requestRestock(input) {
+      only(input, [
+        "variantId",
+        "email",
+        "locale",
+        "confirmed",
+        "previousReceipt",
+      ]);
+      check(input.confirmed === true, "confirmation_required");
+      const { email, locale = "en", previousReceipt } = input;
+      const variantId = numeric(input.variantId);
+      check(
+        typeof email === "string" &&
+          email.length <= 254 &&
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+          ["en", "fr", "es"].includes(locale) &&
+          (previousReceipt === undefined || receipt(previousReceipt)),
+        "invalid_input",
+      );
+      const data = await call("POST", "/restock-signups", {
+        variantId,
+        email,
+        locale,
+        confirmed: true,
+        ...(previousReceipt ? { previousReceipt } : {}),
+      });
+      check(
+        data.accepted === true && receipt(data.receipt),
+        "write_unconfirmed",
+      );
+      // Keep the buyer's withdrawal capability out of JSON and object
+      // spreads, as the browser SDK does. Hand it to the buyer, never log it.
+      return Object.freeze(
+        Object.defineProperty({}, "receipt", { value: data.receipt }),
+      );
+    },
+
+    /** Withdraw a request with the receipt the buyer was given. */
+    async withdrawRestock(input) {
+      only(input, ["receipt"]);
+      check(receipt(input.receipt), "invalid_input");
+      const data = await call("POST", "/restock-signups/withdraw", {
+        receipt: input.receipt,
+      });
+      check(data.accepted === true, "write_unconfirmed");
+    },
+  });
+}
