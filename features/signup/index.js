@@ -79,8 +79,14 @@ const subscribeInput = z.strictObject({
   country: z.string().max(8).optional(),
 });
 
-// Shopify Admin API 2026-10. See notDone in the hand-over for what could not
-// be checked against a live store.
+// Shopify Admin API 2026-10, checked against the published reference:
+// customerByIdentifier takes { emailAddress } (read_customers),
+// Customer.defaultEmailAddress is a CustomerEmailAddress with marketingState
+// and a nullable marketingUpdatedAt, customerCreate accepts email with
+// emailMarketingConsent, and both mutations need write_customers and accept
+// only SUBSCRIBED, UNSUBSCRIBED or PENDING with a marketingOptInLevel and a
+// consentUpdatedAt that is not in the future. Not checked against a live
+// store: see docs/verification/signup.md.
 export const findCustomer = `query SignupCustomer($identifier:CustomerIdentifierInput!){customerByIdentifier(identifier:$identifier){id defaultEmailAddress{marketingState marketingUpdatedAt}}}`;
 export const createCustomer = `mutation SignupCustomerCreate($input:CustomerInput!){customerCreate(input:$input){customer{id} userErrors{field message}}}`;
 export const updateConsent = `mutation SignupConsentUpdate($input:CustomerEmailMarketingConsentUpdateInput!){customerEmailMarketingConsentUpdate(input:$input){customer{id} userErrors{field message}}}`;
@@ -193,19 +199,27 @@ async function syncCustomer(ctx, { recipient }) {
     marketingState: "SUBSCRIBED",
     marketingOptInLevel:
       payload.optin === "confirmed" ? "CONFIRMED_OPT_IN" : "SINGLE_OPT_IN",
-    consentUpdatedAt: new Date(payload.at).toISOString(),
+    // Shopify refuses a time in the future, so a skewed clock is clamped.
+    consentUpdatedAt: new Date(Math.min(payload.at, Date.now())).toISOString(),
   };
   let kind, variables, field;
   if (found) {
     const state = address?.marketingState;
     if (state === "SUBSCRIBED") return settle("done", found.id);
     // Never override a state Shopify owns, or a later choice by the buyer.
+    // Admin API 2026-10: CustomerEmailAddressMarketingState is INVALID,
+    // NOT_SUBSCRIBED, PENDING, SUBSCRIBED or UNSUBSCRIBED, and
+    // marketingUpdatedAt is null when consent was never updated. An
+    // unsubscribe without a readable time is treated as the later choice.
+    // PENDING is Shopify's own confirmation in progress: only a signup that
+    // was confirmed here may complete it.
+    const changed = Date.parse(address?.marketingUpdatedAt);
     if (
       !address ||
-      state === "REDACTED" ||
-      state === "INVALID" ||
+      !["NOT_SUBSCRIBED", "PENDING", "UNSUBSCRIBED"].includes(state) ||
       (state === "UNSUBSCRIBED" &&
-        Date.parse(address.marketingUpdatedAt) >= payload.at)
+        !(Number.isFinite(changed) && changed < payload.at)) ||
+      (state === "PENDING" && payload.optin !== "confirmed")
     )
       return settle("skipped", found.id);
     kind = "update";

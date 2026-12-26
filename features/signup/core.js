@@ -278,6 +278,16 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
     return false;
   let ref = null;
   d.atomic(() => {
+    ref = holdSignupRow(d, v, shop, request, now);
+  });
+  return ref;
+}
+// The same, for a caller that is already inside a transaction (the waiting
+// list import). No shop-wide limit: the caller bounds its own batch.
+export function holdSignupRow(d, v, shop, request, now = Date.now()) {
+  const { id, recipient, email, locale, units, extras } = request;
+  let ref = null;
+  {
     const item = d.one(
       "SELECT title FROM items WHERE shop=? AND id=? AND url IS NOT NULL AND stock<=0",
       shop,
@@ -294,7 +304,7 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
         now - alertPending,
       )
     )
-      return;
+      return null;
     // One confirmation per item and address a day, three per address. This
     // route mails an unverified address, so it must not be a way to flood it.
     const recent = d.one(
@@ -304,7 +314,7 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
       recipient,
       now - day,
     );
-    if (recent.same || recent.n >= 3) return;
+    if (recent.same || recent.n >= 3) return null;
     ref = randomUUID();
     d.run(
       "INSERT INTO signup_pending(shop,ref,id,recipient,details,created) VALUES(?,?,?,?,?,?)",
@@ -325,7 +335,7 @@ export function holdSignup(d, v, shop, request, now = Date.now()) {
       }),
       now,
     );
-  });
+  }
   return ref;
 }
 

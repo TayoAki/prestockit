@@ -21,6 +21,8 @@
     const text = {
       en: {
         title: "Import a waiting list",
+        confirmNote:
+          "Your store requires email confirmation (double opt-in): each imported buyer is first sent one confirmation link and is enrolled only after opening it.",
         intro:
           "Enrol restock requests collected by another app. Each row keeps its original source and opt-in time. Rows that are withdrawn, already registered or without clear consent are rejected with a reason. Nothing is emailed until the item is back in stock.",
         columns:
@@ -63,10 +65,18 @@
             "Imported before and since removed or withdrawn; a newer opt-in is needed",
           line_reused: "Line number sent twice with different content",
           batch_full: "More rows than declared for this import",
+          confirmation_sent:
+            "Not enrolled yet: your store requires email confirmation, so the buyer was sent a confirmation link",
+          confirmation_pending:
+            "A confirmation link was already sent to this buyer recently",
+          confirmation_busy:
+            "Too many confirmations in the last hour; import these rows again later",
         },
       },
       fr: {
         title: "Importer une liste d’attente",
+        confirmNote:
+          "Votre boutique exige une confirmation par e-mail (double opt-in) : chaque acheteur importé reçoit d’abord un lien de confirmation et n’est inscrit qu’après l’avoir ouvert.",
         intro:
           "Inscrivez les demandes de réassort collectées par une autre application. Chaque ligne conserve sa source et sa date de consentement d’origine. Les lignes retirées, déjà inscrites ou sans consentement clair sont rejetées avec un motif. Aucun e-mail n’est envoyé avant le retour en stock.",
         columns:
@@ -110,10 +120,18 @@
           line_reused:
             "Numéro de ligne envoyé deux fois avec un contenu différent",
           batch_full: "Plus de lignes que déclaré pour cet import",
+          confirmation_sent:
+            "Pas encore inscrit : votre boutique exige une confirmation par e-mail, un lien de confirmation a donc été envoyé à l’acheteur",
+          confirmation_pending:
+            "Un lien de confirmation a déjà été envoyé récemment à cet acheteur",
+          confirmation_busy:
+            "Trop de confirmations au cours de la dernière heure ; importez ces lignes plus tard",
         },
       },
       es: {
         title: "Importar una lista de espera",
+        confirmNote:
+          "Tu tienda exige confirmación por correo (doble opt-in): cada comprador importado recibe primero un enlace de confirmación y solo queda inscrito tras abrirlo.",
         intro:
           "Inscribe las solicitudes de reposición recogidas por otra aplicación. Cada fila conserva su origen y su fecha de consentimiento originales. Las filas retiradas, ya inscritas o sin consentimiento claro se rechazan con un motivo. No se envía ningún correo hasta que el artículo vuelva a estar disponible.",
         columns:
@@ -158,6 +176,12 @@
           line_reused:
             "Número de línea enviado dos veces con contenido distinto",
           batch_full: "Más filas de las declaradas para esta importación",
+          confirmation_sent:
+            "Aún sin inscribir: tu tienda exige confirmación por correo, así que se envió un enlace de confirmación al comprador",
+          confirmation_pending:
+            "Ya se envió recientemente un enlace de confirmación a este comprador",
+          confirmation_busy:
+            "Demasiadas confirmaciones en la última hora; importa estas filas más tarde",
         },
       },
     };
@@ -269,7 +293,8 @@
       el("waitlistImportPanel").hidden = Boolean(view.failed) || !view.owner;
       if (view.failed || !view.owner) return;
       el("waitlistImportTitle").textContent = t.title;
-      el("waitlistImportIntro").textContent = t.intro;
+      el("waitlistImportIntro").textContent =
+        t.intro + (view.confirm ? " " + t.confirmNote : "");
       el("waitlistImportColumns").textContent = t.columns;
       el("waitlistImportAttestText").textContent = t.attest;
       el("waitlistImportFileLabel").textContent = t.file + " ";
