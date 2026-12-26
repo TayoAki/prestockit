@@ -13,26 +13,32 @@ function Picker() {
   const t = shopify.i18n.translate;
   const [query, setQuery] = useState(""),
     [results, setResults] = useState(null),
+    // Cursor of the next page, or null when there is none (PaginatedResult
+    // of the Product Search API: items, hasNextPage, lastCursor).
+    [next, setNext] = useState(null),
     [busy, setBusy] = useState(false),
     [variant, setVariant] = useState(null);
-  async function search() {
+  /** @param {string | null} after */
+  async function search(after) {
     if (busy || !query.trim()) return;
     setBusy(true);
     try {
       const found = await shopify.productSearch.searchProducts({
         queryString: query.trim(),
         first: 10,
+        afterCursor: after ?? undefined,
       });
-      setResults(
-        found.items.flatMap((product) =>
-          product.variants.slice(0, 20).map((entry) => ({
-            id: entry.id,
-            label: entry.displayName || product.title,
-          })),
-        ),
+      const page = found.items.flatMap((product) =>
+        product.variants.slice(0, 20).map((entry) => ({
+          id: entry.id,
+          label: entry.displayName || product.title,
+        })),
       );
+      setResults(after ? [...(results ?? []), ...page] : page);
+      setNext(found.hasNextPage && found.lastCursor ? found.lastCursor : null);
     } catch {
-      setResults([]);
+      if (!after) setResults([]);
+      setNext(null);
     } finally {
       setBusy(false);
     }
@@ -50,9 +56,17 @@ function Picker() {
             <s-search-field
               placeholder={t("search.placeholder")}
               value={query}
-              onInput={(event) => setQuery(event.currentTarget.value ?? "")}
+              onInput={(event) => {
+                setQuery(event.currentTarget.value ?? "");
+                // A cursor belongs to the text it was returned for.
+                setNext(null);
+              }}
             />
-            <s-button variant="primary" disabled={busy} onClick={search}>
+            <s-button
+              variant="primary"
+              disabled={busy}
+              onClick={() => search(null)}
+            >
               {t("search.action")}
             </s-button>
             {results && !results.length ? (
@@ -63,6 +77,11 @@ function Picker() {
                 {entry.label}
               </s-button>
             ))}
+            {next ? (
+              <s-button disabled={busy} onClick={() => search(next)}>
+                {t("search.more")}
+              </s-button>
+            ) : null}
           </s-stack>
         )}
       </s-scroll-box>

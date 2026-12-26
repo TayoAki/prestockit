@@ -23,13 +23,18 @@ import {
 } from "./t.js";
 
 export {
+  dir,
+  escapeHtml,
   keys,
   legacyLocales,
   locales,
   machineTranslated,
   negotiate,
+  pageAttributes,
   resolveLocale,
   t,
+  tHtml,
+  tText,
 } from "./t.js";
 
 const syncInput = z.strictObject({ action: z.literal("i18nAdaptSync") });

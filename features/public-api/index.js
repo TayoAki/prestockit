@@ -1,7 +1,7 @@
 // Public API for a merchant's own developers: versioned read endpoints for
 // offers, ship dates and waitlist counts, and restock signup for a custom
 // storefront. Authenticated by per-shop keys. Documented in docs/api.md.
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { notifications } from "../../alerts.js";
 import { waitlistEnabled, withdraw } from "../../mail.js";
@@ -81,15 +81,35 @@ const revokeBody = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{16}$/),
 });
 
-const limited = (limit, keyGenerator) =>
+// Documented in docs/api.md. Keep the two in step.
+export const limits = Object.freeze({
+  reads: 300,
+  writes: 60,
+  failures: 30,
+  guesses: 30,
+  // Both signup endpoints answer no sooner than this, whatever happened.
+  floor: 50,
+});
+const limited = (limit, keyGenerator, extra = {}) =>
   rateLimit({
     windowMs: 60000,
     limit,
     keyGenerator,
+    // RateLimit and RateLimit-Policy on every answer, Retry-After on a 429.
     standardHeaders: "draft-7",
     legacyHeaders: false,
     message: { error: "rate_limited" },
+    ...extra,
   });
+// The caller's address as Express resolved it. It follows the app's
+// "trust proxy" setting and nothing else, so a forged X-Forwarded-For
+// header changes nothing the deployment did not choose to trust.
+const address = (req) => ipKeyGenerator(req.ip ?? "unknown");
+// Resolves once `ms` have passed since `started`.
+const until = (started, ms) =>
+  new Promise((resolve) =>
+    setTimeout(resolve, Math.max(0, ms - (Date.now() - started))),
+  );
 
 export default {
   name: "public-api",
@@ -137,12 +157,21 @@ export default {
     // The built-in signup path, so quotas, suppression, receipts and the
     // sealed address behave exactly as they do for the theme block.
     const alerts = notifications(d, ctx.v, env);
+    // Failed authentications are counted twice: per presented key
+    // identifier and per caller address. Neither count ever includes a
+    // request that carried a valid key.
+    const unauthorized = {
+      requestWasSuccessful: (req, res) => res.statusCode !== 401,
+      skipSuccessfulRequests: true,
+    };
     const failures = limited(
-      30,
+      limits.failures,
       (req) => presentedId(req.get("authorization")) ?? "none",
+      unauthorized,
     );
-    const reads = limited(300, (req) => req.apiKey.id);
-    const writes = limited(60, (req) => req.apiKey.shop);
+    const guesses = limited(limits.guesses, address, unauthorized);
+    const reads = limited(limits.reads, (req) => req.apiKey.id);
+    const writes = limited(limits.writes, (req) => req.apiKey.shop);
 
     router.use((req, res, next) => {
       res.set({
@@ -151,14 +180,31 @@ export default {
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
       });
+      next();
+    });
+    // When the deployment tells Express which proxy to trust, the address
+    // is the caller's own, and an address over its budget of failures is
+    // refused before its key is even looked at: that is what limits
+    // guessing. Without that setting every caller shares the proxy's
+    // address, so blocking it would let one stranger lock out every
+    // merchant. Then only further failures are refused (below).
+    router.use((req, res, next) =>
+      req.app.get("trust proxy") ? guesses(req, res, next) : next(),
+    );
+    router.use((req, res, next) => {
       const key = verifyKey(d, req.get("authorization"), Date.now());
-      if (!key || !ctx.permitted(key.shop))
-        return failures(req, res, () =>
-          res
-            .status(401)
-            .set("WWW-Authenticate", 'Bearer realm="prestockit"')
-            .json({ error: "unauthorized" }),
-        );
+      if (!key || !ctx.permitted(key.shop)) {
+        const refuse = () =>
+          failures(req, res, () =>
+            res
+              .status(401)
+              .set("WWW-Authenticate", 'Bearer realm="prestockit"')
+              .json({ error: "unauthorized" }),
+          );
+        return req.app.get("trust proxy")
+          ? refuse()
+          : guesses(req, res, refuse);
+      }
       if (!ctx.accepted(key.shop))
         return res.status(403).json({ error: "agreement_required" });
       req.apiKey = key;
@@ -239,11 +285,12 @@ export default {
       });
     });
 
-    router.post("/v1/restock-signups", write, (req, res) => {
-      const { shop } = req.apiKey;
-      const input = signupBody.parse(req.body);
-      if (!mailReady(env, shop))
-        return res.status(503).json({ error: "mail_unavailable" });
+    // What a signup request leads to. Nothing here depends on whether the
+    // address is known: the two refusals that look at the request at all
+    // (alert_unavailable, qa_inbox_only) depend on the variant and on the
+    // configured test inbox.
+    const signup = (shop, input) => {
+      if (!mailReady(env, shop)) return [503, { error: "mail_unavailable" }];
       if (
         !d.one(
           "select 1 from items where shop=? and id=? and url is not null and stock<=0",
@@ -254,14 +301,14 @@ export default {
         // New signups pause at the plan limit, as on the storefront.
         !ctx.withinPlan(shop, "alerts")
       )
-        return res.status(409).json({ error: "alert_unavailable" });
+        return [409, { error: "alert_unavailable" }];
       // Outside production only the QA inbox can be enrolled, as on the proxy.
       if (
         env.localInbox
           ? input.email !== "restock@example.test"
           : env.NODE_ENV !== "production" && input.email !== env.QA_INBOX
       )
-        return res.status(403).json({ error: "qa_inbox_only" });
+        return [403, { error: "qa_inbox_only" }];
       const result = alerts.subscribePublic(
         shop,
         input.variantId,
@@ -270,14 +317,36 @@ export default {
         input.locale,
         input.previousReceipt,
       );
-      if (result === false)
-        return res.status(429).json({ error: "rate_limited" });
-      // The same answer for a new request, a duplicate and a suppressed
-      // address, so the API never confirms that an address is known.
-      res.status(202).json({ accepted: true, receipt: result.receipt });
+      // The store's hourly signup quota. It counts every address alike.
+      if (result === false) return [429, { error: "rate_limited" }, 60];
+      // The same answer for a new request, a duplicate, a withdrawn and a
+      // suppressed address, so the API never confirms that an address is
+      // known. `confirm` follows the store's double opt-in setting only.
+      return [
+        202,
+        {
+          accepted: true,
+          receipt: result.receipt,
+          ...(result.confirm === true ? { confirm: true } : {}),
+        },
+      ];
+    };
+    router.post("/v1/restock-signups", write, async (req, res) => {
+      const started = Date.now();
+      const [status, body, retry] = signup(
+        req.apiKey.shop,
+        signupBody.parse(req.body),
+      );
+      // A floor under the response time hides the small difference
+      // between storing a new request and recognising an old one.
+      await until(started, limits.floor);
+      if (retry) res.set("Retry-After", String(retry));
+      res.status(status).json(body);
     });
-    router.post("/v1/restock-signups/withdraw", write, (req, res) => {
+    router.post("/v1/restock-signups/withdraw", write, async (req, res) => {
+      const started = Date.now();
       withdraw(d, withdrawBody.parse(req.body).receipt, req.apiKey.shop);
+      await until(started, limits.floor);
       // Also 202 for an unknown code. A receipt is never confirmed or denied.
       res.status(202).json({ accepted: true });
     });

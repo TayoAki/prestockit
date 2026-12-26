@@ -9,7 +9,7 @@ import { loadFeatures } from "../../registry.js";
 import { recipientDigest } from "../../alerts.js";
 import { vault } from "../../db.js";
 import { assess, bundleApps, classify } from "./assess.js";
-import { clearance } from "./index.js";
+import { clearance, clearanceState } from "./index.js";
 import { verifySession } from "./pos.js";
 import { languages, strings } from "./strings.js";
 
@@ -41,11 +41,14 @@ function sessionToken(claims = {}, secret = "fixture") {
   );
 }
 
+// Shapes follow the 2026-10 reference: ResourcePublicationV2
+// { isPublished publication }, Publication { id catalog } (Publication.name
+// is deprecated and no longer requested), AppCatalog.apps is a connection
+// of App { handle title }.
 const app = (title, handle) => ({
   isPublished: true,
   publication: {
     id: "gid://shopify/Publication/" + title.length,
-    name: title,
     catalog: {
       __typename: "AppCatalog",
       id: "gid://shopify/AppCatalog/1",
@@ -58,7 +61,6 @@ const company = (title) => ({
   isPublished: true,
   publication: {
     id: "gid://shopify/Publication/9",
-    name: title,
     catalog: {
       __typename: "CompanyLocationCatalog",
       id: "gid://shopify/CompanyLocationCatalog/1",
@@ -69,7 +71,10 @@ const company = (title) => ({
 
 // Fake Shopify. `shopify` holds the answers a test wants. Every request is
 // recorded, and anything unexpected fails the test instead of reaching out.
-function fixture(t, { flag = "1", mail = true, role = "owner" } = {}) {
+function fixture(
+  t,
+  { flag = "1", mail = true, role = "owner", extra = {} } = {},
+) {
   const env = {
     DB_PATH: ":memory:",
     DATA_KEY: randomBytes(32).toString("base64"),
@@ -80,6 +85,7 @@ function fixture(t, { flag = "1", mail = true, role = "owner" } = {}) {
     ...(mail
       ? { RESEND_API_KEY: "re_fixture", MAIL_FROM: "a@b.test", QA_INBOX: inbox }
       : {}),
+    ...extra,
   };
   const v = vault(Buffer.from(env.DATA_KEY, "base64"));
   const state = { role };
@@ -141,7 +147,11 @@ function fixture(t, { flag = "1", mail = true, role = "owner" } = {}) {
       },
     },
     publications: [app("Online Store", "online_store")],
+    // Company location catalogs of the shop (the `catalogs` query).
+    catalogs: [],
     scope: true,
+    // false: the B2B read is refused (staff may not view companies).
+    b2bScope: true,
     location: {
       id: "gid://shopify/CompanyLocation/5",
       company: {
@@ -169,15 +179,46 @@ function fixture(t, { flag = "1", mail = true, role = "owner" } = {}) {
     switch (name) {
       case "ChannelsInspect":
         return data({ productVariant: shopify.variant });
-      case "ChannelsPublications":
+      case "ChannelsPublications": {
         if (!shopify.scope) return denied();
+        // Product.resourcePublicationsV2: "When not specified, defaults to
+        // APP", and onlyPublished defaults to true.
+        assert.match(
+          query,
+          /resourcePublicationsV2\(first:50,onlyPublished:false\)/,
+        );
+        assert.doesNotMatch(query, /publication\{id name/);
+        return data({
+          product: {
+            id: variables.id,
+            resourcePublicationsV2: {
+              pageInfo: { hasNextPage: Boolean(shopify.more) },
+              nodes: shopify.publications.filter(
+                ({ publication }) =>
+                  publication.catalog?.__typename !== "CompanyLocationCatalog",
+              ),
+            },
+          },
+        });
+      }
+      case "ChannelsB2b":
+        if (!shopify.b2bScope) return denied();
+        assert.match(query, /catalogType:COMPANY_LOCATION/);
+        assert.match(query, /catalogs\(first:50,type:COMPANY_LOCATION\)/);
         return data({
           product: {
             id: variables.id,
             resourcePublicationsV2: {
               pageInfo: { hasNextPage: false },
-              nodes: shopify.publications,
+              nodes: shopify.publications.filter(
+                ({ publication }) =>
+                  publication.catalog?.__typename === "CompanyLocationCatalog",
+              ),
             },
+          },
+          catalogs: {
+            pageInfo: { hasNextPage: false },
+            nodes: shopify.catalogs,
           },
         });
       case "ChannelsLocation":
@@ -196,12 +237,15 @@ function fixture(t, { flag = "1", mail = true, role = "owner" } = {}) {
           },
         });
       case "ChannelsDraft": {
+        shopify.onDraft?.(variables);
         if (shopify.draftAnswer === "denied") return denied();
         if (shopify.draftAnswer === "rejected")
           return data({
             draftOrderCreate: {
               draftOrder: null,
-              userErrors: [{ message: "Variant unavailable" }],
+              userErrors: [
+                { field: ["lineItems", "0"], message: "Variant unavailable" },
+              ],
             },
           });
         const draft = {
@@ -423,7 +467,30 @@ test("rules: what each channel, catalog and bundle fact turns into", () => {
     "info:b2b_draft",
   );
   // Without read_publications the merchant is told, not reassured.
-  assert.equal(codes({ publications: null }), "info:publications_unknown");
+  // Nor is a B2B read that failed, or a list that was cut short.
+  assert.equal(codes({ publications: null }), "warning:publications_unknown");
+  assert.equal(
+    codes({
+      publications: { truncated: false, entries: [online], b2b: "unknown" },
+    }),
+    "warning:b2b_unknown",
+  );
+  assert.equal(
+    codes({
+      publications: { truncated: true, entries: [online], b2b: "read" },
+    }),
+    "warning:publications_truncated",
+  );
+  for (const facts of [
+    { publications: null },
+    { publications: { truncated: false, entries: [online], b2b: "unknown" } },
+    { publications: { truncated: true, entries: [online] } },
+  ])
+    assert.equal(
+      assess({ phase: "before", planOnly: false, bundle: {}, ...facts })
+        .attention,
+      true,
+    );
   assert.equal(
     codes({
       ...listed(online),
@@ -471,6 +538,11 @@ test("every string ships in English, French and Spanish", () => {
   // Every code the rules can emit has a text.
   const all = [
     assess({ phase: "before", bundle: {}, publications: null }),
+    assess({
+      phase: "before",
+      bundle: {},
+      publications: { truncated: false, entries: [], b2b: "unknown" },
+    }),
     assess({
       phase: "live",
       planOnly: false,
@@ -695,6 +767,11 @@ test("a saved draft is checked by the worker before it goes live", async (t) => 
     ).phase,
     "before",
   );
+  // ... and is never a clearance to publish.
+  assert.deepEqual(clearanceState(f.d, shop, "13"), {
+    ok: false,
+    reason: "missing",
+  });
 });
 
 test("B2B: a wholesale preorder becomes one draft order with the ship date", async (t) => {
@@ -749,7 +826,7 @@ test("B2B: a wholesale preorder becomes one draft order with the ship date", asy
       quantity: 6,
       customAttributes: [
         { key: "Précommande", value: "Expédition à partir du 2027-03-01" },
-        { key: "_prestockit_plan", value: "900" },
+        { key: "_prestockit_offer", value: "900" },
       ],
     },
   ]);
@@ -930,7 +1007,8 @@ test("POS: the session token is the only authority", async (t) => {
       sessionToken({ exp: Math.floor(Date.now() / 1000) - 60 }),
     )
     .expect(401);
-  await f.pos("offer", body, sessionToken({ sub: undefined })).expect(401);
+  // `sub` is read, not validated (Shopify's ID token page).
+  await f.pos("offer", body, sessionToken({ sub: undefined })).expect(200);
   await f
     .pos(
       "offer",
@@ -1483,4 +1561,887 @@ test("the panel never turns a lost draft answer into a second request", async (t
   view.drafts = [];
   draw();
   assert.ok(list.hidden);
+});
+
+// ---------------------------------------------------------------------
+// Hardening: what the hand-over left unproven.
+
+test("B2B catalogs are read with their own catalog type, and an unread one is not good news", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  // Shopify returns company location publications only when asked for
+  // catalogType:COMPANY_LOCATION (the fake does the same).
+  f.shopify.publications = [
+    app("Online Store", "online_store"),
+    company("Wholesale EU"),
+  ];
+  // A company location catalog without a publication follows the sales
+  // channel, so it sells the product too. Archived and draft ones do not.
+  f.shopify.catalogs = [
+    {
+      id: "gid://shopify/CompanyLocationCatalog/2",
+      title: "Open catalog",
+      status: "ACTIVE",
+      publication: null,
+    },
+    {
+      id: "gid://shopify/CompanyLocationCatalog/3",
+      title: "Old",
+      status: "ARCHIVED",
+      publication: null,
+    },
+    {
+      id: "gid://shopify/CompanyLocationCatalog/1",
+      title: "Wholesale EU",
+      status: "ACTIVE",
+      publication: { id: "gid://shopify/Publication/9" },
+    },
+  ];
+  const check = async () =>
+    (await f.admin({ action: "channelsCheck", id: "11" }).expect(200)).body
+      .check;
+  let result = await check();
+  assert.deepEqual(result.warnings, [
+    {
+      code: "b2b_undecided",
+      severity: "warning",
+      names: ["Wholesale EU", "Open catalog"],
+      count: 2,
+    },
+  ]);
+  assert.deepEqual(
+    f.names().filter((name) => name.startsWith("Channels")),
+    ["ChannelsInspect", "ChannelsPublications", "ChannelsB2b"],
+  );
+  // The B2B read is refused: the merchant is told, and nothing is cleared.
+  f.shopify.b2bScope = false;
+  result = await check();
+  assert.deepEqual(
+    result.warnings.map(({ code, severity }) => [code, severity]),
+    [["b2b_unknown", "warning"]],
+  );
+  assert.equal(result.attention, true);
+  assert.equal(clearance(f.d, shop, "11"), false);
+  // No read_publications at all: the same.
+  f.shopify.scope = false;
+  result = await check();
+  assert.deepEqual(
+    result.warnings.map(({ code, severity }) => [code, severity]),
+    [["publications_unknown", "warning"]],
+  );
+  assert.equal(clearance(f.d, shop, "11"), false);
+  // More channels than one page: said, and not cleared either.
+  f.shopify.scope = f.shopify.b2bScope = true;
+  f.shopify.publications = [app("Online Store", "online_store")];
+  f.shopify.catalogs = [];
+  f.shopify.more = true;
+  result = await check();
+  assert.deepEqual(
+    result.warnings.map(({ code, severity }) => [code, severity]),
+    [["publications_truncated", "warning"]],
+  );
+  assert.equal(clearance(f.d, shop, "11"), false);
+});
+
+test("an unknown channel is reported, never treated as fine", () => {
+  const kinds = (node) => classify(node);
+  // No catalog, no app, no title: still a channel that loses the product.
+  for (const node of [
+    { isPublished: true, publication: { id: "x", catalog: null } },
+    { isPublished: true, publication: null },
+    {},
+    app("", ""),
+    app("Marketplace Connect", null),
+    {
+      isPublished: false,
+      publication: {
+        id: "y",
+        catalog: { __typename: "AppCatalog", title: "", apps: { nodes: [] } },
+      },
+    },
+  ]) {
+    const entry = kinds(node);
+    assert.equal(entry.kind, "app");
+    assert.ok(entry.label);
+    const result = assess({
+      phase: "before",
+      planOnly: false,
+      bundle: {},
+      publications: { truncated: false, entries: [entry], b2b: "read" },
+    });
+    assert.equal(result.warnings[0].code, "channel_loss");
+    assert.equal(result.attention, true);
+  }
+  // A catalog type this code has never seen is not "online".
+  assert.equal(
+    classify({
+      publication: { catalog: { __typename: "FutureCatalog", title: "New" } },
+    }).kind,
+    "app",
+  );
+  // Only the Online Store itself is ever silent.
+  assert.equal(classify(app("Online Store", "online_store")).kind, "online");
+  assert.equal(classify(app("Online Store 2", "x")).kind, "app");
+  assert.equal(classify(app("My shop", "my_shop")).kind, "app");
+});
+
+test("clearance: every channel combination", () => {
+  const entries = {
+    online: { kind: "online", label: "Online Store" },
+    pos: { kind: "pos", label: "Point of Sale" },
+    shop: { kind: "shop", label: "Shop" },
+    app: { kind: "app", label: "TikTok" },
+    market: { kind: "market", label: "Canada" },
+    b2b: { kind: "b2b", label: "Wholesale" },
+  };
+  const names = Object.keys(entries);
+  let combinations = 0;
+  for (let mask = 0; mask < 1 << names.length; mask++) {
+    const listed = names.filter((_, index) => mask & (1 << index));
+    for (const b2bMode of [null, "excluded", "draft"])
+      for (const bundle of [
+        {},
+        { parent: true },
+        { componentOf: 1 },
+        { apps: ["Bundler"] },
+      ]) {
+        combinations++;
+        const result = assess({
+          phase: "before",
+          planOnly: false,
+          b2bMode,
+          bundle,
+          publications: {
+            truncated: false,
+            entries: listed.map((name) => entries[name]),
+            b2b: "read",
+          },
+        });
+        // Clean only when the product is sold nowhere but the Online Store
+        // (and its markets), any B2B catalog has a decision, and no bundle
+        // fact was found.
+        const clean =
+          !listed.some((name) => ["pos", "shop", "app"].includes(name)) &&
+          (!listed.includes("b2b") || b2bMode !== null) &&
+          !Object.keys(bundle).length;
+        assert.equal(result.attention, !clean, listed + " " + b2bMode);
+        const codes = result.warnings.map(({ code }) => code);
+        assert.equal(
+          codes.includes("channel_loss"),
+          listed.some((name) => ["pos", "shop", "app"].includes(name)),
+        );
+        assert.equal(codes.includes("pos_handoff"), listed.includes("pos"));
+        assert.equal(
+          codes.some((code) => code.startsWith("b2b_")),
+          listed.includes("b2b"),
+        );
+      }
+  }
+  assert.equal(combinations, 64 * 3 * 4);
+});
+
+test("clearance: only a fresh, pre-launch, clean or acknowledged check clears", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const state = (id = "11", ...rest) => clearanceState(f.d, shop, id, ...rest);
+  // Never checked.
+  assert.deepEqual(state(), { ok: false, reason: "unchecked" });
+  assert.equal(clearance(f.d, shop, "11"), false);
+  // Clean check, Online Store only.
+  await f.admin({ action: "channelsCheck", id: "11" }).expect(200);
+  assert.deepEqual(state(), { ok: true, reason: null });
+  assert.equal(clearance(f.d, shop, "11"), true);
+  // A numeric ID from the publish path works like the string.
+  assert.equal(clearance(f.d, shop, 11), true);
+  // Another shop's check clears nothing here, and the other way round.
+  assert.deepEqual(clearanceState(f.d, "other.myshopify.com", "11"), {
+    ok: false,
+    reason: "unchecked",
+  });
+  // Too old, or dated in the future.
+  assert.deepEqual(state("11", Date.now() + day + 1000), {
+    ok: false,
+    reason: "stale",
+  });
+  assert.deepEqual(state("11", Date.now() - 3600000), {
+    ok: false,
+    reason: "stale",
+  });
+  assert.equal(state("11", Date.now() + 3600000, 2 * 3600000).ok, true);
+  // Warnings need the acknowledgement of exactly this result.
+  f.shopify.publications.push(app("Shop", "shop"));
+  const { check } = (await f.admin({ action: "channelsCheck", id: "11" })).body;
+  assert.deepEqual(state(), { ok: false, reason: "attention" });
+  await f.admin({
+    action: "channelsAcknowledge",
+    id: "11",
+    digest: check.digest,
+  });
+  assert.deepEqual(state(), { ok: true, reason: null });
+  // A wholesale decision voids the check.
+  await f.admin({ action: "channelsB2bSet", id: "11", mode: "excluded" });
+  assert.deepEqual(state(), { ok: false, reason: "unchecked" });
+  // A check made while an offer was live never clears a launch.
+  await f.admin({ action: "channelsCheck", id: "12" }).expect(200);
+  assert.deepEqual(state("12"), { ok: false, reason: "live" });
+  // Info-only notes (a decided B2B catalog) do not block.
+  f.shopify.publications = [app("Online Store", "online_store"), company("W")];
+  await f.admin({ action: "channelsCheck", id: "11" });
+  assert.deepEqual(state(), { ok: true, reason: null });
+  // A stored result that cannot be read is a refusal, not a crash.
+  f.d.run("update channels_checks set result='{' where id='11'");
+  assert.deepEqual(state(), { ok: false, reason: "unchecked" });
+  f.d.run(
+    `update channels_checks set result='{"phase":"before"}' where id='11'`,
+  );
+  assert.deepEqual(state(), { ok: false, reason: "unchecked" });
+});
+
+test("bundles: the name heuristic can only add a warning", async (t) => {
+  silence(t);
+  // Hostile or odd product data never throws and never hides a signature.
+  assert.deepEqual(bundleApps(null), []);
+  assert.deepEqual(bundleApps({}), []);
+  assert.deepEqual(
+    bundleApps({
+      tags: [null, 7, "x"],
+      productType: null,
+      metafields: { nodes: [{}] },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    bundleApps({ tags: ["Made with Bundler"], productType: "fast-bundle kit" }),
+    ["Bundler", "Fast Bundle"],
+  );
+  // No signature is not "no bundle app": the clear text says so, in every
+  // language, and no warning code or text claims a product is safe.
+  for (const code of languages) {
+    assert.match(
+      strings[code].clear,
+      /cannot be detected|ne sont pas détectables|no se pueden detectar/,
+    );
+    assert.doesNotMatch(
+      JSON.stringify(strings[code]),
+      /\bsafe\b|sans risque|seguro/i,
+    );
+  }
+  // Native bundle facts always win over an empty heuristic.
+  const f = fixture(t);
+  for (const change of [
+    (v) => (v.requiresComponents = true),
+    (v) => (v.productVariantComponents = { nodes: [{ id: "c" }] }),
+    (v) => (v.product.hasVariantsThatRequiresComponents = true),
+    (v) =>
+      (v.product.bundleComponents = {
+        nodes: [{ componentProduct: { id: "p" } }],
+      }),
+    (v) =>
+      (v.productParents = {
+        nodes: [{ id: "p" }],
+        pageInfo: { hasNextPage: true },
+      }),
+    (v) => (v.product.metafields = { nodes: [{ namespace: "pickystory" }] }),
+  ]) {
+    const variant = structuredClone(f.shopify.variant);
+    change(f.shopify.variant);
+    const { check } = (await f.admin({ action: "channelsCheck", id: "11" }))
+      .body;
+    assert.equal(check.attention, true);
+    assert.match(check.warnings[0].code, /^bundle_/);
+    assert.equal(clearance(f.d, shop, "11"), false);
+    f.shopify.variant = variant;
+  }
+});
+
+test("POS: the token checks Shopify lists for an ID token", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const now = Math.floor(Date.now() / 1000);
+  const ok = (claims) => verifySession(f.env, "Bearer " + sessionToken(claims));
+  assert.deepEqual(ok({}), { shop, subject: "7" });
+  for (const [why, claims] of Object.entries({
+    "iss is not the shop origin plus /admin": { iss: "https://" + shop },
+    "iss with another path": { iss: "https://" + shop + "/admin/x" },
+    "iss over http": { iss: "http://" + shop + "/admin" },
+    "dest over http": {
+      dest: "http://" + shop,
+      iss: "http://" + shop + "/admin",
+    },
+    "dest with a path": {
+      dest: "https://" + shop + "/x",
+      iss: "https://" + shop + "/x/admin",
+    },
+    "dest with a port": {
+      dest: "https://" + shop + ":8443",
+      iss: "https://" + shop + ":8443/admin",
+    },
+    "dest with credentials": {
+      dest: "https://" + shop + "@evil.example",
+      iss: "https://" + shop + "@evil.example/admin",
+    },
+    "dest in upper case": {
+      dest: "https://DEMO.myshopify.com",
+      iss: "https://DEMO.myshopify.com/admin",
+    },
+    "dest is not a string": { dest: { href: "https://" + shop } },
+    "not a myshopify.com shop": {
+      dest: "https://demo.example.com",
+      iss: "https://demo.example.com/admin",
+    },
+    "expired beyond the allowance": { exp: now - 11 },
+    "exp as a string": { exp: String(now + 60) },
+    "no exp": { exp: undefined },
+    "not valid yet": { nbf: now + 30 },
+    "nbf as a string": { nbf: "0" },
+    "audience list": { aud: ["fixture"] },
+    "no audience": { aud: undefined },
+  }))
+    assert.equal(ok(claims), null, why);
+  // Inside the ten second allowance on both sides.
+  assert.ok(ok({ exp: now - 5 }));
+  assert.ok(ok({ nbf: now + 5 }));
+  // Token shape: strict compact JWS only.
+  const token = sessionToken();
+  for (const header of [
+    token,
+    "bearer " + token,
+    "Bearer " + token + "=",
+    "Bearer " + token + ".x",
+    "Bearer  " + token,
+    "Bearer " + token.replace(/\.[\w-]{43}$/, "." + "A".repeat(42)),
+    "Bearer " + token.split(".").slice(0, 2).join("."),
+  ])
+    assert.equal(verifySession(f.env, header), null, header.slice(0, 12));
+  // A changed claim invalidates the signature.
+  const [head, , signature] = token.split(".");
+  const forged = Buffer.from(
+    JSON.stringify({
+      iss: "https://other.myshopify.com/admin",
+      dest: "https://other.myshopify.com",
+      aud: "fixture",
+      exp: now + 60,
+    }),
+  ).toString("base64url");
+  assert.equal(
+    verifySession(f.env, ["Bearer " + head, forged, signature].join(".")),
+    null,
+  );
+  // Without a secret or client ID nothing verifies, and the route says 500.
+  assert.equal(
+    verifySession({ SHOPIFY_API_KEY: "fixture" }, "Bearer " + token),
+    null,
+  );
+  assert.equal(
+    verifySession(
+      { SHOPIFY_API_KEY: "fixture", SHOPIFY_API_SECRET: "" },
+      "Bearer " + token,
+    ),
+    null,
+  );
+  // The preflight carries no token and runs nothing.
+  const before = f.d.one("select count(*) n from channels_handoffs").n;
+  const preflight = await request(f.app)
+    .options("/f/channels/pos/handoff")
+    .set("Origin", "https://extensions.shopifycdn.com")
+    .set("Authorization", "Bearer " + token)
+    .expect(204);
+  assert.equal(
+    preflight.get("access-control-allow-origin"),
+    "https://extensions.shopifycdn.com",
+  );
+  assert.equal(preflight.text, "");
+  assert.equal(f.d.one("select count(*) n from channels_handoffs").n, before);
+  // An error answer still carries the CORS and no-store headers.
+  const refused = await f.pos("offer", { variant: "12" }, "x").expect(401);
+  assert.equal(refused.get("cache-control"), "private, no-store");
+  assert.equal(refused.get("content-security-policy"), "default-src 'none'");
+});
+
+test("POS: a shop outside the allowlist, or one that uninstalled, gets nothing", async (t) => {
+  silence(t);
+  // Staging permits one fixed shop only.
+  const staging = fixture(t, {
+    extra: { NODE_ENV: "staging", ACCEPTANCE_MODE: "test" },
+  });
+  await staging.pos("offer", { variant: "12" }).expect(403, { error: "shop" });
+  // Installed, then uninstalled: the store row is gone.
+  const f = fixture(t);
+  await f.pos("offer", { variant: "12" }).expect(200);
+  f.d.run("delete from stores where shop=?", shop);
+  await f.pos("offer", { variant: "12" }).expect(403, { error: "shop" });
+  await f
+    .pos("handoff", {
+      variant: "12",
+      email: inbox,
+      consent: true,
+      key: randomUUID(),
+    })
+    .expect(403);
+  assert.equal(f.sent.length, 0);
+});
+
+test("POS: one shop never sees or spends another shop's data", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const other = "other.myshopify.com";
+  f.d.run("insert into stores(shop,dirty) values(?,0)", other);
+  f.d.run(
+    "insert into items(shop,id,title,url,stock,policy,plan,eta) values(?,?,?,?,?,?,?,?)",
+    other,
+    "77",
+    "Secret prototype",
+    "https://" + other + "/products/secret",
+    0,
+    "DENY",
+    "5",
+    "2027-09-09",
+  );
+  const theirs = sessionToken({
+    dest: "https://" + other,
+    iss: "https://" + other + "/admin",
+  });
+  // Shop A asks for shop B's variant, and the other way round.
+  const mine = await f.pos("offer", { variant: "77" }).expect(200);
+  assert.deepEqual(mine.body, {
+    state: "none",
+    title: null,
+    eta: null,
+    url: null,
+    mail: true,
+  });
+  assert.equal(
+    (await f.pos("offer", { variant: "12" }, theirs).expect(200)).body.title,
+    null,
+  );
+  assert.equal(
+    (await f.pos("offer", { variant: "77" }, theirs).expect(200)).body.title,
+    "Secret prototype",
+  );
+  await f
+    .pos("handoff", {
+      variant: "77",
+      email: inbox,
+      consent: true,
+      key: randomUUID(),
+    })
+    .expect(409, { error: "unavailable" });
+  // An idempotency key used by shop A tells shop B nothing.
+  const key = randomUUID();
+  await f
+    .pos("handoff", { variant: "12", email: inbox, consent: true, key })
+    .expect(200, { state: "sent" });
+  await f
+    .pos("handoff", { variant: "12", email: inbox, consent: true, key }, theirs)
+    .expect(409, { error: "unavailable" });
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(
+    f.d.all("select shop from channels_handoffs").map((row) => row.shop),
+    [shop],
+  );
+  // No field of any body can name the shop.
+  for (const path of ["offer", "alert", "handoff"])
+    await f
+      .pos(path, {
+        variant: "12",
+        email: inbox,
+        consent: true,
+        key,
+        shop: other,
+      })
+      .expect(400, { error: "input" });
+});
+
+test("POS: requests are rate limited per shop", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const other = "other.myshopify.com";
+  f.d.run("insert into stores(shop,dirty) values(?,0)", other);
+  for (let index = 0; index < 60; index++)
+    await f.pos("offer", { variant: "12" }).expect(200);
+  await f.pos("offer", { variant: "12" }).expect(429);
+  await f
+    .pos("handoff", {
+      variant: "12",
+      email: inbox,
+      consent: true,
+      key: randomUUID(),
+    })
+    .expect(429);
+  assert.equal(f.sent.length, 0);
+  // Another shop's tills are not affected.
+  await f
+    .pos(
+      "offer",
+      { variant: "12" },
+      sessionToken({
+        dest: "https://" + other,
+        iss: "https://" + other + "/admin",
+      }),
+    )
+    .expect(200);
+});
+
+test("POS: the emailed link cannot be turned into a mail cannon", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  for (let id = 100; id < 110; id++)
+    f.d.run(
+      "insert into items(shop,id,title,url,stock,policy,plan,eta) values(?,?,?,?,?,?,?,?)",
+      shop,
+      String(id),
+      "Item " + id,
+      "https://" + shop + "/products/item-" + id,
+      0,
+      "DENY",
+      "9" + id,
+      "2027-05-01",
+    );
+  const send = (variant, email = inbox, key = randomUUID()) =>
+    f.pos("handoff", { variant, email, consent: true, key });
+  // Without the customer's request, confirmed by staff, nothing is sent.
+  await f
+    .pos("handoff", { variant: "100", email: inbox, key: randomUUID() })
+    .expect(400);
+  // Outside production no address but the QA inbox is ever written to.
+  await send("100", "victim@example.test").expect(403, {
+    error: "test_inbox",
+  });
+  assert.equal(f.sent.length, 0);
+  // A subject cannot smuggle a header through a product title, and the
+  // message is plain text to exactly one recipient.
+  f.d.run(
+    "update items set title=? where id='100'",
+    "Lamp\r\nBcc: x@evil.test",
+  );
+  await send("100").expect(200, { state: "sent" });
+  assert.doesNotMatch(f.sent[0].subject, /[\r\n]/);
+  assert.equal(f.sent[0].html, undefined);
+  assert.deepEqual(f.sent[0].to, [inbox]);
+  assert.equal(f.sent[0].cc, undefined);
+  assert.equal(f.sent[0].bcc, undefined);
+  // One address: at most five links a day from one shop.
+  for (let id = 101; id < 105; id++)
+    await send(String(id)).expect(200, { state: "sent" });
+  await send("105").expect(429, { error: "limit" });
+  // The same link again is answered without a second email.
+  await send("100").expect(200, { state: "sent" });
+  assert.equal(f.sent.length, 5);
+  // The mail key is the request's UUID: no address, title or variant.
+  const mail = f.d.all("select * from feature_mail");
+  assert.equal(mail.length, 5);
+  for (const row of mail)
+    assert.doesNotMatch(JSON.stringify(row), /example\.test|Item 10|Lamp/);
+  // The stored rows keep a keyed digest only.
+  for (const row of f.d.all("select * from channels_handoffs")) {
+    assert.equal(row.payload, null);
+    assert.doesNotMatch(JSON.stringify(row), /example\.test/);
+  }
+  // The shop as a whole: 200 links a day, then nothing more leaves.
+  f.d.run("delete from channels_handoffs");
+  const now = Date.now();
+  f.d.atomic(() => {
+    for (let index = 0; index < 200; index++)
+      f.d.run(
+        "insert into channels_handoffs(shop,key,id,recipient,state,created,updated) values(?,?,?,?,'sent',?,?)",
+        shop,
+        randomUUID(),
+        "100",
+        "digest-" + index,
+        now,
+        now,
+      );
+  });
+  await send("107").expect(429, { error: "limit" });
+  assert.equal(f.sent.length, 5);
+  // Yesterday's links no longer count.
+  f.d.run("update channels_handoffs set created=created-?", day + 1000);
+  await send("107").expect(200, { state: "sent" });
+  assert.equal(f.sent.length, 6);
+});
+
+test("B2B: the intent is recorded before the write, and no selling plan is claimed", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  await f.admin({ action: "channelsB2bSet", id: "12", mode: "draft" });
+  const key = randomUUID();
+  let seen = null;
+  f.shopify.onDraft = (variables) => {
+    // At the moment Shopify receives the mutation, the row already exists
+    // with the tag that the mutation carries.
+    const row = f.d.one("select * from channels_drafts where key=?", key);
+    seen = { row, variables };
+  };
+  const result = (
+    await f
+      .admin({
+        action: "channelsDraftCreate",
+        key,
+        id: "12",
+        quantity: 3,
+        location: "gid://shopify/CompanyLocation/5",
+      })
+      .expect(200)
+  ).body;
+  assert.equal(result.ok, true);
+  assert.equal(seen.row.state, "pending");
+  assert.ok(seen.variables.input.tags.includes(seen.row.tag));
+  assert.match(seen.row.tag, /^psk-[0-9a-f]{24}$/);
+  // The order of requests: read the company, write once, read back.
+  assert.deepEqual(
+    f.names().filter((name) => name.startsWith("Channels")),
+    ["ChannelsLocation", "ChannelsDraft", "ChannelsDraftRead"],
+  );
+  // DraftOrderInput / DraftOrderLineItemInput (2026-10): documented fields
+  // only, and nothing that is or looks like a selling plan.
+  const input = seen.variables.input;
+  assert.deepEqual(Object.keys(input).sort(), [
+    "lineItems",
+    "note",
+    "purchasingEntity",
+    "tags",
+  ]);
+  assert.deepEqual(Object.keys(input.lineItems[0]).sort(), [
+    "customAttributes",
+    "quantity",
+    "variantId",
+  ]);
+  assert.deepEqual(input.purchasingEntity, {
+    purchasingCompany: {
+      companyId: "gid://shopify/Company/3",
+      companyContactId: "gid://shopify/CompanyContact/4",
+      companyLocationId: "gid://shopify/CompanyLocation/5",
+    },
+  });
+  assert.doesNotMatch(JSON.stringify(input), /sellingPlan|selling_plan/i);
+  // The row holds no company, contact or buyer value.
+  assert.doesNotMatch(JSON.stringify(seen.row), /Company|Contact|Location/);
+  // What the merchant reads never says a purchase option was attached:
+  // every language says the opposite next to the form.
+  for (const code of languages) {
+    const text = strings[code];
+    assert.match(
+      text.draftNote,
+      /cannot carry|ne peut pas porter|no puede llevar/,
+    );
+    for (const value of [
+      text.draftCreated,
+      text.draft.note,
+      text.draft.ships,
+      text.draft.attribute,
+    ])
+      assert.doesNotMatch(
+        value,
+        /purchase option|selling plan|option d'achat|opción de compra/i,
+      );
+  }
+});
+
+test("B2B: a refused, rejected or impossible draft creates nothing and is not retried", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const draft = (extra = {}) =>
+    f.admin({
+      action: "channelsDraftCreate",
+      key: randomUUID(),
+      id: "12",
+      quantity: 1,
+      location: "gid://shopify/CompanyLocation/5",
+      ...extra,
+    });
+  const writes = () =>
+    f.names().filter((name) => name === "ChannelsDraft").length;
+  // Not decided for draft orders: nothing is read or written.
+  assert.deepEqual((await draft().expect(200)).body, {
+    ok: false,
+    reason: "b2b_mode",
+  });
+  await f.admin({ action: "channelsB2bSet", id: "12", mode: "draft" });
+  // No live offer on that variant.
+  await f.admin({ action: "channelsB2bSet", id: "11", mode: "draft" });
+  assert.deepEqual((await draft({ id: "11" })).body, {
+    ok: false,
+    reason: "no_offer",
+  });
+  // Unknown company location, or a company without a main contact.
+  const location = f.shopify.location;
+  f.shopify.location = null;
+  assert.equal((await draft()).body.reason, "company");
+  f.shopify.location = {
+    ...location,
+    company: { id: "gid://shopify/Company/3", mainContact: null },
+  };
+  assert.equal((await draft()).body.reason, "contact");
+  f.shopify.location = location;
+  assert.equal(writes(), 0);
+  assert.equal(f.d.one("select count(*) n from channels_drafts").n, 0);
+  // Shopify refuses the mutation for lack of scope or staff permission:
+  // it ran nothing, so no intent is left behind.
+  f.shopify.draftAnswer = "denied";
+  assert.deepEqual((await draft()).body, { ok: false, reason: "scope" });
+  assert.equal(writes(), 1);
+  assert.equal(f.d.one("select count(*) n from channels_drafts").n, 0);
+  // userErrors: Shopify answered, the draft does not exist.
+  f.shopify.draftAnswer = "rejected";
+  const key = randomUUID();
+  const rejected = (await draft({ key })).body;
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.reason, "rejected");
+  assert.equal(writes(), 2);
+  // The same key again reads; it never writes a second time.
+  f.shopify.draftAnswer = "ok";
+  assert.equal((await draft({ key })).body.reason, "rejected");
+  assert.equal(writes(), 2);
+  assert.equal(f.shopify.drafts.length, 0);
+});
+
+test("every admin action refuses unknown fields, wrong types and other shops' variants", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const valid = {
+    channelsCheck: { id: "11" },
+    channelsAcknowledge: { id: "11", digest: "A".repeat(43) },
+    channelsB2bSet: { id: "11", mode: "draft" },
+    channelsCompanies: { query: "nord" },
+    channelsDraftCreate: {
+      key: randomUUID(),
+      id: "12",
+      quantity: 1,
+      location: "gid://shopify/CompanyLocation/5",
+    },
+  };
+  for (const [action, body] of Object.entries(valid)) {
+    // zod strictObject: an extra key is a 400, whatever it is called.
+    await f.admin({ action, ...body, shop: "other.myshopify.com" }).expect(400);
+    await f.admin({ action, ...body, extra: 1 }).expect(400);
+    // No session, no action.
+    await f.admin({ action, ...body }, null).expect(401);
+  }
+  for (const bad of [
+    { action: "channelsCheck", id: 11 },
+    { action: "channelsCheck", id: "11; drop" },
+    { action: "channelsAcknowledge", id: "11", digest: "short" },
+    { action: "channelsB2bSet", id: "11", mode: "selling_plan" },
+    { action: "channelsCompanies", query: "x".repeat(61) },
+    {
+      action: "channelsDraftCreate",
+      ...valid.channelsDraftCreate,
+      quantity: 0,
+    },
+    {
+      action: "channelsDraftCreate",
+      ...valid.channelsDraftCreate,
+      quantity: 1.5,
+    },
+    {
+      action: "channelsDraftCreate",
+      ...valid.channelsDraftCreate,
+      quantity: 10000,
+    },
+    { action: "channelsDraftCreate", ...valid.channelsDraftCreate, key: "k" },
+    {
+      action: "channelsDraftCreate",
+      ...valid.channelsDraftCreate,
+      location: "gid://shopify/Company/5",
+    },
+    {
+      action: "channelsDraftCreate",
+      ...valid.channelsDraftCreate,
+      location: 'gid://shopify/CompanyLocation/5" OR 1',
+    },
+  ])
+    await f.admin(bad).expect(400);
+  assert.equal(
+    f.names().some((name) => name.startsWith("Channels")),
+    false,
+  );
+  // A variant that belongs to another shop does not exist here.
+  f.d.run("insert into stores(shop,dirty) values('other.myshopify.com',0)");
+  f.d.run(
+    "insert into items(shop,id,title,url,stock,policy) values('other.myshopify.com','77','Theirs','https://other.myshopify.com/products/x',0,'DENY')",
+  );
+  for (const body of [
+    { action: "channelsCheck", id: "77" },
+    { action: "channelsB2bSet", id: "77", mode: "draft" },
+    { action: "channelsDraftCreate", ...valid.channelsDraftCreate, id: "77" },
+  ])
+    await f.admin(body).expect(404);
+  assert.deepEqual(
+    (
+      await f.admin({
+        action: "channelsAcknowledge",
+        id: "77",
+        digest: "A".repeat(43),
+      })
+    ).body,
+    { ok: false, reason: "stale" },
+  );
+});
+
+test("the panel treats product, channel, company and draft text as text", async (t) => {
+  silence(t);
+  const html = readFileSync(new URL("panel.html", import.meta.url), "utf8");
+  // No sink that parses markup, anywhere in the fragment.
+  assert.doesNotMatch(
+    html,
+    /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc|\.href\s*=|javascript:/,
+  );
+  const dom = new JSDOM(
+    `<!doctype html><html lang="x-klingon"><body><div id="wrap"></div>${html}</body></html>`,
+    { runScripts: "dangerously" },
+  );
+  const w = dom.window;
+  const evil = `"><img src=x onerror="window.pwned=1"><script>window.pwned=1</script>`;
+  const check = assess({
+    phase: "live",
+    planOnly: false,
+    bundle: { apps: [evil] },
+    publications: {
+      truncated: false,
+      b2b: "read",
+      entries: [
+        { kind: "app", label: evil },
+        { kind: "b2b", label: evil },
+      ],
+    },
+  });
+  w.psFeatures.channels(
+    w.document.getElementById("wrap"),
+    {
+      canEdit: true,
+      text: strings,
+      offers: [
+        {
+          id: "12",
+          title: evil,
+          eta: "2027-03-01",
+          b2b: "draft",
+          check: { ...check, checked: Date.now(), acknowledged: false },
+        },
+      ],
+      checks: [],
+      drafts: [
+        {
+          key: "k",
+          id: "12",
+          state: evil,
+          name: evil,
+          quantity: 1,
+          created: Date.now(),
+        },
+      ],
+    },
+    { items: [{ id: 15, title: evil, draft: {} }] },
+    async () => ({ ok: true, locations: [{ id: evil, label: evil }] }),
+    async () => {},
+  );
+  const panel = w.document.getElementById("channelsPanel");
+  // An unknown page language does not stop the panel either.
+  assert.equal(panel.hidden, false);
+  assert.ok(panel.textContent.includes(evil));
+  assert.equal(panel.querySelector("img"), null);
+  assert.equal(panel.querySelectorAll("script").length, 0);
+  assert.equal(w.pwned, undefined);
+  for (const node of panel.querySelectorAll("*"))
+    for (const { name } of node.attributes) assert.doesNotMatch(name, /^on/);
 });

@@ -13,7 +13,8 @@
   "search": {
     "placeholder": "Nombre del producto o SKU",
     "action": "Buscar",
-    "empty": "No se encontró ningún producto."
+    "empty": "No se encontró ningún producto.",
+    "more": "Más resultados"
   },
   "preorder": {
     "ships": "Preventa. Envío a partir del {{date}}.",

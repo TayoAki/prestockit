@@ -129,6 +129,20 @@ document.addEventListener("prestockit:state", (event) => {
 
 Blocks that were on the page before your listener was added have already reported. Read them with `PreStockIt.state(element)`.
 
+`prestockit:ready` is dispatched once, synchronously, when the embed's script runs (the embed renders at the end of `<body>`), after the blocks already on the page have sent their first `prestockit:state` and `prestockit:offer`. It is sent even when **Send custom events** is off. A script that loads later has missed it, so start like this:
+
+```js
+function start() {
+  for (const block of PreStockIt.blocks()) console.log(PreStockIt.state(block));
+}
+if (window.PreStockIt) start();
+else document.addEventListener("prestockit:ready", start, { once: true });
+```
+
+With **Send custom events** off, `prestockit:state`, `prestockit:signup`, `prestockit:message` and `prestockit:offer` are not sent. Attributes, custom properties, `prestockit:command` and `window.PreStockIt` work as described.
+
+`prestockit:signup` is derived from the block showing the buyer's withdrawal code. When the store uses double opt-in, the block shows a "check your inbox" message and no new code, so no `prestockit:signup` is sent for that request: listen for `prestockit:message`.
+
 ## Driving the block
 
 Dispatch `prestockit:command` on the block, on any element inside or around it, or on `document` (the first Preorder block is used):
@@ -162,6 +176,14 @@ A command is a click, not a bypass. The block still requires its terms acknowled
 - `PreStockIt.state(element)`: the current `prestockit:state` detail for one block.
 - `PreStockIt.properties`: the supported custom property names.
 - `PreStockIt.restyle()`: re-read custom properties after changing them from script.
+
+## What has been checked, and what has not
+
+The contract on this page is tested against the real block markup and the built storefront script in a simulated browser (`theme-developer.test.mjs`, `docs/theme-developer.test.mjs`). A simulated browser does not apply the stylesheet's `:has()` rules or a theme's own CSS, and it is not the theme editor. The checks that need a real browser and the theme editor are listed, step by step, in [verification/theme-developer.md](verification/theme-developer.md). Until they have been run, treat **Unstyled** and the precedence of custom properties over a theme's button rules as unconfirmed.
+
+Scope of developer mode: the Preorder block (`<stock-options>`) gets every attribute, event, command and property above. The badge and timer block, the collection cards and collection badges get `data-prestockit-props`, the custom properties and (badge and timer only) `data-prestockit-active` and `prestockit:offer`. The cart review block gets nothing.
+
+The embed observes the block's markup (`[data-receipt]`, `[role=status]`, `data-mounted`) and calls its `state`, `variant`, `update`, `submit` and `withdraw` members. A change to those in the block needs the embed updated with it: the tests above fail when they drift apart.
 
 ## Reading state without our script
 

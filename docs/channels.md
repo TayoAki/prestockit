@@ -1,162 +1,309 @@
 # Channels: where a preorder can and cannot be sold
 
-Workstream CHN, parity rows 25, 26 and 84. Researched December 2026 against
-Shopify's public documentation. Every claim below links to its source.
-Nothing here was exercised on a store or a POS device: see
-[Not verified](#not-verified).
+Workstream CHN, parity rows 25, 26 and 84. Flag `FEATURE_CHANNELS` (off by
+default), code in `features/channels/` and `extensions/prestockit-pos/`.
 
-## Summary
+Every quotation below was read on shopify.dev on 26 December 2026 (Admin
+GraphQL and POS UI extensions reference version **2026-10**). Where
+Shopify's documentation says nothing, this page says "not documented".
+Nothing here was exercised on a store or a POS device: the tester steps are
+in [`verification/channels.md`](verification/channels.md).
 
-| Channel                                                                        | Can it sell a `PRE_ORDER` selling plan?                                  | What PreStockIt does (flag `FEATURE_CHANNELS`)                                                                                                    |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Online Store                                                                   | Yes                                                                      | Unchanged. This is the only checkout that sells the preorder                                                                                      |
-| Shopify POS                                                                    | **No.** POS supports subscription plans only, and not plan-only products | Warns before go-live. POS extension: staff email the customer a link to preorder online, or register a restock alert                              |
-| B2B (companies, catalogs, B2B checkout)                                        | **No.** B2B checkout accepts one-time purchases only                     | Warns when a product is in a B2B catalog. The merchant chooses per product: exclude wholesale buyers, or take wholesale preorders as draft orders |
-| Draft orders                                                                   | **No.** Draft orders accept recurring subscription plans only            | The wholesale draft order carries the ship date as line attributes, not a selling plan                                                            |
-| Shop                                                                           | Not documented for preorders. Subscriptions are supported                | Warns that the product leaves Shop while the offer is live                                                                                        |
-| Every other sales channel (Facebook & Instagram, Google, TikTok, marketplaces) | No, while the product is plan-only                                       | Warns, naming each channel                                                                                                                        |
+The Shopify Help Center (help.shopify.com) refused automated access during
+that session, so no Help Center page is quoted here. Statements that earlier
+versions of this page took from the Help Center were removed or are marked
+"not re-read".
 
-## What Shopify documents
+## Summary: what Shopify allows for a selling plan, per channel
 
-### A plan-only product is unpublished everywhere but the Online Store
+| Channel                                 | Subscription plan (`SUBSCRIPTION`)                                                           | Pre-order plan (`PRE_ORDER`) | What PreStockIt does                                                                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Online Store checkout                   | Yes                                                                                          | Yes                          | Unchanged. The only checkout that sells the preorder                                                                                      |
+| Shopify POS                             | Yes, with limits. Not for plan-only products                                                 | **No**                       | Warns before go-live. POS extension: staff email the customer the link to preorder online, or register a restock alert. Never a cart line |
+| B2B (companies, catalogs, B2B checkout) | **No**                                                                                       | **No**                       | Warns when the product is sold through a B2B catalog. Per product the merchant excludes wholesale buyers or takes wholesale draft orders  |
+| Draft orders                            | Yes from Admin API 2027-01 (`sellingPlanId` on the line), recurring plans only. **Not B2B**  | **No**                       | The wholesale draft order carries the ship date as line attributes. No selling plan is attached and nothing says one is                   |
+| Shop (channel and app)                  | Not documented on shopify.dev                                                                | Not documented               | Treated like every other channel: warns that the product leaves it while the offer is live                                                |
+| Every other sales channel               | Not documented per channel. A plan-only product is unpublished from all but the online store | Same                         | Warns, naming each channel. A channel the app cannot identify is reported under its own name, never ignored                               |
 
-PreStockIt sets `requiresSellingPlan: true` on the product (`protect` in
-`shop.js`) so that it cannot be bought without the preorder terms.
-Shopify's description of that field on `ProductUpdateInput` says that if you
-make a product subscription-only, "then the product is unpublished from all
-channels except the online store."
-Source: <https://shopify.dev/docs/api/admin-graphql/latest/input-objects/ProductUpdateInput>
+## What Shopify documents, with the wording
 
-Consequence: the moment an offer goes live, the product disappears from POS,
-Shop and every app channel. STOQ's merchants complain about the opposite
-failure too ("sales from another channel arrive without preorder details"):
-that happens when the product is _not_ plan-only and stays published on a
-channel that ignores the selling plan. Both cases are detected
-(`channel_loss` before go-live, `sold_without_terms` while live).
+### Selling plan categories
 
-### Pre-order selling plans: the official limitation list
+`SellingPlanCategory` has four values: `OTHER`, `PRE_ORDER`, `SUBSCRIPTION`,
+`TRY_BEFORE_YOU_BUY`.
+Source: <https://shopify.dev/docs/api/admin-graphql/2026-10/enums/SellingPlanCategory>
 
-Shopify's "About pre-order and Try Before You Buy" page lists, under
-limitations:
+### A plan-only product leaves every channel but the online store
 
-- Pre-orders and TBYB **can't be processed through Shopify POS**.
-  Subscriptions can, with their own limits.
-- Pre-orders and TBYB **can't be used on draft orders**. Subscriptions can.
-- Subscriptions, pre-orders and TBYB **can't be used with B2B**.
-- Cart permalinks do not support pre-order and TBYB options.
-- The Order Edits API only supports removing a pre-order product.
+`Product.requiresSellingPlan`: "Products that are sold on subscription
+(`requiresSellingPlan: true`) can be updated only for online stores. If you
+update a product to be subscription-only (`requiresSellingPlan: true`), then
+the product is unpublished from all channels, except the online store."
+Source: <https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Product>
+(same sentence on `ProductUpdateInput.requiresSellingPlan`).
+
+PreStockIt sets `requiresSellingPlan: true` (`protect` in `shop.js`) so that
+the product cannot be bought without the preorder terms. Consequence: when an
+offer goes live the product disappears from POS, Shop and every app channel.
+The opposite failure also exists: a product that is _not_ plan-only stays on
+a channel that ignores the plan and is sold there without terms. Both are
+detected (`channel_loss` before go-live, `sold_without_terms` while live).
+
+Not documented: whether "all channels" includes B2B company location
+catalogs. See verification step 4.
+
+### The limitation list for pre-orders
+
+"About pre-order and Try Before You Buy", section Limitations:
+
+- "Pre-orders and TBYB can't be used through Shopify POS. Subscriptions are
+  supported on Shopify POS."
+- "Subscriptions are supported on draft orders. Pre-orders and TBYB can't be
+  used on draft orders."
+- "Subscriptions, pre-orders and TBYB can't be used with B2B."
 - "Customers can't use local payment methods for subscriptions, pre-orders
   and TBYB."
+- "Pre-order and TBYB options don't support cart permalinks."
+- "The Order Edits API only supports removing a product with a pre-orders or
+  TBYB."
 
-Source: <https://shopify.dev/docs/apps/build/purchase-options/deferred>
+Source: <https://shopify.dev/docs/apps/build/purchase-options/deferred#limitations>
+
+The page `https://shopify.dev/docs/apps/build/purchase-options/preorders`
+does not exist (404); the pre-order guide is the `deferred` page above.
 
 ### POS
 
-- POS UI extensions gained selling-plan support in API version 2025-10:
-  `cart.addLineItemSellingPlan({ lineItemUuid, sellingPlanId, sellingPlanName })`
-  and `cart.removeLineItemSellingPlan(uuid)`, with `LineItem.sellingPlan`,
-  `requiresSellingPlan` and `hasSellingPlanGroups`.
-  Source: <https://shopify.dev/docs/api/pos-ui-extensions/latest/target-apis/contextual-apis/cart-api>
-  and <https://shopify.dev/changelog/subscription-selling-plan-support-with-pos-ui-extensions>
-- The tutorial for it states: "Shopify POS currently only supports
-  subscription selling plans" (filter by `category === 'SUBSCRIPTION'`) and
-  "Shopify POS currently doesn't support subscription-only products."
+- "Subscriptions can be sold through online channels and Shopify POS."
+  Source: <https://shopify.dev/docs/apps/build/purchase-options>
+- Subscriptions on POS need "POS UI extensions API version `2025-10` or
+  later and Shopify Payments enabled", and among the POS limitations:
+  "Subscription-only products are not supported on POS."
+  Source: <https://shopify.dev/docs/apps/build/purchase-options/subscriptions#pos-limitations>
+- The POS tutorial: "Shopify POS currently only supports subscription
+  selling plans, so you must filter your selling plans by
+  `category === 'SUBSCRIPTION'`" and "Shopify POS currently doesn't support
+  subscription-only products."
   Source: <https://shopify.dev/docs/apps/build/pos/tutorials/build-subscription-extension>
-- An extension calls its own backend with a session token:
-  `shopify.session.getSessionToken()` returns a Shopify OpenID Connect ID
-  token for the authenticated account, or `undefined` when that account has
-  no permission for the app. The server must allow CORS from
-  `https://cdn.shopify.com` and `https://extensions.shopifycdn.com` and
-  answer the preflight with 204. POS refuses non-HTTPS requests.
-  Source: <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/server-communication>
-  and <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/target-apis/standard-apis/session-api>
+- `PRE_ORDER` and `TRY_BEFORE_YOU_BUY` on POS: excluded by the two
+  statements above ("can't be used through Shopify POS", "only supports
+  subscription selling plans").
 
 **Conclusion.** A POS extension cannot attach a `PRE_ORDER` plan to a POS
 cart line, and the plan-only product is not on POS at all. Charging a
 "preorder" at the till as an ordinary sale would produce an order without
 the selling plan: no ship date on the order, no delay notices, no buyer
-self-cancellation (App Store requirement 5.4.8) and no preorder reporting.
-We do not do that.
+self-cancellation and no preorder reporting. We do not do that: no source
+file of the extension touches the Cart API (tested).
 
 ### B2B
 
-- Help Center, "Requirements and considerations for using B2B", lists
-  **Subscriptions** among the features that "aren't compatible with B2B",
-  together with accelerated checkouts, local delivery, pickup points and
-  tipping.
-  Source: <https://help.shopify.com/en/manual/b2b/getting-started/considerations>
-- The developer page above says the same for pre-orders and TBYB.
-- Developers report the checkout error "Only one-time purchase is available
-  for B2B orders" when a selling plan reaches a company's cart, and a
-  Shopify staff reply calling it a known limitation without a timeline.
-  This is a community thread, not documentation.
-  Source: <https://community.shopify.dev/t/one-time-purchase-selling-plans-are-not-compatible-with-b2b-context/20763>
-- `DraftOrderLineItemInput` has no selling plan field. Its fields are
-  `appliedDiscount`, `components`, `customAttributes`,
-  `generatePriceOverride`, `originalUnitPriceWithCurrency`, `priceOverride`,
-  `quantity`, `requiresShipping`, `sku`, `taxable`, `title`, `uuid`,
-  `variantId`, `weight`.
-  Source: <https://shopify.dev/docs/api/admin-graphql/latest/input-objects/DraftOrderLineItemInput>
-- B2B catalogs are publications: a product is sold to a company location
-  when it is published to the publication of that location's
-  `CompanyLocationCatalog`. `Publication.catalog` returns the catalog.
-  Source: <https://shopify.dev/docs/api/admin-graphql/latest/objects/Publication>
+- "B2B doesn't support purchase options, such as subscriptions, pre-orders,
+  and try before you buy."
+  Source: <https://shopify.dev/docs/apps/build/b2b#limitations>
+- "B2B draft orders don't support selling plans."
+  Source: <https://shopify.dev/docs/apps/build/purchase-options/subscriptions#draft-order-limitations>
+- What a B2B buyer sees when a product with a selling plan reaches the B2B
+  checkout (an error, a hidden product, a one-time purchase): not
+  documented. An earlier version of this page quoted a community thread for
+  the error text; it is not documentation and was not re-read.
+
+### Draft orders
+
+- "Draft orders support only recurring subscription selling plans.
+  Fixed-billing selling plans, such as pre-order and try before you buy
+  (TBYB) plans, aren't supported."
+- Subscriptions on draft orders need "GraphQL Admin API version `2027-01` or
+  later" and `write_draft_orders`; the plan is set with `sellingPlanId` on
+  `DraftOrderLineItemInput`.
+  Source for both: <https://shopify.dev/docs/apps/build/purchase-options/subscriptions#subscriptions-on-draft-orders>
+- In **2026-10**, the version this app talks to, `DraftOrderLineItemInput`
+  has no selling plan field. Its fields are `appliedDiscount`, `components`,
+  `customAttributes`, `generatePriceOverride`,
+  `originalUnitPriceWithCurrency`, `priceOverride`, `quantity`,
+  `requiresShipping`, `sku`, `taxable`, `title`, `uuid`, `variantId`,
+  `weight` (deprecated: `bundleComponents`, `grams`, `originalUnitPrice`).
+  Source: <https://shopify.dev/docs/api/admin-graphql/2026-10/input-objects/DraftOrderLineItemInput>
+- Whether Shopify accepts a draft order line for a variant whose product has
+  `requiresSellingPlan: true`: not documented. See verification step 3.
 
 **Conclusion.** "The offer applies to B2B catalogs" cannot mean a selling
 plan in the B2B checkout, and "the draft order carries the selling plan" is
-not possible for a pre-order plan. What is possible is a draft order for the
-company location whose line states the preorder terms as attributes.
+not possible: not for a pre-order plan on any draft order, and not for any
+plan on a B2B draft order. What is possible is a draft order for the company
+location whose line states the ship date as attributes.
 
 ### Shop
 
-- Shop shows subscription options from subscription apps, and the merchant
-  can turn that off (Sales channels > Shop > Settings > Subscriptions).
-  The page does not mention pre-orders.
-  Source: <https://help.shopify.com/en/manual/online-sales-channels/shop/manage-shop-store/products-and-collections>
-- A plan-only product is unpublished from Shop by the rule above.
+Not documented. None of the shopify.dev pages listed on this page says
+whether the Shop channel or the Shop app displays or sells a product with a
+pre-order selling plan, or a plan-only product. The only rule that applies
+is the general one above: a plan-only product is "unpublished from all
+channels, except the online store". An earlier version of this page cited a
+Help Center page about subscriptions in Shop; it could not be re-read and
+is no longer relied on. See verification step 6.
 
-**Conclusion.** We found no statement that Shop sells a pre-order selling
-plan. We treat Shop like any other channel: it loses the product while the
-offer is live.
+### Publications and catalogs (how the check reads channels)
+
+- `Product.resourcePublicationsV2`: "By default, only publications to `APP`
+  catalog types are returned. For `Product` and `ProductVariant`, use the
+  `catalogType` argument to retrieve publications for other catalog types,
+  such as `COMPANY_LOCATION` (B2B) or `MARKET`." Argument `onlyPublished`
+  defaults to `true`; "If false, then also returns the resources that are
+  scheduled or staged to be published." `CatalogType` is `APP`,
+  `COMPANY_LOCATION`, `MARKET`, `NONE`.
+  Source: <https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Product>
+- `ResourcePublicationV2` has `isPublished`, `publication`, `publishable`,
+  `publishDate`. `Publication.catalog` is a `Catalog`; `Publication.name`
+  and `Publication.app` are **deprecated**.
+  Source: <https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Publication>
+- `Catalog` (interface): `id`, `title`, `status`, `publication`,
+  `priceList`, `operations`, `createdAt`. `AppCatalog.apps` is an
+  `AppConnection`; `App.handle` (nullable) and `App.title` exist. Shopify
+  publishes no list of the handles of its own channels.
+  Sources: <https://shopify.dev/docs/api/admin-graphql/2026-10/interfaces/Catalog>,
+  <https://shopify.dev/docs/api/admin-graphql/2026-10/objects/AppCatalog>,
+  <https://shopify.dev/docs/api/admin-graphql/2026-10/objects/App>
+- `CompanyLocationCatalog`: "Company location catalogs can include an
+  optional publication to control product visibility and a price list to
+  customize pricing. When a publication isn't associated with the catalog,
+  product availability is determined by the sales channel."
+  Source: <https://shopify.dev/docs/api/admin-graphql/2026-10/objects/CompanyLocationCatalog>
+- Scopes. `read_publications`: "Publication fields on `Product`,
+  `Collection`, and `ProductVariant`". Catalogs: `read_products`, and "The
+  user must have permission to view markets or customers or companies."
+  `Company` and `CompanyLocation`: "`read_customers` access scope or
+  `read_companies` access scope. Also: The shop must have access to B2B."
+  `draftOrderCreate`: "`write_draft_orders` access scope or
+  `write_quick_sale` access scope. Also: The user must have access to manage
+  draft orders." `draftOrders`: `read_draft_orders`.
+  Source: <https://shopify.dev/docs/api/usage/access-scopes> and the object
+  pages above.
+
+**What this corrected.** The check used to call `resourcePublicationsV2`
+without `catalogType` and expected B2B catalogs in the answer. By the
+documentation it could never have seen one. It now asks a second time with
+`catalogType:COMPANY_LOCATION`, also reads the shop's company location
+catalogs that have no publication, and no longer requests the deprecated
+`Publication.name`.
+
+### POS UI extensions
+
+- Current version **2026-10**; `shopify.extension.toml` has a root
+  `api_version`, `[[extensions]]` with `type`, `name` (translatable with
+  `t:`), `handle`, `description`, optional `uid`, and
+  `[[extensions.targeting]]` with `target` and `module`. "If the `uid` line
+  is missing, then Shopify CLI generates a value from `handle` and writes it
+  to `shopify.extension.toml` the next time `shopify app dev` or
+  `shopify app deploy` loads your app".
+  Source: <https://shopify.dev/docs/api/pos-ui-extensions#configuration>
+- Targets used: `pos.home.tile.render`, `pos.home.modal.render`,
+  `pos.product-details.action.menu-item.render`,
+  `pos.product-details.action.render`.
+  Sources: <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/targets/home-screen>,
+  <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/targets/product-details>
+- **QR code: not available.** The supported-component lists of the home
+  modal and the product-details action modal (34 components each) contain no
+  QR code component, and no QR code page exists under
+  `web-components/` in 2026-10. The installed type definitions declare one
+  for the receipt targets only. The preorder link is therefore shown as
+  text.
+- Session token: `shopify.session.getSessionToken()` "Returns `undefined`
+  when the authenticated user lacks proper app permissions. The token is a
+  Shopify OpenID Connect ID Token that should be used in `Authorization`
+  headers for backend API calls. This is based on the authenticated user,
+  not the pinned staff member."
+  Source: <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/target-apis/standard-apis/session-api>
+- The POS pages do not list the token's claims. The server-communication
+  page links to the general ID token page for authentication, which gives
+  the checks: HS256 with the client secret; "`exp` … Must be in the future",
+  "`nbf` … Must be in the past", "`aud` … Must match your app's client ID",
+  "`iss` … Must be exactly the store's `https://` origin followed by
+  `/admin`", "`dest` … Must be the store's `https://` origin"; `sub`, `sid`,
+  `jti`, `iat` are carried and "You don't validate these". "Never verify a
+  request with a missing or empty client secret."
+  Source: <https://shopify.dev/docs/apps/build/authentication-authorization/id-tokens>
+  That a POS token carries exactly these claims is implied by the link, not
+  stated: verification step 1.
+- CORS: "Requests originating from an extension come from the
+  `https://cdn.shopify.com` and `https://extensions.shopifycdn.com`
+  origins." "A CORS preflight `OPTIONS` request carries no session token and
+  isn't a verified request. Respond with a `204` status … Don't … extract a
+  shop or user, or run handler logic." "Shopify POS will refuse to fetch any
+  non-HTTPS requests."
+  Source: <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/server-communication>
+- Product search: `searchProducts(ProductSearchParams)` returns a
+  `PaginatedResult` (`items`, `hasNextPage`, `lastCursor`), "up to 50
+  products per page"; the next page is requested with `afterCursor`.
+  Source: <https://shopify.dev/docs/api/pos-ui-extensions/2026-10/target-apis/standard-apis/product-search-api>
 
 ## What is built
 
-All of it is behind `FEATURE_CHANNELS` (off by default), in
-`features/channels/`.
-
 ### 1. Channel detection and warnings
 
-`channelsCheck` reads `Product.resourcePublicationsV2` and the bundle fields
-with the signed-in staff member's token and turns them into warnings
-(`assess.js`). The worker runs the same check with the offline token, a few
-variants per pass and every six hours per variant, for live offers and for
-saved drafts that are not live yet (latest `draft_history` revision with a
-name, no plan). The stored result therefore shows on the dashboard without
-anyone pressing Check. A result from the other phase (a draft that went
-live, a paused offer) is replaced on the next pass.
+`channelsCheck` reads, with the signed-in staff member's token:
 
-| Code                                              | Severity | When                                                                                                                                                  |
-| ------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `channel_loss`                                    | warning  | Not live yet, and the product is published on POS, Shop or an app channel                                                                             |
-| `sold_without_terms`                              | critical | Live, the product is no longer plan-only, and it is published on POS, Shop, an app channel or a B2B catalog (whatever wholesale decision is recorded) |
-| `pos_handoff`                                     | info     | The product is on POS                                                                                                                                 |
-| `b2b_undecided`                                   | warning  | The product is in a B2B catalog and no wholesale decision is recorded                                                                                 |
-| `b2b_excluded`, `b2b_draft`                       | info     | Same, with the decision recorded                                                                                                                      |
-| `publications_unknown`                            | info     | The app lacks `read_publications`                                                                                                                     |
-| `publications_truncated`                          | info     | More than 50 publications                                                                                                                             |
-| `bundle_parent`, `bundle_component`, `bundle_app` | warning  | See `compatibility.md`                                                                                                                                |
+1. `ChannelsInspect`: bundle fields of the variant and product
+   (`read_products`);
+2. `ChannelsPublications`: `resourcePublicationsV2(first:50,
+onlyPublished:false)`, the sales channels (`read_publications`);
+3. `ChannelsB2b`: `resourcePublicationsV2(first:100, onlyPublished:false,
+catalogType:COMPANY_LOCATION)` and `catalogs(first:50,
+type:COMPANY_LOCATION)`. An **active** company location catalog without a
+   publication counts as a B2B catalog that sells the product.
+
+`assess.js` turns the answers into warnings. The worker runs the same check
+with the offline token, a few variants per pass and every six hours per
+variant, for live offers and for saved drafts that are not live yet.
+
+| Code                                              | Severity | When                                                                                                           |
+| ------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `channel_loss`                                    | warning  | Not live yet, and the product is on POS, Shop, another app channel, or a channel the app cannot identify       |
+| `sold_without_terms`                              | critical | Live, the product is no longer plan-only, and it is on any of those or in a B2B catalog (whatever was decided) |
+| `pos_handoff`                                     | info     | The product is on POS                                                                                          |
+| `b2b_undecided`                                   | warning  | The product is sold through a B2B catalog and no wholesale decision is recorded                                |
+| `b2b_excluded`, `b2b_draft`                       | info     | Same, with the decision recorded                                                                               |
+| `publications_unknown`                            | warning  | The sales channels could not be read (no `read_publications`)                                                  |
+| `b2b_unknown`                                     | warning  | The B2B catalogs could not be read (the staff member may not view companies, or Shopify refused the query)     |
+| `publications_truncated`                          | warning  | More channels or catalogs than one page. Some were not checked                                                 |
+| `bundle_parent`, `bundle_component`, `bundle_app` | warning  | See `compatibility.md`                                                                                         |
+
+Rules that keep the check honest:
+
+- **Unknown is never good news.** The three "could not read" codes need the
+  merchant's acknowledgement like any other warning.
+- **An unidentified channel is a channel.** A publication without a catalog,
+  an app without a title, a catalog type this code does not know: each is
+  reported as a channel that loses the product. Only a publication whose app
+  has the handle `online_store` or the title "Online Store" is silent. The
+  handle values (`online_store`, `pos`, `shop`) are unverified
+  (verification step 5); a wrong guess produces an extra warning, never a
+  missing one.
+- **"Nothing found" is not "safe".** The text shown for a clean check says
+  that bundle apps working through discounts or cart functions cannot be
+  detected.
 
 The merchant acknowledges exactly the warnings shown (`channelsAcknowledge`
-binds to a digest of them). `clearance(d, shop, variant)` exported from
-`features/channels/index.js` is true when a check from the last 24 hours is
-clean or acknowledged.
+binds to a digest of them).
 
-**Limit.** The feature cannot stop the built-in publish action: that code is
-in `server.js` and `shop.js`, which a feature may not edit. Today the
-warning is shown in the dashboard panel, from the worker's check or the
-merchant's own.
-To make it a hard gate, the integrator calls `clearance()` in the publish
-path (listed under shared edits in the hand-over).
+#### The go-live gate: `clearance()`
+
+`features/channels/index.js` exports
+
+```js
+clearanceState(d, shop, variant, now?, maxAge?) // -> { ok, reason }
+clearance(d, shop, variant, now?, maxAge?)      // -> boolean
+```
+
+`ok` is true only when a check of that variant exists, found the variant in
+Shopify, was made before go-live, is at most 24 hours old, and either found
+nothing that needs attention or was acknowledged. Reasons: `unchecked`,
+`missing`, `live`, `stale`, `attention`. It reads the database only.
+
+**It is not wired into publishing.** The publish action lives in
+`server.js`, which a feature may not edit. Today the warning is shown on the
+dashboard only. The exact edit for the integrator is in
+`verification/channels.md`, "Shared edit".
 
 ### 2. B2B and wholesale
 
@@ -164,55 +311,69 @@ Per product the merchant records one of:
 
 - **Excluded.** Wholesale buyers cannot preorder. The theme block
   "Wholesale preorder notice" (`extensions/preorder/blocks/wholesale-notice.liquid`,
-  Liquid only) tells a signed-in B2B customer so on the product page, in
-  English, French or Spanish, instead of letting them reach a checkout error.
-  We do not unpublish the product from the B2B catalog ourselves.
+  Liquid only) tells a signed-in B2B customer so on the product page. We do
+  not unpublish the product from the B2B catalog ourselves.
 - **Draft orders.** For a live offer, `channelsDraftCreate` creates one draft
-  order for a company location: `purchasingEntity.purchasingCompany` from
-  the company's main contact, tags `prestockit-preorder` and a unique
-  `psk-…` tag, a note, and the line attributes `Preorder: Ships on or after
-<date>` and `_prestockit_plan`. The merchant reviews, prices and sends the
-  invoice from Shopify.
+  order for a company location: `purchasingEntity.purchasingCompany`
+  (`companyId`, `companyContactId` = the company's `mainContact`,
+  `companyLocationId`, all three required by `PurchasingCompanyInput`), tags
+  `prestockit-preorder` and a unique `psk-…` tag, a note, and the line
+  attributes `Preorder: Ships on or after <date>` and `_prestockit_offer`
+  (the offer's ID, for the merchant's own tools). The merchant reviews,
+  prices and sends the invoice from Shopify.
 
-Safety, following `pending_plans` in `shop.js`: the intent row is written
-first with the unique tag; the mutation is sent once; the result is confirmed
-by reading the draft; a lost answer is resolved by searching for the tag
-(on the next click and in the worker) and never by sending again. A row
-stores no company, contact or buyer value.
+**No selling plan is attached to that draft order, and none can be.** The
+panel says so next to the form in all three languages. The resulting order
+does not appear in PreStockIt's preorder reports, gets no delay notice and
+no buyer self-cancellation link, and Shopify does not hold its fulfillment
+until the ship date.
 
-While a request for a variant is unanswered, no other request for that
-variant is sent, whatever idempotency key it carries (a reloaded page has a
-new key): the open request is reconciled by reading and returned instead
-(`pending`, or `earlier` once it is settled). The same key with another
-quantity answers `changed` and stays open. The panel keeps the form values
-and the key across redraws, and lists the last ten requests (unanswered
-ones first) with their state, so a pending or created draft is still visible
-after a reload.
+Safety (README rule 3, the `pending_plans` pattern), each point tested:
 
-**What a draft-order preorder is not.** The resulting order has no selling
-plan. It does not appear in PreStockIt's preorder reports, gets no delay
-notice and no buyer self-cancellation link, and Shopify does not hold its
-fulfillment until the ship date. The panel says so next to the form.
+- the intent row with its unique tag is written before the mutation is sent;
+- the mutation is sent once (`graphql()` in `shop.js` retries queries only);
+- the result is confirmed by reading the draft back;
+- a lost answer is resolved by searching for the tag (`draftOrders(query:
+"tag:…")`, on the next click and in the worker) and never by sending
+  again. Fifteen minutes without a match settle the request as "never
+  created";
+- `userErrors` settle it as "rejected"; a scope or permission refusal
+  removes the intent, because Shopify ran nothing;
+- while a request for a variant is unanswered, no other request for that
+  variant is sent, whatever key it carries;
+- the row stores no company, contact or buyer value.
+
+Roles: `channelsCheck` is open to any staff member with app access (it only
+reads). Every other action needs product and purchase-option write access,
+and the draft order is created with the staff member's own token, so
+Shopify also applies their draft order permission.
 
 ### 3. POS extension (`extensions/prestockit-pos`)
 
-Targets: `pos.home.tile.render`, `pos.home.modal.render`,
-`pos.product-details.action.menu-item.render`,
-`pos.product-details.action.render`. Backend: `/f/channels/pos/*`,
-authorized by the POS session token (HS256 with the client secret, audience,
-expiry, matching `iss` and `dest`, installed and permitted shop, merchant
-agreement). The shop is never read from the body.
+Backend `/f/channels/pos/*`. Every request must carry the POS session token
+and is checked as Shopify lists (above): strict compact JWS, HS256 with the
+app secret, `aud` = API key, `exp`, `nbf`, exact `iss` and `dest`; then the
+shop must be permitted, installed (a `stores` row) and have accepted the
+merchant agreement. The shop comes from `dest` only; a body field cannot
+name it. Requests are limited to 60 a minute per shop.
 
 - **Live preorder → hand-off.** Staff enter the customer's email and confirm
-  the customer asked for it. The customer receives one email with the product
-  link and completes the preorder online, with the real terms and their own
-  payment method. The link is also shown on screen. One email per key and per
-  customer, variant and day; a throttled send is retried by the worker with
-  the identical message; the address is sealed while a retry is possible and
-  deleted once the provider accepts it.
+  the customer asked for it. The customer receives one plain-text email with
+  the product link and completes the preorder online. The link is also shown
+  on screen as text.
 - **Sold out → restock alert (row 84).** The address is registered through
   the built-in alert store (`alerts.js`), so sending, the removal link,
   retention, erasure and the data export already cover it.
+
+Limits on the emailed link, each tested: staff consent is required in the
+request; one email per idempotency key; one per address and variant per
+day; five per address per day per shop; 200 per shop per day; outside
+production only the QA inbox; the mail key is the request's UUID (no buyer
+data); the address is sealed while a retry is possible and deleted once the
+provider accepts it; a retry carries the identical sealed message.
+
+The home tile's search shows ten products per page with a "More results"
+button (`afterCursor` / `lastCursor`), and up to 20 variants per product.
 
 ### 4. Bundles
 
@@ -220,22 +381,8 @@ See `compatibility.md`.
 
 ## Not verified
 
-- Nothing was run against a Shopify store or a POS device. GraphQL shapes
-  come from the 2026-10 reference and the type definitions of
-  `@shopify/ui-extensions` 2026.10.
-- That `resourcePublicationsV2` returns B2B catalog publications for a
-  product, and which scope besides `read_publications` that needs.
-- The app handles used to recognise Shopify's own channels (`online_store`,
-  `pos`, `shop`). Titles are matched as a fallback, and an unrecognised
-  channel is still reported under its own title.
-- Whether a plan-only product is also removed from B2B catalog publications,
-  or stays listed and fails at checkout. Either way the B2B buyer cannot
-  preorder it.
-- Whether Shopify accepts a draft order line for a product with
-  `requiresSellingPlan: true`. If it refuses, `channelsDraftCreate` reports
-  "rejected" and creates nothing.
-- That a POS session token carries the same claims as an App Bridge session
-  token (`iss`, `dest`, `aud`, `sub`, `exp`). The documentation only calls it
-  a Shopify OpenID Connect ID token.
-- Whether the Shop channel shows a non-plan-only product with a pre-order
-  selling plan, and with which terms.
+Everything in [`verification/channels.md`](verification/channels.md). In
+short: the POS token's claims on a device, the extension bundled and run in
+POS, the B2B catalog read on a store with B2B, a draft order line for a
+plan-only product, whether a plan-only product stays in B2B catalogs, the
+handles of Shopify's own channels, and the Shop channel.

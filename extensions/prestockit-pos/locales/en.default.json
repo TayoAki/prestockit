@@ -13,7 +13,8 @@
   "search": {
     "placeholder": "Product name or SKU",
     "action": "Search",
-    "empty": "No product found."
+    "empty": "No product found.",
+    "more": "More results"
   },
   "preorder": {
     "ships": "Preorder. Ships on or after {{date}}.",

@@ -2,7 +2,9 @@
 // checked here: its server client, its configuration and its translations.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   call,
   failure,
@@ -187,13 +189,61 @@ test("POS extension declares its four targets and no secret", () => {
     read("src/config.js"),
     /backend = "https:\/\/REPLACE_ME_APP_HOST"/,
   );
-  // The extension never sells a preorder through the POS cart.
+  // The documented configuration shape: a root api_version, one
+  // [[extensions]] of type ui_extension with name, handle and description,
+  // and no placeholder uid (the CLI writes the real one).
+  assert.match(toml, /^api_version = "20\d\d-(01|04|07|10)"$/m);
+  for (const line of [
+    'type = "ui_extension"',
+    'handle = "prestockit-pos"',
+    'name = "t:name"',
+  ])
+    assert.ok(toml.includes(line), line);
+  assert.match(toml, /^description = ".+"$/m);
+  assert.doesNotMatch(toml, /^uid\s*=\s*""/m);
+  assert.equal(toml.match(/\[\[extensions\.targeting\]\]/g).length, 4);
+  // The extension never sells a preorder through the POS cart: no source
+  // file touches the Cart API at all, so no line and no selling plan can be
+  // added, whatever the server answers.
+  const sources = readdirSync(new URL("src/", root))
+    .map((name) => read("src/" + name))
+    .join("\n");
   assert.doesNotMatch(
-    ["Modal", "Action", "Flow"]
-      .map((name) => read("src/" + name + ".jsx"))
-      .join(""),
-    /addLineItem|addLineItemSellingPlan|shopify\.cart/,
+    sources,
+    /addLineItem|addLineItemSellingPlan|addCustomSale|bulkCartUpdate|shopify\.cart|api\.cart|\.cart\b/,
   );
+  // Nor a QR code: Shopify documents that component for receipt targets
+  // only (docs/channels.md).
+  assert.doesNotMatch(sources, /s-qr-code/);
+  // Nothing in the bundle is a credential.
+  assert.doesNotMatch(
+    sources,
+    /shp(at|ss|ca)_|(secret|api[_-]?key|password)\s*[:=]/i,
+  );
+});
+
+test("POS extension type-checks against the installed POS API", () => {
+  const run = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(
+        new URL("../../node_modules/typescript/bin/tsc", import.meta.url),
+      ),
+      "-p",
+      fileURLToPath(new URL("tsconfig.json", root)),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+test("POS home-tile search pages through results with the documented cursor", () => {
+  const modal = read("src/Modal.jsx");
+  // ProductSearchParams.afterCursor in, PaginatedResult.lastCursor and
+  // hasNextPage out (Product Search API, 2026-10).
+  assert.match(modal, /afterCursor: after/);
+  assert.match(modal, /found\.hasNextPage && found\.lastCursor/);
+  assert.match(modal, /t\("search\.more"\)/);
 });
 
 test("the wholesale notice block is Liquid only and trilingual", () => {

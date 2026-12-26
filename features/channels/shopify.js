@@ -7,11 +7,47 @@ import { fill, strings } from "./strings.js";
 
 // read_products is enough for this one.
 export const inspectQuery = `query ChannelsInspect($id:ID!){productVariant(id:$id){id requiresComponents productVariantComponents(first:1){nodes{id}} productParents(first:10){nodes{id} pageInfo{hasNextPage}} product{id requiresSellingPlan hasVariantsThatRequiresComponents bundleComponents(first:1){nodes{componentProduct{id}}} tags productType metafields(first:50){nodes{namespace}}}}}`;
-// Needs read_publications. Asked separately so that a missing scope costs
-// the channel check only, never the bundle check.
-export const publicationsQuery = `query ChannelsPublications($id:ID!){product(id:$id){id resourcePublicationsV2(first:50,onlyPublished:false){pageInfo{hasNextPage} nodes{isPublished publication{id name catalog{__typename id title ... on AppCatalog{apps(first:2){nodes{handle title}}}}}}}}}`;
+// Needs read_publications ("Publication fields on Product"). Asked
+// separately so that a missing scope costs the channel check only, never
+// the bundle check. Without `catalogType` Shopify returns publications to
+// APP catalogs only (sales channels); `onlyPublished:false` adds the ones
+// that are staged or scheduled. Publication.name is deprecated, so the
+// label comes from the catalog and its app.
+export const publicationsQuery = `query ChannelsPublications($id:ID!){product(id:$id){id resourcePublicationsV2(first:50,onlyPublished:false){pageInfo{hasNextPage} nodes{isPublished publication{id catalog{__typename id title ... on AppCatalog{apps(first:2){nodes{handle title}}}}}}}}}`;
+// B2B. Publications to company location catalogs are only returned with
+// catalogType:COMPANY_LOCATION. A company location catalog may also have no
+// publication at all, and then "product availability is determined by the
+// sales channel" (CompanyLocationCatalog), so every active one of those
+// counts as selling the product to its company locations.
+export const b2bQuery = `query ChannelsB2b($id:ID!){product(id:$id){id resourcePublicationsV2(first:100,onlyPublished:false,catalogType:COMPANY_LOCATION){pageInfo{hasNextPage} nodes{isPublished publication{id catalog{__typename id title}}}}} catalogs(first:50,type:COMPANY_LOCATION){pageInfo{hasNextPage} nodes{id title status publication{id}}}}`;
 
 const denied = (error) => error?.name === "ShopifyScopeDenied";
+// The B2B read is refused for a staff member who may not view companies,
+// and may be refused on a shop without B2B. Either way the answer is
+// "unknown", which the merchant is told, and the rest of the check stands.
+const unreadable = (error) => denied(error) || error?.name === "ShopifyGraphQL";
+
+async function wholesale(g, id) {
+  try {
+    const { product, catalogs } = await g(b2bQuery, { id });
+    const listed = product?.resourcePublicationsV2;
+    if (!listed || !catalogs) return null;
+    return {
+      truncated:
+        Boolean(listed.pageInfo?.hasNextPage) ||
+        Boolean(catalogs.pageInfo?.hasNextPage),
+      entries: [
+        ...listed.nodes.map(classify),
+        ...catalogs.nodes
+          .filter((node) => node?.status === "ACTIVE" && !node.publication)
+          .map((node) => classify({ publication: { catalog: node } }, "b2b")),
+      ],
+    };
+  } catch (error) {
+    if (!unreadable(error)) throw error;
+    return null;
+  }
+}
 
 // Read one variant's channel and bundle facts and turn them into warnings.
 // Returns null when Shopify no longer has the variant.
@@ -25,11 +61,14 @@ export async function inspect(g, item, b2bMode) {
   try {
     const listed = (await g(publicationsQuery, { id: product.id })).product
       ?.resourcePublicationsV2;
-    if (listed)
+    if (listed) {
+      const b2b = await wholesale(g, product.id);
       publications = {
-        truncated: Boolean(listed.pageInfo?.hasNextPage),
-        entries: listed.nodes.map(classify),
+        truncated: Boolean(listed.pageInfo?.hasNextPage || b2b?.truncated),
+        entries: [...listed.nodes.map(classify), ...(b2b?.entries ?? [])],
+        b2b: b2b ? "read" : "unknown",
       };
+    }
   } catch (error) {
     // Without read_publications the merchant is told what is missing.
     if (!denied(error)) throw error;
@@ -52,12 +91,14 @@ export async function inspect(g, item, b2bMode) {
   });
 }
 
-// B2B. Shopify's B2B checkout refuses preorder purchase options and a draft
-// order line has no selling plan field (docs/channels.md), so a wholesale
-// preorder is a draft order whose line carries the ship date as attributes.
+// B2B. "B2B doesn't support purchase options" and "B2B draft orders don't
+// support selling plans" (docs/channels.md), and DraftOrderLineItemInput has
+// no selling plan field in 2026-10. So a wholesale preorder is a draft order
+// whose line carries the ship date as attributes. No selling plan is ever
+// attached, and nothing here may say one was.
 export const locationQuery = `query ChannelsLocation($id:ID!){companyLocation(id:$id){id company{id mainContact{id}}}}`;
 export const companiesQuery = `query ChannelsCompanies($query:String){companyLocations(first:10,query:$query){nodes{id name company{name}}}}`;
-export const draftCreate = `mutation ChannelsDraft($input:DraftOrderInput!){draftOrderCreate(input:$input){draftOrder{id name} userErrors{message}}}`;
+export const draftCreate = `mutation ChannelsDraft($input:DraftOrderInput!){draftOrderCreate(input:$input){draftOrder{id name} userErrors{field message}}}`;
 export const draftRead = `query ChannelsDraftRead($id:ID!){draftOrder(id:$id){id name tags}}`;
 export const draftFind = `query ChannelsDraftFind($query:String!){draftOrders(first:2,query:$query){nodes{id name tags}}}`;
 
@@ -87,7 +128,9 @@ export async function reconcileDraft(d, shop, g, row, now = Date.now()) {
   if (row.state !== "pending") return row.state;
   const { draftOrders } = await g(draftFind, { query: "tag:" + row.tag });
   const found = draftOrders.nodes.filter((node) => node.tags.includes(row.tag));
-  if (found.length === 1) {
+  // More than one can only be a copy the merchant made of the draft in
+  // Shopify (a duplicate keeps the tags). The write itself happened.
+  if (found.length) {
     settle(d, shop, row.key, "created", found[0]);
     return "created";
   }
@@ -188,7 +231,9 @@ export async function createDraft(d, shop, g, input) {
                   key: text.attribute,
                   value: fill(text.ships, { date: item.eta }),
                 },
-                { key: "_prestockit_plan", value: String(item.plan) },
+                // A reference to the offer for the merchant's own tools.
+                // It is not a selling plan and does not behave like one.
+                { key: "_prestockit_offer", value: String(item.plan) },
               ],
             },
           ],

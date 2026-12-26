@@ -52,6 +52,16 @@
       String(template ?? "").replace(/\{(\w+)\}/g, (_, key) =>
         values?.[key] === undefined ? "" : String(values[key]),
       );
+    // A page language the browser does not know must not stop the panel.
+    const when = (time, code) => {
+      try {
+        return new Date(time).toLocaleString(code);
+      } catch {
+        return new Date(time).toISOString();
+      }
+    };
+    // Everything from the server or from Shopify (product titles, channel
+    // and company names) goes in as text, never as markup.
     function make(parent, tag, text, attributes) {
       const node = parent.appendChild(document.createElement(tag));
       if (text !== undefined) node.textContent = text;
@@ -116,9 +126,7 @@
         make(
           box,
           "p",
-          check
-            ? t.checked + ": " + new Date(check.checked).toLocaleString(code)
-            : t.never,
+          check ? t.checked + ": " + when(check.checked, code) : t.never,
         );
         if (check) {
           if (!check.warnings.length) make(box, "p", t.clear);
@@ -278,7 +286,7 @@
             rows.get(String(draft.id))?.title,
             t.draftQuantity + ": " + draft.quantity,
             t.draftStates[draft.state] ?? draft.state,
-            new Date(draft.created).toLocaleString(code),
+            when(draft.created, code),
           ]
             .filter(Boolean)
             .join(" · "),
