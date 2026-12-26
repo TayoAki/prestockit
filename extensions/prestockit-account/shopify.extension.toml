@@ -1,0 +1,19 @@
+api_version = "2026-10"
+
+[[extensions]]
+# Change the merchant-facing name of the extension in locales/en.default.json
+name = "t:name"
+handle = "prestockit-account"
+type = "ui_extension"
+# No uid yet: Shopify CLI writes one the first time the owner runs
+# `shopify app dev` or `shopify app deploy`. Commit the line it adds.
+
+[[extensions.targeting]]
+module = "./src/OrderStatusBlock.jsx"
+target = "customer-account.order-status.block.render"
+
+[extensions.capabilities]
+# The block calls the PreStockIt server (src/config.js) to read and cancel a
+# preorder. Network access must also be approved for the app in the Partner
+# Dashboard; without it the block renders nothing. See README.md.
+network_access = true

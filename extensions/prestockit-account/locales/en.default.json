@@ -1,0 +1,54 @@
+{
+  "name": "PreStockIt manage preorder",
+  "heading": "Manage preorder",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Expected to ship {{date}}",
+  "shipDateUnknown": "Ship date to be confirmed",
+  "intro": "Changed your mind? You can cancel this preorder yourself until it starts shipping.",
+  "cancel": "Cancel preorder",
+  "working": "Cancelling…",
+  "retry": "Try again",
+  "checkStatus": "Check status",
+  "portal": "Open your preorder page",
+  "confirm": {
+    "heading": "Cancel this preorder?",
+    "bodyRefund": "We will cancel the preorder items listed above and refund {{amount}} to your original payment method. This cannot be undone.",
+    "body": "We will cancel the preorder items listed above and refund what you paid for them to your original payment method. This cannot be undone.",
+    "yes": "Yes, cancel preorder",
+    "no": "Keep preorder"
+  },
+  "cancelled": {
+    "heading": "Preorder cancelled",
+    "bodyRefund": "Your refund of {{amount}} is on its way to your original payment method. Banks usually take a few business days to show it.",
+    "body": "Your refund is on its way to your original payment method. Banks usually take a few business days to show it."
+  },
+  "alreadyCancelled": {
+    "heading": "This preorder is already cancelled",
+    "body": "Nothing more to do. Any refund goes to your original payment method."
+  },
+  "pending": {
+    "heading": "Cancellation in progress",
+    "body": "We received your request and are finishing the cancellation and refund. You do not need to ask again."
+  },
+  "ineligible": {
+    "heading": "This preorder can no longer be cancelled here"
+  },
+  "reason": {
+    "fulfilled": "Part of this preorder has already shipped. Contact the store if you need help with a return.",
+    "refunded": "This preorder has already been refunded.",
+    "window_closed": "The time to cancel this preorder has passed. Contact the store if you need help.",
+    "other": "Contact the store if you need help with this order."
+  },
+  "unconfirmed": {
+    "heading": "We could not confirm your cancellation",
+    "body": "The connection dropped before we got an answer. Your preorder may or may not be cancelled. Check the status before trying again."
+  },
+  "error": {
+    "heading": "We could not load your preorder",
+    "body": "Nothing has changed on your order. Please try again in a moment."
+  },
+  "signin": {
+    "body": "Sign in to see the ship date or cancel your preorder.",
+    "action": "Sign in"
+  }
+}
