@@ -13,13 +13,13 @@
     "checking": "Vérification de la disponibilité…",
     "retry": "Vérifier à nouveau",
     "noscript": "Activez JavaScript pour vérifier les précommandes.",
-    "help": "Comment demander une annulation",
-    "step": "Avant l’expédition, ouvrez votre commande depuis l’e-mail de confirmation",
-    "or": "ou",
+    "help": "Comment annuler une précommande",
+    "step": "Votre e-mail de confirmation de précommande et la page de suivi de votre commande contiennent tous deux un lien « Gérer ou annuler votre précommande ».",
+    "account_intro": "Vous pouvez aussi ouvrir la page de suivi de votre commande depuis",
     "account": "votre compte",
-    "cancel": "Si l’option Annuler les articles apparaît, connectez-vous, sélectionnez uniquement les articles précommandés et les quantités à annuler, puis envoyez la demande. Sinon, utilisez les coordonnées de la boutique dans votre confirmation ou sur son site et indiquez votre numéro de commande.",
-    "contact": "Contacter la boutique",
-    "review": "La boutique examine les demandes. Votre commande reste active jusqu’à confirmation de l’annulation. Vérifiez séparément tout remboursement éventuel.",
+    "cancel": "Utilisez-le pour annuler vous-même uniquement les articles précommandés, à tout moment avant que la boutique ne commence à expédier l’article concerné. Aucune approbation de la boutique n’est nécessaire.",
+    "contact": "D’autres questions ? Contacter la boutique",
+    "review": "Le remboursement est effectué sur votre moyen de paiement d’origine. Les autres articles de la même commande restent actifs.",
     "refund": "Politique de remboursement",
     "wait": "Vous préférez attendre le réassort ?",
     "units": "Combien en souhaitez-vous ? Facultatif, pour estimer la demande uniquement.",
@@ -43,7 +43,7 @@
     "cart": "Vérifiez votre panier avant de réessayer.",
     "unsaved": "Impossible d’enregistrer cette alerte. Réessayez.",
     "line_payment": "Paiement intégral à la commande. La date d’expédition est estimative.",
-    "line_cancellation": "Demandez l’annulation avant l’expédition. La boutique examine chaque demande."
+    "line_cancellation": "Vous pouvez annuler cette précommande vous-même avant son expédition, grâce au lien figurant dans votre e-mail de confirmation."
   },
   "cart_review": {
     "label": "Vérifier les précommandes",

@@ -35,9 +35,50 @@ test("PS-09-06 optional Shopify page selector, disclosure translations and no pu
       assert.doesNotMatch(messages[key], /[<>]|mailto:|https?:/i);
     }
   }
-  assert.match(locale("en.default").cancel, /order number/);
-  assert.match(locale("en.default").cancel, /confirmation/);
-  assert.match(locale("en.default").review, /refund/i);
+  const english = locale("en.default");
+  assert.match(english.step, /confirmation email/);
+  assert.match(english.step, /order status page/);
+  assert.match(english.step, /Manage or cancel your preorder/);
+  assert.match(english.cancel, /does not need to approve/);
+  assert.match(english.review, /refund/i);
+  assert.match(english.review, /original payment method/);
+  // The page is extra help. It must never read as the way to cancel.
+  assert.match(page.label, /other questions/i);
+  assert.match(page.info, /do not need it to cancel/);
+  assert.doesNotMatch(page.label + page.info, /Cancel items|unavailable/);
+  assert.doesNotMatch(english.contact, /cancel/i);
+  assert.ok(
+    help.indexOf("preorder.step") <
+      help.indexOf("block.settings.cancel_contact"),
+  );
+});
+test("5.4.8 no buyer text sends a preorder cancellation through a Shopify request or the store", () => {
+  const old = [
+    /Cancel items|Annuler les articles|Cancelar artículos/,
+    /request a cancellation|demander une annulation|solicitar una cancelación/i,
+    /reviews (each )?requests?|examine (les|chaque) demandes?|revisa (las|cada) solicitud/i,
+    /until cancellation is confirmed|jusqu’à confirmation|hasta que se confirme/i,
+    /order number|numéro de commande|número de pedido/i,
+  ];
+  const texts = [source, raw];
+  const names = {
+    "en.default": "Manage or cancel your preorder",
+    fr: "Gérer ou annuler votre précommande",
+    es: "Gestionar o cancelar tu reserva",
+  };
+  for (const name of languages) {
+    const messages = locale(name);
+    assert.equal(messages.or, undefined);
+    assert.ok(messages.step.includes(names[name]));
+    assert.ok(messages.account_intro.length > 5);
+    texts.push(JSON.stringify(messages));
+  }
+  assert.deepEqual(
+    languages.map((name) => Object.keys(locale(name)).join()),
+    Array(3).fill(Object.keys(locale("en.default")).join()),
+  );
+  for (const text of texts)
+    for (const pattern of old) assert.doesNotMatch(text, pattern);
 });
 if (process.env.PS_THEME_RENDER === "1") {
   const global = execFileSync("npm", ["root", "-g"], {
@@ -77,11 +118,12 @@ if (process.env.PS_THEME_RENDER === "1") {
       .document;
     const help = doc.querySelector("[data-sale] [data-preorder-help]");
     assert.doesNotMatch(help.outerHTML, /private@example|<script/i);
-    assert.equal(doc.querySelector("[data-alert] [data-cancel-contact]"), null);
+    assert.equal(doc.querySelector("[data-alert] [data-help-contact]"), null);
+    assert.equal(doc.querySelector("[data-cancel-contact]"), null);
     return {
       text: help.textContent,
       links: [...help.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-      contact: help.querySelector("[data-cancel-contact]")?.textContent.trim(),
+      contact: help.querySelector("[data-help-contact]")?.textContent.trim(),
     };
   };
   test("PS-09-01/06 + PS-15-06 local Liquid shows only selected page, conditional account and policy destinations in each language", () => {
@@ -99,9 +141,9 @@ if (process.env.PS_THEME_RENDER === "1") {
         root: "/fr",
       });
       assert.deepEqual(output.links, [
+        "/policies/refund-policy",
         "/account",
         page.url,
-        "/policies/refund-policy",
       ]);
       assert.equal(output.contact, locale(name).contact);
       for (const key of ["step", "cancel", "review"])
@@ -127,7 +169,8 @@ if (process.env.PS_THEME_RENDER === "1") {
       refundUrl: "",
     });
     assert.deepEqual(output.links, []);
-    assert.match(output.text, /confirmation/);
+    assert.match(output.text, /confirmation email/);
+    assert.match(output.text, /Manage or cancel your preorder/);
   });
   test("PS-09-06 unsafe, offsite, unselected or missing page never creates an override link", () => {
     for (const page of [
@@ -157,7 +200,7 @@ if (process.env.PS_THEME_RENDER === "1") {
     ]) {
       const output = render({ page });
       assert.deepEqual(output.links, []);
-      assert.match(output.text, /order number/);
+      assert.match(output.text, /Manage or cancel your preorder/);
     }
   });
 }
