@@ -32,7 +32,7 @@ export interface VariantState {
     readonly endsAt: string | null;
   } | null;
   readonly waitlist: {
-    /** The merchant allows signups for this variant. */
+    /** The merchant allows signups for this variant and email delivery is set up. */
     readonly enabled: boolean;
     /** A signup would be accepted now (the variant is sold out). */
     readonly open: boolean;
@@ -55,8 +55,15 @@ export interface RestockRequest {
 }
 export interface RestockClient {
   variantStates(variantIds: readonly string[]): Promise<VariantState[]>;
-  /** The receipt property is not enumerable, so it stays out of JSON and logs. */
-  requestRestock(input: RestockRequest): Promise<{ readonly receipt: string }>;
+  /**
+   * Neither property is enumerable, so the result stays out of JSON and logs.
+   * confirmationPending is true when the store uses double opt-in: the buyer
+   * was sent a confirmation email and the receipt withdraws nothing.
+   */
+  requestRestock(input: RestockRequest): Promise<{
+    readonly receipt: string;
+    readonly confirmationPending: boolean;
+  }>;
   withdrawRestock(input: { readonly receipt: string }): Promise<void>;
 }
 /** Throws RestockApiError("server_only") in a browser. */

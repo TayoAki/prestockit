@@ -54,6 +54,14 @@ export async function action({ request, context }) {
 
 Render your own form. Say plainly what the buyer gets: one email when this variant is back, no charge, no reservation. Show the returned receipt and tell the buyer to keep it, because it is the only way to withdraw from your storefront. Every alert email also carries its own withdrawal link.
 
+## The three calls
+
+- `variantStates(variantIds)`: the state of 1 to 50 variants (decimal IDs or ProductVariant GIDs, no duplicates), in the order asked. Do not cache a state for more than 30 seconds.
+- `requestRestock({ variantId, email, locale?, confirmed: true, previousReceipt? })`: resolves to `{ receipt, confirmationPending }`.
+- `withdrawRestock({ receipt })`: withdraws the request the receipt belongs to. It resolves the same way for a live, a used and an unknown receipt, so it never confirms that a receipt exists.
+
+Unknown input fields are refused with `invalid_input` before anything is sent.
+
 ## Behaviour to rely on
 
 - `requestRestock` answers the same way for a new request, a duplicate and an address that cannot be enrolled. It never confirms that an address is already known. Do not tell the buyer "you were already signed up".
@@ -62,18 +70,20 @@ Render your own form. Say plainly what the buyer gets: one email when this varia
 - The client never retries. On `write_unconfirmed` the answer was lost: it is safe to call again with the same input. Repeat it at most twice. If it keeps failing, or reads fail with `unavailable` every time, no answer is arriving at all: check `PRESTOCKIT_API_URL` and your server's outbound access instead of retrying.
 - Redirects are never followed (`redirect: "manual"`), so the key is only ever sent to the URL you configured. A redirect answer counts as a failure. The client does not use `redirect: "error"`, because the Workers runtime behind Shopify Oxygen rejects that value on compatibility dates before 2026-12-22.
 - The receipt is a non-enumerable property, so `JSON.stringify(result)` is `{}`. Read `result.receipt` explicitly and do not log it.
+- `result.confirmationPending` (also non-enumerable) is `true` when the store uses double opt-in. PreStockIt then emails the buyer a confirmation link and stores nothing until it is opened, and the receipt withdraws nothing: show "check your inbox" instead of the receipt. It depends on the store's setting only, never on the address.
+- Both writes answer after at least 50 ms and identically for known and unknown addresses and receipts.
 - Outside production the API only enrols the configured QA inbox and answers `forbidden` for any other address.
 
 ## Error codes
 
-| Code                    | Meaning                                                                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `server_only`           | Called in a browser.                                                                                                            |
-| `invalid_input`         | A value has the wrong shape. Nothing was sent, or the API answered 400.                                                         |
-| `confirmation_required` | `confirmed` was not `true`.                                                                                                     |
-| `unauthorized`          | The key is wrong or revoked.                                                                                                    |
-| `forbidden`             | The key is read only, the merchant has not accepted the current terms, or (outside production) the address is not the QA inbox. |
-| `alert_unavailable`     | The variant is in stock, unknown, or its waitlist is off.                                                                       |
-| `rate_limited`          | Too many requests. Try again in a minute.                                                                                       |
-| `unavailable`           | The API could not answer. Nothing was stored.                                                                                   |
-| `write_unconfirmed`     | The answer to a write was lost. Safe to repeat, at most twice.                                                                  |
+| Code                    | Meaning                                                                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `server_only`           | Called in a browser.                                                                                                                      |
+| `invalid_input`         | A value has the wrong shape. Nothing was sent, or the API answered 400.                                                                   |
+| `confirmation_required` | `confirmed` was not `true`.                                                                                                               |
+| `unauthorized`          | The key is wrong or revoked.                                                                                                              |
+| `forbidden`             | The key is read only, the merchant has not accepted the current terms, or (outside production) the address is not the QA inbox.           |
+| `alert_unavailable`     | The variant is in stock, unknown, its waitlist is off, or the store is at its plan limit for alerts.                                      |
+| `rate_limited`          | Too many requests, too many failed authentications from your server's address, or the store's hourly signup quota. Try again in a minute. |
+| `unavailable`           | A read could not be answered, or the API answered 503 (catalog syncing, or email delivery not configured). Nothing was stored.            |
+| `write_unconfirmed`     | The answer to a write was lost or was not the expected one (a timeout, a redirect, a 5xx other than 503). Safe to repeat, at most twice.  |

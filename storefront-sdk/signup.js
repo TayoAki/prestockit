@@ -189,8 +189,16 @@ export function createRestockClient(options) {
       );
       // Keep the buyer's withdrawal capability out of JSON and object
       // spreads, as the browser SDK does. Hand it to the buyer, never log it.
+      // confirmationPending: the store uses double opt-in, so the buyer got
+      // a confirmation email and the receipt withdraws nothing.
       return Object.freeze(
-        Object.defineProperty({}, "receipt", { value: data.receipt }),
+        Object.defineProperties(
+          {},
+          {
+            receipt: { value: data.receipt },
+            confirmationPending: { value: data.confirm === true },
+          },
+        ),
       );
     },
 

@@ -3,6 +3,7 @@
 // the theme block always agree. Nothing here returns buyer data.
 import { z } from "zod";
 import { publicPlans } from "../../campaigns.js";
+import { planGate } from "../plans/meter.js";
 
 // Same window as the pending alert lifetime in alerts.js.
 const pendingLifetime = 90 * 86400000;
@@ -20,6 +21,17 @@ export function mailReady(env, shop) {
       (env.NODE_ENV === "production" ||
         z.email().safeParse(env.QA_INBOX).success)),
   );
+}
+
+// The plan limit gate of the storefront proxy (withinPlan in server.js): at
+// a limit (FEATURE_PLANS) no new preorder or signup is offered.
+export function withinPlan(d, env, shop, kind) {
+  try {
+    return planGate(d, env, shop, kind).allowed;
+  } catch {
+    // A build without the plans feature has no limits.
+    return true;
+  }
 }
 
 // Offers are only reported from a catalog synced in the last ten minutes.
@@ -81,10 +93,11 @@ function build(d, env, shop, rows, ids, now) {
     ),
   ];
   const live = new Map();
-  for (let at = 0; at < products.length; at += 50)
-    for (const line of publicPlans(d, shop, products.slice(at, at + 50), now))
-      live.set(line.id, line);
-  const mail = mailReady(env, shop);
+  if (withinPlan(d, env, shop, "orders"))
+    for (let at = 0; at < products.length; at += 50)
+      for (const line of publicPlans(d, shop, products.slice(at, at + 50), now))
+        live.set(line.id, line);
+  const mail = mailReady(env, shop) && withinPlan(d, env, shop, "alerts");
   return ids.map((id) => describe(byId.get(id), id, live.get(id), mail));
 }
 

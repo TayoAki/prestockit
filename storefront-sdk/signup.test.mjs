@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRestockClient, RestockApiError } from "./signup.js";
 
 const apiUrl = "https://app.example.test/f/public-api/v1";
@@ -312,4 +313,97 @@ test("a redirect is never followed and never read as success", async () => {
   });
   await fails(workerd(opaque).api.requestRestock(input), "write_unconfirmed");
   await fails(workerd(opaque).api.variantStates(["43"]), "unavailable");
+});
+
+test("requestRestock reports a pending double opt-in without exposing it to JSON", async () => {
+  const plain = client(() =>
+    Response.json({ accepted: true, receipt: code }, { status: 202 }),
+  );
+  const input = {
+    variantId: "43",
+    email: "buyer@example.test",
+    confirmed: true,
+  };
+  const direct = await plain.api.requestRestock(input);
+  assert.equal(direct.confirmationPending, false);
+  const held = client(() =>
+    Response.json(
+      { accepted: true, receipt: code, confirm: true },
+      { status: 202 },
+    ),
+  );
+  const pending = await held.api.requestRestock(input);
+  assert.equal(pending.confirmationPending, true);
+  assert.equal(pending.receipt, code);
+  assert.equal(JSON.stringify(pending), "{}");
+  assert.deepEqual(Object.keys(pending), []);
+  // Anything but the literal true is not a pending confirmation.
+  const odd = client(() =>
+    Response.json(
+      { accepted: true, receipt: code, confirm: "yes" },
+      { status: 202 },
+    ),
+  );
+  assert.equal(
+    (await odd.api.requestRestock(input)).confirmationPending,
+    false,
+  );
+});
+
+test("the client's documented surface matches what it does", async () => {
+  const types = readFileSync(new URL("./signup.d.ts", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("./signup.md", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./signup.js", import.meta.url), "utf8");
+  // Every error code the client can throw is typed and explained.
+  const thrown = new Set(
+    [...source.matchAll(/"([a-z_]+)"/g)]
+      .map((match) => match[1])
+      .filter((word) =>
+        /^(server_only|invalid_input|confirmation_required|unauthorized|forbidden|alert_unavailable|rate_limited|unavailable|write_unconfirmed)$/.test(
+          word,
+        ),
+      ),
+  );
+  assert.equal(thrown.size, 9);
+  for (const name of thrown) {
+    assert.ok(types.includes('"' + name + '"'), name);
+    assert.ok(guide.includes("`" + name + "`"), name);
+  }
+  // Every status the API documents maps to a code here.
+  const statuses = {
+    400: "invalid_input",
+    401: "unauthorized",
+    403: "forbidden",
+    409: "alert_unavailable",
+    429: "rate_limited",
+    503: "unavailable",
+    500: "write_unconfirmed",
+    502: "write_unconfirmed",
+    413: "write_unconfirmed",
+  };
+  for (const [status, expected] of Object.entries(statuses)) {
+    const { api } = client(
+      () =>
+        new Response(JSON.stringify({ error: "x" }), {
+          status: Number(status),
+        }),
+    );
+    await fails(
+      api.requestRestock({
+        variantId: "43",
+        email: "buyer@example.test",
+        confirmed: true,
+      }),
+      expected,
+    );
+  }
+  for (const member of ["variantStates", "requestRestock", "withdrawRestock"]) {
+    assert.ok(types.includes(member + "("), member);
+    assert.ok(
+      guide.includes("`" + member + "`") || guide.includes(member + "("),
+      member,
+    );
+  }
+  assert.ok(types.includes("confirmationPending"));
+  assert.ok(guide.includes("confirmationPending"));
 });
