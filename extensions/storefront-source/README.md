@@ -49,8 +49,9 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 | cards.js  | Collection and featured badges                                    | 10,000                           | 2,400              | 2,368             |
 | review.js | Offer and cart review blocks                                      | 10,000                           | 3,850              | 3,828             |
 | signup.js | stock.js, on demand, the first time a restock alert form is shown | 1,500                            | 750                | 703               |
+| quick.js  | Quick cards and quick featured blocks, opt-in                     | 12,600                           | 4,850              | 4,811             |
 
-Scripts loaded by a block's schema: at most 10,200 gzip bytes together (built: 10,106). All scripts: at most 10,950 (built: 10,809). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. The block scripts are 106 bytes over it and the whole directory is 809 bytes over it. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,917). All scripts: at most 15,800 (built: 15,620). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,106 bytes, 106 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 

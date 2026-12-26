@@ -16,6 +16,10 @@ import { gzipSync } from "node:zlib";
 //   review.js  Offer and cart review blocks.
 //   signup.js  Optional. stock.js requests it only when a restock alert
 //              form is shown. Never loaded by a block's schema.
+//   quick.js   Optional. Only the two opt-in quick blocks (quick-cards and
+//              quick-featured) load it, on the pages a merchant adds them
+//              to. Never loaded with stock.js or review.js. Its own asset
+//              and budget: no existing per-asset limit changed for it.
 //
 // To add a capability: keep stock.js lean, put optional code in its own
 // asset that loads only when its block or setting is used, give it a budget
@@ -28,15 +32,22 @@ export const budget = {
   cards: { raw: 10000, gzip: 2400 }, //   5,161 / 2,368
   review: { raw: 10000, gzip: 3850 }, //   8,479 / 3,828
   signup: { raw: 1500, gzip: 750 }, //    1,372 /   703
+  quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
 };
 // Scripts a block's schema loads on its own page type. Together they sit at
 // 10,106 gzip bytes, 106 over Shopify's suggested 10 KB: stock.js grew by
 // 165 bytes for the hooks signup.js needs (load on demand, extra request
 // fields, the confirmation notice).
-export const eager = ["stock", "cards", "review"];
-export const eagerTotal = 10200;
+//
+// quick.js is loaded by its blocks' schema, so it is listed here, and both
+// totals grew by exactly its budget (4,850): 10,200 to 15,050 and 10,950 to
+// 15,800. Without the quick blocks a store loads what it loaded before. A
+// collection page with badges and quick cards loads cards.js and quick.js:
+// 7,179 gzip bytes built, under the suggested 10 KB.
+export const eager = ["stock", "cards", "review", "quick"];
+export const eagerTotal = 15050;
 // Everything in the assets directory, including on-demand scripts.
-export const total = 10950;
+export const total = 15800;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
 }
