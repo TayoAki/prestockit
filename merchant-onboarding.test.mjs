@@ -722,3 +722,22 @@ test("PS-01-15 server timestamps cannot excuse a future or expired receipt", asy
     assert.equal(box.querySelector(".editorHelp a"), null);
   }
 });
+
+test("with paid plan tiers the billing line no longer calls every choice the free plan", async (t) => {
+  const ends = Date.parse("2099-01-01T00:00:00Z");
+  const tiered = { ...dashboard, features: { plans: { verified: false } } };
+  const ending = await mount(t, [
+    { ...tiered, billing: { ...active, ending: true, ends } },
+  ]);
+  assert.match(ending.el("billing").textContent, /Choose a plan again/);
+  assert.match(
+    ending.el("billing").textContent,
+    /Every plan, including the free one/,
+  );
+  assert.doesNotMatch(ending.el("billing").textContent, /Reselect free plan/);
+  const none = await mount(t, [tiered]);
+  assert.match(
+    none.el("billing").querySelector("a").textContent,
+    /^Choose a plan$/,
+  );
+});

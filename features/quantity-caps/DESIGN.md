@@ -226,8 +226,10 @@ creation time and units per variant. No customer ID, email, name or address.
 
 ## Integrator requests
 
-`server.js` is a shared file. One change in it is required before a presale
-from stock can be bought on the product page, and it is not made here.
+`server.js` is a shared file. One change in it was required before a presale
+from stock could be bought on the product page. **It was applied at
+integration**, and the test named below no longer carries its `todo` mark.
+The description is kept for the record.
 
 `POST /proxy/status` answers `{ mode: "blocked" }` for every managed variant
 with stock, before it consults `publicPlans`. The theme block then disables

@@ -30,10 +30,7 @@ and local. It answers `{ allowed, reason }` and never blocks without evidence
 activity starts, and nowhere else. Orders already placed and alerts already
 queued must not consult it.
 
-**Nothing pauses until `server.js` calls it.** A feature may not edit
-`server.js`, so the integrator applies `server-gate.patch` from this
-directory (`git apply features/plans/server-gate.patch`) before
-`FEATURE_PLANS` is turned on. It adds the gate to:
+**`server.js` calls it** (applied at integration). The gate is in:
 
 - `/proxy/status` and `/proxy/cart`: at the order limit the preorder is not
   offered (the variant reads as `blocked`); at the alert limit `mail` is
@@ -41,12 +38,28 @@ directory (`git apply features/plans/server-gate.patch`) before
 - `/proxy/subscribe`: at the alert limit a new signup gets 409.
 
 `meter.js` reads once at startup whether `server.js` contains a `planGate(`
-call (`wiring.enforced`). Until it does, the dashboard card, the summary
-(`paused` is false, `atLimit` says the gate is closed) and the warning email
-say that pausing is not switched on and that extra units are not billed.
-They never say "paused". `storefront.test.mjs` drives the three routes at
-the limit in pause mode and in overage mode. Those tests are skipped until
-the patch is applied and run by themselves afterwards.
+call (`wiring.enforced`). If it ever does not, the dashboard card, the
+summary (`paused` is false, `atLimit` says the gate is closed) and the
+warning email say that pausing is not switched on and that extra units are
+not billed. They never say "paused". `storefront.test.mjs` drives the three
+routes at the limit in pause mode and in overage mode.
+
+## Plan tiers per feature
+
+`gates.js` is the one map of which plan each feature and capability needs
+(`FEATURE_TIERS`), taken from the Tier column of `docs/parity-matrix.md`.
+The registry asks `tierGate` before a feature action runs, only with
+`FEATURE_PLANS=1`, and only for the actions listed there: the ones that
+switch a capability on. A refused action answers
+`409 {"error":"plan_required","tier","capability"}`. Nothing that is already
+running is gated. `features/_wiring/plan-tiers.test.mjs` holds the rules.
+
+## Usage from other channels
+
+Emailed alerts are counted from the mail log (including alerts handed to
+Klaviyo). A text message is counted from the `alert.sent` event the SMS
+feature emits once the carrier's segment count is final: one alert per
+segment, keyed `sms:<message>:<segment>`.
 
 ## Reading orders
 

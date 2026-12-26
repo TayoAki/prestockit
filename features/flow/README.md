@@ -23,15 +23,15 @@ const status = emit(ctx, shop, "preorder_cap_reached", payload, { key });
   legitimately happen twice.
 - IDs are numeric Shopify IDs as strings. Unknown fields are refused.
 
-| Topic                         | Payload                                                                    | Wired here                                                               |
-| ----------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `restock_signup_created`      | `productId, variantId, variantTitle, waiting`                              | Yes, from the `alerts` table                                             |
-| `restock_alert_sent`          | `productId, variantId, variantTitle`                                       | Yes, for emailed alerts. Other channels (SMS, Klaviyo) must emit         |
-| `restock_alert_delivery`      | the above plus `email, productUrl, removeUrl, language`                    | Yes. Internal to Flow delivery, do not emit it                           |
-| `preorder_placed`             | `orderId, units`                                                           | Yes, from `orders/create` or `orders/paid`, for orders under 28 days old |
-| `preorder_cancelled_by_buyer` | `orderId, units, wholeOrder`                                               | Whole-order cancellations only. The cancellation feature must emit       |
-| `preorder_ship_date_changed`  | `productId, variantId, variantTitle, previousDate, newDate` (`YYYY-MM-DD`) | Yes, from `items.eta`                                                    |
-| `preorder_cap_reached`        | `productId, variantId, variantTitle, cap, units`                           | No. The cap feature must emit                                            |
+| Topic                         | Payload                                                                    | Wired here                                                                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `restock_signup_created`      | `productId, variantId, variantTitle, waiting`                              | Yes, from the `alerts` table                                                                                                        |
+| `restock_alert_sent`          | `productId, variantId, variantTitle`                                       | Yes: emailed alerts (and Klaviyo delivery) here, text messages from the SMS feature's `alert.sent` event                            |
+| `restock_alert_delivery`      | the above plus `email, productUrl, removeUrl, language`                    | Yes. Internal to Flow delivery, do not emit it                                                                                      |
+| `preorder_placed`             | `orderId, units`                                                           | Yes, from `orders/create` or `orders/paid`, for orders under 28 days old                                                            |
+| `preorder_cancelled_by_buyer` | `orderId, units, wholeOrder`                                               | Yes: whole orders from `orders/cancelled`, and both kinds from the cancellation feature's `preorder.cancelled` event, under one key |
+| `preorder_ship_date_changed`  | `productId, variantId, variantTitle, previousDate, newDate` (`YYYY-MM-DD`) | Yes, from `items.eta`                                                                                                               |
+| `preorder_cap_reached`        | `productId, variantId, variantTitle, cap, units`                           | Yes, from the quantity-caps feature's `cap.reached` event                                                                           |
 
 The schemas are in `definitions.js`. Only `restock_alert_delivery` may carry
 a buyer address.
@@ -64,17 +64,11 @@ secret). Idempotent on `action_run_id` (`flow_runs`, kept 7 days).
 200 done, 422 with a `message` for a refusal, 202 while a lost Shopify answer
 is being settled by reading, 5xx when nothing happened and Flow should retry.
 
-**Before turning the flag on (integrator).** Shopify signs the exact bytes it
-sends. `server.js` parses JSON before feature routes run and keeps the raw
-bytes only for `/hooks`, so this feature can only check the signature against
-`JSON.stringify(req.body)`. A genuine request spelled any other way
-(whitespace, `\u0040`-style escapes, `1.0`) gets 401, and a 401 on
-`/f/flow/lifecycle` means no workflow can be enabled. The fix is one line in
-`server.js`: `express.json({ limit: "4kb", verify: (req, _res, buf) => {
-req.rawBody = buf; } })`. `signedBy` already prefers `req.rawBody`, and the
-`todo` test "a genuine request is accepted whatever its JSON spelling" passes
-with that line (checked locally, not committed). Then confirm one lifecycle
-callback and one action request from a dev store.
+**Signatures.** Shopify signs the exact bytes it sends. `server.js` keeps
+them as `req.rawBody` for JSON bodies, and `signedBy` checks the signature
+over those bytes, so a genuine request is accepted however it is spelled
+(whitespace, `\u0040`-style escapes, `1.0`). Before the flag goes on,
+confirm one lifecycle callback and one action request from a dev store.
 
 ## Flow delivery (row 76)
 

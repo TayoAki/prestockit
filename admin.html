@@ -1921,13 +1921,15 @@
         const canChoose=data.canManagePlan??(data.themeEditorAccess?data.themeEditorAccess==="owner":Boolean(billing.url));
         if(Number.isSafeInteger(billing.ends))add(box,"span","Access ends "+utc(billing.ends));
         else if(Number.isSafeInteger(billing.started))add(box,"span","Current cycle began "+utc(billing.started));
+        // With paid tiers (features/plans) the merchant chooses among plans.
+        const tiered=Boolean(data.features?.plans);
         if(!billing.allowed||billing.ending){
-          add(box,"small","The free plan includes pay-in-full preorders and restock alerts. You can still review existing orders and pause offers with the required permissions.");
+          add(box,"small",(tiered?"Every plan, including the free one, includes":"The free plan includes")+" pay-in-full preorders and restock alerts. You can still review existing orders and pause offers with the required permissions.");
           if(!canChoose)add(box,"small","Ask the Shopify store owner to check the plan.");
         }
         const picker=/^https:\/\/admin\.shopify\.com\/store\/([a-z0-9-]+)\/charges\/[a-z0-9][a-z0-9-]*\/pricing_plans$/.exec(billing.url);
         if(canChoose&&picker&&picker[1]===data.shop?.split(".")[0]){
-          const link=add(box,"a",billing.ending?"Reselect free plan":billing.allowed?"Manage plan":returned?"Choose again":"Select free plan");
+          const link=add(box,"a",billing.ending?(tiered?"Choose a plan again":"Reselect free plan"):billing.allowed?"Manage plan":returned?"Choose again":tiered?"Choose a plan":"Select free plan");
           link.href=billing.url;
           link.target="_top";
         }

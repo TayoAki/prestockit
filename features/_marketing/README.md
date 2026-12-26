@@ -33,25 +33,23 @@ the registry does not load it as a feature.
 All actions require the verified store owner. Staff see only that a
 connection exists.
 
-## Marketing consent (owned by the signup team)
+## Marketing consent (owned by the signup feature)
 
-`consent.js` exports one function, `marketingConsent(d, shop, recipient,
-channel = "email")`. It returns `false` unless this table exists and holds a
-`subscribed` row, so until the signup workstream ships consent, nothing is
-synced to any list:
+`consent.js` exports `marketingConsent(d, shop, recipient, channel =
+"email")`. It answers from the signup feature's own record,
+`signup_profiles`: a row for the buyer's `recipient` digest whose `consent`
+is set, with `consent_at` as the time it was given. That row exists only
+when the buyer ticked the unticked-by-default marketing box on our form
+(and, where the shop requires it, opened the confirmation link first). A
+withdrawal deletes the row through the signup feature's trigger on
+`alerts`, so nothing else has to be checked. Anything else, including a
+missing table, is "no consent". There is no marketing consent for text
+messages, so channel `"sms"` is always false.
 
-```sql
-CREATE TABLE marketing_consent(
-  shop      TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
-  recipient TEXT NOT NULL,   -- recipientDigest(DATA_KEY, shop, email), as alerts.recipient
-  channel   TEXT NOT NULL,   -- 'email' | 'sms'
-  state     TEXT NOT NULL,   -- 'subscribed' | 'withdrawn'
-  at        INTEGER NOT NULL, -- ms
-  source    TEXT,            -- e.g. 'restock_form'
-  PRIMARY KEY(shop, recipient, channel));
-```
-
-If the real contract differs, change `consent.js` only.
+`consentReady(d, env)` is true when the signup feature is installed and
+`FEATURE_SIGNUP=1`. The panels say so when it is not.
+`features/_wiring/consent.test.mjs` drives the real signup route into the
+list sync.
 
 ## Outbox guarantees
 

@@ -1,8 +1,7 @@
 // End to end: the storefront routes of server.js at a plan limit, in pause
-// mode and in overage mode. The routes only pause once server.js consults
-// planGate() (features/plans/server-gate.patch, applied by the integrator,
-// because a feature may not edit server.js). Until then the wired tests are
-// skipped and the last test holds instead: nothing may claim to be paused.
+// mode and in overage mode. server.js consults planGate() (applied at
+// integration). Should that call ever be removed, the wired tests skip and
+// the last test holds instead: nothing may claim to be paused.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
