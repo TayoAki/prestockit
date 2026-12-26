@@ -1,0 +1,14 @@
+# Open items reported by team compliance
+
+Reported by the team that built this area, before integration. Some may since have been closed; check the code.
+
+- The Liquid block was not rendered. The PS_THEME_RENDER tests in cancellation-contact.test.mjs and theme-custom-cart.test.mjs need a globally installed @shopify/theme (liquidjs), which is not on this machine. I updated their expectations for the new link order and attribute name and checked Liquid tag balance by script, but those render tests have not been run.
+- Nothing in docs/review-notes.md was exercised on a development store. The testing instructions and the 5.4.8, 5.4.9 and 5.4.17 rows describe the design in docs/finish-plan.md section 3.1; team/cancellation, team/order-mail and team/account-ext had no commits when I wrote them, so portal URLs, end-state wording, flag names and whether the order status page action also appears on the thank-you page are unverified.
+- The storefront, help and terms text states that the confirmation email and order status page carry the link. That is only true once the other teams' flagged features are on. A Liquid block cannot read an env flag, so this copy is not gated; it must ship together with those features.
+- Scope justifications for write_orders, write_order_edits and read_all_orders describe the planned orderCancel and order-edit calls, not code I could read. Whether an order-edit commit refunds automatically is still the open risk in finish-plan 3.1.
+- The claim in review-notes that the email field needs protected customer data level 2 is from memory of Shopify's policy, not checked against the docs today. Requirement titles were read from Shopify's page through a summarising fetch; the body text is paraphrased, not verbatim.
+- Block setting labels and info text in the preorder.liquid schema remain English only, as they were. The extension has no schema locale files, so the relabelled merchant-facing settings are not in French or Spanish. The dashboard help drawer (help-admin.html) is also English only, as before.
+- French and Spanish buyer strings were written by me and have had no native review.
+- docs/data-processing.md says stock-alert signup is single opt-in today, with confirmed opt-in pending from team/signup. It does not yet deliver the 'retention shown in the app' and 'double opt-in on by default in the EU' commitments of finish-plan 5.1; those are code in other workstreams.
+- The Privacy Policy section 'How to stop an alert' still begins 'Before the alert arrives, contact the store'. I left it because it is about stock alerts, not preorder cancellation, but the product page withdrawal code already makes it inaccurate.
+- extensions/storefront-source/README.md still says the translations cover 'cancellation guidance'. That is accurate and was left unchanged.
