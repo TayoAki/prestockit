@@ -5,9 +5,12 @@
 // docs/compatibility.md.
 import { createHash } from "node:crypto";
 
-// Shopify's own channels, recognised by the app behind an AppCatalog. The
-// handles are matched together with the titles because Shopify documents
-// neither as stable. Anything unrecognised is reported under its own title.
+// Shopify's own channels, recognised by the app behind an AppCatalog
+// (AppCatalog.apps{handle title}, both documented fields of App). Shopify
+// documents no list of handle values, so the handles below are unverified
+// and the titles are matched as well. Anything unrecognised, including a
+// publication without a catalog, is reported under its own title as a
+// channel that is affected: an unknown channel is never treated as fine.
 const known = [
   { kind: "online", handles: ["online_store"], titles: ["online store"] },
   { kind: "pos", handles: ["pos"], titles: ["point of sale", "shopify pos"] },
@@ -16,12 +19,13 @@ const known = [
 const clean = (value) =>
   typeof value === "string" ? value.trim().slice(0, 80) : "";
 
-// One node of Product.resourcePublicationsV2 -> { kind, label }.
-export function classify(node) {
-  const publication = node?.publication;
-  const catalog = publication?.catalog;
-  const title = clean(catalog?.title) || clean(publication?.name);
-  if (catalog?.__typename === "CompanyLocationCatalog")
+// One node of Product.resourcePublicationsV2 -> { kind, label }. `type`
+// names the catalog type when the caller already knows it (a catalog read
+// from the typed `catalogs` query).
+export function classify(node, type) {
+  const catalog = node?.publication?.catalog;
+  const title = clean(catalog?.title);
+  if (type === "b2b" || catalog?.__typename === "CompanyLocationCatalog")
     return { kind: "b2b", label: title || "B2B catalog" };
   if (catalog?.__typename === "MarketCatalog")
     return { kind: "market", label: title || "Market catalog" };
@@ -65,7 +69,10 @@ export function bundleApps(product) {
 // facts: {
 //   phase: "before" | "live",
 //   planOnly: Product.requiresSellingPlan,
-//   publications: null (could not be read) | { truncated, entries:[{kind,label}] },
+//   publications: null (could not be read) |
+//     { truncated, entries:[{kind,label}], b2b: "read" | "unknown" },
+//     b2b "unknown": the B2B catalogs could not be read (entries then hold
+//     no b2b kind and that proves nothing),
 //   bundle: { parent, componentOf, more, apps:[name] },
 //   b2bMode: null | "excluded" | "draft" }
 export function assess(facts) {
@@ -73,7 +80,9 @@ export function assess(facts) {
   const add = (code, severity, extra = {}) =>
     warnings.push({ code, severity, ...extra });
   const listed = facts.publications;
-  if (!listed) add("publications_unknown", "info");
+  // Not knowing is never good news: every "unknown" below needs the
+  // merchant's attention, so clearance() stays false until it is read.
+  if (!listed) add("publications_unknown", "warning");
   else {
     const names = (kinds) => [
       ...new Set(
@@ -107,7 +116,8 @@ export function assess(facts) {
         facts.b2bMode ? "info" : "warning",
         { names: catalogs.slice(0, 5), count: catalogs.length },
       );
-    if (listed.truncated) add("publications_truncated", "info");
+    if (listed.b2b === "unknown") add("b2b_unknown", "warning");
+    if (listed.truncated) add("publications_truncated", "warning");
   }
   const bundle = facts.bundle ?? {};
   if (bundle.parent) add("bundle_parent", "warning");

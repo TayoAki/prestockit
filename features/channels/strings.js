@@ -13,7 +13,8 @@ export const strings = {
     checking: "Checking…",
     checked: "Last checked",
     never: "Not checked yet",
-    clear: "No channel, wholesale or bundle conflict found for this product.",
+    clear:
+      "No channel, wholesale or bundle conflict was detected for this product. Bundle apps that work through discounts or cart functions cannot be detected, so this is not proof that none is involved.",
     acknowledge: "I have read these warnings",
     acknowledged: "Warnings acknowledged",
     failed: "The check could not be completed. Try again.",
@@ -68,10 +69,12 @@ export const strings = {
         "Wholesale buyers are excluded from this preorder ({count} B2B catalog(s)).",
       b2b_draft:
         "Wholesale preorders for this product are taken as draft orders ({count} B2B catalog(s)).",
+      b2b_unknown:
+        "The app could not read this store's B2B catalogs, so it cannot tell whether wholesale buyers can see this product. Shopify's B2B checkout does not accept preorder purchase options. Check the product's B2B catalogs in Shopify before going live.",
       publications_truncated:
-        "This product has more than 50 publications. Only the first 50 were checked.",
+        "This product has more sales channels or B2B catalogs than the app reads in one check. Some were not checked, so review them in Shopify before going live.",
       bundle_parent:
-        "This product is a bundle. Sold as a preorder, Shopify keeps it as one line and does not split it into its components, so the order may not list or reserve the component items.",
+        "This product is a bundle. Shopify does not split a bundle sold with this preorder into its components, and removes a bundle variant that requires components from the cart, so customers may be unable to preorder it. Put the preorder on the component products instead.",
       bundle_component:
         "This variant is a component of {count} bundle(s). Those bundles are sold without preorder terms, and may stop being purchasable while this product requires a purchase option.",
       bundle_app:
@@ -96,7 +99,7 @@ export const strings = {
     checked: "Dernière vérification",
     never: "Pas encore vérifié",
     clear:
-      "Aucun conflit de canal, de vente en gros ou de lot trouvé pour ce produit.",
+      "Aucun conflit de canal, de vente en gros ou de lot n'a été détecté pour ce produit. Les applications de lots qui passent par des réductions ou des fonctions de panier ne sont pas détectables : ce n'est donc pas la preuve qu'aucune n'intervient.",
     acknowledge: "J'ai lu ces avertissements",
     acknowledged: "Avertissements confirmés",
     failed: "La vérification n'a pas abouti. Réessayez.",
@@ -154,10 +157,12 @@ export const strings = {
         "Les acheteurs en gros sont exclus de cette précommande ({count} catalogue(s) B2B).",
       b2b_draft:
         "Les précommandes en gros de ce produit passent par des commandes provisoires ({count} catalogue(s) B2B).",
+      b2b_unknown:
+        "L'application n'a pas pu lire les catalogues B2B de cette boutique : elle ne peut pas dire si les acheteurs en gros voient ce produit. Le paiement B2B de Shopify n'accepte pas les options d'achat en précommande. Vérifiez les catalogues B2B du produit dans Shopify avant la mise en ligne.",
       publications_truncated:
-        "Ce produit a plus de 50 publications. Seules les 50 premières ont été vérifiées.",
+        "Ce produit a plus de canaux de vente ou de catalogues B2B que l'application n'en lit en une vérification. Certains n'ont pas été vérifiés : contrôlez-les dans Shopify avant la mise en ligne.",
       bundle_parent:
-        "Ce produit est un lot. Vendu en précommande, Shopify le garde sur une seule ligne sans le décomposer : la commande peut ne pas lister ni réserver les composants.",
+        "Ce produit est un lot. Shopify ne décompose pas un lot vendu avec cette précommande et retire du panier une variante de lot qui exige des composants : les clients risquent de ne pas pouvoir le précommander. Placez plutôt la précommande sur les produits composants.",
       bundle_component:
         "Cette variante est un composant de {count} lot(s). Ces lots sont vendus sans conditions de précommande et peuvent ne plus être achetables tant que ce produit exige une option d'achat.",
       bundle_app:
@@ -182,7 +187,7 @@ export const strings = {
     checked: "Última revisión",
     never: "Aún sin revisar",
     clear:
-      "No se encontró ningún conflicto de canal, venta mayorista o pack para este producto.",
+      "No se detectó ningún conflicto de canal, venta mayorista o pack para este producto. Las aplicaciones de packs que funcionan con descuentos o funciones de carrito no se pueden detectar, así que esto no prueba que no intervenga ninguna.",
     acknowledge: "He leído estas advertencias",
     acknowledged: "Advertencias confirmadas",
     failed: "No se pudo completar la revisión. Inténtalo de nuevo.",
@@ -239,10 +244,12 @@ export const strings = {
         "Los compradores mayoristas están excluidos de esta preventa ({count} catálogo(s) B2B).",
       b2b_draft:
         "Las preventas mayoristas de este producto se toman como pedidos preliminares ({count} catálogo(s) B2B).",
+      b2b_unknown:
+        "La aplicación no pudo leer los catálogos B2B de esta tienda, así que no puede saber si los compradores mayoristas ven este producto. El pago B2B de Shopify no acepta opciones de compra en preventa. Revisa los catálogos B2B del producto en Shopify antes de publicar.",
       publications_truncated:
-        "Este producto tiene más de 50 publicaciones. Solo se revisaron las 50 primeras.",
+        "Este producto tiene más canales de venta o catálogos B2B de los que la aplicación lee en una revisión. Algunos no se revisaron: compruébalos en Shopify antes de publicar.",
       bundle_parent:
-        "Este producto es un pack. Vendido en preventa, Shopify lo mantiene en una sola línea y no lo divide en sus componentes, así que el pedido puede no listar ni reservar los componentes.",
+        "Este producto es un pack. Shopify no divide en sus componentes un pack vendido con esta preventa y retira del carrito una variante de pack que exige componentes, así que los clientes pueden no poder reservarlo. Pon la preventa en los productos componentes.",
       bundle_component:
         "Esta variante es un componente de {count} pack(s). Esos packs se venden sin condiciones de preventa y pueden dejar de poder comprarse mientras este producto exija una opción de compra.",
       bundle_app:

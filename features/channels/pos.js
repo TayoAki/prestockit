@@ -15,9 +15,13 @@ import { fill, language, strings } from "./strings.js";
 const decode = (part) =>
   JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
 
-// Returns { shop, subject } or null. Same checks as Shopify's own
-// decodeSessionToken: HS256 with the client secret, audience, validity
-// window with a small clock allowance, and matching iss and dest hosts.
+// Returns { shop, subject } or null. The checks Shopify lists for an ID
+// token (https://shopify.dev/docs/apps/build/authentication-authorization/id-tokens):
+// strict compact JWS, HS256 with the client secret, `exp` in the future,
+// `nbf` in the past, `aud` equal to the client ID, `iss` exactly the shop's
+// https origin followed by /admin, `dest` exactly the shop's https origin.
+// Ten seconds of clock allowance, as in Shopify's own library. `sub` is
+// read, not validated, as that page says.
 export function verifySession(env, authorization, now = Date.now()) {
   const match = /^Bearer ([\w-]+)\.([\w-]+)\.([\w-]{43})$/.exec(
     authorization ?? "",
@@ -33,20 +37,25 @@ export function verifySession(env, authorization, now = Date.now()) {
     if (decode(head).alg !== "HS256") return null;
     const claims = decode(body);
     const seconds = now / 1000;
-    const shop = new URL(claims.dest).hostname;
+    const origin = /^https:\/\/([a-z0-9][a-z0-9-]*\.myshopify\.com)$/.exec(
+      typeof claims.dest === "string" ? claims.dest : "",
+    );
     if (
+      !origin ||
+      !domain.test(origin[1]) ||
+      claims.iss !== claims.dest + "/admin" ||
       claims.aud !== env.SHOPIFY_API_KEY ||
+      typeof claims.exp !== "number" ||
       !Number.isFinite(claims.exp) ||
       claims.exp < seconds - 10 ||
-      (claims.nbf !== undefined && !(claims.nbf <= seconds + 10)) ||
-      new URL(claims.iss).hostname !== shop ||
-      !domain.test(shop) ||
-      // The token is issued for an authenticated Shopify account. A pinned
-      // staff member without app permission gets no token at all.
-      !/^\d{1,20}$/.test(String(claims.sub ?? ""))
+      (claims.nbf !== undefined &&
+        !(typeof claims.nbf === "number" && claims.nbf <= seconds + 10))
     )
       return null;
-    return { shop, subject: String(claims.sub) };
+    const subject = ["string", "number"].includes(typeof claims.sub)
+      ? String(claims.sub).slice(0, 64)
+      : "";
+    return { shop: origin[1], subject };
   } catch {
     return null;
   }
@@ -125,6 +134,9 @@ export function posRoutes(router, ctx) {
     });
     if (req.method === "OPTIONS") return res.sendStatus(204);
     if (req.method !== "POST") return res.sendStatus(405);
+    // "Never verify a request with a missing or empty client secret."
+    if (!env.SHOPIFY_API_SECRET || !env.SHOPIFY_API_KEY)
+      return res.status(500).json({ error: "server" });
     const session = verifySession(env, req.get("authorization"));
     if (!session) return res.status(401).json({ error: "session" });
     const { shop } = session;
@@ -260,6 +272,17 @@ export function posRoutes(router, ctx) {
         )
       )
         return res.json({ state: "sent" });
+      // No address receives more than a handful of links a day from one
+      // shop, whatever products they are for.
+      if (
+        d.one(
+          "SELECT 1 FROM channels_handoffs WHERE shop=? AND recipient=? AND created>? LIMIT 1 OFFSET 4",
+          shop,
+          recipient,
+          day,
+        )
+      )
+        return res.status(429).json({ error: "limit" });
       const text = strings[language(input.locale)].mail;
       const values = {
         title: row.title,

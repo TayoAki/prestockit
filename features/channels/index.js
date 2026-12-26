@@ -80,17 +80,44 @@ function stored(d, shop, variant) {
 }
 
 // For the integrator: the built-in publish path can call this before an
-// offer goes live and refuse while it returns false. It is true only when
-// a check newer than `maxAge` found nothing that needs attention, or the
-// merchant acknowledged exactly the warnings of that check.
+// offer goes live and refuse unless `ok` is true (exact wiring:
+// docs/verification/channels.md, "Shared edit"). It reads the database
+// only. `ok` is true only when a check of this variant
+//   - exists and found the variant in Shopify,
+//   - was made before go-live (a check made while an offer was live says
+//     nothing about what publishing will do),
+//   - is at most `maxAge` old, and
+//   - found nothing that needs attention, or the merchant acknowledged
+//     exactly the warnings of that check.
+// Everything else, including a result it cannot parse, is a refusal.
+export function clearanceState(
+  d,
+  shop,
+  variant,
+  now = Date.now(),
+  maxAge = day,
+) {
+  const refuse = (reason) => ({ ok: false, reason });
+  let result;
+  try {
+    result = stored(d, shop, String(variant));
+  } catch {
+    return refuse("unchecked");
+  }
+  if (!result || !Array.isArray(result.warnings)) return refuse("unchecked");
+  if (result.missing) return refuse("missing");
+  if (result.phase !== "before") return refuse("live");
+  if (
+    !Number.isFinite(result.checked) ||
+    result.checked > now + 60000 ||
+    now - result.checked > maxAge
+  )
+    return refuse("stale");
+  if (!result.acknowledged) return refuse("attention");
+  return { ok: true, reason: null };
+}
 export function clearance(d, shop, variant, now = Date.now(), maxAge = day) {
-  const result = stored(d, shop, variant);
-  return Boolean(
-    result &&
-    result.phase === "before" &&
-    now - result.checked <= maxAge &&
-    result.acknowledged,
-  );
+  return clearanceState(d, shop, variant, now, maxAge).ok;
 }
 
 function bounded(d, sql, ...values) {
@@ -345,6 +372,8 @@ export default {
             ctx.now,
             JSON.stringify({
               phase: row.plan ? "live" : "before",
+              // Never a clearance: there is nothing to publish.
+              missing: true,
               warnings: [],
               attention: false,
               digest: "",

@@ -6,7 +6,11 @@ name = "t:name"
 handle = "prestockit-pos"
 type = "ui_extension"
 description = "Email a preorder link or register a restock alert at the till"
-# No uid yet: `shopify app deploy` assigns one on the first deploy. Commit it.
+# No uid line yet, on purpose. Shopify CLI generates one from the handle and
+# writes it here the next time `shopify app dev` or `shopify app deploy`
+# loads the app; commit that line and never change it afterwards (deploy
+# matches extensions by uid). Do not add an empty `uid = ""`.
+# https://shopify.dev/docs/api/pos-ui-extensions#configuration
 
 # Smart grid tile on the POS home screen, and the modal it opens.
 [[extensions.targeting]]
