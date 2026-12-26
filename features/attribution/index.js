@@ -9,7 +9,10 @@
 // After 90 days a match is folded into a per-day, per-variant total that
 // carries no buyer or order reference at all.
 //
-// One alert is credited with one order at most (the first one paid).
+// One alert is credited with one order at most (the first one paid). A
+// cancelled order is removed. Refunds are not handled yet: the handler is
+// ready in docs/verification/attribution-refunds.patch and waits for two
+// shared edits (docs/verification/SHARED-EDITS-session-3.md, item 3).
 import { z } from "zod";
 import { recipientDigest } from "../../alerts.js";
 

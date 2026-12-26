@@ -268,3 +268,38 @@ test("subscribers is inert with its flag off", async (t) => {
   const load = await f.admin("load").expect(200);
   assert.equal(load.body.features, undefined);
 });
+
+test("a withdrawn or erased subscriber leaves the list, and an old edit grant cannot bring the request back", async (t) => {
+  const { withdraw } = await import("../../mail.js");
+  const f = seeded(t);
+  const before = (await list(f, { variant: "101", sort: "oldest" })).records;
+  const ann = before.find((r) => r.email === "ann@example.test");
+  assert.ok(ann?.edit);
+  const total = f.d.one("select count(*) n from alerts").n;
+  // Ann withdraws through her own link.
+  withdraw(f.d, f.codes.ann);
+  const stale = await f
+    .admin("subscribersEdit", "owner", { ...ann.edit, quantity: 7 })
+    .expect(200);
+  assert.deepEqual(stale.body, { ok: false, reason: "changed" });
+  assert.equal(f.d.one("select count(*) n from alerts").n, total - 1);
+  assert.equal(
+    f.d.one("select count(*) n from alert_quantities where units=7").n,
+    0,
+  );
+  // Another buyer is erased by Shopify's customers/redact.
+  const other = (await list(f, { sort: "oldest" })).records[0];
+  await f
+    .hook("customers/redact", { customer: { id: 9, email: other.email } })
+    .expect(200);
+  const after = (await list(f, {})).records.map((r) => r.email);
+  assert.ok(!after.includes("ann@example.test"));
+  assert.ok(!after.includes(other.email));
+  // The feature keeps no table of its own, so nothing else remembers them.
+  assert.deepEqual(
+    f.d.all(
+      "select name from sqlite_master where type='table' and name like 'subscribers%'",
+    ),
+    [],
+  );
+});

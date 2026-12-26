@@ -16,7 +16,16 @@ import {
 import { privateAlertLink } from "../../alert-link.js";
 import { catalogLevels } from "../../inventory.js";
 import { retryWindow } from "../../mail.js";
-import { message, page, pickLocale } from "./text.js";
+import { planGate } from "../plans/meter.js";
+import { confirmationNeeded, signupPolicy } from "../signup/core.js";
+import {
+  checkText,
+  confirmation,
+  confirmPage,
+  message,
+  page,
+  pickLocale,
+} from "./text.js";
 
 const day = 86400000;
 // A hold lapses unless a worker pass renews it, so switching the feature off
@@ -25,6 +34,10 @@ export const lease = 600000;
 // A location reading only clears a hold while it is this fresh.
 const fresh = 120000;
 const lifetime = { any: 90 * day, launch: 180 * day };
+// Double opt-in for the two waitlists: how long the link works, and how long
+// an unconfirmed request is kept (the same periods as features/signup).
+export const confirmLifetime = 2 * day;
+const unconfirmedRetention = 3 * day;
 const productGid = (id) => "gid://shopify/Product/" + id;
 const variantGid = (id) => "gid://shopify/ProductVariant/" + id;
 export const productState = `query AlertTriggersProducts($ids:[ID!]!){nodes(ids:$ids){... on Product{id title handle status onlineStoreUrl publishedAt}}}`;
@@ -115,6 +128,33 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS alert_triggers_waitlist_person
       ON alert_triggers_waitlist(shop,recipient);
   `);
+  // Double opt-in. pending=1 until the buyer opens the signed link: such a
+  // row is never alerted. confirm_message is the sealed confirmation mail
+  // (a retry must repeat it exactly) and confirm_state its last outcome.
+  const columns = db
+    .prepare("PRAGMA table_info(alert_triggers_waitlist)")
+    .all()
+    .map(({ name }) => name);
+  for (const [name, type] of [
+    ["pending", "INTEGER NOT NULL DEFAULT 0"],
+    ["confirm_message", "TEXT"],
+    ["confirm_state", "TEXT"],
+  ])
+    if (!columns.includes(name))
+      db.exec(`ALTER TABLE alert_triggers_waitlist ADD COLUMN ${name} ${type}`);
+}
+
+// Whether a waitlist signup must be confirmed by email first. The rule is
+// the shop's own, from features/signup, so the waitlists cannot be a way
+// around it. Off while FEATURE_SIGNUP is off. A policy that cannot be read
+// counts as "confirm".
+export function confirmRequired(d, env, shop, country) {
+  if (env.FEATURE_SIGNUP !== "1") return false;
+  try {
+    return confirmationNeeded(signupPolicy(d, env, shop), country);
+  } catch {
+    return true;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -591,7 +631,7 @@ async function waitlistStep(ctx, cache, sources) {
            order by w.created,w.seq) place
        from alert_triggers_waitlist w
        left join alert_triggers_products p on p.shop=w.shop and p.product=w.product
-       where w.shop=? and w.sent is null and w.attempts<7 and w.retry<=? and w.created>? and (
+       where w.shop=? and w.sent is null and w.pending=0 and w.attempts<7 and w.retry<=? and w.created>? and (
          w.message is not null
          or (w.kind='launch' and p.launch=1 and p.published is not null)
          or (w.kind='any' and ?=1 and ${anyReturned})))
@@ -628,7 +668,7 @@ async function waitlistStep(ctx, cache, sources) {
     );
   const stillWanted = (seq) =>
     d.one(
-      "select 1 from alert_triggers_waitlist where shop=? and seq=? and sent is null",
+      "select 1 from alert_triggers_waitlist where shop=? and seq=? and sent is null and pending=0",
       shop,
       seq,
     );
@@ -749,6 +789,74 @@ async function waitlistStep(ctx, cache, sources) {
   }
 }
 
+// Double opt-in: mail the signed link for one unconfirmed request. The
+// message is composed once and kept sealed, so a retry is identical. Nothing
+// else is ever sent to an address that has not confirmed.
+export async function sendConfirmation(ctx, shop, seq) {
+  const { d, v, env } = ctx;
+  const row = d.one(
+    `select w.seq,w.kind,w.product,w.code,w.locale,w.email,w.created,w.confirm_message,p.title launch_title,
+       (select i.title from items i where i.shop=w.shop
+          and i.product_gid='gid://shopify/Product/'||w.product order by i.id limit 1) item_title
+     from alert_triggers_waitlist w
+     left join alert_triggers_products p on p.shop=w.shop and p.product=w.product
+     where w.shop=? and w.seq=? and w.pending=1 and w.sent is null and w.created>?`,
+    shop,
+    seq,
+    Date.now() - confirmLifetime,
+  );
+  if (!row || !row.email) return;
+  v.audit(shop, "waitlist_confirmation");
+  let mail;
+  if (row.confirm_message) mail = v.open(shop, row.confirm_message);
+  else {
+    mail = {
+      key: "wc." + row.seq,
+      to: v.open(shop, row.email),
+      ...confirmation(pickLocale(row.locale), {
+        title:
+          (row.kind === "launch" ? row.launch_title : row.item_title) ?? "",
+        link:
+          env.APP_URL +
+          "/f/alert-triggers/confirm/" +
+          row.code +
+          "." +
+          ctx.token.sign(["confirm", shop, row.code]),
+      }),
+    };
+    d.run(
+      "update alert_triggers_waitlist set confirm_message=? where shop=? and seq=? and pending=1",
+      v.seal(shop, mail),
+      shop,
+      row.seq,
+    );
+  }
+  const outcome = await ctx.mail.send(shop, mail);
+  d.run(
+    "update alert_triggers_waitlist set confirm_state=? where shop=? and seq=? and pending=1",
+    outcome,
+    shop,
+    row.seq,
+  );
+  return outcome;
+}
+
+async function confirmStep(ctx) {
+  const { d, shop, env } = ctx;
+  if (!mailReady(env)) return;
+  for (const { seq } of d.all(
+    `select seq from alert_triggers_waitlist where shop=? and pending=1 and sent is null
+       and created>? and created<=?
+       and (confirm_state is null or confirm_state in ('retry','uncertain','unavailable'))
+     order by created,seq limit 10`,
+    shop,
+    // The provider forgets an idempotency key after about a day.
+    Date.now() - retryWindow,
+    Date.now() - 5000,
+  ))
+    await sendConfirmation(ctx, shop, seq);
+}
+
 async function tick(ctx) {
   const { d, shop } = ctx;
   if (
@@ -772,6 +880,7 @@ async function tick(ctx) {
     () => applyGroups(ctx),
     () => followupStep(ctx, cache, sources),
     () => launchStep(ctx),
+    () => confirmStep(ctx),
     () => waitlistStep(ctx, cache, sources),
   ]) {
     try {
@@ -848,17 +957,26 @@ const joinInput = z.strictObject({
   product: numeric,
   email: z.string().max(254),
   locale: z.string().max(35).optional(),
+  // Unverified, from the storefront. It can only skip confirmation where the
+  // shop's rule is "EU buyers only".
+  country: z.string().max(8).optional(),
 });
 const receiptPattern =
   /^(w-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.([A-Za-z0-9_-]{43})$/;
 
 export function join(ctx, shop, body, now = Date.now()) {
   const { d, v, env } = ctx;
-  const { kind, product, locale, ...input } = joinInput.parse(body);
+  const { kind, product, locale, country, ...input } = joinInput.parse(body);
   const email = z.email().max(254).parse(input.email.trim());
   // New signups pause at the plan limit, as on the built-in route.
   if (ctx.withinPlan && !ctx.withinPlan(shop, "alerts"))
     return { status: 409, body: { error: "unavailable" } };
+  // Decided before anything about the address is read, so the answer is the
+  // same for every address.
+  const confirm = confirmRequired(d, env, shop, country);
+  const told = confirm
+    ? { confirm: true, check: checkText(pickLocale(locale)) }
+    : {};
   let seen = [];
   if (kind === "launch") {
     if (
@@ -888,6 +1006,15 @@ export function join(ctx, shop, body, now = Date.now()) {
     // Options on sale today are not a "return". Only the others can trigger.
     seen = options.filter((option) => option.stock >= 1).map(({ id }) => id);
   }
+  // At a plan limit (FEATURE_PLANS) no NEW alert signup is accepted, as on
+  // the built-in route. A build without the plans tables allows everything.
+  let allowed = true;
+  try {
+    allowed = planGate(d, env, shop, "alerts", now).allowed;
+  } catch {
+    allowed = true;
+  }
+  if (!allowed) return { status: 409, body: { error: "unavailable" } };
   // A shop-wide limit treats every address alike.
   if (
     d.one(
@@ -905,6 +1032,7 @@ export function join(ctx, shop, body, now = Date.now()) {
       accepted: true,
       receipt:
         "w-" + randomUUID() + "." + randomBytes(32).toString("base64url"),
+      ...told,
     },
   });
   const recipient = recipientDigest(env.DATA_KEY, shop, email);
@@ -915,7 +1043,8 @@ export function join(ctx, shop, body, now = Date.now()) {
       shop,
       recipient,
       now - day,
-    ).n >= 5
+      // A confirmation is mail to an address nobody has verified: fewer.
+    ).n >= (confirm ? 3 : 5)
   )
     return neutral();
   const code = "w-" + randomUUID();
@@ -923,17 +1052,18 @@ export function join(ctx, shop, body, now = Date.now()) {
   d.atomic(() => {
     d.run(
       `delete from alert_triggers_waitlist where shop=? and kind=? and product=? and recipient=?
-       and (sent is not null or attempts>=7 or created<=?)`,
+       and (sent is not null or attempts>=7 or created<=? or (pending=1 and created<=?))`,
       shop,
       kind,
       product,
       recipient,
       now - lifetime[kind],
+      now - confirmLifetime,
     );
     created =
       d.run(
-        `insert or ignore into alert_triggers_waitlist(shop,kind,product,recipient,email,code,locale,created,seen)
-         select shop,?,?,?,?,?,?,?,? from stores where shop=?`,
+        `insert or ignore into alert_triggers_waitlist(shop,kind,product,recipient,email,code,locale,created,seen,pending)
+         select shop,?,?,?,?,?,?,?,?,? from stores where shop=?`,
         kind,
         product,
         recipient,
@@ -942,6 +1072,7 @@ export function join(ctx, shop, body, now = Date.now()) {
         pickLocale(locale),
         now,
         JSON.stringify(seen),
+        confirm ? 1 : 0,
         shop,
       ).changes === 1;
   });
@@ -951,8 +1082,41 @@ export function join(ctx, shop, body, now = Date.now()) {
     body: {
       accepted: true,
       receipt: code + "." + ctx.token.sign([shop, code]),
+      ...told,
     },
+    // For the caller that mails the link. Never part of the answer.
+    ...(confirm
+      ? {
+          confirmation: d.one(
+            "select seq from alert_triggers_waitlist where shop=? and code=?",
+            shop,
+            code,
+          )?.seq,
+        }
+      : {}),
   };
+}
+
+// Double opt-in. The signed code is the only authority. Returns the row of a
+// request that can still be confirmed.
+function unconfirmed(ctx, token) {
+  if (typeof token !== "string" || token.length > 90) return;
+  const match = receiptPattern.exec(token);
+  if (!match) return;
+  const [, code, signature] = match;
+  const row = ctx.d.one(
+    "select shop,seq,created from alert_triggers_waitlist where code=? and pending=1 and sent is null",
+    code,
+  );
+  if (
+    !row ||
+    row.created <= Date.now() - confirmLifetime ||
+    !ctx.permitted(row.shop) ||
+    (ctx.accepted && !ctx.accepted(row.shop)) ||
+    !ctx.token.verify(["confirm", row.shop, code], signature)
+  )
+    return;
+  return row;
 }
 
 // The signed code is the only authority. An unknown, forged or used token
@@ -992,6 +1156,12 @@ function proxy(router, ctx) {
     if (!mailReady(ctx.env)) return res.sendStatus(503);
     const result = join(ctx, req.query.shop, req.body);
     res.status(result.status).json(result.body);
+    // Mail after answering, so timing says nothing about the address. A
+    // failure is retried from tick with the same key.
+    if (result.confirmation)
+      sendConfirmation(ctx, req.query.shop, result.confirmation).catch(() => {
+        console.error("Waitlist confirmation deferred");
+      });
   });
   router.post("/leave", limit(), (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -1029,6 +1199,33 @@ function routes(router, ctx) {
       show(req, res, true);
     },
   );
+  // Double opt-in. A mail scanner may fetch the link, so GET changes
+  // nothing: the buyer confirms with the button.
+  const confirmLimit = rateLimit({
+    windowMs: 60000,
+    limit: 600,
+    keyGenerator: () => "confirm",
+  });
+  const answer = (req, res, state) =>
+    res
+      .type("html")
+      .send(confirmPage(pickLocale(req.get("Accept-Language") ?? ""), state));
+  router.get("/confirm/:token", guard, confirmLimit, (req, res) =>
+    answer(req, res, unconfirmed(ctx, req.params.token) ? "ask" : "expired"),
+  );
+  router.post("/confirm/:token", guard, confirmLimit, (req, res) => {
+    const row = unconfirmed(ctx, req.params.token);
+    if (!row) return answer(req, res, "expired");
+    // The address is now verified. Options on sale at this moment are not a
+    // "return", exactly as for a signup that needed no confirmation.
+    ctx.d.run(
+      `update alert_triggers_waitlist set pending=0,confirm_message=null,confirm_state='confirmed'
+       where shop=? and seq=? and pending=1`,
+      row.shop,
+      row.seq,
+    );
+    answer(req, res, "done");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1163,7 +1360,8 @@ const actions = {
       );
       if (!row) return { ok: false, reason: "unknown_variant" };
       const reading = await measure(ctx, ctx.g, id, row.basis, row.minimum);
-      // Names need the read_locations scope. Without it the IDs are shown.
+      // Location needs read_locations, read_inventory or read_markets_home
+      // (Admin API 2026-10). On any error the IDs are shown instead.
       const names = new Map();
       try {
         for (const node of (await ctx.g(locationNames, {})).locations.nodes)
@@ -1286,7 +1484,7 @@ function load(ctx) {
       .all(
         `select p.product,p.title,p.published,
            (select count(*) from alert_triggers_waitlist w where w.shop=p.shop and w.kind='launch'
-              and w.product=p.product and w.sent is null and w.attempts<7) waiting,
+              and w.product=p.product and w.sent is null and w.pending=0 and w.attempts<7) waiting,
            (select count(*) from alert_triggers_waitlist w where w.shop=p.shop and w.kind='launch'
               and w.product=p.product and w.sent is not null) sent
          from alert_triggers_products p where p.shop=? and p.launch=1
@@ -1297,7 +1495,8 @@ function load(ctx) {
     waiting: d.one(
       `select
         (select count(*) from alert_triggers_followups where shop=?1 and state='waiting') reminders,
-        (select count(*) from alert_triggers_waitlist where shop=?1 and kind='any' and sent is null and attempts<7) anyOption,
+        (select count(*) from alert_triggers_waitlist where shop=?1 and kind='any' and sent is null and pending=0 and attempts<7) anyOption,
+        (select count(*) from alert_triggers_waitlist where shop=?1 and sent is null and pending=1) unconfirmed,
         (select count(distinct id) from alert_holds where shop=?1 and code='' and until_ms>?2) heldVariants,
         (select count(*) from alert_holds where shop=?1 and code<>'' and until_ms>?2) queued`,
       shop,
@@ -1367,6 +1566,12 @@ function expire(ctx) {
     shop,
   );
   purge("alert_triggers_waitlist", "sent<=?", now - 30 * day);
+  // A request nobody confirmed: three days, like an unconfirmed signup.
+  purge(
+    "alert_triggers_waitlist",
+    "pending=1 and created<=?",
+    now - unconfirmedRetention,
+  );
   purge(
     "alert_triggers_waitlist",
     "sent is null and attempts>=7 and coalesce(started,created)<=?",

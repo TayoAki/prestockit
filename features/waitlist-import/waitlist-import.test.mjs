@@ -641,3 +641,94 @@ test("the panel parses a CSV and keeps every chunk under the 4 kB body limit", (
   assert.equal(w.psWaitlistImportRows('email\n"broken'), null);
   w.close();
 });
+
+test("with double opt-in on, an import enrols nobody and marks no consent: the buyer confirms first", async (t) => {
+  const f = fixture(t, ["waitlist-import", "signup"]);
+  f.item("101", "Blue mug");
+  f.item("102", "Amber lamp");
+  const begin = async (rows) =>
+    (
+      await f
+        .admin("waitlistImportBegin", "owner", {
+          origin: "standard_csv",
+          rows,
+          attest: true,
+        })
+        .expect(200)
+    ).body.batch;
+  const send = async (batch, rows) =>
+    (
+      await f.admin("waitlistImportRows", "owner", { batch, rows }).expect(200)
+    ).body.results.map((r) => r.outcome);
+  const count = (table) => f.d.one(`select count(*) n from ${table}`).n;
+  // The default rule is "EU buyers". A file names no country, so it confirms.
+  const batch = await begin(3);
+  assert.deepEqual(
+    await send(batch, [
+      row(2, ownerEmail),
+      row(3, ownerEmail, { variant: "102" }),
+      row(4, ownerEmail, { status: "unsubscribed" }),
+    ]),
+    ["confirmation_sent", "confirmation_sent", "withdrawn"],
+  );
+  assert.equal(count("alerts"), 0, "nothing can be alerted yet");
+  assert.equal(count("signup_pending"), 2);
+  // An import never creates marketing consent.
+  assert.equal(count("signup_profiles"), 0);
+  assert.equal(count("signup_customers"), 0);
+  const status = (
+    await f.admin("waitlistImportStatus", "owner", { batch }).expect(200)
+  ).body;
+  assert.equal(status.imported, 0);
+  assert.equal(status.confirming, 2);
+  assert.equal(status.rejected, 1);
+  // Importing the same file again mails nobody a second time.
+  const again = await begin(2);
+  assert.deepEqual(
+    await send(again, [
+      row(2, ownerEmail),
+      row(3, ownerEmail, { variant: "102" }),
+    ]),
+    ["already_imported", "already_imported"],
+  );
+  assert.equal(count("signup_pending"), 2);
+  // With confirmation switched off by the owner, rows enrol as before.
+  f.d.run(
+    "insert into signup_settings(shop,confirm,updated) values(?,'off',0)",
+    shop,
+  );
+  const plain = await begin(1);
+  assert.deepEqual(
+    await send(plain, [
+      row(5, "other@example.test", { optInAt: iso(Date.now() - day) }),
+    ]),
+    ["imported"],
+  );
+  assert.equal(count("alerts"), 1);
+  assert.equal(count("signup_profiles"), 0, "still no marketing consent");
+});
+
+test("an erased buyer is forgotten by the import and receives nothing from it", async (t) => {
+  const f = seeded(t);
+  const batch = await f.begin(2);
+  assert.deepEqual(await f.send(batch, [row(2, ownerEmail)]), ["imported"]);
+  await f
+    .hook("customers/redact", { customer: { id: 7, email: ownerEmail } })
+    .expect(200);
+  assert.equal(f.d.one("select count(*) n from alerts").n, 0);
+  assert.equal(f.d.one("select count(*) n from waitlist_import_seen").n, 0);
+  assert.equal(
+    f.d.one("select count(*) n from waitlist_import_provenance").n,
+    0,
+  );
+  // No table of this feature holds a readable address.
+  for (const table of [
+    "waitlist_import_rows",
+    "waitlist_import_batches",
+    "waitlist_import_seen",
+  ])
+    assert.doesNotMatch(
+      JSON.stringify(f.d.all(`select * from ${table}`)),
+      /example\.test/,
+    );
+});

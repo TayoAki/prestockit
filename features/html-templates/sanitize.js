@@ -221,8 +221,30 @@ function escapeText(text) {
 
 const placeholder = /\{\{\s*([a-z_]{1,40})\s*\}\}/g;
 
+// Properties whose value decides whether text can be seen at all. They take
+// one plain length or a keyword, so a function such as calc(0px) or a signed
+// number cannot slip a zero past the checks below.
+const SIZED = new Set([
+  "font-size",
+  "line-height",
+  "height",
+  "width",
+  "max-width",
+  "min-width",
+]);
+const plainSize = /^(?:(?:\d+|\d*\.\d+)(?:px|pt|em|rem|%)?|[a-z-]+)$/;
+// The only colour function accepted: three opaque components.
+const opaque = /^(?:rgb|hsl)\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*\)$/;
+
 function hidden(property, lower) {
-  if (property === "color") return /transparent|rgba|hsla/.test(lower);
+  // Any other function could compute an invisible value.
+  if (lower.includes("(") && !opaque.test(lower)) return true;
+  // #rgba and #rrggbbaa carry an alpha channel: text could be see-through.
+  for (const hex of lower.match(/#[0-9a-f]*/g) ?? [])
+    if (hex.length !== 4 && hex.length !== 7) return true;
+  if (/transparent/.test(lower)) return property !== "background-color";
+  if (SIZED.has(property) && !plainSize.test(lower)) return true;
+  if (property === "color") return /rgba|hsla/.test(lower);
   const match = /^(\d*\.?\d+)(px|pt|em|rem|%)?/.exec(lower);
   if (!match) return false;
   const size = Number(match[1]);
@@ -242,7 +264,10 @@ function cleanStyle(value, note) {
     if (at < 1) continue;
     const property = part.slice(0, at).trim().toLowerCase();
     const setting = part.slice(at + 1).trim();
-    const lower = setting.toLowerCase();
+    const lower = setting
+      .toLowerCase()
+      .replace(/\s*!important$/, "")
+      .trim();
     if (
       !STYLE.has(property) ||
       !setting ||
@@ -296,7 +321,24 @@ const sizes = new Set([
   "colspan",
   "rowspan",
 ]);
-const colour = /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i;
+// No alpha forms, and never "transparent".
+const colour = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|(?!transparent$)[a-z]{3,20})$/i;
+
+// Text shrinks when relative sizes are nested: <small> inside <small>, or
+// font-size:70% inside font-size:70%. Each element's size relative to the
+// root is tracked, and an element that would take text below this share of
+// the base size loses its shrinking style or tag.
+const smallest = 0.6;
+const shrinking = { small: 0.83, sub: 0.83, sup: 0.83 };
+function ownScale(tag, style) {
+  const size = /(?:^|;)font-size:([^;]+)/.exec(style ?? "")?.[1];
+  if (size) {
+    const match = /^(\d+|\d*\.\d+)(em|%)/.exec(size.trim().toLowerCase());
+    if (!match) return { absolute: true };
+    return { factor: Number(match[1]) / (match[2] === "%" ? 100 : 1) };
+  }
+  return { factor: shrinking[tag] ?? 1 };
+}
 
 function cleanAttribute(tag, name, raw, kind, shop, note) {
   const value = decode(raw).replace(/[\u0000-\u001f\u007f]/g, " ");
@@ -363,6 +405,8 @@ export function sanitize(input, kind, shop) {
   const unknown = new Set();
   const note = (code) => removed.add(code);
   const open = [];
+  // The text size of each open element, relative to the base size.
+  const scales = [];
   let out = "";
   let i = 0;
 
@@ -380,7 +424,10 @@ export function sanitize(input, kind, shop) {
   const close = (name) => {
     const at = open.lastIndexOf(name);
     if (at < 0) return;
-    while (open.length > at) out += "</" + open.pop() + ">";
+    while (open.length > at) {
+      out += "</" + open.pop() + ">";
+      scales.pop();
+    }
   };
 
   while (i < source.length) {
@@ -458,6 +505,27 @@ export function sanitize(input, kind, shop) {
       }
       attributes.set(key, value);
     }
+    const around = scales.at(-1) ?? 1;
+    let own = ownScale(name, attributes.get("style"));
+    let scale = own.absolute ? 1 : around * own.factor;
+    if (scale < smallest && attributes.has("style")) {
+      // Drop the relative font size and judge the tag on its own.
+      const rest = attributes
+        .get("style")
+        .split(";")
+        .filter((part) => !part.startsWith("font-size:"))
+        .join(";");
+      if (rest) attributes.set("style", rest);
+      else attributes.delete("style");
+      note("style_removed");
+      own = ownScale(name, rest);
+      scale = around * own.factor;
+    }
+    if (scale < smallest) {
+      // <small>, <sub> or <sup> nested too deep: keep the content only.
+      note("style_removed");
+      continue;
+    }
     if (name === "img") {
       if (!attributes.has("src")) {
         // Keep the description so the message still reads sensibly.
@@ -477,7 +545,10 @@ export function sanitize(input, kind, shop) {
         (typeof value === "object" ? value.literal : escapeAttr(value)) +
         '"';
     out += ">";
-    if (!VOID.has(name)) open.push(name);
+    if (!VOID.has(name)) {
+      open.push(name);
+      scales.push(scale);
+    }
   }
   while (open.length) out += "</" + open.pop() + ">";
   return {

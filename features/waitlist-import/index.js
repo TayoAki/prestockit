@@ -15,6 +15,11 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { recipientDigest } from "../../alerts.js";
 import { rememberLocale, waitlistEnabled } from "../../mail.js";
+import {
+  confirmationNeeded,
+  holdSignupRow,
+  signupPolicy,
+} from "../signup/core.js";
 
 const day = 86400000;
 const lifetime = 90 * day;
@@ -46,7 +51,23 @@ export const reasons = [
   "already_notified",
   "already_imported",
   "line_reused",
+  "confirmation_sent",
+  "confirmation_pending",
+  "confirmation_busy",
 ];
+
+// Whether the shop's double opt-in rule (features/signup) applies. A file
+// carries no country a buyer vouched for, so "EU buyers" counts like
+// "everyone": an import is never a way around confirmation. A rule that
+// cannot be read counts as "confirm".
+export function confirmRequired(d, env, shop) {
+  if (env.FEATURE_SIGNUP !== "1") return false;
+  try {
+    return confirmationNeeded(signupPolicy(d, env, shop), undefined);
+  } catch {
+    return true;
+  }
+}
 
 const batchId = z.uuid();
 const beginInput = z.strictObject({
@@ -190,6 +211,47 @@ function enrol(ctx, batch, row, now) {
     at <= Math.max(seen.gone_at ?? seen.imported_at, seen.opted_in_at)
   )
     return "already_imported";
+  if (confirmRequired(d, env, shop)) {
+    // Double opt-in. Nothing becomes a request until the buyer opens the
+    // signed link, which the signup feature mails from its worker. The
+    // opt-in is marked as used, so importing the file again sends nothing.
+    if (
+      d.one(
+        "SELECT 1 FROM signup_pending WHERE shop=? AND created>? LIMIT 1 OFFSET 499",
+        shop,
+        now - 3600000,
+      )
+    )
+      return "confirmation_busy";
+    const held = holdSignupRow(
+      d,
+      v,
+      shop,
+      {
+        id,
+        recipient,
+        email,
+        locale: checked.locale,
+        units: checked.quantity,
+      },
+      now,
+    );
+    if (!held) return "confirmation_pending";
+    d.run(
+      `INSERT INTO waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at,gone_at)
+       VALUES(?,?,?,?,?,?,?)
+       ON CONFLICT(shop,id,recipient) DO UPDATE SET opted_in_at=excluded.opted_in_at,
+         batch=excluded.batch,imported_at=excluded.imported_at,gone_at=excluded.gone_at`,
+      shop,
+      id,
+      recipient,
+      at,
+      batch,
+      now,
+      now,
+    );
+    return "confirmation_sent";
+  }
   const code = "v2-" + randomUUID();
   d.run(
     "INSERT INTO alerts(shop,id,recipient,email,code,created) VALUES(?,?,?,?,?,?)",
@@ -323,6 +385,8 @@ function summary(ctx, batch, after) {
     batch.batch,
   );
   const imported = counts.find((c) => c.outcome === "imported")?.n ?? 0;
+  const confirming =
+    counts.find((c) => c.outcome === "confirmation_sent")?.n ?? 0;
   const rejects = ctx.d.all(
     `SELECT line,outcome reason FROM waitlist_import_rows
      WHERE shop=? AND batch=? AND outcome<>'imported' AND line>?
@@ -338,7 +402,9 @@ function summary(ctx, batch, after) {
     finished: batch.finished ?? null,
     declared: batch.declared,
     imported,
-    rejected: counts.reduce((sum, c) => sum + c.n, 0) - imported,
+    // Held for the buyer's own confirmation: neither enrolled nor rejected.
+    confirming,
+    rejected: counts.reduce((sum, c) => sum + c.n, 0) - imported - confirming,
     reasons: Object.fromEntries(
       counts
         .filter((c) => c.outcome !== "imported")
@@ -485,6 +551,8 @@ export default {
     return {
       owner,
       canEdit: Boolean(ctx.staff.canEdit),
+      // Shown before the upload: every row will get a confirmation email.
+      confirm: confirmRequired(ctx.d, ctx.env, ctx.shop),
       maxRows,
       sources,
       last: last?.batch ?? null,

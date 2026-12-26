@@ -21,12 +21,19 @@ import { signupExport } from "./export.js";
 const shop = "demo.myshopify.com";
 const buyer = "qa@example.test";
 const day = 86400000;
-const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
-  ({ name }) => name === "signup",
+const every = await loadFeatures(new URL("..", import.meta.url));
+const features = every.filter(({ name }) => name === "signup");
+// With the plans feature beside it, as in the integrated build: the registry
+// only hands a feature a working ctx.withinPlan when plans is loaded.
+const withPlans = every.filter(({ name }) =>
+  ["signup", "plans"].includes(name),
 );
 const signed = "?shop=" + shop + "&signature=good";
 
-function fixture(t, { flag = "1", settings, owner = true } = {}) {
+function fixture(
+  t,
+  { flag = "1", settings, owner = true, extra = {}, plans = false } = {},
+) {
   for (const level of ["error", "info", "warn"])
     t.mock.method(console, level, () => {});
   const key = randomBytes(32);
@@ -40,6 +47,7 @@ function fixture(t, { flag = "1", settings, owner = true } = {}) {
     MAIL_FROM: "alerts@example.test",
     QA_INBOX: buyer,
     ...(flag ? { FEATURE_SIGNUP: flag } : {}),
+    ...extra,
   };
   const state = { owner };
   const api = {
@@ -87,7 +95,10 @@ function fixture(t, { flag = "1", settings, owner = true } = {}) {
       ? Response.json({ id: "mail-" + mails.length })
       : new Response("", { status: mailer.status });
   };
-  const { app, d, work } = build(env, () => api, { features, deliver });
+  const { app, d, work } = build(env, () => api, {
+    features: plans ? withPlans : features,
+    deliver,
+  });
   const v = vault(key);
   d.run("insert into stores(shop,dirty) values(?,0)", shop);
   d.run(
@@ -555,6 +566,21 @@ test("an existing customer gets a consent update, never a downgrade or an overri
     [{ marketingState: "NOT_SUBSCRIBED", marketingUpdatedAt: null }, "done", 1],
     [{ marketingState: "SUBSCRIBED", marketingUpdatedAt: null }, "done", 0],
     [{ marketingState: "REDACTED", marketingUpdatedAt: null }, "skipped", 0],
+    [{ marketingState: "INVALID", marketingUpdatedAt: null }, "skipped", 0],
+    // An unsubscribe whose time Shopify does not report is never overridden.
+    [
+      { marketingState: "UNSUBSCRIBED", marketingUpdatedAt: null },
+      "skipped",
+      0,
+    ],
+    // Shopify's own confirmation is in progress: a single opt-in here must
+    // not complete it.
+    [{ marketingState: "PENDING", marketingUpdatedAt: null }, "skipped", 0],
+    [
+      { marketingState: "SOMETHING_NEW", marketingUpdatedAt: null },
+      "skipped",
+      0,
+    ],
     [
       {
         marketingState: "UNSUBSCRIBED",
@@ -1090,4 +1116,122 @@ test("a confirmation mail is retried unchanged after the product title changes",
   assert.ok(
     !f.d.one("select details from signup_pending").details.includes("Hat"),
   );
+});
+
+test("an unconfirmed address is never sent a restock alert, and an erasure ends its link", async (t) => {
+  const f = fixture(t);
+  await f.save({ confirm: "all" }).expect(200);
+  // Neither route can skip the step, whatever the body claims.
+  await f.signup({ country: "US", confirmed: true }).expect(400);
+  await f.signup({ country: "US" }).expect(202);
+  await request(f.app)
+    .post("/proxy/subscribe" + signed)
+    .send({ id: "102", email: buyer, version: 2 })
+    .expect(202);
+  await settle();
+  assert.equal(f.count("alerts"), 0);
+  assert.equal(f.count("signup_pending"), 2);
+  // The item returns while the request is still unconfirmed.
+  f.d.run("update items set stock=9 where shop=?", shop);
+  const deliver = async (url, options) => {
+    f.mails.push({ url, ...JSON.parse(options.body) });
+    return Response.json({ id: "alert" });
+  };
+  await notifications(f.d, f.v, f.env, deliver).send(shop);
+  await feature.tick(f.ctx(async () => ({})));
+  assert.ok(f.mails.length >= 1);
+  for (const mail of f.mails)
+    assert.equal(mail.subject, "Confirm your stock alert");
+  // The stored request is sealed: no table holds the address in the clear.
+  assert.doesNotMatch(
+    JSON.stringify(f.d.all("select * from signup_pending")),
+    /example\.test/,
+  );
+  const link = linkIn(f.mails[0], "confirm");
+  await request(f.app)
+    .post("/hooks")
+    .set("X-Shopify-Shop-Domain", shop)
+    .set("X-Shopify-Topic", "customers/redact")
+    .set("X-Shopify-Event-Id", "event-erase")
+    .set("X-Shopify-Triggered-At", new Date().toISOString())
+    .set("x-fixture", "signed")
+    .send({ shop_domain: shop, customer: { id: 1, email: buyer } })
+    .expect(200);
+  assert.equal(f.count("signup_pending"), 0);
+  const page = await request(f.app).post(link).expect(200);
+  assert.match(page.text, /no longer valid/);
+  assert.equal(f.count("alerts"), 0);
+});
+
+test("marketing consent is never assumed: only a literal true on an enabled box is recorded, with text, time and source", async (t) => {
+  const f = fixture(t);
+  await f.save({ consent: true, askName: true }).expect(200);
+  // Anything but the boolean true is refused or ignored.
+  await f.signup({ consent: "true" }).expect(400);
+  await f.signup({ consent: 1 }).expect(400);
+  await f.signup({ id: "102" }).expect(202);
+  await f.signup({ id: "102", consent: false, name: "Ann" }).expect(202);
+  assert.equal(
+    f.d.one("select count(*) n from signup_profiles where consent is not null")
+      .n,
+    0,
+  );
+  const before = Date.now();
+  await f.signup({ consent: true, locale: "es-MX" }).expect(202);
+  const row = f.d.one(
+    "select consent,consent_at from signup_profiles where consent is not null",
+  );
+  const record = f.v.open(shop, row.consent);
+  assert.equal(record.source, "storefront_signup_form");
+  assert.equal(record.locale, "es");
+  assert.equal(record.optin, "single");
+  assert.match(record.text, /novedades y ofertas/);
+  assert.ok(record.at >= before && record.at <= Date.now());
+  assert.equal(row.consent_at, record.at);
+  assert.doesNotMatch(row.consent, /example\.test|novedades/);
+  // With the box switched off again, a ticked request records nothing new.
+  await f.save({ consent: false }).expect(200);
+  await f.signup({ id: "102", email: buyer, consent: true }).expect(202);
+  assert.equal(
+    f.d.one("select count(*) n from signup_profiles where consent is not null")
+      .n,
+    1,
+  );
+  // A withdrawal removes the consent record at once.
+  withdraw(f.d, f.d.one("select code from alerts where id='101'").code);
+  assert.equal(
+    f.d.one("select count(*) n from signup_profiles where consent is not null")
+      .n,
+    0,
+  );
+});
+
+test("the signup route stops at the plan limit like the built-in route", async (t) => {
+  const meter = await import("../plans/meter.js");
+  // A build without the plans feature never pauses anything.
+  const bare = fixture(t, { extra: { FEATURE_PLANS: "1" } });
+  await bare.save().expect(200);
+  await bare.signup({ id: "102" }).expect(202);
+  const f = fixture(t, { extra: { FEATURE_PLANS: "1" }, plans: true });
+  await f.save().expect(200);
+  // Without a verified plan nothing is paused.
+  await f.signup({ id: "102" }).expect(202);
+  meter.saveSnapshot(
+    f.d,
+    shop,
+    { allowed: true, tier: "free", limits: { orders: 0, alerts: 0 } },
+    Date.now(),
+  );
+  assert.equal(
+    meter.planGate(f.d, f.env, shop, "alerts").reason,
+    "limit",
+    "the fixture reached the plan limit",
+  );
+  // (The gate is ctx.withinPlan from the registry, the same one the built-in
+  // route applies when the plans feature is loaded: see withinPlan in
+  // server.js.)
+  await f.signup({}).expect(409);
+  assert.equal(f.count("alerts"), 1);
+  // A request that already exists is not touched.
+  assert.equal(f.d.one("select id from alerts").id, "102");
 });

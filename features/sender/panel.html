@@ -71,6 +71,7 @@
           "Add every record below at your domain provider, exactly as shown. Changes can take up to a few hours to be visible. Then choose Check DNS records again.",
         head: ["Purpose", "Type", "Name", "Value", "Priority", "Status"],
         ownership: "Ownership",
+        dmarc: "DMARC (recommended, skip if you already have one)",
         working: "Working…",
         saved: "Saved.",
         failed: "That did not work. Try again in a moment.",
@@ -93,6 +94,7 @@
           failed: "Not found or wrong",
           temporary_failure: "Temporarily unavailable",
           found: "Found",
+          recommended: "Recommended",
           missing: "Not found",
         },
         reasons: {
@@ -175,6 +177,7 @@
           "Ajoutez chaque enregistrement ci-dessous chez le fournisseur de votre domaine, exactement comme indiqué. Les changements peuvent mettre quelques heures à être visibles. Choisissez ensuite Vérifier à nouveau les enregistrements DNS.",
         head: ["Rôle", "Type", "Nom", "Valeur", "Priorité", "État"],
         ownership: "Propriété",
+        dmarc: "DMARC (recommandé, inutile si vous en avez déjà un)",
         working: "En cours…",
         saved: "Enregistré.",
         failed: "Cela n’a pas fonctionné. Réessayez dans un instant.",
@@ -198,6 +201,7 @@
           failed: "Introuvable ou incorrect",
           temporary_failure: "Temporairement indisponible",
           found: "Trouvé",
+          recommended: "Recommandé",
           missing: "Introuvable",
         },
         reasons: {
@@ -285,6 +289,7 @@
           "Añade cada registro de abajo en tu proveedor de dominio, exactamente como se muestra. Los cambios pueden tardar unas horas en verse. Después elige Comprobar de nuevo los registros DNS.",
         head: ["Función", "Tipo", "Nombre", "Valor", "Prioridad", "Estado"],
         ownership: "Propiedad",
+        dmarc: "DMARC (recomendado, omítelo si ya tienes uno)",
         working: "En curso…",
         saved: "Guardado.",
         failed: "No ha funcionado. Inténtalo de nuevo en un momento.",
@@ -307,6 +312,7 @@
           failed: "No encontrado o incorrecto",
           temporary_failure: "No disponible temporalmente",
           found: "Encontrado",
+          recommended: "Recomendado",
           missing: "No encontrado",
         },
         reasons: {
@@ -445,6 +451,17 @@
                 name: view.ownership.host,
                 value: view.ownership.value,
                 status: view.ownership.found ? "found" : "missing",
+              },
+            ]
+          : []),
+        ...(view.dmarc
+          ? [
+              {
+                purpose: t.dmarc,
+                type: view.dmarc.type,
+                name: view.dmarc.host,
+                value: view.dmarc.value,
+                status: "recommended",
               },
             ]
           : []),

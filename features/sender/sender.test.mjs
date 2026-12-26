@@ -6,7 +6,7 @@ import request from "supertest";
 import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
 import { sendMail } from "../../feature-kit.js";
-import { createSender, ownershipRecord } from "./index.js";
+import { createSender, sendable, ownershipRecord } from "./index.js";
 import { merchantSender, resolveSender } from "./resolve.js";
 import { vault } from "../../db.js";
 import { notifications } from "../../alerts.js";
@@ -29,6 +29,8 @@ function resend() {
     calls.push(init.method + " " + pathname);
     const failure = state.fail?.(init.method, pathname);
     if (failure === "throw") throw Error("socket");
+    if (failure && typeof failure === "object")
+      return Response.json(failure.body, { status: failure.status });
     if (failure) return Response.json({}, { status: failure });
     if (init.method === "GET" && pathname === "/domains") {
       const all = [...domains.values()];
@@ -45,7 +47,15 @@ function resend() {
     if (init.method === "POST" && pathname === "/domains") {
       const { name } = JSON.parse(init.body);
       if ([...domains.values()].some((x) => x.name === name))
-        return Response.json({ name: "validation_error" }, { status: 403 });
+        // As documented: 403 validation_error, "registered already".
+        return Response.json(
+          {
+            statusCode: 403,
+            name: "validation_error",
+            message: "The " + name + " domain has been registered already.",
+          },
+          { status: 403 },
+        );
       const id = "dom-" + state.next++;
       const domain = {
         id,
@@ -917,4 +927,160 @@ test("the panel explains the state and the test result in three languages", asyn
     assert.equal(document.getElementById("senderPanel").hidden, true);
     dom.window.close();
   }
+});
+
+test("the merchant's address is used for no status short of a verification of the sending records", async () => {
+  const domain = "mail.shop.example";
+  const own = "Demo Shop <hello@mail.shop.example>";
+  const ok = { status: "verified" };
+  assert.equal(sendable("verified", []), true);
+  assert.equal(
+    sendable("partially_verified", [
+      { record: "SPF", ...ok },
+      { record: "DKIM", ...ok },
+      { record: "Receiving", status: "pending" },
+    ]),
+    true,
+  );
+  for (const [status, records] of [
+    ["partially_verified", [{ record: "SPF", ...ok }]],
+    [
+      "partially_verified",
+      [
+        { record: "SPF", ...ok },
+        { record: "DKIM", status: "pending" },
+      ],
+    ],
+    ["partially_verified", undefined],
+    [
+      "partially_failed",
+      [
+        { record: "SPF", ...ok },
+        { record: "DKIM", ...ok },
+      ],
+    ],
+    [
+      "temporary_failure",
+      [
+        { record: "SPF", ...ok },
+        { record: "DKIM", ...ok },
+      ],
+    ],
+    ["pending", []],
+    ["not_started", []],
+    ["failed", []],
+    ["VERIFIED", []],
+    [undefined, []],
+  ])
+    assert.equal(sendable(status, records), false, String(status));
+
+  // A new domain with the ownership record published, at every status the
+  // provider documents: mail keeps the global sender until it is verified.
+  for (const status of [
+    "not_started",
+    "pending",
+    "failed",
+    "temporary_failure",
+    "partially_failed",
+    "partially_verified",
+  ]) {
+    const f = fixture();
+    await f.admin(settings).expect(200);
+    f.publishOwnership(domain);
+    [...f.provider.domains.values()][0].status = status;
+    const checked = (await f.admin({ action: "senderVerify" }).expect(200))
+      .body;
+    assert.equal(checked.sender.usingOwnDomain, false, status);
+    await f.feature.tick(f.ctx(shop, Date.now() + 3600000));
+    assert.equal(
+      resolveSender(f.d, f.env, shop, Date.now() + 2 * 3600000).from,
+      GLOBAL,
+      status,
+    );
+  }
+
+  // Provider verified, but this shop never proved ownership: still global.
+  const f = fixture();
+  await f.admin(settings).expect(200);
+  f.provider.verify(domain);
+  await f.admin({ action: "senderVerify" }).expect(200);
+  assert.equal(resolveSender(f.d, f.env, shop, Date.now() + 5).from, GLOBAL);
+  f.publishOwnership(domain);
+  await f.admin({ action: "senderVerify" }).expect(200);
+  assert.equal(resolveSender(f.d, f.env, shop, Date.now() + 5).from, own);
+  // A domain that also receives mail is partially verified while its
+  // sending records are verified: the address stays.
+  const held = [...f.provider.domains.values()][0];
+  held.status = "partially_verified";
+  held.records.push({
+    record: "Receiving",
+    name: "mail",
+    type: "MX",
+    status: "pending",
+    value: "inbound-smtp.example",
+    priority: 10,
+  });
+  await f.admin({ action: "senderVerify" }).expect(200);
+  assert.equal(resolveSender(f.d, f.env, shop, Date.now() + 5).from, own);
+  // Naming another domain drops the verified address at once, before any
+  // provider answer about the new one.
+  await f.admin({ ...settings, domain: "news.other.example" }).expect(200);
+  assert.equal(resolveSender(f.d, f.env, shop, Date.now() + 5).from, GLOBAL);
+  // Removing the settings does too.
+  await f.admin(settings).expect(200);
+  await f.admin({ action: "senderVerify" }).expect(200);
+  await f.admin({ action: "senderRemove" }).expect(200);
+  assert.deepEqual(resolveSender(f.d, f.env, shop, Date.now() + 5), {
+    from: GLOBAL,
+  });
+});
+
+test("provider refusals are told apart as documented: a taken name, a bad key", async () => {
+  const cases = [
+    [
+      {
+        status: 403,
+        body: {
+          name: "validation_error",
+          message: "The domain has been registered already.",
+        },
+      },
+      "domain_unavailable",
+    ],
+    [{ status: 403, body: { name: "invalid_permission" } }, "provider_key"],
+    [
+      {
+        status: 400,
+        body: { name: "validation_error", message: "API key is invalid" },
+      },
+      "provider_key",
+    ],
+    [{ status: 401, body: { name: "restricted_api_key" } }, "provider_key"],
+    [{ status: 422, body: { name: "invalid_parameter" } }, "domain_rejected"],
+  ];
+  for (const [failure, issue] of cases) {
+    const f = fixture();
+    f.provider.fail = (method, path) =>
+      method === "POST" && path === "/domains" ? failure : undefined;
+    const saved = (await f.admin(settings).expect(200)).body;
+    assert.equal(saved.issue, issue);
+    assert.equal(saved.sender.usingOwnDomain, false);
+    // A definite refusal withdraws the intent: nothing is left to adopt.
+    assert.equal(f.d.one("select count(*) n from sender_domains").n, 0);
+  }
+});
+
+test("the owner is shown a recommended DMARC record that nothing depends on", async () => {
+  const f = fixture();
+  const saved = (await f.admin(settings).expect(200)).body;
+  assert.deepEqual(saved.sender.dmarc, {
+    type: "TXT",
+    host: "_dmarc.mail.shop.example",
+    value: "v=DMARC1; p=none;",
+  });
+  const none = fixture();
+  const reply = (
+    await none.admin({ ...settings, domain: "", local: "" }).expect(200)
+  ).body;
+  assert.equal(reply.sender.dmarc, null);
 });
