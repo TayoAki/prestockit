@@ -246,6 +246,116 @@ test("PS-06-23 no stale result across a late response, changed binding or client
   assert.equal(await third.run(), null);
 });
 
+// A deposit plan as features/deposits publishes it: half today, half later.
+function depositSetup(
+  text = "Deposit today, balance later, balance due 2099-10-01",
+) {
+  const x = setup();
+  x.allocation.checkoutChargeAmount = money("61.70");
+  x.allocation.remainingBalanceChargeAmount = money("61.7");
+  x.allocation.sellingPlan.description = text;
+  x.allocation.sellingPlan.checkoutCharge.value.percentage = 50;
+  return x;
+}
+test("a deposit plan is displayed with the deposit, the balance and the day it is charged", async () => {
+  const dated = depositSetup();
+  assert.deepEqual(await dated.run(), {
+    mode: "preorder",
+    productId: target.productId,
+    variantId: target.variantId,
+    country: "CA",
+    checkoutCharge: money("61.70"),
+    remainingBalance: { ...money("61.7"), when: "date", dueDate: "2099-10-01" },
+    expectedShipDate: dated.approved.expectedShipDate,
+    expiresAt: dated.approved.expiresAt,
+  });
+  assert.match(dated.calls[0][0], /sellingPlan \{\s*id\s*description/);
+  assert.doesNotMatch(
+    dated.calls[0][0],
+    /mutation|\bname\b|\bcart\b|customer|token/i,
+  );
+  const shipping = depositSetup(
+    "Deposit today, balance at shipping, balance due 2099-11-30",
+  );
+  assert.deepEqual((await shipping.run()).remainingBalance, {
+    ...money("61.7"),
+    when: "shipping",
+    dueDate: "2099-11-30",
+  });
+  // A fixed deposit amount.
+  const fixed = depositSetup();
+  fixed.allocation.checkoutChargeAmount = money("20.00");
+  fixed.allocation.remainingBalanceChargeAmount = money("103.40");
+  fixed.allocation.sellingPlan.checkoutCharge = {
+    type: "PRICE",
+    value: { __typename: "MoneyV2", amount: "20.0", currencyCode: "CAD" },
+  };
+  const display = await fixed.run();
+  assert.deepEqual(display.checkoutCharge, money("20.00"));
+  assert.equal(display.remainingBalance.amount, "103.40");
+  // A plan paid in full never carries a balance.
+  assert.equal("remainingBalance" in (await setup().run()), false);
+});
+test("a deposit plan without exact amounts or a readable balance date is not displayed", async () => {
+  for (const change of [
+    // No date, another wording, a date that does not exist, extra text.
+    (x) => (x.allocation.sellingPlan.description = null),
+    (x) => (x.allocation.sellingPlan.description = undefined),
+    (x) =>
+      (x.allocation.sellingPlan.description =
+        "Preorder price, paid in full today"),
+    (x) =>
+      (x.allocation.sellingPlan.description =
+        "Deposit today, balance later, balance due 2099-02-30"),
+    (x) =>
+      (x.allocation.sellingPlan.description =
+        "Deposit today, balance later, balance due 2099-10-01 or never"),
+    (x) => (x.allocation.sellingPlan.description = "balance due 2099-10-01"),
+    (x) =>
+      (x.allocation.sellingPlan.description = [
+        "Deposit today, balance later, balance due 2099-10-01",
+      ]),
+    // The two amounts must add up to the price exactly, in one currency.
+    (x) => (x.allocation.remainingBalanceChargeAmount.amount = "61.69"),
+    (x) =>
+      (x.allocation.remainingBalanceChargeAmount.amount =
+        "61.700000000000000001"),
+    (x) => (x.allocation.checkoutChargeAmount.amount = "0.00"),
+    (x) => (x.allocation.checkoutChargeAmount.amount = "123.40"),
+    (x) => (x.allocation.remainingBalanceChargeAmount.amount = "0"),
+    (x) => (x.allocation.remainingBalanceChargeAmount.amount = 61.7),
+    (x) => (x.allocation.remainingBalanceChargeAmount.currencyCode = "USD"),
+    (x) => (x.allocation.checkoutChargeAmount.currencyCode = "USD"),
+    // The plan's own charge rule must be a deposit Shopify can describe.
+    (x) => (x.allocation.sellingPlan.checkoutCharge.value.percentage = 0),
+    (x) => (x.allocation.sellingPlan.checkoutCharge.value.percentage = 49.5),
+    (x) => (x.allocation.sellingPlan.checkoutCharge.value.percentage = "50"),
+    (x) => (x.allocation.sellingPlan.checkoutCharge.type = "PRICE"),
+    (x) => (x.allocation.sellingPlan.checkoutCharge.type = "OTHER"),
+    (x) =>
+      (x.allocation.sellingPlan.checkoutCharge.value.__typename = "MoneyV2"),
+    (x) => (x.allocation.sellingPlan.checkoutCharge = null),
+    (x) =>
+      (x.allocation.sellingPlan.checkoutCharge = {
+        type: "PRICE",
+        value: { __typename: "MoneyV2", amount: "0.00", currencyCode: "CAD" },
+      }),
+    (x) =>
+      (x.allocation.sellingPlan.checkoutCharge = {
+        type: "PRICE",
+        value: { __typename: "MoneyV2", amount: 20, currencyCode: "CAD" },
+      }),
+    // Everything a full-payment plan must satisfy still applies.
+    (x) => (x.allocation.sellingPlan.recurringDeliveries = true),
+    (x) => (x.allocation.sellingPlan.id = "gid://shopify/SellingPlan/27"),
+    (x) => (x.variant.currentlyNotInStock = false),
+  ]) {
+    const x = depositSetup();
+    change(x);
+    assert.equal(await x.run(), null, change.toString());
+  }
+});
+
 // Run in an isolated consumer with Hydrogen and graphql available. No store,
 // credential or external transport is involved in this contract check.
 if (process.env.PS_HYDROGEN_TESTS === "1") {

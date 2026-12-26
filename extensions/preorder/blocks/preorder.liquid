@@ -10,6 +10,23 @@
       {% endunless %}
     {% endfor %}
   {% endif %}
+  {% comment %}
+    Deposits (features/deposits). A plan that charges less than the full
+    price at checkout makes "pay in full today" untrue. The check covers
+    every plan of the product, not only the selected variant, because many
+    themes change the variant without rendering this block again: the fixed
+    wording below (selector, confirmation, cart reminder) must be true for
+    every variant. The exact amounts and dates are printed per plan further
+    down and are read again by the script for the selected variant.
+  {% endcomment %}
+  {% assign psi_part = false %}
+  {% for group in product.selling_plan_groups %}
+    {% for plan in group.selling_plans %}
+      {% if plan.checkout_charge.value_type == 'price' or plan.checkout_charge.value < 100 %}
+        {% assign psi_part = true %}
+      {% endif %}
+    {% endfor %}
+  {% endfor %}
   {% if block.settings.custom_design %}
     {% assign button_bg = block.settings.button_bg | color_to_hex %}
     {% assign button_fg = block.settings.button_fg | color_to_hex %}
@@ -58,8 +75,13 @@
   {% endcomment %}
   {% assign psi_line = '' %}
   {% if block.settings.cart_reminder == 'payment' or block.settings.cart_reminder == 'both' %}
-    {% assign psi_line = 'Full payment at checkout. The ship date is an estimate.' %}
-    {% if block.settings.translate %}{% assign psi_line = 'preorder.line_payment' | t %}{% endif %}
+    {% if psi_part %}
+      {% assign psi_line = 'Payment terms are shown at checkout. The ship date is an estimate.' %}
+      {% if block.settings.translate %}{% assign psi_line = 'preorder.line_terms' | t %}{% endif %}
+    {% else %}
+      {% assign psi_line = 'Full payment at checkout. The ship date is an estimate.' %}
+      {% if block.settings.translate %}{% assign psi_line = 'preorder.line_payment' | t %}{% endif %}
+    {% endif %}
   {% endif %}
   {% if block.settings.cart_reminder == 'cancellation' or block.settings.cart_reminder == 'both' %}
     {% assign psi_cancel = 'You can cancel this preorder yourself before it ships, using the link in your confirmation email.' %}
@@ -88,6 +110,7 @@
     data-en-unavailable="Preorders unavailable."
     data-en-changed="Options changed. Check again."
     data-en-each="per item before discounts."
+    data-en-terms="Pay in full today. Expected ship date"
     data-en-outage="Preorder check failed. Retrying."
     data-en-quantity="Enter a whole number above 0."
     data-en-unconfirmed="Preorder could not be confirmed. Check your cart before paying."
@@ -139,6 +162,38 @@
       {% if block.settings.choice and guard_offer and allocations.size != 1 %}{% break %}{% endif %}
       {% if allocation.checkout_charge_amount == allocation.price %}
         <span hidden data-full-charge="{{ allocation.selling_plan.id }}">{{ allocation.checkout_charge_amount | money_with_currency | strip_html | escape }}</span>
+      {% elsif allocation.checkout_charge_amount > 0 and allocation.remaining_balance_charge_amount > 0 %}
+        {% comment %}
+          A deposit plan. Both amounts are Shopify's own for this buyer's
+          currency. The balance date is the one the app wrote into the plan
+          description ("... balance due YYYY-MM-DD"), as the Cart payment
+          terms block reads it. Without a readable date nothing is printed
+          and the script refuses to sell, as it did before deposits.
+        {% endcomment %}
+        {% assign psi_plan_text = allocation.selling_plan.description | default: '' %}
+        {% assign psi_due = '' %}
+        {% if psi_plan_text contains 'balance due ' %}
+          {% assign psi_due = psi_plan_text | split: 'balance due ' | last | slice: 0, 10 %}
+          {% assign psi_due_check = psi_due | date: '%Y-%m-%d' %}
+          {% if psi_due_check != psi_due %}{% assign psi_due = '' %}{% endif %}
+        {% endif %}
+        {% if psi_due != '' %}
+          {% assign psi_today = allocation.checkout_charge_amount | money_with_currency | strip_html %}
+          {% assign psi_later = allocation.remaining_balance_charge_amount | money_with_currency | strip_html %}
+          {% assign psi_deposit = '' %}
+          {% if block.settings.translate %}
+            {% if psi_plan_text contains 'balance at shipping' %}
+              {% assign psi_deposit = 'preorder.deposit_ship' | t %}
+            {% else %}
+              {% assign psi_deposit = 'preorder.deposit_date' | t %}
+            {% endif %}
+            {% comment %}The sentence carries three markers. Without all of them the English sentence is used.{% endcomment %}
+            {% unless psi_deposit contains '[today]' and psi_deposit contains '[later]' and psi_deposit contains '[date]' %}{% assign psi_deposit = '' %}{% endunless %}
+            {% if psi_deposit contains 'Translation missing' or psi_deposit contains '{{' %}{% assign psi_deposit = '' %}{% endif %}
+            {% assign psi_deposit = psi_deposit | replace: '[today]', psi_today | replace: '[later]', psi_later | replace: '[date]', psi_due %}
+          {% endif %}
+          <span hidden data-part="{{ allocation.selling_plan.id }}">{% if psi_deposit != '' %}{{ psi_deposit | strip_html | escape }}{% elsif psi_plan_text contains 'balance at shipping' %}{{ psi_today | escape }} per item is charged today as a deposit. The remaining {{ psi_later | escape }} per item is charged to the payment method you use at checkout when your order ships, no later than {{ psi_due | escape }}. Amounts are before discounts. Expected ship date{% else %}{{ psi_today | escape }} per item is charged today as a deposit. The remaining {{ psi_later | escape }} per item is charged to the payment method you use at checkout on {{ psi_due | escape }}. Amounts are before discounts. Expected ship date{% endif %}</span>
+        {% endif %}
       {% endif %}
     {% endfor %}
     <p data-loading role="status" {% unless guard_offer %}hidden{% endunless %}>{% if block.settings.translate %}{{ 'preorder.checking' | t | escape }}{% else %}Checking preorder availability…{% endif %}</p>
@@ -150,7 +205,7 @@
           <legend>{% if block.settings.translate %}{{ 'preorder.choice' | t | escape }}{% else %}Choose an option{% endif %}</legend>
           <label>
             <input type="radio" autocomplete="off" name="psi-choice-{{ section.id | escape }}-{{ block.id | escape }}" value="preorder" form="prestockit-choice-{{ block.id | escape }}" aria-describedby="prestockit-terms-{{ block.id | escape }}">
-            {% if block.settings.translate %}{{ 'preorder.choice_buy' | t | escape }}{% else %}Preorder and pay in full today{% endif %}
+            {% if psi_part %}{% if block.settings.translate %}{{ 'preorder.choice_buy_terms' | t | escape }}{% else %}Preorder. The amount charged today is shown before you buy.{% endif %}{% elsif block.settings.translate %}{{ 'preorder.choice_buy' | t | escape }}{% else %}Preorder and pay in full today{% endif %}
           </label>
           <label>
             <input type="radio" autocomplete="off" name="psi-choice-{{ section.id | escape }}-{{ block.id | escape }}" value="alert" form="prestockit-choice-{{ block.id | escape }}" aria-describedby="prestockit-disclosure-{{ block.id | escape }}">
@@ -189,7 +244,7 @@
         {% if block.settings.acknowledge %}
           <label data-ack-label>
             <input type="checkbox" required autocomplete="off" data-ack="{{ block.settings.acknowledge | escape }}" form="prestockit-ack-{{ block.id | escape }}" aria-describedby="prestockit-terms-{{ block.id | escape }}">
-            {% if block.settings.translate %}{{ 'preorder.acknowledge' | t | escape }}{% else %}I understand I’ll pay in full today and the ship date is an estimate.{% endif %}
+            {% if psi_part %}{% if block.settings.translate %}{{ 'preorder.acknowledge_terms' | t | escape }}{% else %}I understand the payment terms shown above and that the ship date is an estimate.{% endif %}{% elsif block.settings.translate %}{{ 'preorder.acknowledge' | t | escape }}{% else %}I understand I’ll pay in full today and the ship date is an estimate.{% endif %}
           </label>
         {% endif %}
         <button type="button" class="button" data-buy aria-describedby="prestockit-terms-{{ block.id | escape }}{% if psi_preorder != blank %} prestockit-preorder-note-{{ block.id | escape }}{% endif %}">{% assign custom_buy = block.settings.buy_label | strip_html | strip %}{% if block.settings.custom_design and custom_buy != blank %}{{ custom_buy | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.buy' | t | escape }}{% else %}Preorder now{% endif %}</button>

@@ -43,7 +43,15 @@
     "cart": "Tarkista ostoskorisi ennen kuin yrität uudelleen.",
     "unsaved": "Ilmoitusta ei voitu tallentaa. Yritä uudelleen.",
     "line_payment": "Koko summa maksetaan kassalla. Toimituspäivä on arvio.",
-    "line_cancellation": "Voit perua tämän ennakkotilauksen itse ennen lähetystä vahvistussähköpostissa olevan linkin kautta."
+    "line_cancellation": "Voit perua tämän ennakkotilauksen itse ennen lähetystä vahvistussähköpostissa olevan linkin kautta.",
+    "terms_date": "Maksa koko summa tänään. Arvioitu toimituspäivä: [date]",
+    "each_price": "[price] per tuote ennen alennuksia.",
+    "countdown_time": "Ennakkotilausaikaa jäljellä: [time]",
+    "deposit_date": "Tänään veloitetaan käsiraha [today] per tuote. Loppusumma [later] per tuote veloitetaan [date] kassalla käyttämältäsi maksutavalta. Summat ennen alennuksia. Arvioitu toimituspäivä",
+    "deposit_ship": "Tänään veloitetaan käsiraha [today] per tuote. Loppusumma [later] per tuote veloitetaan, kun tilauksesi lähetetään, viimeistään [date], kassalla käyttämältäsi maksutavalta. Summat ennen alennuksia. Arvioitu toimituspäivä",
+    "choice_buy_terms": "Ennakkotilaa. Tänään veloitettava summa näytetään ennen ostoa.",
+    "acknowledge_terms": "Ymmärrän yllä esitetyt maksuehdot ja että toimituspäivä on arvio.",
+    "line_terms": "Maksuehdot näytetään kassalla. Toimituspäivä on arvio."
   },
   "cart_review": {
     "label": "Tarkista ennakkotilauksen ehdot",
@@ -61,7 +69,8 @@
     "continue": "Jatka kassalle",
     "refresh": "Tarkista uudelleen",
     "view": "Näytä ostoskori",
-    "close": "Sulje"
+    "close": "Sulje",
+    "terms_part": "Käsiraha tänään, loppusumma myöhemmin kassalla näytetyn mukaisesti. Arvioitu toimituspäivä"
   },
   "markets": {
     "preorder_closed": "Tätä tuotetta ei voi ennakkotilata alueellasi.",

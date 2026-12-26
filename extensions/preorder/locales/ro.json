@@ -43,7 +43,15 @@
     "cart": "Verifică-ți coșul înainte de a încerca din nou.",
     "unsaved": "Această alertă nu a putut fi salvată. Te rugăm să încerci din nou.",
     "line_payment": "Plată integrală la finalizarea comenzii. Data expedierii este o estimare.",
-    "line_cancellation": "Poți anula chiar tu această precomandă înainte de expediere, folosind linkul din e-mailul de confirmare."
+    "line_cancellation": "Poți anula chiar tu această precomandă înainte de expediere, folosind linkul din e-mailul de confirmare.",
+    "terms_date": "Plată integrală astăzi. Data estimată a expedierii: [date]",
+    "each_price": "[price] per articol, înainte de reduceri.",
+    "countdown_time": "Precomenzile se închid în [time]",
+    "deposit_date": "Astăzi se încasează un avans de [today] per articol. Restul de [later] per articol se încasează la [date] din metoda de plată folosită la finalizarea comenzii. Sume înainte de reduceri. Data estimată a expedierii",
+    "deposit_ship": "Astăzi se încasează un avans de [today] per articol. Restul de [later] per articol se încasează la expedierea comenzii, cel târziu la [date], din metoda de plată folosită la finalizarea comenzii. Sume înainte de reduceri. Data estimată a expedierii",
+    "choice_buy_terms": "Precomandă. Suma încasată astăzi este afișată înainte de cumpărare.",
+    "acknowledge_terms": "Înțeleg condițiile de plată afișate mai sus și că data expedierii este o estimare.",
+    "line_terms": "Condițiile de plată sunt afișate la finalizarea comenzii. Data expedierii este o estimare."
   },
   "cart_review": {
     "label": "Verifică termenii precomenzii",
@@ -61,7 +69,8 @@
     "continue": "Continuă către finalizarea comenzii",
     "refresh": "Verifică din nou",
     "view": "Vezi coșul",
-    "close": "Închide"
+    "close": "Închide",
+    "terms_part": "Avans astăzi, restul se încasează ulterior, conform celor afișate la finalizarea comenzii. Data estimată a expedierii"
   },
   "markets": {
     "preorder_closed": "Precomenzile pentru acest articol nu sunt disponibile în regiunea ta.",

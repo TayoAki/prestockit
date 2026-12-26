@@ -243,9 +243,9 @@ Not proven:
 
 ## 7. Deposits and promotions (`FEATURE_DEPOSITS`)
 
-Keep `DEPOSITS_STOREFRONT` unset. Until the Preorder block can sell a deposit plan, test
-only the promotion and cart parts in a production-like setup, and the deposit parts on a
-throwaway store.
+Keep `DEPOSITS_STOREFRONT` unset in production until step 4 has passed on a throwaway
+store with the current theme extension deployed. Test the promotion and cart parts in a
+production-like setup, and the deposit parts on the throwaway store.
 
 Do:
 
@@ -255,8 +255,9 @@ Do:
 3. Try the same offer through the headless SDK. It may refuse a discounted plan; record
    the result.
 4. On a throwaway store with `DEPOSITS_STOREFRONT=1` and the payment scopes: apply a
-   percentage deposit and a fixed deposit. Confirm what the product page does (expected:
-   the block refuses to sell).
+   percentage deposit and a fixed deposit. On the product page expect the amount charged
+   today, the remaining balance, the date it is charged and the ship date, and a working
+   buy button (storefront steps in `docs/verification/deposits.md`).
 5. Create a deposit order another way (Shopify's own purchase option picker, if the theme
    has one). Check the `orders/create` payload says `partially_paid` and the order
    appears in the timeline.

@@ -43,7 +43,15 @@
     "cart": "Check your cart before trying again.",
     "unsaved": "Could not save this alert. Please try again.",
     "line_payment": "Full payment at checkout. The ship date is an estimate.",
-    "line_cancellation": "You can cancel this preorder yourself before it ships, using the link in your confirmation email."
+    "line_cancellation": "You can cancel this preorder yourself before it ships, using the link in your confirmation email.",
+    "terms_date": "Pay in full today. Expected ship date: [date]",
+    "each_price": "[price] per item before discounts.",
+    "countdown_time": "Preorders close in [time]",
+    "deposit_date": "[today] per item is charged today as a deposit. The remaining [later] per item is charged to the payment method you use at checkout on [date]. Amounts are before discounts. Expected ship date",
+    "deposit_ship": "[today] per item is charged today as a deposit. The remaining [later] per item is charged to the payment method you use at checkout when your order ships, no later than [date]. Amounts are before discounts. Expected ship date",
+    "choice_buy_terms": "Preorder. The amount charged today is shown before you buy.",
+    "acknowledge_terms": "I understand the payment terms shown above and that the ship date is an estimate.",
+    "line_terms": "Payment terms are shown at checkout. The ship date is an estimate."
   },
   "cart_review": {
     "label": "Review preorder terms",
@@ -61,7 +69,8 @@
     "continue": "Continue to checkout",
     "refresh": "Check again",
     "view": "View cart",
-    "close": "Close"
+    "close": "Close",
+    "terms_part": "Deposit today, balance charged later, as shown at checkout. Expected ship date"
   },
   "markets": {
     "preorder_closed": "Preorders aren't offered in your region for this item.",

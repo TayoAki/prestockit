@@ -43,7 +43,15 @@
     "cart": "Comprueba el carrito antes de volver a intentarlo.",
     "unsaved": "No se pudo guardar este aviso. Inténtalo de nuevo.",
     "line_payment": "Pago completo al finalizar la compra. La fecha de envío es estimada.",
-    "line_cancellation": "Puedes cancelar esta reserva por tu cuenta antes del envío, con el enlace de tu correo de confirmación."
+    "line_cancellation": "Puedes cancelar esta reserva por tu cuenta antes del envío, con el enlace de tu correo de confirmación.",
+    "terms_date": "Pago íntegro hoy. Fecha prevista de envío: [date]",
+    "each_price": "[price] por artículo antes de descuentos.",
+    "countdown_time": "Las reservas cierran en [time]",
+    "deposit_date": "Hoy se cobra un depósito de [today] por artículo. El saldo de [later] por artículo se cobrará el [date] en el método de pago que uses al comprar. Importes antes de descuentos. Fecha prevista de envío",
+    "deposit_ship": "Hoy se cobra un depósito de [today] por artículo. El saldo de [later] por artículo se cobrará cuando se envíe tu pedido, a más tardar el [date], en el método de pago que uses al comprar. Importes antes de descuentos. Fecha prevista de envío",
+    "choice_buy_terms": "Reservar. El importe que se cobra hoy se muestra antes de comprar.",
+    "acknowledge_terms": "Entiendo las condiciones de pago indicadas arriba y que la fecha de envío es estimada.",
+    "line_terms": "Las condiciones de pago se muestran al finalizar la compra. La fecha de envío es estimada."
   },
   "cart_review": {
     "label": "Revisar condiciones de reserva",
@@ -61,7 +69,8 @@
     "continue": "Continuar al pago",
     "refresh": "Volver a comprobar",
     "view": "Ver carrito",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "terms_part": "Depósito hoy y saldo cobrado más adelante, como se muestra al finalizar la compra. Fecha prevista de envío"
   },
   "markets": {
     "preorder_closed": "Las preventas no se ofrecen en tu región para este artículo.",

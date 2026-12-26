@@ -18,12 +18,17 @@ import {
 
 const settleWindow = 300000;
 
-// The product page block (preorder.liquid, stock.js) and the headless SDK
-// only sell a plan that is paid in full at checkout. A plan with a deposit
-// puts the block in its error state and disables the buy button, so putting
-// a deposit on a live preorder would take it off sale. Until those files
-// support deposits and the owner sets DEPOSITS_STOREFRONT=1, only terms
-// without a deposit (a preorder discount) can be applied.
+// The product page block (preorder.liquid, stock.js), the cart review and the
+// headless SDK now sell and describe a plan with a deposit: the amount due
+// today, the balance and the day it is charged (storefront-deposit.test.mjs).
+// A storefront still running an older version of the theme extension puts
+// such a plan in its error state and disables the buy button, and none of
+// this was seen in a real theme. So the switch stays: until the owner has
+// deployed the extension, checked a deposit plan on a development store
+// (docs/verification/deposits.md) and set DEPOSITS_STOREFRONT=1, only terms
+// without a deposit (a preorder discount) can be applied. The quick-view
+// dialog (quick.js) still sells pay-in-full plans only and sends the buyer
+// of a deposit plan to the product page.
 export const storefrontReady = (env) => env?.DEPOSITS_STOREFRONT === "1";
 const parse = (value) => (value ? termsInput.parse(JSON.parse(value)) : null);
 const planRow = (ctx, plan) =>

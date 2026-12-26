@@ -43,7 +43,15 @@
     "cart": "Controlla il carrello prima di riprovare.",
     "unsaved": "Impossibile salvare questo avviso. Riprova.",
     "line_payment": "Pagamento completo al checkout. La data di spedizione è una stima.",
-    "line_cancellation": "Puoi annullare tu stesso questo preordine prima della spedizione, tramite il link nell’email di conferma."
+    "line_cancellation": "Puoi annullare tu stesso questo preordine prima della spedizione, tramite il link nell’email di conferma.",
+    "terms_date": "Pagamento completo oggi. Data di spedizione prevista: [date]",
+    "each_price": "[price] per articolo prima degli sconti.",
+    "countdown_time": "I preordini chiudono tra [time]",
+    "deposit_date": "Oggi viene addebitato un acconto di [today] per articolo. Il saldo di [later] per articolo verrà addebitato il [date] sul metodo di pagamento usato al checkout. Importi prima degli sconti. Data di spedizione prevista",
+    "deposit_ship": "Oggi viene addebitato un acconto di [today] per articolo. Il saldo di [later] per articolo verrà addebitato alla spedizione dell’ordine, al più tardi il [date], sul metodo di pagamento usato al checkout. Importi prima degli sconti. Data di spedizione prevista",
+    "choice_buy_terms": "Preordina. L’importo addebitato oggi è indicato prima dell’acquisto.",
+    "acknowledge_terms": "Ho capito le condizioni di pagamento indicate sopra e che la data di spedizione è una stima.",
+    "line_terms": "Le condizioni di pagamento sono indicate al checkout. La data di spedizione è una stima."
   },
   "cart_review": {
     "label": "Controlla le condizioni del preordine",
@@ -61,7 +69,8 @@
     "continue": "Vai al checkout",
     "refresh": "Ricontrolla",
     "view": "Vedi il carrello",
-    "close": "Chiudi"
+    "close": "Chiudi",
+    "terms_part": "Acconto oggi, saldo addebitato in seguito, come indicato al checkout. Data di spedizione prevista"
   },
   "markets": {
     "preorder_closed": "I preordini non sono disponibili nella tua area per questo articolo.",

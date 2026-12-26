@@ -50,6 +50,27 @@ They were composed from the existing strings of each language, not written
 by a translator, and are unreviewed in all 24 languages, including Spanish
 and French. Nothing sends them until `mail.js` adopts them.
 
+Nine theme strings were added with deposits on the storefront
+(2026-12-26), in all 24 theme locale files: `preorder.deposit_date`,
+`preorder.deposit_ship`, `preorder.choice_buy_terms`,
+`preorder.acknowledge_terms`, `preorder.line_terms`,
+`cart_review.terms_part`, and the full-sentence keys `preorder.terms_date`,
+`preorder.each_price` and `preorder.countdown_time`. All nine are **machine
+translated and unreviewed in every language except English, including
+Spanish and French**. The two deposit sentences state what a buyer is
+charged and when, so they come first in any review: each must say that the
+amount `[today]` is charged now as a deposit, that `[later]` is charged to
+the payment method used at checkout on `[date]` (or when the order ships,
+no later than `[date]`), and must end with the same "expected ship date"
+words as `preorder.terms`, because the script appends the ship date. The
+three full-sentence keys are not used by any script yet.
+
+The editor labels of the Waitlist signup block, the "Show the app's signup
+fields" setting and the Restock text alerts block were added to
+`fr.schema.json` and `es.schema.json` on the same day, machine translated
+and unreviewed. So were the shortened French and Spanish extension names
+(`extensions/prestockit-*/locales`).
+
 The per-language review steps, with the highest-risk strings first, are in
 `docs/verification/i18n.md`.
 

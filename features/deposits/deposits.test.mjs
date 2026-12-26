@@ -717,7 +717,7 @@ test("the panel renders the timeline and next action, and hides controls by role
   );
   assert.match(
     parent.querySelector("[data-storefront]").textContent,
-    /pas encore disponibles/,
+    /pas encore activés/,
   );
   parent.querySelector("[data-apply] button").click();
   await settle();

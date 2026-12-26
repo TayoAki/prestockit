@@ -216,9 +216,25 @@ balance date, and confirm on the date that no transaction is created.
 
 - **Scope**: add `read_payment_terms` to the deposits scope list, justify it
   to Shopify, and request protected customer data access for payment terms.
-- **Storefront**: the Preorder block must sell deposit plans before
-  `DEPOSITS_STOREFRONT=1`. Until then keep `FEATURE_DEPOSITS` off or use it
-  for discounts only.
+- **Storefront**: the Preorder block now sells deposit plans, but only in
+  tests. Before `DEPOSITS_STOREFRONT=1`, deploy the theme extension and check
+  on a development store, with "Localize buyer text" off and on:
+  1. A product whose plan has a percentage deposit and a balance date: the
+     block shows the amount charged today per item, the remaining balance per
+     item, the date the balance is charged and the ship date, and never "pay
+     in full today". The amounts equal Shopify's checkout.
+  2. The same with "balance at fulfillment": the text says the balance is
+     charged when the order ships, no later than the date.
+  3. A fixed-amount deposit, and a second currency through Markets.
+  4. A product with one deposit variant and one pay-in-full variant: switch
+     variants in a theme that does not reload the section (Dawn). The terms
+     change with the variant; the selector, the confirmation box and the cart
+     reminder use the neutral wording for both.
+  5. With the Cart review block on: the dialog line for a deposit item says
+     deposit today and balance later, not "pay in full today".
+  6. A plan whose description has no "balance due" date (edit it in Shopify
+     admin): the block must refuse to sell it.
+     Until then keep `FEATURE_DEPOSITS` off or use it for discounts only.
 - **Who may press "Collect now"**: today any staff member with product edit
   and order read access. Shopify's own permission for charging a vaulted card
   is `pay_orders_by_vaulted_card`. Decide whether to require the store owner.

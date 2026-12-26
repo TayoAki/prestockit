@@ -758,9 +758,11 @@ test("PS-07-09 Vaquxy's document keyboard trap cannot intercept the topmost revi
     assert.ok(h.dialog.open);
   }
   h.doc.addEventListener("keyup", (event) => seen.push("up-" + event.key));
-  h.dialog.querySelector("[data-close]").dispatchEvent(
-    new h.w.KeyboardEvent("keyup", { key: "Escape", bubbles: true }),
-  );
+  h.dialog
+    .querySelector("[data-close]")
+    .dispatchEvent(
+      new h.w.KeyboardEvent("keyup", { key: "Escape", bubbles: true }),
+    );
   assert.equal(h.dialog.open, false);
   assert.deepEqual(seen, []);
   h.doc
@@ -1143,5 +1145,43 @@ test("PS-05-04/07-08 invalid Shopify allocations withhold the widget handoff", a
     assert.equal(h.rows().length, 0);
     assert.match(h.dialog.querySelector("[role=status]").textContent, /verify/);
     assert.deepEqual(writes(h), []);
+  }
+});
+
+test("a deposit line in the cart review is never described as paid in full today", async (t) => {
+  for (const locale of ["en.default", "fr", "ja"]) {
+    const words = JSON.parse(read("locales/" + locale + ".json"));
+    const h = await mount(t, { locale });
+    // The app marks a deposit plan in the plan description (plan.js).
+    h.cart.items[1].selling_plan_allocation.selling_plan.description =
+      "Deposit today, balance later, balance due 2099-01-01";
+    h.cart.items.unshift(current(43));
+    h.cart.items[0].selling_plan_allocation.selling_plan.description =
+      "Preorder price, paid in full today";
+    await h.review.review("42:active", 2, "42", "123");
+    assert.equal(h.pay.hidden, false);
+    assert.deepEqual(
+      h.rows().map((r) => r.querySelector("p").textContent),
+      [
+        words.preorder.terms + " 2099-02-03",
+        words.cart_review.terms_part + " 2099-01-01",
+      ],
+    );
+    assert.doesNotMatch(
+      h.rows()[1].querySelector("p").textContent,
+      /undefined|in full/,
+    );
+  }
+  // A plan without a description, or with another app's wording, keeps the
+  // pay-in-full sentence it had before deposits existed.
+  for (const description of [undefined, null, "", "Ships in May"]) {
+    const h = await mount(t);
+    h.cart.items[1].selling_plan_allocation.selling_plan.description =
+      description;
+    await h.review.review("42:active", 2, "42", "123");
+    assert.equal(
+      h.rows()[0].querySelector("p").textContent,
+      "Pay in full today. Expected ship date 2099-01-01",
+    );
   }
 });

@@ -43,7 +43,15 @@
     "cart": "Prüfe deinen Warenkorb, bevor du es erneut versuchst.",
     "unsaved": "Diese Benachrichtigung konnte nicht gespeichert werden. Bitte versuche es erneut.",
     "line_payment": "Vollständige Zahlung an der Kasse. Das Versanddatum ist eine Schätzung.",
-    "line_cancellation": "Du kannst diese Vorbestellung vor dem Versand selbst stornieren, über den Link in deiner Bestätigungs-E-Mail."
+    "line_cancellation": "Du kannst diese Vorbestellung vor dem Versand selbst stornieren, über den Link in deiner Bestätigungs-E-Mail.",
+    "terms_date": "Heute vollständig bezahlen. Voraussichtliches Versanddatum: [date]",
+    "each_price": "[price] pro Artikel vor Rabatten.",
+    "countdown_time": "Vorbestellungen enden in [time]",
+    "deposit_date": "Heute wird eine Anzahlung von [today] pro Artikel abgebucht. Der Restbetrag von [later] pro Artikel wird am [date] von der beim Kauf verwendeten Zahlungsmethode abgebucht. Beträge vor Rabatten. Voraussichtliches Versanddatum",
+    "deposit_ship": "Heute wird eine Anzahlung von [today] pro Artikel abgebucht. Der Restbetrag von [later] pro Artikel wird beim Versand Ihrer Bestellung, spätestens am [date], von der beim Kauf verwendeten Zahlungsmethode abgebucht. Beträge vor Rabatten. Voraussichtliches Versanddatum",
+    "choice_buy_terms": "Vorbestellen. Der heute fällige Betrag wird vor dem Kauf angezeigt.",
+    "acknowledge_terms": "Mir sind die oben genannten Zahlungsbedingungen bekannt und dass das Versanddatum eine Schätzung ist.",
+    "line_terms": "Die Zahlungsbedingungen werden an der Kasse angezeigt. Das Versanddatum ist eine Schätzung."
   },
   "cart_review": {
     "label": "Vorbestellbedingungen prüfen",
@@ -61,7 +69,8 @@
     "continue": "Weiter zur Kasse",
     "refresh": "Erneut prüfen",
     "view": "Warenkorb ansehen",
-    "close": "Schließen"
+    "close": "Schließen",
+    "terms_part": "Anzahlung heute, Restbetrag später, wie an der Kasse angezeigt. Voraussichtliches Versanddatum"
   },
   "markets": {
     "preorder_closed": "Vorbestellungen werden für diesen Artikel in deiner Region nicht angeboten.",

@@ -43,7 +43,15 @@
     "cart": "Vérifiez votre panier avant de réessayer.",
     "unsaved": "Impossible d’enregistrer cette alerte. Réessayez.",
     "line_payment": "Paiement intégral à la commande. La date d’expédition est estimative.",
-    "line_cancellation": "Vous pouvez annuler cette précommande vous-même avant son expédition, grâce au lien figurant dans votre e-mail de confirmation."
+    "line_cancellation": "Vous pouvez annuler cette précommande vous-même avant son expédition, grâce au lien figurant dans votre e-mail de confirmation.",
+    "terms_date": "Paiement intégral aujourd’hui. Expédition prévue le [date]",
+    "each_price": "[price] par article avant réductions.",
+    "countdown_time": "Fin des précommandes dans [time]",
+    "deposit_date": "[today] par article sont prélevés aujourd’hui à titre d’acompte. Le solde de [later] par article sera prélevé le [date] sur le moyen de paiement utilisé lors de la commande. Montants avant réductions. Expédition prévue le",
+    "deposit_ship": "[today] par article sont prélevés aujourd’hui à titre d’acompte. Le solde de [later] par article sera prélevé à l’expédition de votre commande, au plus tard le [date], sur le moyen de paiement utilisé lors de la commande. Montants avant réductions. Expédition prévue le",
+    "choice_buy_terms": "Précommander. Le montant prélevé aujourd’hui est indiqué avant l’achat.",
+    "acknowledge_terms": "Je comprends les conditions de paiement indiquées ci-dessus et que la date d’expédition est estimative.",
+    "line_terms": "Les conditions de paiement sont indiquées lors du paiement. La date d’expédition est estimative."
   },
   "cart_review": {
     "label": "Vérifier les précommandes",
@@ -61,7 +69,8 @@
     "continue": "Passer au paiement",
     "refresh": "Vérifier à nouveau",
     "view": "Voir le panier",
-    "close": "Fermer"
+    "close": "Fermer",
+    "terms_part": "Acompte aujourd’hui, solde prélevé plus tard, comme indiqué lors du paiement. Expédition prévue le"
   },
   "markets": {
     "preorder_closed": "Les précommandes ne sont pas proposées dans votre région pour cet article.",

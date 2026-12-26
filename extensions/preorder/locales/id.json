@@ -43,7 +43,15 @@
     "cart": "Periksa keranjang Anda sebelum mencoba lagi.",
     "unsaved": "Pemberitahuan ini tidak dapat disimpan. Silakan coba lagi.",
     "line_payment": "Pembayaran penuh saat checkout. Tanggal pengiriman hanyalah perkiraan.",
-    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi."
+    "line_cancellation": "Anda dapat membatalkan sendiri pre-order ini sebelum dikirim melalui tautan di email konfirmasi.",
+    "terms_date": "Bayar penuh hari ini. Perkiraan tanggal pengiriman: [date]",
+    "each_price": "[price] per item sebelum diskon.",
+    "countdown_time": "Pre-order ditutup dalam [time]",
+    "deposit_date": "Hari ini ditagih uang muka [today] per item. Sisa [later] per item ditagih pada [date] ke metode pembayaran yang Anda gunakan saat checkout. Jumlah sebelum diskon. Perkiraan tanggal pengiriman",
+    "deposit_ship": "Hari ini ditagih uang muka [today] per item. Sisa [later] per item ditagih saat pesanan Anda dikirim, paling lambat [date], ke metode pembayaran yang Anda gunakan saat checkout. Jumlah sebelum diskon. Perkiraan tanggal pengiriman",
+    "choice_buy_terms": "Pre-order. Jumlah yang ditagih hari ini ditampilkan sebelum Anda membeli.",
+    "acknowledge_terms": "Saya memahami ketentuan pembayaran di atas dan bahwa tanggal pengiriman hanyalah perkiraan.",
+    "line_terms": "Ketentuan pembayaran ditampilkan saat checkout. Tanggal pengiriman hanyalah perkiraan."
   },
   "cart_review": {
     "label": "Tinjau ketentuan pre-order",
@@ -61,7 +69,8 @@
     "continue": "Lanjutkan ke checkout",
     "refresh": "Periksa lagi",
     "view": "Lihat keranjang",
-    "close": "Tutup"
+    "close": "Tutup",
+    "terms_part": "Uang muka hari ini, sisanya ditagih kemudian, seperti ditampilkan saat checkout. Perkiraan tanggal pengiriman"
   },
   "markets": {
     "preorder_closed": "Pre-order untuk produk ini tidak tersedia di wilayah Anda.",

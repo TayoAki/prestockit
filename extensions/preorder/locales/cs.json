@@ -43,7 +43,15 @@
     "cart": "Než to zkusíte znovu, zkontrolujte košík.",
     "unsaved": "Upozornění se nepodařilo uložit. Zkuste to prosím znovu.",
     "line_payment": "Platba celé částky u pokladny. Datum odeslání je odhad.",
-    "line_cancellation": "Tuto předobjednávku můžete před odesláním sami zrušit pomocí odkazu v potvrzovacím e-mailu."
+    "line_cancellation": "Tuto předobjednávku můžete před odesláním sami zrušit pomocí odkazu v potvrzovacím e-mailu.",
+    "terms_date": "Platba celé částky dnes. Předpokládané datum odeslání: [date]",
+    "each_price": "[price] za kus před slevami.",
+    "countdown_time": "Předobjednávky končí za [time]",
+    "deposit_date": "Dnes se strhne záloha [today] za kus. Zbývajících [later] za kus se strhne [date] z platební metody použité u pokladny. Částky před slevami. Předpokládané datum odeslání",
+    "deposit_ship": "Dnes se strhne záloha [today] za kus. Zbývajících [later] za kus se strhne při odeslání objednávky, nejpozději [date], z platební metody použité u pokladny. Částky před slevami. Předpokládané datum odeslání",
+    "choice_buy_terms": "Předobjednat. Částka stržená dnes se zobrazí před nákupem.",
+    "acknowledge_terms": "Rozumím výše uvedeným platebním podmínkám a tomu, že datum odeslání je odhad.",
+    "line_terms": "Platební podmínky jsou uvedeny u pokladny. Datum odeslání je odhad."
   },
   "cart_review": {
     "label": "Zkontrolovat podmínky předobjednávky",
@@ -61,7 +69,8 @@
     "continue": "Pokračovat k pokladně",
     "refresh": "Zkontrolovat znovu",
     "view": "Zobrazit košík",
-    "close": "Zavřít"
+    "close": "Zavřít",
+    "terms_part": "Záloha dnes, zbytek později, jak je uvedeno u pokladny. Předpokládané datum odeslání"
   },
   "markets": {
     "preorder_closed": "Předobjednávky této položky nejsou ve vašem regionu nabízeny.",

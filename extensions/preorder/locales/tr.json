@@ -43,7 +43,15 @@
     "cart": "Yeniden denemeden önce sepetinizi kontrol edin.",
     "unsaved": "Bu bildirim kaydedilemedi. Lütfen yeniden deneyin.",
     "line_payment": "Ödemenin tamamı ödeme adımında alınır. Gönderim tarihi tahminidir.",
-    "line_cancellation": "Bu ön siparişi, onay e-postanızdaki bağlantıyı kullanarak gönderilmeden önce kendiniz iptal edebilirsiniz."
+    "line_cancellation": "Bu ön siparişi, onay e-postanızdaki bağlantıyı kullanarak gönderilmeden önce kendiniz iptal edebilirsiniz.",
+    "terms_date": "Tamamı bugün ödenir. Tahmini gönderim tarihi: [date]",
+    "each_price": "İndirimlerden önce ürün başına [price].",
+    "countdown_time": "Ön siparişin kapanmasına kalan süre: [time]",
+    "deposit_date": "Bugün ürün başına [today] kapora tahsil edilir. Kalan ürün başına [later] tutarı, [date] tarihinde ödeme adımında kullandığınız ödeme yönteminden tahsil edilir. Tutarlar indirimlerden öncedir. Tahmini gönderim tarihi",
+    "deposit_ship": "Bugün ürün başına [today] kapora tahsil edilir. Kalan ürün başına [later] tutarı, siparişiniz gönderildiğinde, en geç [date] tarihinde, ödeme adımında kullandığınız ödeme yönteminden tahsil edilir. Tutarlar indirimlerden öncedir. Tahmini gönderim tarihi",
+    "choice_buy_terms": "Ön sipariş ver. Bugün tahsil edilecek tutar satın almadan önce gösterilir.",
+    "acknowledge_terms": "Yukarıda gösterilen ödeme koşullarını ve gönderim tarihinin tahmini olduğunu anlıyorum.",
+    "line_terms": "Ödeme koşulları ödeme adımında gösterilir. Gönderim tarihi tahminidir."
   },
   "cart_review": {
     "label": "Ön sipariş koşullarını incele",
@@ -61,7 +69,8 @@
     "continue": "Ödemeye devam et",
     "refresh": "Yeniden kontrol et",
     "view": "Sepeti gör",
-    "close": "Kapat"
+    "close": "Kapat",
+    "terms_part": "Bugün kapora, kalan tutar daha sonra, ödeme adımında gösterildiği gibi. Tahmini gönderim tarihi"
   },
   "markets": {
     "preorder_closed": "Bu ürün için bölgenizde ön sipariş sunulmuyor.",

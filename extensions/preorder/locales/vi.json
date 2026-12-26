@@ -43,7 +43,15 @@
     "cart": "Hãy kiểm tra giỏ hàng trước khi thử lại.",
     "unsaved": "Không thể lưu thông báo này. Vui lòng thử lại.",
     "line_payment": "Thanh toán toàn bộ khi thanh toán đơn hàng. Ngày giao hàng chỉ là ước tính.",
-    "line_cancellation": "Bạn có thể tự hủy đơn đặt trước này trước khi hàng được gửi, bằng liên kết trong email xác nhận."
+    "line_cancellation": "Bạn có thể tự hủy đơn đặt trước này trước khi hàng được gửi, bằng liên kết trong email xác nhận.",
+    "terms_date": "Thanh toán toàn bộ hôm nay. Ngày giao hàng dự kiến: [date]",
+    "each_price": "[price] mỗi sản phẩm, trước giảm giá.",
+    "countdown_time": "Đặt trước sẽ đóng sau [time]",
+    "deposit_date": "Hôm nay thu tiền đặt cọc [today] mỗi sản phẩm. Số còn lại [later] mỗi sản phẩm sẽ được thu vào ngày [date] từ phương thức thanh toán bạn dùng khi thanh toán. Số tiền chưa tính giảm giá. Ngày giao hàng dự kiến",
+    "deposit_ship": "Hôm nay thu tiền đặt cọc [today] mỗi sản phẩm. Số còn lại [later] mỗi sản phẩm sẽ được thu khi đơn hàng của bạn được gửi đi, chậm nhất vào ngày [date], từ phương thức thanh toán bạn dùng khi thanh toán. Số tiền chưa tính giảm giá. Ngày giao hàng dự kiến",
+    "choice_buy_terms": "Đặt trước. Số tiền thu hôm nay được hiển thị trước khi bạn mua.",
+    "acknowledge_terms": "Tôi hiểu các điều khoản thanh toán nêu trên và ngày giao hàng chỉ là ước tính.",
+    "line_terms": "Điều khoản thanh toán được hiển thị khi thanh toán. Ngày giao hàng chỉ là ước tính."
   },
   "cart_review": {
     "label": "Xem lại điều khoản đặt trước",
@@ -61,7 +69,8 @@
     "continue": "Tiếp tục thanh toán",
     "refresh": "Kiểm tra lại",
     "view": "Xem giỏ hàng",
-    "close": "Đóng"
+    "close": "Đóng",
+    "terms_part": "Đặt cọc hôm nay, số còn lại thu sau, như hiển thị khi thanh toán. Ngày giao hàng dự kiến"
   },
   "markets": {
     "preorder_closed": "Sản phẩm này không hỗ trợ đặt trước tại khu vực của bạn.",

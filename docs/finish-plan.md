@@ -34,7 +34,7 @@ the owner tasks are done and a buyer cancellation has been proven with a real re
 
 **Still open in code,** with the reason for each in `parity-matrix.md`:
 
-- Deposits cannot be sold: the Preorder block and the headless SDK refuse deposit plans.
+- Deposits: the Preorder block, cart review and headless SDK now sell a deposit plan with the deposit, balance and date stated, in tests only. `DEPOSITS_STOREFRONT` stays unset until a store check.
 - Presale from stock has no path through the dashboard screens.
 - Timed launch still needs an operator channel review per product.
 - The text-message signup block is in the theme extension (script loaded only where text messages are on); it was never rendered in a real theme.

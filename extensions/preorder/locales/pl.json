@@ -43,7 +43,15 @@
     "cart": "Sprawdź koszyk, zanim spróbujesz ponownie.",
     "unsaved": "Nie udało się zapisać tego powiadomienia. Spróbuj ponownie.",
     "line_payment": "Pełna płatność przy składaniu zamówienia. Data wysyłki jest szacunkowa.",
-    "line_cancellation": "To zamówienie przedsprzedażowe możesz samodzielnie anulować przed wysyłką, korzystając z linku w e-mailu z potwierdzeniem."
+    "line_cancellation": "To zamówienie przedsprzedażowe możesz samodzielnie anulować przed wysyłką, korzystając z linku w e-mailu z potwierdzeniem.",
+    "terms_date": "Pełna płatność dzisiaj. Przewidywana data wysyłki: [date]",
+    "each_price": "[price] za sztukę przed rabatami.",
+    "countdown_time": "Przedsprzedaż kończy się za [time]",
+    "deposit_date": "Dzisiaj pobierana jest zaliczka [today] za sztukę. Pozostała kwota [later] za sztukę zostanie pobrana [date] z metody płatności użytej przy składaniu zamówienia. Kwoty przed rabatami. Przewidywana data wysyłki",
+    "deposit_ship": "Dzisiaj pobierana jest zaliczka [today] za sztukę. Pozostała kwota [later] za sztukę zostanie pobrana w momencie wysyłki zamówienia, najpóźniej [date], z metody płatności użytej przy składaniu zamówienia. Kwoty przed rabatami. Przewidywana data wysyłki",
+    "choice_buy_terms": "Zamów w przedsprzedaży. Kwota pobierana dzisiaj jest podana przed zakupem.",
+    "acknowledge_terms": "Rozumiem podane powyżej warunki płatności oraz to, że data wysyłki jest szacunkowa.",
+    "line_terms": "Warunki płatności są podane przy składaniu zamówienia. Data wysyłki jest szacunkowa."
   },
   "cart_review": {
     "label": "Sprawdź warunki przedsprzedaży",
@@ -61,7 +69,8 @@
     "continue": "Przejdź do kasy",
     "refresh": "Sprawdź ponownie",
     "view": "Zobacz koszyk",
-    "close": "Zamknij"
+    "close": "Zamknij",
+    "terms_part": "Zaliczka dzisiaj, reszta pobierana później, zgodnie z informacją przy składaniu zamówienia. Przewidywana data wysyłki"
   },
   "markets": {
     "preorder_closed": "Przedsprzedaż tego produktu nie jest dostępna w Twoim regionie.",

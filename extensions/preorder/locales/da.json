@@ -43,7 +43,15 @@
     "cart": "Tjek din kurv, før du prøver igen.",
     "unsaved": "Denne besked kunne ikke gemmes. Prøv igen.",
     "line_payment": "Fuld betaling ved kassen. Afsendelsesdatoen er et skøn.",
-    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail."
+    "line_cancellation": "Du kan selv annullere denne forudbestilling, inden den sendes, via linket i din bekræftelsesmail.",
+    "terms_date": "Betal det fulde beløb i dag. Forventet afsendelsesdato: [date]",
+    "each_price": "[price] pr. vare før rabatter.",
+    "countdown_time": "Forudbestilling lukker om [time]",
+    "deposit_date": "I dag opkræves et depositum på [today] pr. vare. Restbeløbet på [later] pr. vare opkræves den [date] på den betalingsmetode, du bruger ved kassen. Beløb før rabatter. Forventet afsendelsesdato",
+    "deposit_ship": "I dag opkræves et depositum på [today] pr. vare. Restbeløbet på [later] pr. vare opkræves, når din ordre afsendes, senest den [date], på den betalingsmetode, du bruger ved kassen. Beløb før rabatter. Forventet afsendelsesdato",
+    "choice_buy_terms": "Forudbestil. Beløbet, der opkræves i dag, vises, før du køber.",
+    "acknowledge_terms": "Jeg forstår betalingsbetingelserne ovenfor, og at afsendelsesdatoen er et skøn.",
+    "line_terms": "Betalingsbetingelserne vises ved kassen. Afsendelsesdatoen er et skøn."
   },
   "cart_review": {
     "label": "Gennemgå vilkår for forudbestilling",
@@ -61,7 +69,8 @@
     "continue": "Fortsæt til kassen",
     "refresh": "Tjek igen",
     "view": "Se kurv",
-    "close": "Luk"
+    "close": "Luk",
+    "terms_part": "Depositum i dag, restbeløb senere, som vist ved kassen. Forventet afsendelsesdato"
   },
   "markets": {
     "preorder_closed": "Denne vare kan ikke forudbestilles i dit område.",

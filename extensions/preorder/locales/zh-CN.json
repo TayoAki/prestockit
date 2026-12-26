@@ -43,7 +43,15 @@
     "cart": "重试之前请检查购物车。",
     "unsaved": "无法保存此提醒。请重试。",
     "line_payment": "结账时全额付款。发货日期为预估日期。",
-    "line_cancellation": "您可以在发货前通过确认邮件中的链接自行取消此预购。"
+    "line_cancellation": "您可以在发货前通过确认邮件中的链接自行取消此预购。",
+    "terms_date": "今天全额付款。预计发货日期：[date]",
+    "each_price": "每件 [price]（折扣前）。",
+    "countdown_time": "预购截止倒计时：[time]",
+    "deposit_date": "今天每件收取定金 [today]。每件余款 [later] 将于 [date] 从您结账时使用的付款方式中扣取。金额均为折扣前金额。 预计发货日期",
+    "deposit_ship": "今天每件收取定金 [today]。每件余款 [later] 将在订单发货时（最迟 [date]）从您结账时使用的付款方式中扣取。金额均为折扣前金额。 预计发货日期",
+    "choice_buy_terms": "预购。今天收取的金额会在购买前显示。",
+    "acknowledge_terms": "我了解上述付款条款，且发货日期为预估日期。",
+    "line_terms": "付款条款在结账时显示。发货日期为预估日期。"
   },
   "cart_review": {
     "label": "查看预购条款",
@@ -61,7 +69,8 @@
     "continue": "继续结账",
     "refresh": "重新检查",
     "view": "查看购物车",
-    "close": "关闭"
+    "close": "关闭",
+    "terms_part": "今天支付定金，余款稍后收取，以结账时显示为准。 预计发货日期"
   },
   "markets": {
     "preorder_closed": "您所在的地区暂不提供此商品的预购。",

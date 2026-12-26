@@ -19,10 +19,12 @@ if (!customElements.get("stock-options")) {
       $(name, tail = "") {
         return this.querySelector("[data-" + name + "]" + tail);
       }
-      _psiword(key, fallback) {
+      _psiword(key) {
         const value = this.getAttribute("data-msg-" + key);
+        // A word the block does not carry is undefined, never null: the
+        // cart request then omits the optional reminder property.
         return !value || /{{|Translation missing/.test(value)
-          ? this.getAttribute("data-en-" + key) || fallback
+          ? this.getAttribute("data-en-" + key) || undefined
           : value;
       }
       connectedCallback() {
@@ -245,12 +247,16 @@ if (!customElements.get("stock-options")) {
           if (matches.length !== 1) throw Error();
           block = matches[0];
         }
+        // Liquid prints one of two: the full charge, or, for a plan with a
+        // deposit, the whole sentence (deposit today, balance and its date).
         const prices = block.querySelectorAll(
-          '[data-full-charge="' + plan + '"]',
+          '[data-full-charge="' + plan + '"],[data-part="' + plan + '"]',
         );
         const amount = prices.length === 1 && prices[0].textContent.trim();
         if (!amount) throw Error();
-        return amount;
+        return prices[0].dataset.part
+          ? amount
+          : amount + " " + this._psiword("each") + " " + this._psiword("terms");
       }
       async _psiavailability(id, fresh) {
         if (!/^\d+$/.test(id)) throw Error();
@@ -411,13 +417,7 @@ if (!customElements.get("stock-options")) {
             status.textContent = this._psiword("changed");
           if (state.plan) {
             const terms =
-              (state.amount
-                ? state.amount + " " + this._psiword("each") + " "
-                : "") +
-              (this._psiword("terms", "Pay in full today. Expected ship date") +
-                " ") +
-              state.eta +
-              ".";
+              (state.amount || this._psiword("terms")) + " " + state.eta + ".";
             const output = this.$("terms");
             if (output.textContent !== terms) output.textContent = terms;
           }

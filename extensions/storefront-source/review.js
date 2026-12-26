@@ -274,8 +274,12 @@ if (!customElements.get("prestockit-cart")) {
                   " · " +
                   money(line.final_line_price) +
                   discounts(line.line_level_discount_allocations, true);
+                // A deposit plan (features/deposits) is not paid in full
+                // today. The app marks its plans in the description.
                 details.textContent = valid
-                  ? d.terms + " " + state.eta
+                  ? (/balance due/.test(plan.description) ? d.part : d.terms) +
+                    " " +
+                    state.eta
                   : d.stale;
                 if (!handle || handle.includes("/") || /^\.+$/.test(handle))
                   link.remove();

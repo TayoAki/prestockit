@@ -21,6 +21,7 @@ const query = `#graphql
             remainingBalanceChargeAmount { amount currencyCode }
             sellingPlan {
               id
+              description
               recurringDeliveries
               billingPolicy { __typename }
               deliveryPolicy { __typename }
@@ -29,6 +30,7 @@ const query = `#graphql
                 value {
                   __typename
                   ... on SellingPlanCheckoutChargePercentageValue { percentage }
+                  ... on MoneyV2 { amount currencyCode }
                 }
               }
             }
@@ -90,6 +92,70 @@ function amount(money, currency) {
     ? money.amount.replace(/0+$/, "").replace(/\.$/, "")
     : money.amount;
 }
+// Exact decimal arithmetic on the normalized strings amount() returns.
+const units = (decimal) => {
+  const [whole, part = ""] = decimal.split(".");
+  return BigInt(whole + part.padEnd(30, "0"));
+};
+// A deposit plan (features/deposits): part of the price is charged at
+// checkout and the rest later. It is displayed only when everything a buyer
+// must be told is known exactly: the amount due today, the remaining
+// balance, and the day the balance is charged. That day is the one the app
+// wrote into the plan description ("... balance due YYYY-MM-DD", see
+// description() in features/deposits/plan.js); the plan itself is the one
+// named by the trusted binding. Anything else returns nothing, as before.
+function deposit(allocation, charge, price, b) {
+  const today = amount(allocation.checkoutChargeAmount, b.currencyCode);
+  const later = amount(allocation.remainingBalanceChargeAmount, b.currencyCode);
+  const value = charge.value;
+  const text = allocation.sellingPlan.description;
+  const due =
+    typeof text === "string" && text.length <= 200
+      ? /^Deposit today, balance (at shipping|later), balance due (\d{4}-\d\d-\d\d)$/.exec(
+          text,
+        )
+      : null;
+  if (
+    !today ||
+    !later ||
+    today === "0" ||
+    later === "0" ||
+    units(today) + units(later) !== units(price) ||
+    !due ||
+    !Number.isFinite(Date.parse(due[2] + "T12:00Z")) ||
+    new Date(due[2] + "T12:00Z").toISOString().slice(0, 10) !== due[2]
+  )
+    return;
+  if (charge.type === "PERCENTAGE") {
+    if (
+      value?.__typename !== "SellingPlanCheckoutChargePercentageValue" ||
+      !Number.isInteger(value.percentage) ||
+      value.percentage < 1 ||
+      value.percentage > 99
+    )
+      return;
+  } else if (
+    charge.type !== "PRICE" ||
+    value?.__typename !== "MoneyV2" ||
+    !amount(value, value.currencyCode) ||
+    amount(value, value.currencyCode) === "0"
+  )
+    return;
+  return {
+    checkoutCharge: {
+      amount: allocation.checkoutChargeAmount.amount,
+      currencyCode: b.currencyCode,
+    },
+    remainingBalance: {
+      amount: allocation.remainingBalanceChargeAmount.amount,
+      currencyCode: b.currencyCode,
+      // "shipping": charged when the order ships, no later than dueDate.
+      // "date": charged on dueDate.
+      when: due[1] === "later" ? "date" : "shipping",
+      dueDate: due[2],
+    },
+  };
+}
 function checkedCharge(data, b) {
   const v = data?.variant;
   const plans = v?.sellingPlanAllocations;
@@ -119,19 +185,27 @@ function checkedCharge(data, b) {
     plan.recurringDeliveries !== false ||
     plan.deliveryPolicy !== null ||
     plan.billingPolicy !== null ||
-    charge?.type !== "PERCENTAGE" ||
-    charge.value?.__typename !== "SellingPlanCheckoutChargePercentageValue" ||
-    charge.value.percentage !== 100 ||
+    !charge ||
     !price ||
-    price === "0" ||
-    amount(allocation.checkoutChargeAmount, b.currencyCode) !== price ||
-    amount(allocation.remainingBalanceChargeAmount, b.currencyCode) !== "0"
+    price === "0"
   )
     return;
-  return {
-    amount: allocation.checkoutChargeAmount.amount,
-    currencyCode: b.currencyCode,
-  };
+  // Paid in full at checkout: the whole price today and nothing later.
+  if (
+    charge.type === "PERCENTAGE" &&
+    charge.value?.__typename === "SellingPlanCheckoutChargePercentageValue" &&
+    charge.value.percentage === 100
+  )
+    return amount(allocation.checkoutChargeAmount, b.currencyCode) === price &&
+      amount(allocation.remainingBalanceChargeAmount, b.currencyCode) === "0"
+      ? {
+          checkoutCharge: {
+            amount: allocation.checkoutChargeAmount.amount,
+            currencyCode: b.currencyCode,
+          },
+        }
+      : undefined;
+  return deposit(allocation, charge, price, b);
 }
 
 /** The binding must come from trusted, current PreStockIt verification for
@@ -155,10 +229,10 @@ export async function readHeadlessPreorder(client, selected, verified) {
       ![null, "0"].includes(headers.get("age"))
     )
       return null;
-    const checkoutCharge = checkedCharge(data, b);
+    const charge = checkedCharge(data, b);
     const now = Date.now();
     if (
-      !checkoutCharge ||
+      !charge ||
       now < start ||
       !matches(verified, b, fields) ||
       !authorized(client, selected, b, now)
@@ -169,7 +243,9 @@ export async function readHeadlessPreorder(client, selected, verified) {
       productId: b.productId,
       variantId: b.variantId,
       country: b.country,
-      checkoutCharge,
+      // What is charged at checkout. For a deposit plan remainingBalance
+      // follows, with the day it is charged; a plan paid in full has none.
+      ...charge,
       expectedShipDate: b.expectedShipDate,
       expiresAt: b.expiresAt,
     };

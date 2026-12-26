@@ -43,7 +43,15 @@
     "cart": "Kontrollera din varukorg innan du försöker igen.",
     "unsaved": "Det gick inte att spara aviseringen. Försök igen.",
     "line_payment": "Full betalning i kassan. Leveransdatumet är en uppskattning.",
-    "line_cancellation": "Du kan själv avboka den här förbeställningen innan den skickas, via länken i ditt bekräftelsemejl."
+    "line_cancellation": "Du kan själv avboka den här förbeställningen innan den skickas, via länken i ditt bekräftelsemejl.",
+    "terms_date": "Betala hela beloppet i dag. Beräknat leveransdatum: [date]",
+    "each_price": "[price] per artikel före rabatter.",
+    "countdown_time": "Förbeställningen stänger om [time]",
+    "deposit_date": "I dag debiteras en deposition på [today] per artikel. Resterande [later] per artikel debiteras den [date] från betalningsmetoden du använder i kassan. Belopp före rabatter. Beräknat leveransdatum",
+    "deposit_ship": "I dag debiteras en deposition på [today] per artikel. Resterande [later] per artikel debiteras när din beställning skickas, senast den [date], från betalningsmetoden du använder i kassan. Belopp före rabatter. Beräknat leveransdatum",
+    "choice_buy_terms": "Förbeställ. Beloppet som debiteras i dag visas innan du köper.",
+    "acknowledge_terms": "Jag förstår betalningsvillkoren ovan och att leveransdatumet är en uppskattning.",
+    "line_terms": "Betalningsvillkoren visas i kassan. Leveransdatumet är en uppskattning."
   },
   "cart_review": {
     "label": "Granska villkoren för förbeställning",
@@ -61,7 +69,8 @@
     "continue": "Fortsätt till kassan",
     "refresh": "Kontrollera igen",
     "view": "Visa varukorg",
-    "close": "Stäng"
+    "close": "Stäng",
+    "terms_part": "Deposition i dag, resten debiteras senare, enligt det som visas i kassan. Beräknat leveransdatum"
   },
   "markets": {
     "preorder_closed": "Den här varan kan inte förbeställas i din region.",

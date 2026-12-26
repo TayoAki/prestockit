@@ -296,7 +296,7 @@ topics, is `flags.md` section 7.
 | Order confirmation | `FEATURE_ORDER_MAIL`      | none                                                                                                                                                           | Uses `RESEND_API_KEY`, `MAIL_FROM`                                                                                                                                                                                                       |
 | Plans and metering | `FEATURE_PLANS`           | `PLAN_TIERS`, `BETA_TIER`, `APP_EVENTS_VERSION` (all optional)                                                                                                 | JSON override of handles, prices, limits and meter handles; the tier a non-free beta handle gets (default free); App Events API version (default 2026-10). Also needs `PARTNER_ID`, `PARTNER_TOKEN`, `APP_ID`, `APP_HANDLE`, `BETA_PLAN` |
 | Quantity caps      | `FEATURE_QUANTITY_CAPS`   | `QUANTITY_CAPS_CHECKOUT_RULE`                                                                                                                                  | `1` declares the checkout rule active on the stores, which removes the panel warning. A deployment-wide statement by the owner                                                                                                           |
-| Deposits           | `FEATURE_DEPOSITS`        | `DEPOSITS_STOREFRONT`                                                                                                                                          | `1` allows deposit terms to be applied. **Keep unset**: a deposit plan takes a live preorder off sale until the storefront can sell one                                                                                                  |
+| Deposits           | `FEATURE_DEPOSITS`        | `DEPOSITS_STOREFRONT`                                                                                                                                          | `1` allows deposit terms to be applied. **Keep unset until the new theme extension is deployed and a deposit plan was bought on a development store**: an older extension version takes a deposit plan off sale                          |
 | Signup quality     | `FEATURE_SIGNUP`          | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
 | Alert triggers     | `FEATURE_ALERT_TRIGGERS`  | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
 | Sender             | `FEATURE_SENDER`          | `RESEND_DOMAINS_KEY`                                                                                                                                           | Full-access Resend key for the domains API. A sending-only key is refused                                                                                                                                                                |
@@ -437,9 +437,12 @@ Product:
 - [ ] **Deposits on stores that are not Shopify Plus.** Shopify allows a custom amount on
       a mandate payment only for Plus, so the app always collects the whole remaining
       balance. Acceptable for launch?
-- [ ] **Deposits on the storefront.** The Preorder block and the headless SDK refuse
-      deposit plans. Building it needs storefront script work inside the size budget.
-      Until then deposits (rows 12, 15, 16) cannot be used.
+- [ ] **Deposits on the storefront.** The Preorder block, the cart review and the headless
+      SDK now sell a deposit plan and state the deposit, the balance and the day it is
+      charged (tests only, never in a real theme). Deploy the theme extension, run the
+      storefront steps in `docs/verification/deposits.md` on a development store, then set
+      `DEPOSITS_STOREFRONT=1`. The quick-view dialog still sends a deposit plan's buyer to
+      the product page.
 - [ ] **Orders past a backorder cap** are listed for the merchant and never cancelled or
       refunded automatically. Confirm.
 - [ ] **Checkout rule failure.** If the cap Function fails to run, checkout continues by

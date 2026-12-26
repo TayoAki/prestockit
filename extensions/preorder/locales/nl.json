@@ -43,7 +43,15 @@
     "cart": "Controleer je winkelwagen voordat je het opnieuw probeert.",
     "unsaved": "Deze melding kon niet worden opgeslagen. Probeer het opnieuw.",
     "line_payment": "Volledige betaling bij het afrekenen. De verzenddatum is een schatting.",
-    "line_cancellation": "Je kunt deze pre-order zelf annuleren voordat die wordt verzonden, via de link in je bevestigingsmail."
+    "line_cancellation": "Je kunt deze pre-order zelf annuleren voordat die wordt verzonden, via de link in je bevestigingsmail.",
+    "terms_date": "Vandaag volledig betalen. Verwachte verzenddatum: [date]",
+    "each_price": "[price] per artikel vóór kortingen.",
+    "countdown_time": "Pre-orders sluiten over [time]",
+    "deposit_date": "Vandaag wordt een aanbetaling van [today] per artikel afgeschreven. Het resterende bedrag van [later] per artikel wordt op [date] afgeschreven van de betaalmethode die je bij het afrekenen gebruikt. Bedragen vóór kortingen. Verwachte verzenddatum",
+    "deposit_ship": "Vandaag wordt een aanbetaling van [today] per artikel afgeschreven. Het resterende bedrag van [later] per artikel wordt afgeschreven wanneer je bestelling wordt verzonden, uiterlijk op [date], van de betaalmethode die je bij het afrekenen gebruikt. Bedragen vóór kortingen. Verwachte verzenddatum",
+    "choice_buy_terms": "Pre-orderen. Het bedrag dat vandaag wordt afgeschreven, zie je vóór je koopt.",
+    "acknowledge_terms": "Ik begrijp de hierboven vermelde betalingsvoorwaarden en dat de verzenddatum een schatting is.",
+    "line_terms": "De betalingsvoorwaarden worden bij het afrekenen getoond. De verzenddatum is een schatting."
   },
   "cart_review": {
     "label": "Pre-ordervoorwaarden bekijken",
@@ -61,7 +69,8 @@
     "continue": "Verder naar afrekenen",
     "refresh": "Opnieuw controleren",
     "view": "Winkelwagen bekijken",
-    "close": "Sluiten"
+    "close": "Sluiten",
+    "terms_part": "Aanbetaling vandaag, restbedrag later, zoals getoond bij het afrekenen. Verwachte verzenddatum"
   },
   "markets": {
     "preorder_closed": "Pre-orders worden voor dit artikel niet aangeboden in jouw regio.",

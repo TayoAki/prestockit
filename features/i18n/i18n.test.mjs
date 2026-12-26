@@ -184,7 +184,27 @@ test("the theme extension ships all 24 languages, key for key identical to Engli
       assert.ok(v.trim() && v === v.trim(), l + " " + k);
       assert.doesNotMatch(v, /[<>{}\u0000-\u001f]/, l + " " + k);
     }
+    // A sentence with a value marks its place with [name]. Every language
+    // carries exactly the markers of the English sentence.
+    const markers = (text) => [...text.matchAll(/\[[a-z]+\]/g)].map(String);
+    entries.forEach(([k, v], i) =>
+      assert.deepEqual(
+        markers(v).sort(),
+        markers(english[i][1]).sort(),
+        l + " " + k,
+      ),
+    );
   }
+  const marked = english
+    .filter(([, v]) => /\[[a-z]+\]/.test(v))
+    .map(([k]) => k);
+  assert.deepEqual(marked.sort(), [
+    "preorder.countdown_time",
+    "preorder.deposit_date",
+    "preorder.deposit_ship",
+    "preorder.each_price",
+    "preorder.terms_date",
+  ]);
   // A new language is real copy, not the English file under another name.
   for (const l of machineTranslated) {
     const entries = flatten(read(new URL(themeFile(l), localeDir)));

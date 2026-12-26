@@ -87,7 +87,8 @@ export async function paidSoFar(ctx, shop, orderId) {
 // For the integrator: the optional last argument of publish() in shop.js,
 // and the record to write once that publish() has verified the plan.
 // Do not publish deposit terms (deposit.type other than "full") this way
-// before storefrontReady(env) is true: the storefront cannot sell them yet.
+// before storefrontReady(env) is true: the owner has not yet confirmed that
+// the deployed theme extension sells them.
 export { publishTerms, storefrontReady };
 export function recordPublished(ctx, shop, id, terms) {
   const item = ctx.d.one("SELECT * FROM items WHERE shop=? AND id=?", shop, id);

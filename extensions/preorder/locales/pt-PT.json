@@ -43,7 +43,15 @@
     "cart": "Verifique o carrinho antes de tentar novamente.",
     "unsaved": "Não foi possível guardar este aviso. Tente novamente.",
     "line_payment": "Pagamento integral no checkout. A data de envio é uma estimativa.",
-    "line_cancellation": "Pode cancelar esta pré-encomenda por si próprio antes do envio, através da ligação no e-mail de confirmação."
+    "line_cancellation": "Pode cancelar esta pré-encomenda por si próprio antes do envio, através da ligação no e-mail de confirmação.",
+    "terms_date": "Pagamento integral hoje. Data de envio prevista: [date]",
+    "each_price": "[price] por artigo antes de descontos.",
+    "countdown_time": "As pré-encomendas terminam em [time]",
+    "deposit_date": "Hoje é cobrado um sinal de [today] por artigo. O saldo de [later] por artigo será cobrado a [date] no método de pagamento utilizado no checkout. Valores antes de descontos. Data de envio prevista",
+    "deposit_ship": "Hoje é cobrado um sinal de [today] por artigo. O saldo de [later] por artigo será cobrado quando a encomenda for enviada, o mais tardar a [date], no método de pagamento utilizado no checkout. Valores antes de descontos. Data de envio prevista",
+    "choice_buy_terms": "Pré-encomendar. O valor cobrado hoje é indicado antes da compra.",
+    "acknowledge_terms": "Compreendo as condições de pagamento indicadas acima e que a data de envio é uma estimativa.",
+    "line_terms": "As condições de pagamento são indicadas no checkout. A data de envio é uma estimativa."
   },
   "cart_review": {
     "label": "Rever os termos da pré-encomenda",
@@ -61,7 +69,8 @@
     "continue": "Continuar para o checkout",
     "refresh": "Verificar novamente",
     "view": "Ver carrinho",
-    "close": "Fechar"
+    "close": "Fechar",
+    "terms_part": "Sinal hoje e saldo cobrado mais tarde, conforme indicado no checkout. Data de envio prevista"
   },
   "markets": {
     "preorder_closed": "As pré-encomendas deste artigo não estão disponíveis na sua região.",

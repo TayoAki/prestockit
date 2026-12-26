@@ -34,9 +34,22 @@ export interface HeadlessPreorder {
   readonly productId: string;
   readonly variantId: string;
   readonly country: string;
+  /** Charged at checkout. The whole price, or the deposit of a deposit plan. */
   readonly checkoutCharge: {
     readonly amount: string;
     readonly currencyCode: string;
+  };
+  /** Present only for a deposit plan. Always show it with checkoutCharge:
+   * the buyer must see the amount due today, the balance and when the
+   * balance is charged. */
+  readonly remainingBalance?: {
+    readonly amount: string;
+    readonly currencyCode: string;
+    /** "date": charged on dueDate. "shipping": charged when the order
+     * ships, and no later than dueDate. */
+    readonly when: "date" | "shipping";
+    /** ISO calendar date. */
+    readonly dueDate: string;
   };
   readonly expectedShipDate: string;
   readonly expiresAt: number;
