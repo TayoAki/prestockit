@@ -63,12 +63,11 @@ export function marketDecision(d, shop, country, id) {
   return { market, offer, rule: decide(settings, market, offer) };
 }
 
-// Whether alerts.js consults alertPlan before it sends. It does not yet:
-// the per-market "alerts sent" switch, the market link and the currency are
-// stored and computed but change no email. The integrator sets this to true
-// in the same change that wires alerts.js (README.md), which also removes
-// the "not applied yet" notes from the panel.
-export const alertRulesApplied = false;
+// Whether alerts.js consults alertPlan before it sends. It does: an alert
+// whose market has alerts switched off is held back, and every other alert
+// links to its market's storefront and currency. markets.test.mjs fails if
+// this and the call in alerts.js ever disagree.
+export const alertRulesApplied = true;
 
 // Alert rule for one stored alert: whether its market still receives
 // alerts, and the link and language for that market. The link carries the

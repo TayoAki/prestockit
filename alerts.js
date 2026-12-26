@@ -25,6 +25,7 @@ import {
   signupPolicy,
   withRejoin,
 } from "./features/signup/core.js";
+import { alertPlan } from "./features/markets/index.js";
 const pendingLifetime = 90 * 86400000;
 export const confirmAvailability = `query ConfirmAvailability($ids:[ID!]!){nodes(ids:$ids){... on ProductVariant{id sellableOnlineQuantity inventoryItem{tracked} product{status requiresSellingPlan onlineStoreUrl publishedAt}}}}`;
 // EXTENSION POINT (features/alert-triggers). A feature may withhold a
@@ -37,6 +38,15 @@ export const alertHolds = `CREATE TABLE IF NOT EXISTS alert_holds(
   shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
   id TEXT NOT NULL,code TEXT NOT NULL DEFAULT '',until_ms INTEGER NOT NULL,
   PRIMARY KEY(shop,id,code))`;
+// Market rules apply only with the markets feature switched on and its
+// tables present. Otherwise the sender is exactly what it was without it.
+const marketRules = (d, env) =>
+  env.FEATURE_MARKETS === "1" &&
+  Boolean(
+    d.one(
+      "select 1 from sqlite_master where type='table' and name='markets_signups'",
+    ),
+  );
 const requestNumber = (value) => {
   const number =
     typeof value === "string" ? value.replace(/[\s().-]/g, "") : "";
@@ -282,6 +292,27 @@ export function notifications(d, v, env, deliver = fetch, hooks = {}) {
       Date.now(),
       Date.now() - retryWindow,
     );
+    // Per-market alert rules (features/markets, FEATURE_MARKETS=1). An alert
+    // whose market no longer receives alerts is not sent and not consumed: it
+    // only moves behind the waiting recipients, without spending an attempt,
+    // so it is sent if the merchant switches that market on again. Every
+    // other alert links to its market's storefront and currency.
+    if (marketRules(d, env))
+      rows = rows.filter((row) => {
+        const plan = alertPlan(d, shop, row.code);
+        if (plan.send) {
+          if (plan.url) row.url = plan.url;
+          return true;
+        }
+        d.run(
+          "update alerts set retry=? where shop=? and code=? and sent is null and attempt=?",
+          Date.now(),
+          shop,
+          row.code,
+          row.attempt,
+        );
+        return false;
+      });
     // Online quantity can lag an inventory webhook. Wait one worker cycle and
     // read only the candidate variants again before claiming any delivery.
     let freshStock;

@@ -62,7 +62,7 @@ the Preorder block already received (`state.market`) and makes no request.
 | Signup closed for a market                          | Market proxy path: `/status` hides the form, `/subscribe` answers 409                                                                                    | Presentation. A buyer who posts to the built-in `/proxy/subscribe`, or claims another country, can still sign up                                                                                                                                                                                                                                |
 | Alert language per market                           | Market proxy path sets the signup's `locale` before the built-in route stores it                                                                         | Applied on the server for signups through the market path                                                                                                                                                                                                                                                                                       |
 | Market of each signup                               | `markets_signups` (alert code, market, country)                                                                                                          | Recorded for signups through the market path                                                                                                                                                                                                                                                                                                    |
-| Which markets are alerted, market link and currency | `alertPlan(d, shop, code)` in `index.js`                                                                                                                 | **Computed and tested, not applied.** `alerts.js` sends every alert with the shop's own link until it calls `alertPlan` (see below). The panel marks these controls "Not applied yet" while `alertRulesApplied` in `index.js` is false                                                                                                          |
+| Which markets are alerted, market link and currency | `alertPlan(d, shop, code)` in `index.js`                                                                                                                 | **Applied.** `alerts.js` calls `alertPlan` before it claims an alert (see below): a market with alerts off is held back, the others get the market link and currency. `alertRulesApplied` in `index.js` is true, so the panel no longer marks these controls "Not applied yet"                                                                  |
 
 ## Checkout rules: one write, confirmed
 
@@ -100,16 +100,14 @@ reported as `scope` (the app lacks `read_markets`), anything else as
 
 ## Integration points for shared files (not edited by this feature)
 
-1. `alerts.js`, before a restock alert is claimed, when `FEATURE_MARKETS` is
-   on: call `alertPlan(d, shop, code)`. Skip (do not consume) the alert when
-   `send` is false, and use `url` in place of `items.url` for the product
-   link. The link already carries the market's storefront address (or the
-   buyer's country) and the market's currency. `language` is available for
-   the message design. In the same change set `alertRulesApplied` to `true`
-   in `index.js`: the panel then stops marking the controls as not applied.
-   A test fails if only one of the two is done. Until then row 75 is
-   partial: signups are refused and recorded per market, emails are not
-   market-aware.
+1. Done. `alerts.js` calls `alertPlan(d, shop, code)` before a restock
+   alert is claimed, when `FEATURE_MARKETS` is on. An alert whose market has
+   alerts off is not sent and not consumed (it moves behind the waiting
+   recipients without spending an attempt), and every other alert uses the
+   plan's `url`: the market's storefront address (or the buyer's country)
+   and the market's currency. `alertRulesApplied` is `true`.
+   `features/_wiring/market-alerts.test.mjs` covers it. `language` is not
+   used yet: the message keeps the language stored with the signup.
 2. Done. The `server.js` `/proxy` agreement gate treats
    `/f/markets/c/<country>/withdraw` like `/withdraw`, and
    `/f/markets/c/<country>/status` like `/status`, while this feature is on:
