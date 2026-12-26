@@ -257,3 +257,63 @@ test("the dashboard counts unconfirmed requests apart, without an address", () =
   assert.equal(view.launches[0].waiting, 0);
   assert.doesNotMatch(JSON.stringify(view), /buyer@/);
 });
+
+test("a timed group never releases an alert to a buyer who withdrew or was erased", async () => {
+  const { notifications, recipientDigest } = await import("../../alerts.js");
+  const { withdraw } = await import("../../mail.js");
+  const { applyGroups } = await import("./index.js");
+  const w = world({ FEATURE_SIGNUP: "0" });
+  w.d.run(
+    `insert into items(shop,id,title,url,stock,product_gid)
+     values(?,'1','Shirt','https://demo.example/products/shirt',0,'gid://shopify/Product/900')`,
+    shop,
+  );
+  const people = ["a", "b", "c", "d"].map((n) => n + "@example.test");
+  for (const [index, email] of people.entries())
+    w.d.run(
+      "insert into alerts(shop,id,recipient,email,code,created) values(?,?,?,?,?,?)",
+      shop,
+      "1",
+      recipientDigest(w.env.DATA_KEY, shop, email),
+      w.v.seal(shop, email),
+      "v2-" + index,
+      Date.now() - (10 - index) * 60000,
+    );
+  feature.actions.alertTriggersSave.handler({
+    ...w.ctx(),
+    body: {
+      action: "alertTriggersSave",
+      followupMax: 0,
+      followupHours: 24,
+      locations: null,
+      groupSize: 2,
+      groupMinutes: 15,
+      anyOption: false,
+    },
+  });
+  // The first in line withdraws and the second is erased while they wait.
+  withdraw(w.d, "v2-0");
+  w.d.run(
+    "delete from alerts where shop=? and recipient=?",
+    shop,
+    recipientDigest(w.env.DATA_KEY, shop, people[1]),
+  );
+  feature.erase.customer(w.ctx(), { customer: { email: people[1] } });
+  // The item returns. The group goes to the next two in line only.
+  w.d.run("update items set stock=5 where shop=?", shop);
+  applyGroups(w.ctx());
+  const deliver = async (url, init) => {
+    w.sent.push(JSON.parse(init.body));
+    return Response.json({ id: "m" });
+  };
+  const built = notifications(w.d, w.v, w.env, deliver);
+  await built.send(shop);
+  applyGroups(w.ctx(), Date.now() + 16 * 60000);
+  await built.send(shop);
+  assert.deepEqual(w.sent.map((m) => m.to[0]).sort(), [people[2], people[3]]);
+  assert.equal(
+    w.d.one("select count(*) n from alert_holds where code in ('v2-0','v2-1')")
+      .n,
+    0,
+  );
+});
