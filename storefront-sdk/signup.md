@@ -1,0 +1,72 @@
+# PreStockIt headless restock signup
+
+`signup.js` lets a custom storefront (Hydrogen, Next.js, any server you run) subscribe a buyer to one restock email, withdraw that request, and read the current state of a variant. It is a thin client for the [public API](../docs/api.md).
+
+It runs **on your server only**. It needs a secret API key, so it throws `RestockApiError("server_only")` when a `document` exists. For a theme on the Online Store use the browser module `index.js` instead, which needs no key.
+
+## Set up
+
+1. In the PreStockIt admin, the store owner opens **Developer API keys** and creates a key with **Read and restock signup** access. Copy the key and the base URL shown above the list.
+2. Store both as server secrets, for example `PRESTOCKIT_API_KEY` and `PRESTOCKIT_API_URL`. Never ship the key to the browser, never commit it, and revoke it in the admin if it leaks.
+
+## Hydrogen example
+
+```js
+// app/routes/products.$handle.jsx
+import { createRestockClient, RestockApiError } from "~/lib/prestockit/signup.js";
+
+const client = (env) =>
+  createRestockClient({
+    apiUrl: env.PRESTOCKIT_API_URL,
+    apiKey: env.PRESTOCKIT_API_KEY,
+  });
+
+export async function loader({ context, params }) {
+  // ...load the product with the Storefront API, then:
+  const [state] = await client(context.env)
+    .variantStates([selectedVariant.id])
+    .catch(() => [null]);
+  return { canJoinWaitlist: state?.waitlist.open === true, state };
+}
+
+export async function action({ request, context }) {
+  const form = await request.formData();
+  try {
+    const { receipt } = await client(context.env).requestRestock({
+      variantId: String(form.get("variantId")),
+      email: String(form.get("email")),
+      locale: "en",
+      confirmed: true,
+    });
+    // Show the receipt to the buyer once. It is their withdrawal code.
+    return { ok: true, receipt };
+  } catch (error) {
+    return { ok: false, code: error instanceof RestockApiError ? error.code : "unavailable" };
+  }
+}
+```
+
+Render your own form. Say plainly what the buyer gets: one email when this variant is back, no charge, no reservation. Show the returned receipt and tell the buyer to keep it, because it is the only way to withdraw from your storefront. Every alert email also carries its own withdrawal link.
+
+## Behaviour to rely on
+
+- `requestRestock` answers the same way for a new request, a duplicate and an address that cannot be enrolled. It never confirms that an address is already known. Do not tell the buyer "you were already signed up".
+- A repeat of the same request is harmless: one address has at most one pending request per variant. Pass `previousReceipt` when the buyer already holds one for the same variant and address and you want it to stay valid.
+- `confirmed: true` is your statement that the buyer submitted the form in this request. Do not enrol addresses from a list, an import or a pre-ticked box.
+- The client never retries. On `write_unconfirmed` the answer was lost: it is safe to call again with the same input.
+- The receipt is a non-enumerable property, so `JSON.stringify(result)` is `{}`. Read `result.receipt` explicitly and do not log it.
+- Outside production the API only enrols the configured QA inbox and answers `forbidden` for any other address.
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `server_only` | Called in a browser. |
+| `invalid_input` | A value has the wrong shape. Nothing was sent, or the API answered 400. |
+| `confirmation_required` | `confirmed` was not `true`. |
+| `unauthorized` | The key is wrong or revoked. |
+| `forbidden` | The key is read only, the merchant has not accepted the current terms, or (outside production) the address is not the QA inbox. |
+| `alert_unavailable` | The variant is in stock, unknown, or its waitlist is off. |
+| `rate_limited` | Too many requests. Try again in a minute. |
+| `unavailable` | The API could not answer. Nothing was stored. |
+| `write_unconfirmed` | The answer to a write was lost. Safe to repeat. |

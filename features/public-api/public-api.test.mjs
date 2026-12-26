@@ -7,6 +7,7 @@ import { JSDOM } from "jsdom";
 import { build } from "../../server.js";
 import { loadFeatures } from "../../registry.js";
 import { vault } from "../../db.js";
+import { createRestockClient } from "../../storefront-sdk/signup.js";
 
 // The built-in "load" action reads Shopify. Answer it locally.
 const realFetch = globalThis.fetch;
@@ -549,4 +550,40 @@ test("the panel shows keys to the owner in three languages and reveals a new key
     assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), { action: "publicApiRevokeKey", id: "a".repeat(16) });
     w.close();
   }
+});
+
+test("the headless SDK client subscribes, reads and withdraws against the real API", async () => {
+  const { app, key, d } = fixture();
+  const { key: apiKey } = await key("write");
+  const origin = "https://app.example.test";
+  const api = createRestockClient({
+    apiUrl: origin + base,
+    apiKey,
+    fetch: async (url, init) => {
+      const path = url.slice(origin.length);
+      const call =
+        init.method === "POST"
+          ? request(app).post(path).send(JSON.parse(init.body))
+          : request(app).get(path);
+      const r = await call.set(init.headers);
+      return new Response(r.text, { status: r.status });
+    },
+  });
+  const { receipt } = await api.requestRestock({
+    variantId: "gid://shopify/ProductVariant/43",
+    email: inbox,
+    confirmed: true,
+  });
+  assert.equal(d.one("select count(*) n from alerts").n, 1);
+  const [soldOut, shirt] = await api.variantStates(["43", "42"]);
+  assert.deepEqual(
+    [soldOut.mode, soldOut.waitlist.count, shirt.mode, shirt.offer.expectedShipDate],
+    ["alert", 1, "preorder", eta],
+  );
+  await assert.rejects(
+    api.requestRestock({ variantId: "44", email: inbox, confirmed: true }),
+    (error) => error.code === "alert_unavailable",
+  );
+  await api.withdrawRestock({ receipt });
+  assert.equal(d.one("select count(*) n from alerts").n, 0);
 });
