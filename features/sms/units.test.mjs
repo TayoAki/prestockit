@@ -10,7 +10,7 @@ import {
   keyword,
   restockText,
 } from "./messages.js";
-import { sign, twilio } from "./twilio.js";
+import { findPages, findPageSize, sign, twilio } from "./twilio.js";
 
 test("only full international numbers are accepted and placed in a country", () => {
   assert.deepEqual(parsePhone("+1 (415) 555-0123"), {
@@ -291,6 +291,107 @@ test("the provider client classifies answers without guessing", async () => {
     }),
     { unknown: true },
   );
+  // The list read: by recipient only, with no filter the provider does
+  // not know, following its own next pages and nothing else.
+  const list = `/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`;
+  const walk = async (pages) => {
+    const urls = [];
+    const result = await twilio(env, async (url, options) => {
+      assert.equal(options.method, "GET");
+      urls.push(url);
+      return Response.json(pages[urls.length - 1]);
+    }).find({
+      to: "+14155550123",
+      body: "hi",
+      since: Date.UTC(2026, 5, 15, 12),
+    });
+    return { urls, result };
+  };
+  const hit = {
+    sid,
+    body: "hi",
+    date_created: "Mon, 15 Jun 2026 12:00:05 +0000",
+    num_segments: "0",
+  };
+  let walked = await walk([
+    { messages: [], next_page_uri: list + "?To=x&Page=1&PageToken=a" },
+    { messages: [hit], next_page_uri: list + "?To=x&Page=2&PageToken=b" },
+  ]);
+  assert.deepEqual(walked.result, { sid, segments: null });
+  assert.deepEqual(walked.urls, [
+    "https://api.twilio.com" + list + "?To=%2B14155550123&PageSize=200",
+    "https://api.twilio.com" + list + "?To=x&Page=1&PageToken=a",
+  ]);
+  assert.equal(findPageSize, 200);
+  walked = await walk([
+    { messages: [], next_page_uri: list + "?Page=1" },
+    { messages: [], next_page_uri: null },
+  ]);
+  assert.deepEqual(walked.result, { absent: true });
+  // A redacted recent text on an earlier page still blocks "absent".
+  walked = await walk([
+    {
+      messages: [{ ...hit, body: "" }],
+      next_page_uri: list + "?Page=1",
+    },
+    { messages: [] },
+  ]);
+  assert.deepEqual(walked.result, { unknown: true });
+  // A longer history than is read proves nothing.
+  walked = await walk(
+    Array.from({ length: findPages + 1 }, (_, n) => ({
+      messages: [],
+      next_page_uri: list + "?Page=" + (n + 1),
+    })),
+  );
+  assert.deepEqual(walked.result, { unknown: true });
+  assert.equal(walked.urls.length, findPages);
+  // Another host, account or resource is never followed.
+  for (const next of [
+    "https://evil.test" + list + "?Page=1",
+    "//evil.test" + list + "?Page=1",
+    "@evil.test/",
+    list.replace(env.TWILIO_ACCOUNT_SID, "AC" + "9".repeat(32)) + "?Page=1",
+    list.replace("Messages.json", "Calls.json") + "?Page=1",
+    7,
+  ]) {
+    walked = await walk([{ messages: [], next_page_uri: next }, {}]);
+    assert.deepEqual(walked.result, { unknown: true });
+    assert.equal(walked.urls.length, 1);
+  }
+  // One message: the status and the count the carrier billed.
+  const fetching = async (response, id = sid) => {
+    const urls = [];
+    const result = await twilio(env, async (url, options) => {
+      assert.equal(options.method, "GET");
+      assert.match(options.headers.Authorization, /^Basic /);
+      urls.push(url);
+      return response();
+    }).fetch(id);
+    return { urls, result };
+  };
+  let fetched = await fetching(() =>
+    Response.json({ sid, status: "Delivered", num_segments: "3" }),
+  );
+  assert.deepEqual(fetched.result, { status: "delivered", segments: 3 });
+  assert.deepEqual(fetched.urls, [
+    `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages/${sid}.json`,
+  ]);
+  fetched = await fetching(() =>
+    Response.json({ sid, status: "queued", num_segments: "0" }),
+  );
+  assert.deepEqual(fetched.result, { status: "queued", segments: null });
+  for (const response of [
+    () => Response.json({}, { status: 404 }),
+    () => Response.json({ sid: "SM" + "4".repeat(32), status: "sent" }),
+    () => new Response("oops"),
+    () => {
+      throw Error("reset");
+    },
+  ])
+    assert.deepEqual((await fetching(response)).result, { unknown: true });
+  fetched = await fetching(() => Response.json({}), "../Calls");
+  assert.deepEqual(fetched, { urls: [], result: { unknown: true } });
   // The request itself: form-encoded, authenticated, to the account's URL.
   let seen;
   await twilio(env, async (url, options) => {

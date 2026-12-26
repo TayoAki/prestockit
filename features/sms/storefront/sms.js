@@ -1,5 +1,6 @@
 // Restock alerts by text message. Source for the "Restock text alerts"
-// block (blocks/sms-signup.liquid), compiled to ../preorder/assets/sms.js.
+// block (sms-signup.liquid beside this file). Not in the extension yet:
+// see "Storefront block" in ../README.md.
 // It is independent of stock.js: it reads nothing from and writes nothing
 // to the Preorder block, the cart, storage or cookies. The number is sent
 // once, to the app proxy, and is not kept in the page afterwards.

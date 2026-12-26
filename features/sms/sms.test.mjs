@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { minify } from "terser";
 import request from "supertest";
 import { build } from "../../server.js";
 import { vault } from "../../db.js";
 import { loadFeatures } from "../../registry.js";
-import { createSms } from "./index.js";
+import { createSms, proxyLimits } from "./index.js";
 import { sign } from "./twilio.js";
 import { consentText, consentVersion } from "./messages.js";
 
@@ -45,6 +47,10 @@ async function fixture(t, { flag = "1", extra = {} } = {}) {
     posts: [],
     reads: [],
     listed: [],
+    // Later pages of the list, and the provider's record per message SID.
+    pages: [],
+    fetched: [],
+    records: new Map(),
     counter: 0,
     live: new Set(),
     orders: new Map(),
@@ -55,9 +61,47 @@ async function fixture(t, { flag = "1", extra = {} } = {}) {
     assert.equal(new URL(url).hostname, "api.twilio.com");
     assert.match(options.headers.Authorization, /^Basic /);
     if (options.method === "GET") {
-      state.reads.push(new URL(url).searchParams);
+      const { pathname, search, searchParams } = new URL(url);
+      const one =
+        /^\/2010-04-01\/Accounts\/(AC[0-9a-f]{32})\/Messages\/(SM[0-9a-f]{32})\.json$/.exec(
+          pathname,
+        );
+      if (one) {
+        // The message resource: what the carrier really billed.
+        assert.equal(one[1], account);
+        assert.equal(search, "");
+        state.fetched.push(one[2]);
+        if (state.mode === "read-down") throw Error("offline");
+        const record = state.records.get(one[2]);
+        if (record === null) return Response.json({}, { status: 404 });
+        return Response.json({
+          sid: one[2],
+          status: "sent",
+          num_segments: "1",
+          ...record,
+        });
+      }
+      assert.equal(pathname, `/2010-04-01/Accounts/${account}/Messages.json`);
+      state.reads.push(searchParams);
+      // The exact query: an unknown filter would be ignored by the
+      // provider or refused, and neither shows in a parsed view.
+      const page = searchParams.get("Page");
+      assert.equal(
+        search,
+        "?To=" +
+          encodeURIComponent(phone) +
+          "&PageSize=200" +
+          (page ? "&Page=" + page + "&PageToken=t" + page : ""),
+      );
       if (state.mode === "read-down") throw Error("offline");
-      return Response.json({ messages: state.listed });
+      const index = Number(page ?? 0);
+      return Response.json({
+        messages: index ? state.pages[index - 1] : state.listed,
+        next_page_uri:
+          index < state.pages.length
+            ? `/2010-04-01/Accounts/${account}/Messages.json?To=${encodeURIComponent(phone)}&PageSize=200&Page=${index + 1}&PageToken=t${index + 1}`
+            : null,
+      });
     }
     const form = new URLSearchParams(options.body);
     state.posts.push(form);
@@ -652,11 +696,25 @@ test("delivery callbacks update the text and correct the bill", async (t) => {
   // A valid callback carrying another message's SID changes nothing.
   await f.twilioPost(path(second), callback(first, "delivered")).expect(204);
   assert.equal(f.messages()[1].state, "sent");
-  await f
-    .twilioPost(path(first), callback(first, "delivered", { NumSegments: "2" }))
-    .expect(204);
+  // The callback carries Twilio's documented fields only: no segment
+  // count. The create response had none either (num_segments "0").
+  assert.deepEqual(
+    f.messages().map(({ segments, counted }) => [segments, counted]),
+    [
+      [1, 0],
+      [1, 0],
+    ],
+  );
+  await f.twilioPost(path(first), callback(first, "delivered")).expect(204);
   assert.equal(f.messages()[0].state, "delivered");
+  assert.equal(f.state.fetched.length, 0);
+  // The worker then reads the message and bills what the carrier counted.
+  f.state.records.set(first.sid, { status: "delivered", num_segments: "2" });
+  f.state.records.set(second.sid, { status: "sending", num_segments: "0" });
+  await f.work();
+  assert.deepEqual(f.state.fetched, [first.sid]);
   assert.equal(f.messages()[0].segments, 2);
+  assert.equal(f.messages()[0].counted, 1);
   assert.deepEqual(f.ledger(), [
     {
       period: "2026-06",
@@ -666,13 +724,22 @@ test("delivery callbacks update the text and correct the bill", async (t) => {
       cost_micros: 75000,
     },
   ]);
-  // Repeated and late callbacks do not move a final state or bill again.
-  await f
-    .twilioPost(path(first), callback(first, "delivered", { NumSegments: "2" }))
-    .expect(204);
+  // Repeated and late callbacks do not move a final state or bill again,
+  // and a counted text is not read again.
+  await f.twilioPost(path(first), callback(first, "delivered")).expect(204);
   await f.twilioPost(path(first), callback(first, "sent")).expect(204);
+  await f.work();
   assert.equal(f.messages()[0].state, "delivered");
   assert.equal(f.ledger()[0].cost_micros, 75000);
+  assert.deepEqual(f.state.fetched, [first.sid]);
+  // Without any callback the count is still asked for, a minute after the
+  // send, and again later while the provider has none.
+  f.state.now += 61000;
+  await f.work();
+  assert.deepEqual(f.state.fetched, [first.sid, second.sid]);
+  assert.equal(f.messages()[1].counted, 0);
+  await f.work();
+  assert.equal(f.state.fetched.length, 2, "asked again too soon");
   // A failed text was never sent: the charge is reversed.
   await f
     .twilioPost(
@@ -721,6 +788,107 @@ test("a callback confirms a send whose response was lost", async (t) => {
   await f.work();
   assert.equal(f.state.posts.length, 1);
   assert.equal(f.state.reads.length, 0);
+  // The lost send is billed from the provider's record as well.
+  assert.deepEqual(f.state.fetched, [sid(5)]);
+  assert.equal(f.messages()[0].counted, 1);
+});
+
+test("the bill follows the provider's segment count, never a callback field", async (t) => {
+  const f = await fixture(t);
+  const { state } = f;
+  for (const id of ["11", "12", "13"]) f.item(id, 0);
+  await f.admin(f.settings).expect(200);
+  for (const id of ["11", "12", "13"]) await f.subscribe({ id }).expect(202);
+  for (const id of ["11", "12", "13"]) f.restock(id);
+  await f.work();
+  const [a, b, c] = f.messages();
+  assert.equal(f.ledger()[0].segments, 3);
+  // A field Twilio does not send is ignored, even on a signed callback.
+  await f
+    .twilioPost("/f/sms/status/" + a.mid, {
+      AccountSid: account,
+      MessageSid: a.sid,
+      MessageStatus: "sent",
+      NumSegments: "9",
+    })
+    .expect(204);
+  assert.equal(f.messages()[0].segments, 1);
+  assert.equal(f.ledger()[0].segments, 3);
+  // a: three segments. b: the read fails, then no count for a day.
+  // c: the provider says it was never sent.
+  state.records.set(a.sid, { status: "delivered", num_segments: "3" });
+  state.records.set(b.sid, null);
+  state.records.set(c.sid, { status: "failed", num_segments: "0" });
+  state.now += 61000;
+  await f.work();
+  assert.deepEqual(
+    f.messages().map(({ segments, counted }) => [segments, counted]),
+    [
+      [3, 1],
+      [1, 0],
+      [1, 2],
+    ],
+  );
+  assert.deepEqual(f.ledger(), [
+    {
+      period: "2026-06",
+      country: "US",
+      messages: 3,
+      segments: 5,
+      cost_micros: 125000,
+    },
+  ]);
+  const reads = state.fetched.length;
+  await f.work();
+  assert.equal(state.fetched.length, reads, "backoff not over");
+  state.now += day + 1;
+  await f.work();
+  assert.equal(state.fetched.at(-1), b.sid);
+  // Given up: the estimate stands and nothing is read again.
+  assert.equal(f.messages()[1].counted, 2);
+  await f.work();
+  assert.equal(state.fetched.at(-1), b.sid);
+  assert.equal(state.fetched.filter((s) => s === b.sid).length, 2);
+  assert.equal(f.ledger()[0].segments, 5);
+});
+
+test("an uncertain send is looked for through the number's whole history", async (t) => {
+  const f = await fixture(t);
+  const { state } = f;
+  f.item("11", 0);
+  await f.admin(f.settings).expect(200);
+  await f.subscribe().expect(202);
+  f.restock();
+  state.mode = "lost";
+  await f.work();
+  state.mode = "ok";
+  state.now += 180000;
+  const old = (n) => ({
+    sid: sid(1000 + n),
+    body: "An earlier text " + n,
+    date_created: new Date(noon - 30 * day).toUTCString(),
+    num_segments: "1",
+  });
+  // The text is on the second page, still queued: it has no date_sent.
+  state.listed = Array.from({ length: 200 }, (_, n) => old(n));
+  state.pages = [
+    [
+      old(200),
+      {
+        sid: sid(88),
+        body: state.posts[0].get("Body"),
+        date_created: new Date(state.now - 170000).toUTCString(),
+        date_sent: null,
+        status: "queued",
+        num_segments: "0",
+      },
+    ],
+  ];
+  await f.work();
+  assert.equal(state.posts.length, 1, "sent twice");
+  assert.equal(state.reads.length, 2);
+  assert.equal(f.messages()[0].state, "sent");
+  assert.equal(f.messages()[0].sid, sid(88));
 });
 
 test("short links redirect, count clicks and store no buyer identity", async (t) => {
@@ -1101,15 +1269,105 @@ test("with the flag off the feature is inert but still purges and erases", async
 
 test("the signup block shows the consent wording the server records", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const block = read("../../extensions/preorder/blocks/sms-signup.liquid");
+  const block = read("./storefront/sms-signup.liquid");
   for (const wording of Object.values(consentText))
     assert.ok(block.includes(wording));
   assert.ok(block.includes(`data-consent="${consentVersion}"`));
   assert.ok(block.includes('"javascript": "sms.js"'));
   // The consent box is never pre-ticked.
   assert.ok(!/type="checkbox"[^>]*checked/.test(block));
-  const source = read("../../extensions/storefront-source/sms.js");
+  const source = read("./storefront/sms.js");
   assert.ok(source.includes("/f/sms/subscribe"));
   assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(source));
   JSON.parse(/{% schema %}([\s\S]*){% endschema %}/.exec(block)[1]);
+});
+
+// The block cannot ship while its script does not fit: Shopify allows the
+// extension 10 KB of compressed script and build.mjs enforces it. Until the
+// integrator makes room, the block, its style sheet and its script source
+// stay in features/sms/storefront, outside the extension.
+test("the signup block is in the extension only with its script inside the budget", async () => {
+  const at = (path) => new URL("../../extensions/" + path, import.meta.url);
+  const read = (url) => readFileSync(url, "utf8");
+  const build = read(at("storefront-source/build.mjs"));
+  // The same options and the same sum as build.mjs.
+  const { code } = await minify(
+    read(new URL("./storefront/sms.js", import.meta.url)),
+    {
+      ecma: 2022,
+      compress: { passes: 2 },
+      mangle: { properties: { regex: /^_psi/ } },
+      format: { comments: false },
+    },
+  );
+  const names = /\[((?:\s*"[a-z]+",?)+\s*)\]\.map\(async \(name\)/.exec(build);
+  assert.ok(names, "build.mjs no longer lists its scripts as expected");
+  const others = [...names[1].matchAll(/"([a-z]+)"/g)]
+    .map((match) => match[1])
+    .filter((name) => name !== "sms");
+  const total =
+    gzipSync(code + "\n").length +
+    others.reduce(
+      (sum, name) =>
+        sum + gzipSync(read(at("preorder/assets/" + name + ".js"))).length,
+      0,
+    );
+  const shipped = existsSync(at("preorder/blocks/sms-signup.liquid"));
+  if (!shipped) {
+    // Nothing of the block may be half-installed.
+    assert.ok(!existsSync(at("preorder/assets/sms.js")));
+    assert.ok(!existsSync(at("preorder/assets/sms.css")));
+    return;
+  }
+  assert.ok(total <= 10000, "storefront scripts exceed 10 KB: " + total);
+  const block = read(at("preorder/blocks/sms-signup.liquid"));
+  const schema = JSON.parse(
+    /{% schema %}([\s\S]*){% endschema %}/.exec(block)[1],
+  );
+  // Every asset the block names exists, and the script is a built one.
+  for (const asset of [schema.javascript, schema.stylesheet])
+    assert.ok(existsSync(at("preorder/assets/" + asset)), asset);
+  assert.ok(/"sms"/.test(names[1]), "build.mjs does not build sms.js");
+  assert.equal(read(at("preorder/assets/sms.js")), code + "\n");
+});
+
+test("config views and link taps never use up the signup budget", async (t) => {
+  const f = await fixture(t);
+  f.item("11", 0);
+  await f.admin(f.settings).expect(200);
+  await f.subscribe().expect(202);
+  f.restock();
+  await f.work();
+  const { code } = f.d.one("select code from sms_links");
+  f.item("12", 0);
+  assert.ok(proxyLimits.config >= 1000 && proxyLimits.link >= 1000);
+  // More product page views in a minute than the signup budget allows.
+  for (let n = 0; n < proxyLimits.subscribe + 5; n++) {
+    const response = await request(f.app).get(f.proxy("/config")).expect(200);
+    assert.equal(response.headers["cache-control"], "public, max-age=60");
+  }
+  await request(f.app)
+    .get(f.proxy("/l/" + code))
+    .expect(302);
+  await f.subscribe({ id: "12" }).expect(202);
+  // A burst of taps on the branded link: every one lands and is counted.
+  for (let n = 0; n < proxyLimits.subscribe + 5; n++)
+    await request(f.app)
+      .get(f.proxy("/l/" + code))
+      .expect(302);
+  assert.equal(
+    f.d.one("select sum(n) n from sms_clicks").n,
+    proxyLimits.subscribe + 6,
+  );
+  await f.subscribe({ id: "12" }).expect(202);
+  // The signup route keeps its own limit, and exhausting it leaves the
+  // other two answering.
+  let refused = 0;
+  for (let n = 0; n < proxyLimits.subscribe; n++)
+    if ((await f.subscribe({ id: "12" })).status === 429) refused++;
+  assert.equal(refused, 3);
+  await request(f.app).get(f.proxy("/config")).expect(200);
+  await request(f.app)
+    .get(f.proxy("/l/" + code))
+    .expect(302);
 });

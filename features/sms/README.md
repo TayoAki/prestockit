@@ -6,8 +6,8 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 ## What it does
 
 - **Signup.** The "Restock text alerts" theme block
-  (`extensions/preorder/blocks/sms-signup.liquid`, script source
-  `extensions/storefront-source/sms.js`) posts to
+  (`storefront/sms-signup.liquid`, script source `storefront/sms.js`; **not in
+  the extension yet**, see "Storefront block" below) posts to
   `/apps/stock-options/f/sms/subscribe`. The server requires the exact consent
   version shown (`consentVersion` in `messages.js`), a full E.164 number and a
   priced destination country. The answer is the same for a new, repeated or
@@ -26,7 +26,12 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 - **Quiet hours.** 09:00 to 20:00 local time in every time zone of the
   destination country (`countries.json`).
 - **Metering.** `sms_ledger` holds messages, segments and cost per month and
-  destination country. Prices are data: `prices.json`, overridable with
+  destination country. A text is billed on the app's own segment estimate when
+  it is accepted, then corrected to the provider's count: Twilio's create
+  response has no count for a Messaging Service and its status callbacks carry
+  none, so the worker reads the message resource (`num_segments`) once a
+  callback reports it sent, or a minute after the send, and retries every five
+  minutes for up to a day (`sms_messages.counted`). Prices are data: `prices.json`, overridable with
   `SMS_PRICES`. The owner sets a monthly budget; nothing is sent beyond it and
   the plan is never changed.
 - **Links.** One short link per variant (never per buyer), on the app domain,
@@ -38,7 +43,15 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
 - Intent is written to `sms_messages` before the provider request. A lost
   response leaves the row `uncertain`: it is resolved by a status callback or
   by reading Twilio's message list, and sent again only after that list shows
-  the text is absent. Twilio has no idempotency key for this endpoint.
+  the text is absent. Twilio has no idempotency key for this endpoint. The
+  list is read by recipient only (`To`, 200 per page, up to 5 pages) with no
+  date filter: a queued text has no `date_sent`, and a filter that hid it
+  would cause a second send. A number with more than 1,000 messages in the
+  account cannot be proven absent, so its uncertain text ends as failed
+  instead of being repeated.
+- Each storefront route has its own rate limit per shop (`proxyLimits` in
+  `index.js`): 60 signups a minute, 1,200 `/config` reads (cacheable for 60
+  seconds) and 1,200 link redirects.
 - Numbers and message bodies are sealed with the vault. `tag` columns are keyed
   digests. Logs carry fixed text only.
 - Outside production only `SMS_QA_PHONE` can sign up or be texted.
@@ -47,6 +60,31 @@ Restock alerts and preorder confirmations by SMS through Twilio's REST API
   except `sms_optouts` cascades from `stores`. `expire` deletes signups after
   90 days, texts and order markers after 30 days, click counts after 400 days
   and ledger rows after 25 months.
+
+## Storefront block
+
+The block, its style sheet and its script source are in
+`features/sms/storefront/`, **outside the theme extension, so buyers cannot
+sign up for texts yet.** The extension's scripts are capped at 10,000
+compressed bytes (`extensions/storefront-source/build.mjs`). Measured with that
+script's own options: stock 3,745 + cards 2,368 + review 3,828 = 9,941 bytes
+today, and `sms.js` adds 1,073, for 11,014. Theme blocks also cannot follow
+`FEATURE_SMS`, so the block must not be published before the flag is on.
+
+To ship it, the integrator and the storefront team need to:
+
+1. free about 1.1 KB of compressed script, or fold the phone field into the
+   existing signup script so variant detection, the proxy request and the
+   status messages are shared;
+2. move `storefront/sms-signup.liquid` to `extensions/preorder/blocks/`,
+   `storefront/sms.css` to `extensions/preorder/assets/` and
+   `storefront/sms.js` to `extensions/storefront-source/`, add `"sms"` to the
+   list in `build.mjs`, run it and commit `extensions/preorder/assets/sms.js`;
+3. point the three paths in `sms.test.mjs` and `ui.test.mjs` at the new
+   locations.
+
+`sms.test.mjs` fails if the block is in the extension without a built script
+inside the budget.
 
 ## Environment
 

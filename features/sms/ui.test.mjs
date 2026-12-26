@@ -160,7 +160,7 @@ function storefront(t, { config, out = "11", selected = "11" }) {
       json: async () => next.body,
     };
   };
-  w.eval(read("../../extensions/storefront-source/sms.js"));
+  w.eval(read("./storefront/sms.js"));
   const element = w.document.querySelector("prestockit-sms");
   const submit = async () => {
     element

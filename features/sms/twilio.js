@@ -5,12 +5,18 @@
 // and https://www.twilio.com/docs/usage/webhooks/webhooks-security):
 //   POST /2010-04-01/Accounts/{sid}/Messages.json  form: To,
 //     MessagingServiceSid, Body, StatusCallback  ->  201 { sid, status }
-//   GET  /2010-04-01/Accounts/{sid}/Messages.json?To=&DateSent>=&PageSize=
-//     -> 200 { messages: [{ sid, body, date_created, num_segments }] }
+//   GET  /2010-04-01/Accounts/{sid}/Messages.json?To=&PageSize=
+//     -> 200 { messages: [{ sid, body, date_created, num_segments }],
+//              next_page_uri }
+//   GET  /2010-04-01/Accounts/{sid}/Messages/{MessageSid}.json
+//     -> 200 { sid, status, num_segments }
 //   X-Twilio-Signature = base64(HMAC-SHA1(authToken, url + sorted(key+value)))
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const host = "https://api.twilio.com";
+// find() reads at most this much of one number's history.
+export const findPageSize = 200;
+export const findPages = 5;
 
 export function twilio(env, transport = fetch) {
   const account = env.TWILIO_ACCOUNT_SID;
@@ -94,51 +100,97 @@ export function twilio(env, transport = fetch) {
     // Confirm an uncertain send by reading. Resolves to
     //   { sid, segments }  the message exists at the provider
     //   { absent: true }   it does not
-    //   { unknown: true }  the read itself failed
+    //   { unknown: true }  the read itself failed, or the number's history
+    //                      is longer than the pages read here
+    // The list is filtered by recipient only. A DateSent filter (Twilio
+    // spells the key "DateSent>") would shorten the read, but a text still
+    // queued has no date_sent, and whether the filter keeps such a text is
+    // not documented. Missing it would report "absent" and send the text a
+    // second time, so every page is read instead and nothing is assumed
+    // about the order of the list.
     async find({ to, body, since }) {
-      const url =
+      const path = "/2010-04-01/Accounts/" + account + "/Messages.json?";
+      let url =
         base +
         "?" +
-        new URLSearchParams({
-          To: to,
-          "DateSent>=": new Date(since - 86400000).toISOString().slice(0, 10),
-          PageSize: "50",
-        });
+        new URLSearchParams({ To: to, PageSize: String(findPageSize) });
+      let redacted = false;
+      for (let page = 0; page < findPages; page++) {
+        let data;
+        try {
+          const response = await transport(url, {
+            method: "GET",
+            headers: headers(),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (response.status !== 200) return { unknown: true };
+          data = await response.json();
+        } catch {
+          return { unknown: true };
+        }
+        if (!Array.isArray(data?.messages)) return { unknown: true };
+        const match = data.messages.find(
+          (message) =>
+            message?.body === body &&
+            Date.parse(message.date_created) >= since - 120000,
+        );
+        if (match && /^(SM|MM)[0-9a-f]{32}$/i.test(match.sid ?? "")) {
+          const segments = Number.parseInt(match.num_segments, 10);
+          return { sid: match.sid, segments: segments > 0 ? segments : null };
+        }
+        // With message redaction on, the provider returns no body. A recent
+        // text that cannot be compared cannot prove absence either.
+        redacted ||= data.messages.some(
+          (message) =>
+            !message?.body &&
+            !(Date.parse(message?.date_created) < since - 120000),
+        );
+        const next = data.next_page_uri;
+        if (!next) return redacted ? { unknown: true } : { absent: true };
+        // Only this account's own list is followed, on the provider's host.
+        if (typeof next !== "string" || !next.startsWith(path))
+          return { unknown: true };
+        url = host + next;
+      }
+      // More history than was read cannot prove absence.
+      return { unknown: true };
+    },
+
+    // The provider's own record of one text, read once the carrier has it.
+    // The segment count in the create response is 0 for a Messaging Service
+    // and status callbacks do not carry one, so this is the only source of
+    // the billed count. Resolves to
+    //   { status, segments }  segments is null until the provider knows
+    //   { unknown: true }     the read failed
+    async fetch(sid) {
+      if (!/^(SM|MM)[0-9a-f]{32}$/i.test(sid ?? "")) return { unknown: true };
       let data;
       try {
-        const response = await transport(url, {
-          method: "GET",
-          headers: headers(),
-          signal: AbortSignal.timeout(10000),
-        });
+        const response = await transport(
+          host +
+            "/2010-04-01/Accounts/" +
+            account +
+            "/Messages/" +
+            sid +
+            ".json",
+          {
+            method: "GET",
+            headers: headers(),
+            signal: AbortSignal.timeout(10000),
+          },
+        );
         if (response.status !== 200) return { unknown: true };
         data = await response.json();
       } catch {
         return { unknown: true };
       }
-      if (!Array.isArray(data?.messages)) return { unknown: true };
-      // More results than one page cannot prove absence.
-      const match = data.messages.find(
-        (message) =>
-          message?.body === body &&
-          Date.parse(message.date_created) >= since - 120000,
-      );
-      if (match && /^(SM|MM)[0-9a-f]{32}$/i.test(match.sid ?? "")) {
-        const segments = Number.parseInt(match.num_segments, 10);
-        return { sid: match.sid, segments: segments > 0 ? segments : null };
-      }
-      if (data.next_page_uri) return { unknown: true };
-      // With message redaction on, the provider returns no body. A recent
-      // text that cannot be compared cannot prove absence either.
-      if (
-        data.messages.some(
-          (message) =>
-            !message?.body &&
-            !(Date.parse(message?.date_created) < since - 120000),
-        )
-      )
+      if (data?.sid !== sid || typeof data.status !== "string")
         return { unknown: true };
-      return { absent: true };
+      const segments = Number.parseInt(data.num_segments, 10);
+      return {
+        status: data.status.toLowerCase(),
+        segments: segments > 0 ? segments : null,
+      };
     },
 
     // Twilio signs the exact URL it called plus the sorted form fields.

@@ -26,6 +26,8 @@ const proxyPath = "/apps/stock-options/f/sms";
 const hostPattern =
   /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const codePattern = /^[A-Za-z0-9]{8}$/;
+// Requests per minute and shop on the storefront (app proxy) routes.
+export const proxyLimits = { config: 1200, subscribe: 60, link: 1200 };
 const midPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 const orderQuery = `query SmsOrder($id:ID!){order(id:$id){id name cancelledAt customerLocale
@@ -95,7 +97,11 @@ function migrate(db) {
       state TEXT NOT NULL CHECK(state IN('sending','retry','uncertain','sent','delivered','undelivered','failed')),
       reason TEXT,sid TEXT,attempts INTEGER NOT NULL DEFAULT 1,
       retry INTEGER NOT NULL DEFAULT 0,started INTEGER NOT NULL,
-      created INTEGER NOT NULL,updated INTEGER NOT NULL);
+      created INTEGER NOT NULL,updated INTEGER NOT NULL,
+      -- counted: 0 = billed on our own estimate so far, 1 = the provider's
+      -- segment count was applied, 2 = it never became available.
+      -- count_at is when to ask the provider next.
+      counted INTEGER NOT NULL DEFAULT 0,count_at INTEGER);
     CREATE UNIQUE INDEX IF NOT EXISTS sms_one_confirmation
       ON sms_messages(shop,ref) WHERE kind='confirm';
     CREATE INDEX IF NOT EXISTS sms_messages_state ON sms_messages(shop,state,retry);
@@ -132,6 +138,16 @@ function migrate(db) {
     CREATE TABLE IF NOT EXISTS sms_optouts(
       tag TEXT PRIMARY KEY,at INTEGER NOT NULL);
   `);
+  const columns = db
+    .prepare("PRAGMA table_info(sms_messages)")
+    .all()
+    .map(({ name }) => name);
+  if (!columns.includes("counted"))
+    db.exec("ALTER TABLE sms_messages ADD counted INTEGER NOT NULL DEFAULT 0");
+  if (!columns.includes("count_at"))
+    db.exec("ALTER TABLE sms_messages ADD count_at INTEGER");
+  db.exec(`CREATE INDEX IF NOT EXISTS sms_messages_count
+    ON sms_messages(shop,count_at) WHERE charged=1 AND counted=0`);
 }
 
 // transport replaces fetch for Twilio, clock replaces Date.now and resolve
@@ -252,11 +268,13 @@ export function createSms({
       return;
     const billed = segments ?? row.segments;
     d.run(
-      "UPDATE sms_messages SET state='sent',sid=?,charged=1,segments=?,cost_micros=?,reason=NULL,updated=? WHERE mid=?",
+      "UPDATE sms_messages SET state='sent',sid=?,charged=1,segments=?,cost_micros=?,reason=NULL,updated=?,count_at=? WHERE mid=?",
       sid,
       billed,
       Math.round((row.cost_micros / row.segments) * billed),
       at,
+      // Also without any status callback the count is asked for.
+      at + 60000,
       mid,
     );
     charge(d, row, 1, billed);
@@ -561,6 +579,59 @@ export function createSms({
     }
   }
 
+  // The bill follows the provider's segment count, not our estimate. The
+  // create response has no count for a Messaging Service (num_segments is
+  // 0 until the text is sent) and status callbacks do not carry one, so
+  // the message is read once the carrier has it. Call inside a transaction.
+  function recount(d, mid, segments) {
+    const row = d.one("SELECT * FROM sms_messages WHERE mid=?", mid);
+    if (!row?.charged || row.counted) return;
+    if (segments !== row.segments) {
+      charge(d, row, -1);
+      const cost = Math.round((row.cost_micros / row.segments) * segments);
+      d.run(
+        "UPDATE sms_messages SET segments=?,cost_micros=? WHERE mid=?",
+        segments,
+        cost,
+        mid,
+      );
+      charge(d, { ...row, segments, cost_micros: cost }, 1);
+    }
+    d.run("UPDATE sms_messages SET counted=1,count_at=NULL WHERE mid=?", mid);
+  }
+  async function reconcile(ctx, api) {
+    const now = clock();
+    for (const row of ctx.d.all(
+      `SELECT mid,sid,created FROM sms_messages WHERE shop=? AND charged=1
+       AND counted=0 AND count_at<=? ORDER BY count_at LIMIT 10`,
+      ctx.shop,
+      now,
+    )) {
+      const found = await api.fetch(row.sid);
+      if (
+        found.segments &&
+        ["sent", "delivered", "undelivered", "read"].includes(found.status)
+      )
+        ctx.d.atomic(() => recount(ctx.d, row.mid, found.segments));
+      else if (
+        ["failed", "canceled"].includes(found.status) ||
+        now - row.created > day
+      )
+        // Never sent (the status callback reverses that charge), or the
+        // provider never produced a count: the estimate stands.
+        ctx.d.run(
+          "UPDATE sms_messages SET counted=2,count_at=NULL WHERE mid=? AND counted=0",
+          row.mid,
+        );
+      else
+        ctx.d.run(
+          "UPDATE sms_messages SET count_at=? WHERE mid=? AND counted=0",
+          now + 300000,
+          row.mid,
+        );
+    }
+  }
+
   // Lost responses and definite throttles. An unconfirmed text is never
   // sent again until the provider's own list shows it is absent.
   async function recover(ctx, api, settings) {
@@ -820,15 +891,22 @@ export function createSms({
     },
 
     proxy(router, ctx) {
-      const limit = rateLimit({
-        windowMs: 60000,
-        limit: 60,
-        keyGenerator: (req) => req.query.shop,
-      });
-      // What the signup block needs to decide whether to show itself.
-      router.get("/config", limit, (req, res) => {
+      // One budget per route and shop. A product page view (/config) or a
+      // burst of link taps after a restock must never use up the signup
+      // budget, or each other's.
+      const perShop = (max) =>
+        rateLimit({
+          windowMs: 60000,
+          limit: max,
+          keyGenerator: (req) => req.query.shop,
+        });
+      // What the signup block needs to decide whether to show itself. It is
+      // the same for every buyer of the shop and is read on every view of
+      // a sold-out product, so it may be cached briefly. /subscribe checks
+      // the settings again.
+      router.get("/config", perShop(proxyLimits.config), (req, res) => {
         const s = settingsOf(ctx.d, req.query.shop);
-        res.set("Cache-Control", "no-store");
+        res.set("Cache-Control", "public, max-age=60");
         const on = Boolean(
           s?.enabled && s.restock && twilio(ctx.env, transport).configured,
         );
@@ -838,7 +916,7 @@ export function createSms({
           countries: on ? Object.keys(priceTable(ctx.env)).sort() : [],
         });
       });
-      router.post("/subscribe", limit, (req, res) => {
+      router.post("/subscribe", perShop(proxyLimits.subscribe), (req, res) => {
         const shop = req.query.shop;
         res.set("Cache-Control", "no-store");
         const input = subscribeInput.safeParse(req.body);
@@ -900,7 +978,7 @@ export function createSms({
       // The merchant's own storefront domain in the link.
       router.get(
         "/l/:code",
-        limit,
+        perShop(proxyLimits.link),
         redirect(ctx, (req) => req.query.shop),
       );
     },
@@ -1014,45 +1092,29 @@ export function createSms({
           (row.sid && row.sid !== sid)
         )
           return res.sendStatus(204);
-        const reported = Number.parseInt(req.body.NumSegments, 10);
+        // The callback carries no segment count (Twilio documents
+        // MessageSid, MessageStatus, ErrorCode and the sender fields only).
+        // It only says when the provider's record is worth reading: tick
+        // then fetches the message and corrects the bill.
+        const final = ["sent", "delivered", "undelivered"].includes(status);
         ctx.d.atomic(() => {
           let current = row;
           if (
             ["sending", "uncertain"].includes(row.state) &&
-            [
-              "queued",
-              "accepted",
-              "sending",
-              "sent",
-              "delivered",
-              "undelivered",
-            ].includes(status)
+            (final || ["queued", "accepted", "sending"].includes(status))
           ) {
-            accept(ctx.d, row.mid, sid, reported > 0 ? reported : null, now);
+            accept(ctx.d, row.mid, sid, null, now);
             current = ctx.d.one(
               "SELECT * FROM sms_messages WHERE mid=?",
               row.mid,
             );
-          } else if (
-            current.charged &&
-            reported > 0 &&
-            reported !== current.segments &&
-            ["sent", "delivered", "undelivered"].includes(status)
-          ) {
-            // The carrier's count replaces our estimate.
-            charge(ctx.d, current, -1);
-            const cost = Math.round(
-              (current.cost_micros / current.segments) * reported,
-            );
+          }
+          if (final)
             ctx.d.run(
-              "UPDATE sms_messages SET segments=?,cost_micros=? WHERE mid=?",
-              reported,
-              cost,
+              "UPDATE sms_messages SET count_at=? WHERE mid=? AND charged=1 AND counted=0",
+              now,
               row.mid,
             );
-            current = { ...current, segments: reported, cost_micros: cost };
-            charge(ctx.d, current, 1);
-          }
           const code = /^\d{1,6}$/.test(req.body.ErrorCode ?? "")
             ? req.body.ErrorCode
             : null;
@@ -1120,6 +1182,7 @@ export function createSms({
       if (!settings || !api.configured) return;
       // Reconciliation runs even when the merchant has switched SMS off.
       await recover(ctx, api, settings);
+      await reconcile(ctx, api);
       if (!settings.enabled) return;
       await confirmations(ctx, api, settings);
       if (settings.restock) await restocks(ctx, api, settings);

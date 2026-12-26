@@ -1,9 +1,11 @@
 {% comment %}
   Restock alerts by text message (features/sms). A separate block so that
-  the Preorder block and its script stay unchanged. Script source:
-  extensions/storefront-source/sms.js. The consent wording must stay
-  identical to consentText in features/sms/messages.js, and data-consent to
-  its consentVersion: features/sms/storefront.test.mjs checks both.
+  the Preorder block and its script stay unchanged. Script source: sms.js
+  beside this file. Staged here, outside the extension, until its script
+  fits the extension's 10 KB script budget: see "Storefront block" in
+  features/sms/README.md. The consent wording must stay identical to
+  consentText in features/sms/messages.js, and data-consent to its
+  consentVersion: features/sms/sms.test.mjs checks both.
 {% endcomment %}
 {% if product and template.name == 'product' %}
   {% assign sms_lang = request.locale.iso_code | downcase | split: '-' | first %}
