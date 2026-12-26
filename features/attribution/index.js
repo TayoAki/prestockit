@@ -9,7 +9,8 @@
 // After 90 days a match is folded into a per-day, per-variant total that
 // carries no buyer or order reference at all.
 //
-// One alert is credited with one order at most (the first one paid).
+// One alert is credited with one order at most (the first one paid). A
+// cancelled order is removed, and a refund removes the refunded units.
 import { z } from "zod";
 import { recipientDigest } from "../../alerts.js";
 
@@ -157,6 +158,74 @@ function cancelled(ctx, payload) {
   );
 }
 
+// A refund takes the returned units and their amount out of the match. The
+// payload is the REST refund (webhook reference, refunds/create): order_id,
+// refund_line_items[].quantity, .subtotal (shop currency) and
+// .line_item.variant_id. Each refund counts once: its ID is kept as a keyed
+// tag. A refund that arrives after the match was folded into the anonymous
+// totals (90 days) no longer changes anything.
+function refunded(ctx, payload) {
+  const { d, shop } = ctx;
+  const refund = digits(payload?.id);
+  const order = digits(payload?.order_id);
+  if (!refund || !order || !Array.isArray(payload.refund_line_items)) return;
+  const tag = orderTag(ctx, order);
+  d.atomic(() => {
+    if (
+      !d.one(
+        "SELECT 1 FROM attribution_matches WHERE shop=? AND order_tag=?",
+        shop,
+        tag,
+      ) ||
+      d.run(
+        `INSERT OR IGNORE INTO attribution_refunds(shop,refund_tag,created)
+         SELECT shop,?,? FROM stores WHERE shop=?`,
+        ctx.token.sign(["refund", shop, refund]),
+        Date.now(),
+        shop,
+      ).changes !== 1
+    )
+      return;
+    for (const line of payload.refund_line_items.slice(0, 1000)) {
+      const id = digits(line?.line_item?.variant_id);
+      const units = line?.quantity;
+      if (!id || !Number.isSafeInteger(units) || units < 1) continue;
+      const match = d.one(
+        "SELECT units,amount FROM attribution_matches WHERE shop=? AND order_tag=? AND id=?",
+        shop,
+        tag,
+        id,
+      );
+      if (!match) continue;
+      const left = match.units - units;
+      if (left <= 0) {
+        d.run(
+          "DELETE FROM attribution_matches WHERE shop=? AND order_tag=? AND id=?",
+          shop,
+          tag,
+          id,
+        );
+        continue;
+      }
+      // Without a usable subtotal the refunded share is taken by units.
+      const back =
+        milli(
+          typeof line.subtotal === "number"
+            ? String(line.subtotal)
+            : line.subtotal,
+        ) ?? Math.round((match.amount * units) / match.units);
+      d.run(
+        "UPDATE attribution_matches SET units=?,amount=? WHERE shop=? AND order_tag=? AND id=?",
+        left,
+        Math.max(0, match.amount - back),
+        shop,
+        tag,
+        id,
+      );
+    }
+  });
+}
+
 export function report(d, shop, days, now = Date.now()) {
   const since = now - days * day;
   const sinceDay = Math.floor(since / day);
@@ -259,6 +328,11 @@ export default {
       CREATE UNIQUE INDEX IF NOT EXISTS attribution_alert ON attribution_matches(shop,alert_tag);
       CREATE INDEX IF NOT EXISTS attribution_person ON attribution_matches(shop,recipient);
       CREATE INDEX IF NOT EXISTS attribution_age ON attribution_matches(shop,ordered);
+      -- Refunds already applied, as keyed tags, so a repeat changes nothing.
+      CREATE TABLE IF NOT EXISTS attribution_refunds(
+        shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
+        refund_tag TEXT NOT NULL,created INTEGER NOT NULL,
+        PRIMARY KEY(shop,refund_tag));
       CREATE TABLE IF NOT EXISTS attribution_totals(
         shop TEXT NOT NULL REFERENCES stores(shop) ON DELETE CASCADE,
         day INTEGER NOT NULL,id TEXT NOT NULL,currency TEXT NOT NULL,
@@ -292,6 +366,7 @@ export default {
   webhooks: {
     "orders/paid": paid,
     "orders/cancelled": cancelled,
+    "refunds/create": refunded,
   },
   erase: {
     customer(ctx, payload) {
@@ -321,7 +396,15 @@ export default {
       shop,
       Math.floor(now / day) - totalsKeep,
     ).changes;
-    return more || old === 500;
+    // A refund can only matter while its match is kept.
+    const refunds = d.run(
+      `DELETE FROM attribution_refunds WHERE shop=? AND rowid IN (
+        SELECT rowid FROM attribution_refunds WHERE shop=? AND created<=? LIMIT 500)`,
+      shop,
+      shop,
+      now - keep,
+    ).changes;
+    return more || old === 500 || refunds === 500;
   },
   load(ctx) {
     const view = {
