@@ -26,7 +26,7 @@
         intro:
           "Enrol restock requests collected by another app. Each row keeps its original source and opt-in time. Rows that are withdrawn, already registered or without clear consent are rejected with a reason. Nothing is emailed until the item is back in stock.",
         columns:
-          "CSV columns: email, variant_id, restock_opt_in (yes), restock_opt_in_at (ISO time with timezone, within 90 days), restock_source, and optionally status, locale, quantity. Up to 5,000 rows.",
+          "CSV columns: email, variant_id, restock_opt_in (yes), restock_opt_in_at (ISO time with timezone, within 90 days), restock_source, and optionally status, locale, quantity, country (two letters, needed only when Markets limits restock signups). Up to 5,000 rows.",
         attest:
           "Every row is an original one-time restock email request, and I keep the evidence with the original provider.",
         file: "CSV file",
@@ -49,6 +49,8 @@
           variant_unknown: "Variant is not in the synced catalog",
           in_stock: "Item is in stock, nothing to wait for",
           waitlist_off: "Restock requests are off for this item",
+          market_closed:
+            "Your Markets settings take no restock signups for this country, or the row has no country",
           no_consent: "No affirmative restock opt-in",
           consent_time:
             "Opt-in time missing, without timezone or in the future",
@@ -80,7 +82,7 @@
         intro:
           "Inscrivez les demandes de réassort collectées par une autre application. Chaque ligne conserve sa source et sa date de consentement d’origine. Les lignes retirées, déjà inscrites ou sans consentement clair sont rejetées avec un motif. Aucun e-mail n’est envoyé avant le retour en stock.",
         columns:
-          "Colonnes CSV : email, variant_id, restock_opt_in (yes), restock_opt_in_at (date ISO avec fuseau horaire, moins de 90 jours), restock_source, et en option status, locale, quantity. Jusqu’à 5 000 lignes.",
+          "Colonnes CSV : email, variant_id, restock_opt_in (yes), restock_opt_in_at (date ISO avec fuseau horaire, moins de 90 jours), restock_source, et en option status, locale, quantity, country (deux lettres, nécessaire seulement si Marchés limite les inscriptions). Jusqu’à 5 000 lignes.",
         attest:
           "Chaque ligne est une demande d’e-mail de réassort unique et d’origine, et je conserve la preuve auprès du fournisseur d’origine.",
         file: "Fichier CSV",
@@ -103,6 +105,8 @@
           variant_unknown: "Variante absente du catalogue synchronisé",
           in_stock: "Article en stock, rien à attendre",
           waitlist_off: "Demandes de réassort désactivées pour cet article",
+          market_closed:
+            "Vos réglages Marchés n’acceptent pas d’inscription pour ce pays, ou la ligne n’a pas de pays",
           no_consent: "Pas de consentement explicite au réassort",
           consent_time:
             "Date de consentement manquante, sans fuseau horaire ou dans le futur",
@@ -135,7 +139,7 @@
         intro:
           "Inscribe las solicitudes de reposición recogidas por otra aplicación. Cada fila conserva su origen y su fecha de consentimiento originales. Las filas retiradas, ya inscritas o sin consentimiento claro se rechazan con un motivo. No se envía ningún correo hasta que el artículo vuelva a estar disponible.",
         columns:
-          "Columnas CSV: email, variant_id, restock_opt_in (yes), restock_opt_in_at (fecha ISO con zona horaria, menos de 90 días), restock_source, y opcionalmente status, locale, quantity. Hasta 5.000 filas.",
+          "Columnas CSV: email, variant_id, restock_opt_in (yes), restock_opt_in_at (fecha ISO con zona horaria, menos de 90 días), restock_source, y opcionalmente status, locale, quantity, country (dos letras, necesario solo si Mercados limita los registros). Hasta 5.000 filas.",
         attest:
           "Cada fila es una solicitud original y única de correo de reposición, y conservo la prueba con el proveedor original.",
         file: "Archivo CSV",
@@ -159,6 +163,8 @@
           in_stock: "Artículo con existencias, nada que esperar",
           waitlist_off:
             "Solicitudes de reposición desactivadas para este artículo",
+          market_closed:
+            "Tus ajustes de Mercados no aceptan registros para este país, o la fila no tiene país",
           no_consent: "Sin consentimiento afirmativo de reposición",
           consent_time:
             "Fecha de consentimiento ausente, sin zona horaria o en el futuro",
@@ -201,6 +207,7 @@
       status: ["status", "restock_status", "back in stock status"],
       locale: ["locale", "language"],
       quantity: ["quantity", "units"],
+      country: ["country", "country_code", "country code"],
     };
     // RFC 4180 records. Returns arrays of fields, or null for a broken quote.
     function parse(source) {
@@ -259,6 +266,8 @@
         if (value("locale")) row.locale = value("locale").slice(0, 35);
         if (value("quantity")) row.quantity = Number(value("quantity"));
         if (Number.isNaN(row.quantity)) row.quantity = 0;
+        if (value("country"))
+          row.country = value("country").slice(0, 8).toUpperCase();
         rows.push(row);
       });
       return rows.length && rows.length <= 5000 ? rows : null;

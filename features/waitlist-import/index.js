@@ -20,6 +20,7 @@ import {
   holdSignupRow,
   signupPolicy,
 } from "../signup/core.js";
+import { rememberMarket, signupGate } from "../markets/gate.js";
 
 const day = 86400000;
 const lifetime = 90 * day;
@@ -38,6 +39,7 @@ export const reasons = [
   "variant_unknown",
   "in_stock",
   "waitlist_off",
+  "market_closed",
   "no_consent",
   "consent_time",
   "consent_expired",
@@ -88,6 +90,10 @@ const rowInput = z.strictObject({
   status: z.string().max(40).optional(),
   locale: z.string().max(35).optional(),
   quantity: z.number().optional(),
+  // Optional "country" column: the buyer's two-letter country as the
+  // original provider recorded it. Only the store's market signup rule
+  // reads it (features/markets).
+  country: z.string().max(8).optional(),
 });
 const rowsInput = z.strictObject({
   action: z.literal("waitlistImportRows"),
@@ -168,6 +174,12 @@ function enrol(ctx, batch, row, now) {
   if (!item || !item.url) return "variant_unknown";
   if (!Number.isInteger(item.stock) || item.stock > 0) return "in_stock";
   if (!waitlistEnabled(d, shop, id)) return "waitlist_off";
+  // The store's market signup rule (features/markets): a row whose market
+  // takes no signups is skipped and reported, and so is a row without a
+  // country once the store restricts signups by market. The answer depends
+  // on the row's country only, never on the address.
+  const market = signupGate(d, env, shop, row.country?.trim() || undefined);
+  if (!market.ok) return "market_closed";
   const recipient = recipientDigest(env.DATA_KEY, shop, email);
   // The same rule as a storefront signup: an address that hard-bounced or
   // complained in the retained window receives nothing more.
@@ -233,6 +245,7 @@ function enrol(ctx, batch, row, now) {
         email,
         locale: checked.locale,
         units: checked.quantity,
+        market: market.market,
       },
       now,
     );
@@ -293,6 +306,7 @@ function enrol(ctx, batch, row, now) {
     );
   // The built-in signup records a language only with mail templates on.
   if (env.MAIL_TEMPLATES === "1") rememberLocale(d, shop, code, checked.locale);
+  rememberMarket(d, env, shop, { code, market: market.market, since: now });
   return "imported";
 }
 

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { notifications } from "../../alerts.js";
 import { waitlistEnabled, withdraw } from "../../mail.js";
 import { FeatureError } from "../../feature-kit.js";
+import { rememberMarket, signupGate } from "../markets/gate.js";
 import {
   activeKeys,
   createKey,
@@ -68,6 +69,14 @@ const signupBody = z.strictObject({
     .default("en"),
   // The storefront attests that the buyer asked for this one alert.
   confirmed: z.literal(true),
+  // The buyer's country as the merchant's own server knows it (ISO 3166-1
+  // alpha-2). Only the store's market signup rule reads it
+  // (features/markets): the caller holds the store's secret key, so this is
+  // the merchant's statement, not a browser's.
+  country: z
+    .string()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
   previousReceipt: receipt.optional(),
 });
 const withdrawBody = z.strictObject({ receipt });
@@ -309,6 +318,12 @@ export default {
           : env.NODE_ENV !== "production" && input.email !== env.QA_INBOX
       )
         return [403, { error: "qa_inbox_only" }];
+      // The store's market signup rule (features/markets). It depends on
+      // the stated country only, never on the address. A store that
+      // restricts signups by market refuses a request without a country.
+      const market = signupGate(d, env, shop, input.country);
+      if (!market.ok) return [409, { error: market.reason }];
+      const started = Date.now();
       const result = alerts.subscribePublic(
         shop,
         input.variantId,
@@ -316,9 +331,18 @@ export default {
         true,
         input.locale,
         input.previousReceipt,
+        undefined,
+        market.market && { market: market.market },
       );
       // The store's hourly signup quota. It counts every address alike.
       if (result === false) return [429, { error: "rate_limited" }, 60];
+      if (market.market)
+        rememberMarket(d, env, shop, {
+          id: input.variantId,
+          email: input.email,
+          market: market.market,
+          since: started,
+        });
       // The same answer for a new request, a duplicate, a withdrawn and a
       // suppressed address, so the API never confirms that an address is
       // known. `confirm` follows the store's double opt-in setting only.

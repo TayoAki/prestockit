@@ -135,6 +135,15 @@ export const actions = Object.freeze({
   "add-restock-subscriber": z.object({
     variant: variantInput,
     email: z.string().trim().pipe(z.email().max(254)),
+    // Optional. The subscriber's country (ISO 3166-1 alpha-2), as the
+    // merchant's workflow knows it. Only the store's market signup rule
+    // reads it (features/markets). Flow sends "" for a field left empty.
+    country: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .pipe(z.union([z.literal(""), z.string().regex(/^[A-Z]{2}$/)]))
+      .optional(),
   }),
 });
 
@@ -155,6 +164,8 @@ export const messages = Object.freeze({
       "This variant is not sold out, so nobody can join its waiting list.",
     not_accepted:
       "The signup was not accepted: the waiting list is off for this variant or a signup limit was reached.",
+    market_closed:
+      "The signup was not accepted: this store limits restock signups by market, and the country is missing or its market takes no signups. Fill in the action's Country code field.",
     unavailable: "PreStockIt cannot act for this store right now.",
   },
   fr: {
@@ -171,6 +182,8 @@ export const messages = Object.freeze({
       "Cette variante n’est pas épuisée : personne ne peut rejoindre sa liste d’attente.",
     not_accepted:
       "L’inscription n’a pas été acceptée : la liste d’attente est désactivée pour cette variante ou une limite d’inscriptions est atteinte.",
+    market_closed:
+      "L’inscription n’a pas été acceptée : cette boutique limite les inscriptions par marché, et le pays est manquant ou son marché n’accepte pas d’inscriptions. Renseignez le champ Code pays de l’action.",
     unavailable:
       "PreStockIt ne peut pas agir pour cette boutique pour le moment.",
   },
@@ -188,6 +201,8 @@ export const messages = Object.freeze({
       "Esta variante no está agotada, así que nadie puede unirse a su lista de espera.",
     not_accepted:
       "No se aceptó el registro: la lista de espera está desactivada para esta variante o se alcanzó un límite de registros.",
+    market_closed:
+      "No se aceptó el registro: esta tienda limita los registros por mercado, y falta el país o su mercado no acepta registros. Rellena el campo Código de país de la acción.",
     unavailable: "PreStockIt no puede actuar para esta tienda en este momento.",
   },
 });

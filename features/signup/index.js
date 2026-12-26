@@ -9,6 +9,7 @@ import { notifications, recipientDigest } from "../../alerts.js";
 import { withdrawalStyle } from "../../alert-link.js";
 import { waitlistEnabled } from "../../mail.js";
 import { recordSignupMarket } from "../markets/index.js";
+import { signupGate, storefrontCountry } from "../markets/gate.js";
 import {
   confirmLifetime,
   confirmLink,
@@ -432,6 +433,10 @@ export default {
       // At a plan limit (FEATURE_PLANS) no NEW signup is accepted, exactly
       // as on the built-in route. This route must not be a way around it.
       if (!ctx.withinPlan(shop, "alerts")) return res.sendStatus(409);
+      // Market signup rule (features/markets). The country used here is the
+      // market path's. body.country only decides double opt-in below.
+      if (!signupGate(d, env, shop, storefrontCountry(req)).ok)
+        return res.sendStatus(409);
       const result = alerts.subscribePublic(
         shop,
         body.id,

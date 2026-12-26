@@ -18,6 +18,7 @@ import { catalogLevels } from "../../inventory.js";
 import { retryWindow } from "../../mail.js";
 import { planGate } from "../plans/meter.js";
 import { confirmationNeeded, signupPolicy } from "../signup/core.js";
+import { signupGate, storefrontCountry } from "../markets/gate.js";
 import {
   checkText,
   confirmation,
@@ -1154,6 +1155,10 @@ function proxy(router, ctx) {
   router.post("/join", limit(), (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!mailReady(ctx.env)) return res.sendStatus(503);
+    // Market signup rule (features/markets): the market path's country,
+    // never the body's. Refused like any other unavailable waitlist.
+    if (!signupGate(ctx.d, ctx.env, req.query.shop, storefrontCountry(req)).ok)
+      return res.status(409).json({ error: "unavailable" });
     const result = join(ctx, req.query.shop, req.body);
     res.status(result.status).json(result.body);
     // Mail after answering, so timing says nothing about the address. A

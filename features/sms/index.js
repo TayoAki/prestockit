@@ -20,6 +20,7 @@ import {
   restockText,
 } from "./messages.js";
 import { twilio } from "./twilio.js";
+import { signupGate, storefrontCountry } from "../markets/gate.js";
 
 const day = 86400000;
 const proxyPath = "/apps/stock-options/f/sms";
@@ -970,6 +971,16 @@ export function createSms({
         const parsed = parsePhone(input.data.phone);
         if (!parsed) return res.status(400).json({ error: "invalid_phone" });
         if (!parsed.country || !priceTable(ctx.env)[parsed.country])
+          return res.status(422).json({ error: "unsupported_country" });
+        // Market signup rule (features/markets). Both the country of the
+        // number, which the server derives itself, and the storefront
+        // country of the market path, when there is one, must take signups.
+        if (
+          !signupGate(ctx.d, ctx.env, shop, [
+            parsed.country,
+            storefrontCountry(req),
+          ]).ok
+        )
           return res.status(422).json({ error: "unsupported_country" });
         const { id } = input.data;
         if (
