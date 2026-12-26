@@ -1,0 +1,4 @@
+{
+  "name": "Règle de marché PreStockIt",
+  "description": "Bloque une précommande au paiement lorsque le pays de l’acheteur ou le pays de livraison appartient à un marché que le marchand a fermé pour cette offre."
+}

@@ -62,5 +62,9 @@
     "refresh": "Volver a comprobar",
     "view": "Ver carrito",
     "close": "Cerrar"
+  },
+  "markets": {
+    "preorder_closed": "Las preventas no se ofrecen en tu región para este artículo.",
+    "signup_closed": "Los avisos de reposición no se ofrecen en tu región para este artículo."
   }
 }

@@ -123,7 +123,7 @@
     {% if block.settings.translate or psi_signup != blank %}
       data-msg-received="{% if block.settings.translate %}{{ 'preorder.received' | t | escape }}{% else %}If eligible, you’ll receive one restock email. Already signed up? Keep your original withdrawal code.{% endif %}{% if psi_signup != blank %} {{ psi_signup | escape }}{% endif %}"
     {% endif %}
-    data-proxy="{{ block.settings.proxy | escape }}" {{ block.shopify_attributes }}>
+    data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}" {{ block.shopify_attributes }}>
     {% if request.design_mode and psi_line != blank %}
       <p data-psi-line-preview>Cart reminder · {{ psi_line | escape }}</p>
     {% endif %}
@@ -252,6 +252,13 @@
       "id": "proxy",
       "label": "App proxy path",
       "default": "/apps/stock-options"
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "Apply market rules",
+      "info": "Sends the buyer's country to PreStockIt so the app can apply your Markets settings. Turn on only after Markets is enabled in the app. The Cart review block does not apply market rules: do not use it with a market that adds ship days.",
+      "default": false
     },
     {
       "type": "checkbox",

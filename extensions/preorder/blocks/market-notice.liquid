@@ -1,0 +1,92 @@
+{% if product and template.name == 'product' %}
+  {% if request.design_mode %}
+    <p>Add this block beside Preorder in the same product section, and turn on “Apply market rules” in the Preorder block. It shows your market wording, and tells buyers when preorders or restock alerts are not offered in their region.</p>
+  {% endif %}
+  {% comment %}
+    A view of the Preorder block's last answer. It never fetches, and never
+    changes the cart, the form or the checkout controls. The server decides
+    what applies to the buyer's market. Text is written with textContent.
+    The script is inline because the shared script assets have no room left
+    in their size budget.
+  {% endcomment %}
+  <prestockit-market hidden role="status" data-section="{{ section.id | escape }}"
+    data-en-closed="Preorders aren't offered in your region for this item."
+    data-en-signup="Restock alerts aren't offered in your region for this item."
+    data-msg-closed="{{ 'markets.preorder_closed' | t | escape }}"
+    data-msg-signup="{{ 'markets.signup_closed' | t | escape }}"
+    {{ block.shopify_attributes }}>
+    <p data-market-closed hidden></p>
+    <p data-market-signup hidden></p>
+    <p data-market-note hidden></p>
+  </prestockit-market>
+  <script>
+    if (!customElements.get("prestockit-market"))
+      customElements.define(
+        "prestockit-market",
+        class extends HTMLElement {
+          connectedCallback() {
+            const section = this.closest(".shopify-section");
+            if (!section) return;
+            this.observer = new MutationObserver(() => this.draw());
+            this.observer.observe(section, {
+              subtree: true,
+              attributes: true,
+              attributeFilter: ["data-mounted"],
+            });
+            this.draw();
+          }
+          disconnectedCallback() {
+            this.observer?.disconnect();
+            this.hidden = true;
+          }
+          word(key) {
+            const value = this.getAttribute("data-msg-" + key);
+            return !value || /{{|Translation missing/.test(value)
+              ? this.getAttribute("data-en-" + key)
+              : value;
+          }
+          draw() {
+            const widgets =
+              this.closest(".shopify-section")?.querySelectorAll(
+                "stock-options",
+              ) ?? [];
+            const widget = widgets.length === 1 ? widgets[0] : null;
+            const market =
+              widget?.dataset.mounted === "true" &&
+              widget.dataset.section === this.dataset.section
+                ? widget.state?.market
+                : null;
+            const closed = Array.isArray(market?.closed) ? market.closed : [];
+            const language =
+              /^(fr|es)\b/i
+                .exec(document.documentElement.lang)?.[1]
+                ?.toLowerCase() || "en";
+            const note = market?.notes?.[language] ?? market?.notes?.en;
+            const lines = [
+              ["closed", closed.includes("preorder") && this.word("closed")],
+              ["signup", closed.includes("signup") && this.word("signup")],
+              ["note", typeof note === "string" && note.slice(0, 160)],
+            ];
+            let any = false;
+            for (const [name, text] of lines) {
+              const line = this.querySelector("[data-market-" + name + "]");
+              if (!line) continue;
+              if (line.textContent !== (text || ""))
+                line.textContent = text || "";
+              line.hidden = !text;
+              any ||= Boolean(text);
+            }
+            this.hidden = !any;
+          }
+        },
+      );
+  </script>
+{% endif %}
+{% schema %}
+{
+  "name": "Market notice",
+  "target": "section",
+  "enabled_on": { "templates": ["product"] },
+  "settings": []
+}
+{% endschema %}

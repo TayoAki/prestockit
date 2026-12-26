@@ -62,5 +62,9 @@
     "refresh": "Check again",
     "view": "View cart",
     "close": "Close"
+  },
+  "markets": {
+    "preorder_closed": "Preorders aren't offered in your region for this item.",
+    "signup_closed": "Restock alerts aren't offered in your region for this item."
   }
 }
