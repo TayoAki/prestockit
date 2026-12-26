@@ -9,9 +9,9 @@ How to use this file:
 - Sections are in the order that blocks things. Sections 1 to 11 block App Store
   submission. Section 14 blocks opening production to merchants. The rest is per feature
   and can wait until that feature is switched on.
-- Tick a box when the task is done. **Nothing here has been done yet.** Agents did not
-  push, deploy or contact any outside service. Every account, key, approval and
-  dashboard setting below is still to do.
+- Tick each box for the intended deployment. [Test evidence](../TESTING.md)
+  records the two cancellations using signed links delivered by email on
+  ThemeLizard with staging version 28. Keep review-store checks separate.
 - Tester steps are in `verification.md` (the ten most important checks are at its top).
   Flags are in `flags.md`. Scope paragraphs and the review checklist are in
   `review-notes.md`. Status per feature is in `parity-matrix.md`.
@@ -144,11 +144,9 @@ when a feature that handles it is on.
 
 ## 5. Partner Dashboard: extension network access
 
-- [ ] Request "Allow network access in checkout and account UI extensions" (Dev
-      Dashboard, the app, Settings, Access requests; in the Partner Dashboard under API
-      access). Without approval the order status block cannot reach the server and shows
-      nothing. The exact wording of this setting was not confirmed, and neither was
-      `[extensions.capabilities] network_access = true` for a customer account extension.
+- [ ] Verify network access for the intended app in the Dev Dashboard under
+      Settings, Access requests. Check that the order status block can reach the
+      server from the review store. The email link test bypasses this block.
 
 ## 6. Partner Dashboard: pricing plans
 
@@ -231,11 +229,12 @@ repository root to satisfy both.
 
 - [ ] Build the image and run it once closed (`MERCHANT_ACCESS` unset): `/health` must
       answer `{"ok":1,"merchantAccess":false}` and every other path 503.
-- [ ] Both Dockerfiles use `node:24-bookworm-slim`. Every test here ran on Node 22.
+- [ ] Verify both Dockerfiles use `node:24-bookworm-slim` and run the suite on Node 24.
 
 ## 8. App configuration, Shopify CLI and extensions
 
-Nothing was ever built or deployed by the Shopify CLI.
+The Shopify CLI built four extensions for the isolated staging configuration.
+Verify the following settings separately for the reviewed deployment.
 
 - [ ] Copy `shopify.app.example.toml` to `shopify.app.toml` (or run
       `shopify app config link`), replace every `REPLACE_ME` value, and compare scopes,
@@ -307,7 +306,8 @@ Data Processing Agreement. The document version is `2026-12-26.1`.
 - [ ] Have counsel review "Buyer cancellations and refunds".
 - [ ] Have every installed shop's owner (today: the pilot store) ready to re-accept at
       deploy time. Until a shop's owner accepts the new revision, its storefront block
-      and alert signup are off and its emails are skipped.
+      and alert signup are off and ordinary mail pauses. Covered preorders retain
+      cancellation and confirmation access under the continuing grant below.
 - [ ] Verify continuing authority for all open orders before a revision changes. The historical grant must include explicit authority to cancel and refund. Record each approved hash and its exclusive order creation cutoff as described in [the rollover runbook](verification/cancellation-rollover.md). The old merchant-mediated wording does not qualify. Resolve any uncovered obligations before release.
 - [ ] Collect every further change to the merchant documents into one version per
       release, so merchants re-accept once. Still waiting for a version: the real support

@@ -8,4 +8,4 @@ New features are added as one directory under `features/` and are discovered at 
 
 ## Cancellation and payment safeguards
 
-See [test evidence](TESTING.md), [remaining release work](TASKS.md), and [agreement rollover](docs/verification/cancellation-rollover.md). Use the lockfile and Node 24. The reviewed branch is separate from the earlier local pilot. Use restricted staging and synthetic test payments. Keep merchant access closed pending store verification and approval.
+See [test evidence](TESTING.md), [remaining release work](TASKS.md), and [agreement rollover](docs/verification/cancellation-rollover.md). Use the lockfile and Node 24. The reviewed branch is separate from the earlier local pilot. Use restricted staging and synthetic test payments. Both emailed cancellation paths were verified on version 28 using the development store. Keep merchant access closed pending the remaining store checks and approval.

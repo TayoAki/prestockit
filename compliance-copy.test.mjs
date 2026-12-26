@@ -272,13 +272,11 @@ test("review notes claim the manage link only as far as the code carries it", ()
       blockers.includes("`orders/create` handler that is not registered"),
     );
   }
-  // Every row that depends on a flag names it, and none claims a store proof.
+  // The two email-link tests do not establish account block or delay mail coverage.
   for (const number of ["5.4.8", "5.4.9", "5.4.17"])
     assert.match(stateOf(notes, number).state, /Code, flag|Link: Code, flag/);
-  assert.match(
-    notes,
-    /Nothing in this file has been exercised on a development store/,
-  );
+  assert.match(stateOf(notes, "5.4.8").state, /\(\.\.\/TESTING\.md\)/);
+  assert.match(stateOf(notes, "5.4.9").state, /network access and placement/);
   // Order status targets do not render on the checkout Thank you page.
   assert.doesNotMatch(notes, /thank-you page link|Thank-you and order status/i);
   // The top of the notes names both flags, so nobody reviews a deployment
@@ -286,6 +284,13 @@ test("review notes claim the manage link only as far as the code carries it", ()
   const top = notes
     .slice(0, notes.indexOf("## 1. Requirement table"))
     .replace(/\s+/g, " ");
+  assert.doesNotMatch(top, /Nothing in this file has been exercised/i);
+  assert.match(top, /staging version \d+.*development store/i);
+  assert.match(
+    top,
+    /signed links delivered by email.*whole preorder.*mixed order/i,
+  );
+  assert.match(top, /account block.*separate verification/i);
   for (const flag of ["FEATURE_CANCELLATION", "FEATURE_ORDER_MAIL"])
     assert.ok(top.includes(flag), flag);
 });

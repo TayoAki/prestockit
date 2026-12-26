@@ -1,6 +1,15 @@
-# Remaining release checks
+# Release checks after staging version 28
 
-- Complete Shopify's security-key check and verify network access. Release staging version 28, then check effective permissions on ThemeLizard and 13 webhook bindings. Preserve the IP allowlist.
-- Place only the two approved development checkouts, one fully prepaid preorder and one mixed basket. Check test confirmation delivery, buyer cancellation, successful transactions, mixed line preservation, no duplicate refund on retry and cleanup. Leave existing orders unchanged.
-- Verify the storefront changes on the unpublished test theme. Keep outstanding device, account block placement, provider, deposit, billing and App Store checks explicit in the [verification plan](docs/verification.md).
-- Confirm continuing refund authority and revision cutoffs before rolling over any binding merchant terms. Keep merchant access closed.
+## Verified on ThemeLizard
+
+- [x] Release the approved version, check network access, effective order permissions, the IP allowlist and webhook configuration.
+- [x] Use the unpublished Dawn preview for one fully prepaid preorder and a second variant in a mixed cart. Verify the scheduled fulfillments, signed confirmation emails, self-cancellation, refund transactions and the two dashboard rows. See [test evidence](TESTING.md).
+- [x] Reopen the two buyer links and replay both completed requests on the updated server. Compare Shopify's ledger and app attempt counts.
+
+## Still required before wider release
+
+- Verify the customer-account block on an authenticated Shopify order status page, including ownership checks and placement. Capture the reviewer walkthrough. The signed email portal was exercised independently.
+- Complete the remaining [store checks](docs/verification.md), including partial fulfillment, prior edits, other currencies, delayed gateway settlement, deposits, billing, device coverage, quick-add price changes and stock signup. Verify merchant notifications in an authorized delivery environment.
+- Confirm explicit continuing authority and cutoffs for every historical agreement being carried forward. Rehearse [rollover](docs/verification/cancellation-rollover.md) and check access for older open orders before changing any binding terms.
+- Coordinate the parallel cancellation changes before merging. Keep the order-bound authorization checks and the restricted renewal worker together.
+- Keep merchant access closed. App Store review and production rollout remain separate decisions.
