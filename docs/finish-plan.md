@@ -4,50 +4,106 @@ Written 2026-12-26. Sources: the code in this repo, the Railway deployment, the 
 case-study spreadsheet, Shopify Developer Support's reply on requirement 5.4.8, and the
 Shopify docs read on the same day.
 
-## Status (2026-12-26, after integration)
+## Status (2026-12-26, everything merged, nothing verified on a store)
 
 This section is newer than the rest of the plan. Where they disagree, this is current.
+Sections 1 to 7 below are the original plan and are kept as the record of what was
+intended.
 
-**Merged into `claude/practical-johnson-x5dxie`: 22 of 24 team branches**, then wired
-together. Nothing has been pushed or deployed.
+### What is merged
 
-- Wave 0 (feature registry) and all six Wave 1 teams: cancellation, order mail, account
-  extension, plans, compliance, and enabling the existing flags.
-- Parity teams: inventory, deposits, catalog, signup, messaging, languages, triggers,
-  fulfillment, reporting, developer, Flow, marketing sync, channels, SMS, AI assist,
-  support.
+Everything is on `claude/practical-johnson-x5dxie`. Nothing has been pushed, deployed or
+run against an outside service.
+
+- Wave 0 (the feature registry) and all 24 feature teams, each behind its own flag: the
+  six Wave 1 teams (cancellation, order mail, account extension, plans, compliance,
+  enabling the existing flags) and the 18 parity teams, including markets and placement,
+  which were merged last.
 - Cross-feature wiring: in-process events between features, one plan tier map, the sender
-  on every mail path, Klaviyo as a sending channel, the privacy export and erasure for
-  every feature, and the shared `server.js` edits the teams asked for.
-- Tests: 1,691, with the one known failure.
+  on every mail path, Klaviyo as a sending channel, and the privacy export and erasure
+  for every feature (`features/_wiring`, `features/_privacy`, `features/plans/gates.js`).
+- Six hardening branches (review readiness, money and stock, alerts and messaging,
+  integrations, catalog and channels, platform and builds), each limited to its own
+  feature directories.
+- Two passes that applied the shared-file edits the hardening sessions asked for: one for
+  the server and shared modules, one for the extensions and the storefront. What they
+  did not apply is in `docs/verification/open-shared-edits.md`.
+- Tests: the full suite passes except the one known failure ("delivery rehearsal only
+  accepts the fixed shop…", which needs a private fixture). No test is skipped or marked
+  todo.
 
-**Pending: `team/markets` and `team/placement`.** They are not ready and are not merged.
-Rows 23, 47, 62, 75 and 46, 87, 88 wait on them, as does the scheduled storefront check.
+With every flag off the app behaves as it did before the features existed, with one
+deliberate exception: `billing.js` no longer refuses a subscription whose price Shopify
+marks as not "active" (`owner-tasks.md` section 13).
 
-**Parity matrix now:** of 110 rows, 34 Built, 52 Flagged, 15 Partial, 2 Missing (staffing)
-and 7 Pending merge. Before this work it was 33, 9, 21 and 47.
+### Where the parity matrix stands
 
-**What this does not mean.** Every new feature is off behind a flag, and none has been
-run on a real store or against a real provider. Wave 2 (the dev-store run and the
-adversarial review of cancellation on a store) has not happened. M1 is not reached until
-the owner tasks are done and a buyer cancellation has been proven with a real refund.
+Of 110 rows: **34 Built, 61 Flagged, 13 Partial, 2 Missing** (the two Missing rows are
+staffing). Before this work it was 33, 9, 21 and 47.
 
-**Still open in code,** with the reason for each in `parity-matrix.md`:
+Flagged means the code is complete behind a flag that is off. It does not mean done.
 
-- Deposits: the Preorder block, cart review and headless SDK now sell a deposit plan with the deposit, balance and date stated, in tests only. `DEPOSITS_STOREFRONT` stays unset until a store check.
-- Presale from stock has no path through the dashboard screens.
-- Timed launch still needs an operator channel review per product.
-- The text-message signup block is in the theme extension (script loaded only where text messages are on); it was never rendered in a real theme.
-- The quantity-cap checkout Function is source only.
-- Delay emails fall back to the old "contact the store" wording when cancellation is off,
-  and are not sent in the buyer's language.
+### What is verified only against fakes
 
-**Where to go next:**
+All of it. No line of the new code has run on a real Shopify store, in a real theme, on a
+POS device, through the Shopify CLI, in a Docker image built by Docker, or against Resend,
+Twilio, Klaviyo, Omnisend, Mailchimp or Anthropic. Specifically:
 
-- `owner-tasks.md`: everything only the owner can do, ordered by what blocks submission.
-- `verification.md`: the dev-store checks each feature needs before its flag goes on.
-- `parity-matrix.md`: status of every row, with what is missing and why.
-- `flags.md` section 7 and `review-notes.md` for flags and the review checklist.
+- Every Shopify Admin, Partner and App Events call is tested against a stand-in written
+  from the documentation. Where the documentation is silent the code states its
+  assumption, and the detail file lists it.
+- Every theme block and storefront script is tested in JSDOM. The Liquid render tests
+  have never been run.
+- The extensions type-check. None was bundled or deployed. The two checkout Functions
+  were never built.
+- Both Docker builds were simulated by hand. `production/Dockerfile` cannot build from
+  this repository as it stands (`owner-tasks.md` section 7).
+- 21 of the 24 storefront and email languages are machine translated with no native
+  review.
+
+The three unknowns that matter most, in order (`verification.md` section 1):
+
+1. Whether `orderEditCommit` refunds by itself. If it does, a buyer who cancels the
+   preorder part of a mixed order could be refunded twice.
+2. Whether checkout validation Functions run on preorder checkouts. Shopify's reference
+   says they are not supported. If so, the quantity cap and the market rule cannot be
+   enforced at checkout.
+3. Deposit balance charging: the mandate, the payment terms and the failure shapes are
+   from documentation, and this code charges saved payment methods.
+
+Wave 2 of this plan (the dev-store run and the adversarial review of cancellation on a
+store) has not happened. M1 is not reached until the owner tasks are done and a buyer
+cancellation has been proven with a real refund.
+
+### Still open in code
+
+Each with its reason in `parity-matrix.md` or `docs/verification/open-shared-edits.md`:
+
+- Timed launch and every first publication still need an operator channel review per
+  product (`PILOT_CHANNEL_REVIEWS`). This is the largest gap to self-serve use.
+- Presale from stock has no path through the main dashboard screens (`admin.html`).
+- The dashboard pages were not covered by either shared-edit pass: five small edits wait
+  there.
+- Delay emails are not sent in the buyer's language, and with cancellation off (which
+  production does not allow) they fall back to the old "contact the store" wording.
+- The storefront scripts still join three strings to a value; the fix does not fit the
+  size budgets as they are.
+- The quick-view dialog does not sell deposit plans. Collection badges, quick cards and
+  the cart review are not market-aware.
+- No per-segment charge for text messages, and nothing collects SMS marketing consent.
+
+### Where to go next
+
+- `owner-tasks.md`: everything only the owner can do, in the order that blocks
+  submission. Scopes, topics, protected data, pricing plans, the production image, the
+  agreement hash, the size decision, provider accounts, open decisions.
+- `verification.md`: the ten most important dev-store checks, then every feature with a
+  link to its detail file in `docs/verification/`.
+- `parity-matrix.md`: the status of every row, with what is unverified or limited by
+  Shopify.
+- `flags.md`: every flag in one table, what it depends on and whether it is safe to
+  enable before its check.
+- `review-notes.md`: the notes for Shopify App Review and the release gates.
 
 ## 1. Goal and milestones
 

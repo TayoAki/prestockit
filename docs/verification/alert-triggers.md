@@ -9,7 +9,7 @@ All Shopify and mail calls were faked in tests. Most important first.
    - Expect exactly one confirmation email each, and nothing else until the button on the confirmation page is pressed.
    - Publish the coming-soon product before confirming: no "now available" email may arrive. Confirm afterwards: it arrives on the next worker pass.
    - Leave one request unconfirmed for three days: it is gone from the database (`alert_triggers_waitlist`).
-   - Until the storefront block is updated (SHARED-EDITS-session-3.md, item 1) the form still says "Noted. We will email you once." although a confirmation is required.
+   - The form must show the server's "check your inbox" text when a confirmation is required, and "Noted. We will email you once." otherwise.
 2. **First publication.** Add an unpublished product under "Coming soon", then:
    - publish it to the Online Store: one email per confirmed signup, once;
    - unpublish and publish again: no second email;
@@ -29,4 +29,4 @@ All Shopify and mail calls were faked in tests. Most important first.
 - A `customers/redact` that carries only a customer ID (no email) cannot match a waitlist row. Reminder rows still go, because they follow the built-in alert row.
 - Coming-soon products and per-variant rules are entered by numeric ID (no product picker).
 - No plan tier gates these features (billing workstream). New waitlist signups do stop at a plan's alert limit.
-- The theme-editor labels of the waitlist block are English only.
+- The theme-editor labels of the waitlist block are English, French and Spanish (machine translated).

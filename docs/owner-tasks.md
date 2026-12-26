@@ -1,346 +1,573 @@
 # Owner tasks
 
-Everything only the app owner can do, gathered from the hand-over notes of all 24 teams,
-the integration and the wiring pass. Written 2026-12-26.
+Everything only the app owner can do, in one list. Gathered from the notes of all 24
+feature teams, the six hardening sessions, the integration and the two shared-edit
+passes. Updated 2026-12-26.
 
 How to use this file:
 
-- Sections are in the order that blocks things: section 1 blocks App Store submission,
-  section 2 blocks opening production to merchants, and section 3 onward is per feature
+- Sections are in the order that blocks things. Sections 1 to 11 block App Store
+  submission. Section 14 blocks opening production to merchants. The rest is per feature
   and can wait until that feature is switched on.
-- Tick a box when the task is done. Nothing here has been done yet.
-- Tester steps for each feature are in `verification.md`. Flag details are in `flags.md`.
-  Scope justifications and the review checklist are in `review-notes.md`.
-- Tasks for `team/markets` and `team/placement` are in section 9. Those branches are not
-  merged.
+- Tick a box when the task is done. **Nothing here has been done yet.** Agents did not
+  push, deploy or contact any outside service. Every account, key, approval and
+  dashboard setting below is still to do.
+- Tester steps are in `verification.md` (the ten most important checks are at its top).
+  Flags are in `flags.md`. Scope paragraphs and the review checklist are in
+  `review-notes.md`. Status per feature is in `parity-matrix.md`.
 
-Agents did not push, deploy or contact any outside service. Every account, key, approval
-and dashboard setting below is still to do.
+## 1. Decisions needed before anything is deployed for review
 
-## 1. Before App Store submission
-
-### 1.1 Decisions needed first
-
-These change what gets deployed for review, so settle them before the steps below.
-
-- [ ] **Delay-email wording when cancellation is off.** With `FEATURE_CANCELLATION` off,
-      the delay email still tells buyers to "select Cancel items if available, or contact
-      the store", and offers no refund. Shopify does not accept that route (5.4.8).
-      Production now refuses to start unless `FEATURE_CANCELLATION=1` and
-      `FEATURE_ORDER_MAIL=1` (`flags.md` section 0), so the fallback can only be sent
-      outside production, or for a single message whose link could not be built. Decide
-      whether to keep that fallback wording or replace it.
 - [ ] **Cancellation window (D1) and refund method (D2).** The code follows the
       recommendations: a buyer can cancel until any preorder unit on the line is
-      fulfilled, and the refund goes to the original payment method. Confirm, or say what
-      should change. Store credit is not built.
-- [ ] **Merchant agreement gate.** Use in-app acceptance (`ACCEPTANCE_MODE=live`) for
-      App Store installs and keep SignuDoc for the pilot only, or something else. With the
-      SignuDoc list, a shop that is not listed is refused entirely.
-- [ ] **Staff access to restock requests (5.1.5).** Today only the store owner can open
-      them. Decide whether that satisfies "collected data reaches the merchant" or whether
-      permitted staff must see signups too.
-- [ ] **Order status block without merchant placement.** The "Manage preorder" block must
-      be placed by the merchant in the checkout and accounts editor. If review needs the
-      action visible without that step, a fixed target must be added. Decide after the
+      fulfilled, and the refund goes to the original payment method. Confirm. Store
+      credit is not built.
+- [ ] **Merchant agreement gate.** Use in-app acceptance (`ACCEPTANCE_MODE=live`) for App
+      Store installs and keep SignuDoc for the pilot only. With the SignuDoc list, a shop
+      that is not listed cannot use the app at all. Production does not start with no
+      gate.
+- [ ] **Staff access to restock requests (5.1.5).** Only the store owner can open them
+      today. Decide whether that satisfies "collected data reaches the merchant".
+- [ ] **Order status block without merchant placement.** The "PreStockIt manage
+      preorder" block appears only after a merchant places it. If review needs it
+      without that step, a static target must be added
+      (`customer-account.order-status.unfulfilled-items.render-after`). Decide after the
       first dev-store run.
-- [ ] **Storefront script size.** The block scripts are now 10,106 gzip bytes, 106 over
-      Shopify's suggested 10 KB, and all scripts together are 10,809. Accept this or ask
-      for the scripts to be cut. Limits are in `extensions/storefront-source/budget.mjs`.
+- [ ] **The delay email with cancellation off.** It falls back to "select Cancel items if
+      available, or contact the store", with no refund offer. Production cannot run that
+      way (the server does not start without `FEATURE_CANCELLATION=1` and
+      `FEATURE_ORDER_MAIL=1`), so this can only be sent outside production or when one
+      message's link could not be built. Keep the fallback or replace it.
+- [ ] **Plan prices and limits (D3).** Needed for section 6.
+- [ ] **Storefront script size.** Section 10.
 
-### 1.2 Partner Dashboard: access scopes
+## 2. Partner Dashboard: access scopes
 
-Request these four, pasting the paragraphs from `review-notes.md` section 2. They are
-already in `shopify.app.example.toml`.
+Every scope needs a written justification (requirement 5.4.3). Request a scope only when
+its feature is about to be switched on. `shopify.app.example.toml` lists them the same
+way.
 
-- [ ] `write_orders`: cancel a preorder-only order and refund it for the buyer (5.4.8).
-      Also order tags when `ORDER_TAGS=1`.
-- [ ] `write_order_edits`: remove and refund only the preorder lines of a mixed order
-      (5.4.8).
-- [ ] `read_all_orders`: preorders are often older than the 60-day window, and those
-      buyers are the most likely to cancel.
-- [ ] `read_customers`: the order status block. The app checks the customer in the session
-      token against the order's customer before it shows or cancels anything. Without it
-      the block answers "sign in" for everyone and only the email link works.
+### 2.1 Request now, for review
 
-Do not request the scopes of switched-off features yet. Section 4 lists them. Each needs
-its own paragraph in `review-notes.md` first, and an existing test requires a
+The paragraphs to paste are in `review-notes.md` section 2. These are already in the
+`scopes` line of `shopify.app.example.toml`, beside the scopes the app already had
+(`read_products`, `write_products`, `read_inventory`, `read_purchase_options`,
+`write_purchase_options`, `read_orders`, `read_merchant_managed_fulfillment_orders`).
+
+| Done | Scope | Feature | Justification |
+| --- | --- | --- | --- |
+| [ ] | `write_orders` | Buyer cancellation; order tags (`ORDER_TAGS`) | Cancel a preorder-only order and refund it for the buyer with no merchant step (5.4.8) |
+| [ ] | `write_order_edits` | Buyer cancellation | Remove and refund only the preorder lines of a mixed order (5.4.8) |
+| [ ] | `read_all_orders` | Buyer cancellation, delay email | Preorders are often placed more than 60 days before they ship, and those buyers are the most likely to cancel |
+| [ ] | `read_customers` | Order status block | Check that the order belongs to the signed-in customer before showing or cancelling anything (5.4.9). Without it the block answers "sign in" for everyone and only the email link works |
+
+### 2.2 Request when the feature is switched on
+
+Write the paragraph into `review-notes.md` section 2 first; a test requires a
 justification for every requested scope.
 
-### 1.3 Partner Dashboard: protected customer data
+| Scope | Feature (flag) | Justification | Without it |
+| --- | --- | --- | --- |
+| `write_customers` | Signup (`FEATURE_SIGNUP`) | Save a consenting, confirmed signup as a Shopify customer and record its email marketing consent | Saving ends as "failed" after 10 attempts. Nothing else is affected |
+| `write_payment_mandate`, `read_payment_mandate`, `read_customer_payment_methods` | Deposits (`FEATURE_DEPOSITS`) | Charge the saved payment method when a deposit's balance falls due | **Shopify must approve these three before they can be requested. Lead time unknown: ask early.** Until granted, due orders stay scheduled and nothing is charged |
+| `read_payment_terms` | Deposits | Read the due date and schedule of a deferred balance before charging it | The panel shows "grant scope" and no balance is ever charged |
+| `write_merchant_managed_fulfillment_orders` | Fulfillment (`FEATURE_FULFILLMENT`) | Hold, release, split and reschedule the fulfillment of preorder items | No fulfillment action works. Merchants must approve the new scope |
+| `read_third_party_fulfillment_orders` (optional) | Fulfillment | Recognise orders handled by a fulfillment service and say so | Those orders report "not visible" |
+| `read_locales`, `read_translations` | Languages (`FEATURE_I18N`) | The shop's languages, and email wording the merchant translated in Translate & Adapt | The hourly read fails and the panel says so |
+| `read_locales` (optional) | Cancellation, AI assist | The merchant's language for the cancellation notice; the shop's published languages for AI drafts | The notice is English; languages are picked by checkbox |
+| `read_publications` | Channels (`FEATURE_CHANNELS`) | See which sales channels a preorder product is published to, to warn before it disappears from them | Only the bundle check runs |
+| `write_draft_orders`, `read_draft_orders` | Channels | Create the B2B draft order for a wholesale preorder | No wholesale draft |
+| `read_validations` (optional) | Quantity caps (`FEATURE_QUANTITY_CAPS`) | See whether the checkout rule is active in a store | The panel state stays "unknown" |
+| `read_markets` (optional) | Markets (`FEATURE_MARKETS`) | Import the shop's Shopify Markets as market rules | Markets are typed in by hand |
+| `read_themes` (optional, need unconfirmed) | Storefront check (`FEATURE_STOREFRONT_CHECK`) | Receive `themes/publish` so the block is re-checked after a theme change. No theme file is read or written | The check still runs on its schedule |
+| `read_locations` (optional, need unconfirmed) | Alert triggers, Fulfillment | Location names in the inventory source report; whether a location is a third-party service | IDs are shown instead of names |
 
-- [ ] Request protected customer data access (level 1) for orders and customers.
+No new scope: `read_customers` (section 2.1) also covers signup's customer lookup, the
+SMS confirmation's phone and consent, and company search for B2B drafts. `write_validations`
+is not needed: merchants activate the checkout rule themselves. Plans, order mail, catalog
+rules, Flow, Klaviyo, Omnisend, Mailchimp, attribution, digests, public API, metafields,
+quick cards and support need no extra scope.
+
+To confirm on a dev store: that `write_products` is enough to write the app-owned
+metafields (quantity caps, metafields, market rules), and that the offline token may call
+`flowTriggerReceive`.
+
+Staff permissions, not scopes: fulfillment actions need Shopify's "fulfill and ship
+orders" permission. Whether "Collect now" on a deposit should require the store owner is
+an open decision (section 12).
+
+## 3. Partner Dashboard: protected customer data
+
+- [ ] Request protected customer data access (level 1, customer ID) for orders and
+      customers. The order status block needs the customer ID in the session token.
 - [ ] Request the **email** field (level 2). Used for the order confirmation, the delay
       email and the privacy webhooks.
-- [ ] Do not request name, phone or address until a feature in section 4 that needs them
-      is switched on.
+- [ ] Do not request name, phone or address until a feature below is switched on.
 
-The claim that the email field is level 2 was written from memory of Shopify's policy.
-Check it on the request form.
+The claim that email is "level 2" was written from memory of Shopify's policy. Check it on
+the request form.
 
-### 1.4 Partner Dashboard: webhook topics
+| Field | Feature that needs it | Why |
+| --- | --- | --- |
+| Email | Order mail, delay email, attribution, Klaviyo events, Flow delivery | Address one message; match a paid order to an alert; hand the buyer's email to the merchant's own Flow or Klaviyo |
+| Name | Signup | Optional first name, saved to the Shopify customer |
+| Phone | SMS, Klaviyo events | Order confirmation texts; phone on Klaviyo order events |
+| Payment terms, payment schedule, payment mandate | Deposits | Shopify's documentation says these objects are protected |
+| Fulfillment order | Fulfillment | Shopify's documentation says it is protected |
+| B2B company data (unconfirmed) | Channels | Company search for a draft order |
 
-- [ ] Subscribe `orders/paid`, `orders/create`, `orders/cancelled`, `orders/edited` and
-      `refunds/create`, delivered to `/hooks`. Subscribe them only once
-      `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1` are set: the server answers 400
-      to a topic no enabled feature handles. `orders/create` is what gives an order that
-      is not paid at checkout its confirmation and emailed cancel link.
-- [ ] Leave `orders/fulfilled` unsubscribed for now (section 4.2).
+Flow sends the buyer's email to the merchant's Flow, and the marketing integrations send
+it to the provider the merchant connects. Check that the protected customer data
+declaration and the privacy policy cover both.
 
-### 1.5 Partner Dashboard: extension network access
+## 4. Partner Dashboard: webhook topics
 
-- [ ] Request "Allow network access in checkout and account UI extensions" under API
-      access. Without approval the order status block cannot reach the server and shows
-      nothing. The exact wording of this setting was not confirmed.
+The server answers 400 to a topic no enabled feature handles, so subscribe a topic only
+when a feature that handles it is on.
 
-### 1.6 Partner Dashboard: pricing plans
+- [ ] For review, with `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`: subscribe
+      `orders/paid`, `orders/create`, `orders/cancelled`, `orders/edited` and
+      `refunds/create`, delivered to `/hooks`. They are already in the kept block of
+      `shopify.app.example.toml`.
+- [ ] Leave `orders/fulfilled` and `themes/publish` commented out until deposits or the
+      storefront check go on.
+
+| Topic | Features that handle it | What stops working without it |
+| --- | --- | --- |
+| `orders/paid` | Order mail, `ORDER_TAGS`, attribution, plans, alert triggers, Klaviyo, deposits, Flow, SMS | No confirmation email or text, no order tags, no attribution, no "Preorder placed". Plans still count orders from an hourly sweep, up to an hour late |
+| `orders/create` | Order mail, plans, quantity caps, deposits, alert triggers, Flow | An order not paid at checkout (authorized only, pending, deposit) gets its confirmation and emailed cancel link only once it is paid. Deposit orders are never discovered. Caps count sold units late |
+| `orders/cancelled` | Cancellation, quantity caps, deposits, attribution, Klaviyo, Flow | Cancellations reconcile only by reading; caps do not release units promptly |
+| `orders/edited`, `refunds/create` | Cancellation, quantity caps, deposits; attribution (`refunds/create`) | The same for partial cancellations and refunds. A refunded order keeps counting in full as recovered revenue |
+| `orders/fulfilled` | Deposits | A balance sold "at fulfillment" never falls due |
+| `fulfillment_orders/rescheduled` (already subscribed) | Delay email, Klaviyo | No delay notice |
+| `themes/publish` | Storefront check | No re-check after a theme publish; the scheduled check still runs |
+
+## 5. Partner Dashboard: extension network access
+
+- [ ] Request "Allow network access in checkout and account UI extensions" (Dev
+      Dashboard, the app, Settings, Access requests; in the Partner Dashboard under API
+      access). Without approval the order status block cannot reach the server and shows
+      nothing. The exact wording of this setting was not confirmed, and neither was
+      `[extensions.capabilities] network_access = true` for a customer account extension.
+
+## 6. Partner Dashboard: pricing plans
 
 Review requirement 1.2.3 needs at least two plans so a plan change can be shown.
+
+> **Do not change the price of a published plan until this branch is deployed in
+> production.** The code running in production today refuses a subscription whose price
+> is no longer "active", and Shopify marks a price inactive for every merchant still on
+> the old price after a change. They would see "New preorders are disabled" while paying.
+> The fix is in this branch (`billing.js` accepts either value and keeps using the amount
+> the merchant pays). It changes behaviour with every flag off, see section 13.
 
 - [ ] Decide prices and limits (D3). The code defaults are Free 25 orders and 100 alerts,
       Lite $10 with 100 and 1,000, Pro $29 with 400 and 3,000, Unlimited $69.
 - [ ] In Shopify App Pricing create public plans with handles `lite`, `pro` and
-      `unlimited`. Keep the existing $0 plan whose handle equals `BETA_PLAN`.
-- [ ] Set a 14-day trial on each paid plan. The trial is a dashboard setting; the app only
-      reads and shows it.
-- [ ] If overage is wanted: add two usage meters to the Lite and Pro plans, with event
-      handles `preorder_order_overage` and `restock_alert_overage` and fixed unit prices.
-      Usage is billed monthly, so do not offer these plans as yearly only. The unit prices
-      in the code are placeholders (Lite $0.20 per order and $0.01 per alert, Pro $0.10
-      and $0.008).
-- [ ] If any handle, price or limit differs from the defaults, set `PLAN_TIERS` to match.
-      Set `SWITCH_PLANS` to the same list so the cost comparison shows real prices.
+      `unlimited`, monthly, USD. Keep the existing $0 plan whose handle equals
+      `BETA_PLAN`.
+- [ ] Set a 14-day free trial on each paid plan. The trial is a dashboard setting; the
+      app only reads and shows it.
+- [ ] If overage is wanted: on `lite` and `pro` add two usage meters with handles
+      `preorder_order_overage` and `restock_alert_overage`, **Fixed** structure, **0
+      included units**, and a unit price. The placeholders in the code are Lite $0.20 per
+      order and $0.01 per alert, Pro $0.10 and $0.008. The app offers overage for a kind
+      only when its meter is exactly that shape; a graduated meter, included units or a
+      missing meter means that kind pauses at the limit and bills nothing. No meter on
+      the free plan or on `unlimited`.
+- [ ] Do not offer `lite` and `pro` as yearly only. Shopify does not combine usage
+      charges with yearly billing.
+- [ ] The Partner API client behind `PARTNER_TOKEN` needs the "Manage apps" permission.
+- [ ] If any handle, price or limit differs from the defaults, set `PLAN_TIERS` to match,
+      and `SWITCH_PLANS` to the same list so the cost comparison shows real prices.
+- [ ] Decide whether the owner's spending cap on overage should be required. It is
+      optional today, and Shopify App Pricing has no usage cap of its own.
+- [ ] Confirm that the app's client ID and secret are what the App Events token endpoint
+      accepts. After the first real overage, check Dev Dashboard, Logs, App Billing
+      Event: a 202 from the API does not confirm that billing validation passed.
 
-### 1.7 App configuration and first deploy
+## 7. The production image
+
+`production/Dockerfile` cannot be built from this repository as it stands, and the
+repository does not say how the owner builds it. Nothing was changed. The owner must say
+which layout is real.
+
+**The finding.** `production/Dockerfile` line 5 is `COPY gate.mjs admin.html ... ./`. It
+takes `gate.mjs` from the root of the build context. In this repository the file is
+`production/gate.mjs`, and the root `.dockerignore` starts with `*` and lets nothing under
+`production/` in.
+
+| Build context | Result |
+| --- | --- |
+| Repository root (`-f production/Dockerfile .`) | `COPY gate.mjs` fails: the file is not at the root and is ignored |
+| `production/` | `gate.mjs` is found, the application sources and `features/` are not |
+
+The start command `CMD ["node","gate.mjs"]` and `gate.mjs` itself both expect `gate.mjs`
+beside `server.js` in `/app`. Evidence: `docs/verification/builds.md`, sections 2 and 5.
+
+**Layout A: the private bundle is flat.** The bundle step copies `production/gate.mjs` to
+the root of the context, next to `server.js`, `features/`, `package.json`,
+`package-lock.json` and `mount.sh`, and brings its own ignore file or none.
+
+- [ ] Confirm that this is what the bundle does. If so the Dockerfile is right and **must
+      not be changed**.
+- [ ] Put the bundle step into the repository, so the build can be repeated and reviewed.
+- [ ] Check that the bundle carries `features/` without test files and helpers. The root
+      `.dockerignore` keeps out `features/**/*.test.*`, `features/**/fixtures`,
+      `features/**/fixture.mjs` and `features/**/fake-*.mjs`; a bundle with its own ignore
+      file needs the same four lines.
+
+**Layout B: the bundle is the repository as it is.** Then the build has never succeeded
+from this tree, and two lines fix it (`builds.md` section 5 simulated exactly this):
+
+- [ ] `production/Dockerfile` line 5: `COPY gate.mjs admin.html ...` becomes
+      `COPY production/gate.mjs admin.html ...`.
+- [ ] `.dockerignore`: add `!production/gate.mjs` after `!feature-kit.js`.
+
+Do not apply Layout B's lines while Layout A is in use, and do not copy `gate.mjs` to the
+repository root to satisfy both.
+
+**Either way, before the next production build:**
+
+- [ ] Build the image and run it once closed (`MERCHANT_ACCESS` unset): `/health` must
+      answer `{"ok":1,"merchantAccess":false}` and every other path 503.
+- [ ] Both Dockerfiles use `node:24-bookworm-slim`. Every test here ran on Node 22.
+
+## 8. App configuration, Shopify CLI and extensions
+
+Nothing was ever built or deployed by the Shopify CLI.
 
 - [ ] Copy `shopify.app.example.toml` to `shopify.app.toml` (or run
       `shopify app config link`), replace every `REPLACE_ME` value, and compare scopes,
       topics and URLs with the live app. Deploying a wrong file changes the live app for
       every installed store.
-- [ ] Set the app URL in `extensions/prestockit-account/src/config.js` (replace
-      `https://REPLACE_ME_APP_HOST`). Staging and production each need their own value
-      before deploying.
-- [ ] Run `shopify app deploy` (or `shopify app dev`) so the CLI writes a `uid` into
-      `extensions/prestockit-account/shopify.extension.toml`. Commit that line.
-- [ ] Rebuild check: `node extensions/storefront-source/build.mjs --check` must pass, then
-      deploy the theme app extension. It now ships `signup.js`, 21 more locale files, the
-      "Cart payment terms", "Waitlist signup" and "Wholesale notice" blocks and the
-      developer embed.
+- [ ] Set the app URL in `extensions/prestockit-account/src/config.js` (it ships as
+      `https://REPLACE_ME_APP_HOST`; with that value the block sends nothing and renders
+      nothing). Staging and production each need their own value.
+- [ ] Run `node extensions/storefront-source/build.mjs --check`, then `shopify app deploy`
+      and release the theme app extension. Follow the release order in section 9: prove a
+      cancellation and turn the flags on before the theme extension and the new agreement
+      text are released.
+- [ ] Commit the `uid` line the CLI writes into each `shopify.extension.toml` on the first
+      deploy (account, POS, both Functions, the eleven Flow extensions). Without the
+      commit, the next deploy from a clean checkout creates new extensions.
 - [ ] On the review store, place the "PreStockIt manage preorder" block on the Order
-      status page in the checkout and accounts editor.
+      status page (Settings, Checkout, Customize).
+- [ ] Nine extension names were shortened to fit Shopify's 30-character limit, and two
+      translated block names to fit the theme limit of 25. The French and Spanish names
+      had no native review.
 
-### 1.8 Environment for the reviewed deployment
+When the feature is switched on:
 
-- [ ] `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`, together, and only after the
-      dev-store proof in `verification.md` sections 1 to 3. The storefront, help and
-      merchant terms now promise the cancel link whatever the flags say, so these two
-      must be on wherever the new theme extension and agreement text are deployed. In
-      production the server refuses to start without both (`flags.md` section 0).
-- [ ] `APPROVED_AGREEMENT_SHA256` set to the new revision in the same deployment as the
-      code. The agreement text changed, so production will not start with the old value.
-      Compute it with
+- [ ] **Checkout rule for quantity caps** (`extensions/prestockit-cap-guard`). A
+      `package.json` declaring `@shopify/shopify_function` `^2.0.1` was added and never
+      installed: confirm you accept that dependency, run `npm install` there,
+      `shopify app function typegen`, then deploy. The build section has no `command` and
+      `path = "dist/index.wasm"`; only the first CLI build can confirm that file name and
+      that `description = "t:description"` is accepted. Each store then activates the
+      rule under Settings, Checkout, Checkout rules. Set `QUANTITY_CAPS_CHECKOUT_RULE=1`
+      only after the Function was **seen refusing a preorder checkout**
+      (`verification.md`, check 2). It is one statement for all stores; the server cannot
+      check each store.
+- [ ] **Market checkout rule** (`extensions/prestockit-market-guard`). Its TOML is an
+      `.example` file. Rename it, install, deploy, and tell merchants to activate
+      "PreStockIt market rule". Until then a buyer in an excluded market can still buy.
+- [ ] **Flow** (`FEATURE_FLOW`). The deploy creates the 11 extensions under
+      `extensions/flow-*`. Flow extensions are reviewed as part of app review, so deploy
+      them before submission if Flow is to be in the first listing. `application_url`
+      must be the HTTPS app host. The action field key is `variant`; an extension
+      deployed earlier with `variant_id` must be redeployed.
+- [ ] **POS** (`extensions/prestockit-pos`). Set `backend` in its `src/config.js`,
+      deploy, add the tile to the POS smart grid on a test store, and allow staff
+      accounts to use the app in POS.
+- [ ] **Text alert block** ("Restock text alerts"). It is in the theme extension now. Add
+      it to a product template on a development store and check it with text messages on
+      and off.
+- [ ] Merchant onboarding needs a step that links to placing the order status block and
+      the optional theme blocks ("Cart payment terms", "Waitlist signup", "Restock text
+      alerts", "Market notice", "Wholesale notice", the two quick blocks). None appears
+      until the merchant adds it.
+
+## 9. Environment for the reviewed deployment, and the merchant agreement
+
+### 9.1 The agreement text changed, so its hash changed
+
+The merchant documents in `agreement.js` now say the buyer cancels a preorder alone: a
+new Terms section "Buyer cancellations and refunds", in which the merchant authorizes the
+app to cancel and refund on its behalf, and matching wording in the Privacy Policy and
+Data Processing Agreement. The document version is `2026-12-26.1`.
+
+- [ ] Set `APPROVED_AGREEMENT_SHA256` to the new revision **in the same deployment as the
+      code**. Production does not start with the old value. At this commit the revision
+      is `01c352a98452d25c28158c3626b723d1c15e0803690e41ab2bf7be38252bed47`. Recompute it
+      from the commit you release, because any later text change moves it:
       `node -e "import('./agreement.js').then(m=>console.log(m.acceptanceReview().revision))"`.
-- [ ] Have the pilot store's owner ready to re-accept at deploy time. Until a shop's owner
-      accepts the new revision, its storefront block and alert signup are off and its
-      emails are skipped.
-- [ ] `FEATURE_PLANS=1` once the plans in 1.6 exist and `verification.md` section 5 has
-      passed.
-- [ ] Follow the release order in `review-notes.md` section 6.1 (gates G1 to G6): prove a
-      cancellation, turn the flags on, and only then release the theme extension and the
-      new agreement text.
+- [ ] Read the changed text before approving the hash. Setting the variable is the
+      owner's statement that the documents were reviewed.
+- [ ] Have counsel review "Buyer cancellations and refunds".
+- [ ] Have every installed shop's owner (today: the pilot store) ready to re-accept at
+      deploy time. Until a shop's owner accepts the new revision, its storefront block
+      and alert signup are off and its emails are skipped.
+- [ ] Collect every further change to the merchant documents into one version per
+      release, so merchants re-accept once. Still waiting for a version: the real support
+      address (`agreement.js` says `support@example.test`), retention figures for the new
+      features, and help or terms text for the sender and HTML template features.
 
-### 1.9 Review material
+### 9.2 Variables
+
+- [ ] `FEATURE_CANCELLATION=1` and `FEATURE_ORDER_MAIL=1`, together, and only after
+      checks 1, 4 and 5 in `verification.md` pass on a development store. In production
+      the server refuses to start without both.
+- [ ] `ACCEPTANCE_MODE=live`, `BETA_PLAN`, and the required configuration in `flags.md`
+      section 3.
+- [ ] `FEATURE_PLANS=1` once the plans in section 6 exist and `docs/verification/plans.md`
+      section 2 has passed.
+- [ ] `TRUST_PROXY_HOPS`: leave unset on Railway (the server then trusts one proxy), but
+      confirm the number with `docs/verification/public-api.md` section 1 before
+      `FEATURE_PUBLIC_API` goes on. See section 13.
+- [ ] Follow the release gates G1 to G6 in `review-notes.md` section 6.1.
+
+Variables per feature are in `flags.md` section 7. The ones that are a statement by the
+owner and not just a setting:
+
+| Variable | Set it only when |
+| --- | --- |
+| `DEPOSITS_STOREFRONT=1` | The current theme extension is deployed and the six storefront steps in `docs/verification/deposits.md` ("Owner actions") passed. A store still on an older extension version takes a deposit plan off sale |
+| `QUANTITY_CAPS_CHECKOUT_RULE=1` | The cap Function was seen refusing a preorder checkout and is active on the stores that use caps |
+| `KLAVIYO_DELIVERY=1` | A Klaviyo flow per metric has been tested. Without the flows, buyers receive nothing |
+| `SUPPORT_CHAT_SCRIPT_URL` | A chat provider was chosen and its script had a security review: it runs inside the embedded admin with the merchant's session in scope |
+| `MERCHANT_ACCESS=enabled` | App Store approval |
+
+## 10. Storefront size budget: a decision
+
+Shopify suggests at most 10 KB of compressed JavaScript for a theme app extension. The
+extension is over that as a whole, and inside it per page. Sizes built on 2026-12-26
+(`extensions/storefront-source/budget.mjs`); no per-asset limit was raised by the last
+pass.
+
+| Script | Loaded | Gzip bytes | Gzip budget | Raw bytes | Raw budget |
+| --- | --- | --- | --- | --- | --- |
+| `stock.js` | Preorder block, product pages | 3,902 | 3,950 | 10,319 | 10,400 |
+| `cards.js` | Collection and featured badges | 2,368 | 2,400 | 5,161 | 10,000 |
+| `review.js` | Offer and cart review blocks | 3,848 | 3,850 | 8,522 | 10,000 |
+| `quick.js` | Only pages where a merchant added a quick block | 4,811 | 4,850 | 12,455 | 12,600 |
+| `signup.js` | On demand, when a restock form is shown | 703 | 750 | 1,372 | 1,500 |
+| `sms.js` | On demand, only on a store with text messages on | 1,091 | 1,130 | 2,286 | 2,400 |
+
+- The three original block scripts together: 10,118 gzip bytes, 118 over 10 KB.
+- Scripts a block's schema loads (`stock`, `cards`, `review`, `quick`): 14,929 of a
+  15,050 limit. All six scripts: 16,723 of 16,930.
+- No single page loads them all. A product page loads `stock.js` (3,902, plus 703 if a
+  restock form is shown). A collection page with badges and quick cards loads 7,179.
+- The developer embed adds about 5 KB of inline script outside these budgets, on stores
+  that switch it on.
+- Largest locale file: `th.json`, 13,851 of Shopify's 15,000 bytes. Liquid: 83,941 bytes
+  of Shopify's 100 KB.
+
+- [ ] Accept the per-page reading of the 10 KB suggestion, or ask for the scripts to be
+      cut. A reviewer may measure the whole extension.
+- [ ] `review.js` has 2 gzip bytes left and `stock.js` 48. Any further storefront change
+      needs a raised budget or trimming first. One is already waiting: switching the
+      scripts to full-sentence translations
+      (`docs/verification/open-shared-edits.md`, S5-6), which fixes word order in several
+      languages.
+- [ ] Decide whether the developer embed's script moves into an asset.
+
+## 11. Review material and legal documents
 
 - [ ] Prepare the review store and fill in `review-notes.md` section 3: store URL,
       password, staff account, readable inbox, Bogus Gateway.
-- [ ] Run `review-notes.md` section 4 end to end on a clean install.
+- [ ] Run `review-notes.md` section 4 end to end on a clean install
+      (`docs/verification/compliance.md`).
 - [ ] Record the screencasts in `review-notes.md` section 5 on desktop Chrome, Safari,
-      Firefox and Edge, iPhone Safari and Android Chrome. Record after buyer cancellation
-      works on the review store. The order status block must be placed first.
-- [ ] Read `review-notes.md` once more before sending it. Its opening, rows 5.4.8,
-      5.4.9 and 5.4.17 and section 6 now describe the merged code; the store details in
-      section 3 are still yours to fill in.
+      Firefox and Edge, iPhone Safari and Android Chrome, after buyer cancellation works
+      on the review store with the order status block placed.
+- [ ] Re-read requirements 5.4.8, 5.4.9 and 5.4.17 on Shopify's page on the day of
+      submission. The titles in the review notes were read on 2026-12-26.
 - [ ] Complete the App Store listing, support address and demo store.
-
-### 1.10 Legal and privacy documents
-
 - [ ] Complete `data-processing.md` section 9: operator legal name, address and privacy
-      contact, a real support address (`agreement.js` still says `support@example.test`),
-      Railway and Resend processing locations, and the transfer mechanism for EEA and UK
-      data. Publish it at a public URL and link it from the listing.
-- [ ] Have counsel review the new Terms section "Buyer cancellations and refunds", in
-      particular the merchant's authorization for the app to cancel and refund on its
-      behalf.
-- [ ] Collect every further change to the merchant documents into one version bump per
-      release, so merchants re-accept once.
+      contact, a real support address, Railway and Resend processing locations, and the
+      transfer mechanism for EEA and UK data. Publish it at a public URL and link it from
+      the listing.
+- [ ] Update the privacy policy line "How to stop an alert", which still starts "contact
+      the store" although the product page has a withdrawal code.
 
-## 2. Before production opens to merchants
+## 12. Open product decisions
+
+Launch and review:
+
+- [ ] **Timed launch and first publication.** In staging and production, publishing an
+      offer and scheduling a launch are refused unless an operator recorded a review of
+      that product in `PILOT_CHANNEL_REVIEWS`. A merchant cannot record one. This is the
+      largest gap to self-serve use. The channels feature now has a check a merchant can
+      complete (with `FEATURE_CHANNELS=1` a first publication needs a channel check under
+      24 hours old with its warnings confirmed), but it does not replace the operator
+      review, and its Shopify queries are unverified. Decide what replaces
+      `PILOT_CHANNEL_REVIEWS`.
+- [ ] **Defaults.** Every flag is opt-in. The finish plan said "make them default on";
+      setting them in the production environment has the same effect.
+- [ ] D4 Twilio, D5 support cover, D6 AI provider. The code assumes Twilio and Anthropic.
+
+Money and stock:
+
+- [ ] **Deposits on stores that are not Shopify Plus.** Shopify allows a custom amount on
+      a mandate payment only for Plus, so the app always collects the whole remaining
+      balance.
+- [ ] **Deposit terms cannot be removed or changed once applied.** Only the balance date
+      can change; otherwise the merchant pauses and republishes.
+- [ ] **Changing a balance date** moves only the app's charge date. Shopify's payment
+      schedule on existing orders and the buyer are not updated. Notify buyers, update
+      the payment terms, or leave it.
+- [ ] **Who may press "Collect now".** Any staff member with product edit and order read
+      access today. Shopify's own permission is `pay_orders_by_vaulted_card`.
+- [ ] **Deposit wording is neutral for a whole product.** If any plan of a product
+      charges less than the full price, the selector, the confirmation box and the cart
+      reminder stop saying "pay in full" for every variant, because many themes change
+      variant without re-rendering the block. The exact amounts still follow the variant.
+- [ ] **Quick view and deposits.** The quick-view dialog sends a deposit plan's buyer to
+      the product page.
+- [ ] **Orders past a backorder cap** are listed for the merchant and never cancelled or
+      refunded automatically.
+- [ ] **Checkout rule failure.** If the cap Function fails to run, checkout continues.
+      Block instead?
+- [ ] **Presale from stock in the dashboard.** The draft list in `admin.html` offers only
+      sold-out products, so parity row 29 has no path through the main screens.
+- [ ] **Publishing at the order limit.** At a plan limit the storefront stops offering,
+      but a merchant can still publish offers.
+- [ ] **Plan tier calls** in `features/plans/gates.js`: a deposit needs Lite although row
+      12 is Free; fulfillment actions are Lite although row 34 is Free; the order
+      confirmation is Free although row 39 is Lite, because it carries the link every
+      plan needs; a reply-to address is Free and a sender domain is Lite. AI assist and
+      the alert triggers follow their matrix rows.
+- [ ] **Plans fail open for pausing and closed for charging.** With no verified plan, or
+      one not verified for 24 hours, nothing is paused and nothing is billed. A cancelled
+      order stays counted. Delay notices are not metered.
+- [ ] **A waitlist import at the alert limit.** Storefront signups stop at the limit; an
+      import does not.
+- [ ] **How SMS is charged.** Segments are recorded and count toward the plan's alert
+      allowance. No per-segment Shopify charge exists.
+
+Buyers and consent:
+
+- [ ] **SMS marketing consent.** Nothing collects it. The tick box covers one restock
+      text. Klaviyo SMS (row 77) cannot work until something does.
+- [ ] **SMS consent text in three languages.** The server records consent in English,
+      French and Spanish wording, so the other 21 storefront languages see English. This
+      is the one buyer text not in all 24 locale files.
+- [ ] **Delay emails in the buyer's language.** No buyer language is read from Shopify
+      for delay mail (row 73). A product and privacy decision.
+- [ ] **Full-sentence email templates.** Switching `mail.js` to them fixes word order in
+      several languages but changes the English delay line with every flag off and uses
+      72 unreviewed strings (`open-shared-edits.md`, S5-4).
+- [ ] **Reminders and the word "one".** The storefront says "you'll receive one restock
+      email" and the waitlist block "We will email you once". With reminders on, a
+      subscriber can receive up to 3 more. Decide the wording before reminders go on.
+- [ ] **Retention periods for signup.** 365 days for a consent record and 3 days for an
+      unconfirmed request were the team's choice.
+- [ ] **Re-import after an erasure.** After `customers/redact` the import forgets the
+      buyer, as required, so the same file could enrol them again. Keeping a keyed
+      suppression hash needs a legal decision.
+- [ ] **Re-subscribing in Klaviyo.** A buyer who unsubscribed in Klaviyo and later gives
+      new consent on our form is subscribed again. A withdrawal on our side is not passed
+      to any provider, and `customers/redact` does not delete the provider's profile.
+- [ ] **A refused cancellation** shows "try again, and if it keeps failing contact the
+      store". There is no automatic escalation to the merchant.
+- [ ] **Shipped just after a cancellation.** If the warehouse fulfils between the app's
+      check and Shopify's cancellation, both happen. Not yet explained to merchants
+      outside the dashboard help.
+- [ ] **Markets.** Signup rules per market are presentation only, the market ship date
+      does not change Shopify's purchase option label, and a market with extra ship days
+      cannot be combined with the Cart review block. Accept for launch?
+- [ ] **Quick cards and 5.4.16.** The card dialog shows the amount, "pay in full today"
+      and the ship date, not the selling plan's name.
+
+Platform:
+
+- [ ] **Metafields readable by other apps.** App-owned metafields are readable by themes
+      only. A merchant-owned namespace would open them to other apps and the Storefront
+      API but gives up write exclusivity. Before `FEATURE_METAFIELDS` is ever turned off
+      for good, each store must switch the feature off in its panel, or values go stale.
+- [ ] **Bulk operations for catalog rules.** Not used; a very large catalog can take tens
+      of minutes.
+- [ ] **Batch check and pending siblings.** The batch check accepts a variant whose
+      sibling has a pending offer; the rule path refuses the product.
+- [ ] **API keys or OAuth for Klaviyo and Mailchimp.** Both push OAuth for publicly listed
+      integrations. OAuth is not built.
+- [ ] **AI effort level.** Defaults to low for speed. Copy quality in three languages has
+      not been judged. AI assist has no separate plan limit beyond its rate limits.
+- [ ] **Review prompt.** It fires on the first redraw after a result in the last 30
+      days, and a ticket holds it back for 14 days whether or not it was answered.
+- [ ] **Publishing `api.md`, `metafields.md` and `theme-developer.md`** on a public docs
+      site. They are repository markdown only. `compatibility.md` (bundle apps) has no
+      row tested on a store: test it or label it untested first.
+- [ ] **"Send restock alerts now" in Flow** releases pacing and forces a fresh stock
+      reading. It does not alert when Shopify says the variant cannot be bought.
+
+Closed in code since the last version of this file: refunds now come out of attributed
+revenue; the per-address limit on the public API has a proxy setting; the channel warning
+stops a first publication; requested units have a per-shop switch.
+
+## 13. Behaviour that changed in the last passes: confirm or reverse
+
+Each was a judgement call made while applying shared edits.
+
+- [ ] **`price.active` is no longer required to be true, with every flag off.** This is
+      the fix behind the warning in section 6. It is the one change to flags-off
+      behaviour: a free-plan subscriber whose plan price was edited is now accepted. The
+      alternative, restricting the fix to `FEATURE_PLANS=1`, keeps flags-off behaviour
+      identical but leaves such subscribers locked out.
+- [ ] **The server trusts one proxy on Railway without any setting.** If Railway has more
+      than one hop, the public API sees one shared address and blocks it outright after
+      30 failed keys, locking out every caller. `TRUST_PROXY_HOPS=0` restores the old
+      shared mode. On another host, or with a CDN in front, set the real number (0 to 3).
+- [ ] **Requested units are off per shop until the owner switches them on.** With
+      `REQUESTED_UNITS=1`, a shop that showed the field loses it until its owner ticks
+      "Let shoppers say how many units they want" in the dashboard. Chosen so the server
+      accepts a quantity only where the merchant asked for it.
+- [ ] **A deposit publish whose terms Shopify does not confirm stays pending.** The plan
+      is not recorded or offered, and `/health` turns 503 after five minutes, as for any
+      publish that cannot be verified.
+- [ ] **A failed cancel in the order status block** now shows a "failed" view with a retry
+      that re-reads the order, not the button again. The heading and the portal link in
+      that block are both "Manage or cancel your preorder", so the phrase appears twice.
+- [ ] **The Flow action field was renamed** from `variant_id` to `variant`.
+
+## 14. Before production opens to merchants
 
 - [ ] Verify a sending domain in Resend for `MAIL_FROM`.
 - [ ] Turn on Resend delivery callbacks: `RESEND_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SOURCE`,
-      `RESEND_WEBHOOK_SENDER`. Without them the app cannot show delivered versus accepted.
-- [ ] Set the launch flags you want from `flags.md` section 6. Each is exactly `1`:
-      `CAMPAIGN_TOOLS`, `ENABLE_ORDER_EXPORTS`, `ENABLE_DEMAND_PLANNER`, `MAIL_TEMPLATES`,
-      `ORDER_TAGS`, `DASHBOARD_TOOLS`, `INBOUND_PLANNING`, `INVENTORY_RULES`,
-      `REQUESTED_UNITS`, `TASK_LIST`. Leave `LAUNCH_SCHEDULER` unset (section 8).
+      `RESEND_WEBHOOK_SENDER`. Without them the app cannot show delivered versus
+      accepted.
+- [ ] Set the launch flags you want from `flags.md` section 6. Leave `LAUNCH_SCHEDULER`
+      unset.
 - [ ] `PLACEMENT_URL` and `PLACEMENT_TOKEN` (32 characters or more) for the storefront
       inspector that checks the Preorder block before a publish. The inspector service is
-      not in this repo.
-- [ ] Decide what replaces `PILOT_CHANNEL_REVIEWS`. Until then, a production shop cannot
-      publish an offer or schedule a launch unless an operator records a review entry per
-      product in that variable.
+      not in this repository.
+- [ ] Record `PILOT_CHANNEL_REVIEWS` for each product that goes live, until section 12's
+      first decision is made.
 - [ ] Decide support cover (D5): who answers, the response-time target and the hours. Set
-      `SUPPORT_EMAIL` to the monitored inbox.
+      `SUPPORT_EMAIL` to the monitored inbox. Parity rows 104 and 105 are staffing.
 - [ ] Schedule database backups and run one restore drill (`staging-backup.js`,
       `staging-restore.js`).
+- [ ] Run one replica. Every rate limit is kept in the memory of one process.
 - [ ] Set `MERCHANT_ACCESS=enabled` on production only after App Store approval.
-- [ ] Update the privacy policy line "How to stop an alert", which still starts "contact
-      the store" although the product page now has a withdrawal code.
 
-## 3. Shopify CLI and extension steps for later features
-
-- [ ] **Flow** (`FEATURE_FLOW`): `shopify app deploy` creates the 11 extensions under
-      `extensions/flow-*`. Commit the generated `uid`s. Flow extensions are reviewed as
-      part of app review, so deploy them before submission if Flow is to be in the first
-      listing. `application_url` must be the HTTPS app host.
-- [ ] **Checkout rule for quantity caps** (`extensions/prestockit-cap-guard`): run `npm install`
-      in that directory (its `package.json` declares `@shopify/shopify_function`; the
-      `[extensions.build]` section has no command, as Shopify documents for JavaScript),
-      let the CLI assign a `uid`, deploy. Then each store activates it under Settings,
-      Checkout, Checkout rules. Set `QUANTITY_CAPS_CHECKOUT_RULE=1` only when it is active
-      on the stores using caps; the server cannot check each store.
-- [ ] **POS** (`extensions/prestockit-pos`): set `backend` in its `src/config.js` to the
-      app URL, deploy, commit the `uid`, add the tile to the POS smart grid on a test
-      store, and allow staff accounts to use the app in POS.
-- [ ] **Text signup block** ("Restock text alerts",
-      `extensions/preorder/blocks/sms-signup.liquid`): now in the theme extension. Its script
-      (`sms.js`, 1,091 gzip bytes) is requested only on a store with text messages on, so
-      other stores load nothing more. Deploy the extension, add the block to a product
-      template on a development store and check it with text messages on and off.
-- [ ] Merchant onboarding needs a step that links to placing the order status block, the
-      "Cart payment terms" block and the "Waitlist signup" block. None of these appears
-      until the merchant adds it.
-
-## 4. Scopes, topics and data access per feature
-
-Request each of these only when its feature is about to be switched on, and add its
-paragraph to `review-notes.md` section 2 first.
-
-### 4.1 Access scopes
-
-| Scope                                                                                       | Feature (flag)                                | Why                                                                                                               | Notes                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `write_customers` (with `read_customers`)                                                   | Signup (`FEATURE_SIGNUP`)                     | Save a consenting, confirmed signup as a Shopify customer and record email marketing consent                      | Without it, saving ends as "failed" after 10 attempts and nothing else is affected                                                                                                  |
-| `write_payment_mandate`, `read_payment_mandate`, `read_customer_payment_methods`            | Deposits (`FEATURE_DEPOSITS`)                 | Charge the saved payment method when a balance falls due                                                          | **Shopify must approve these before they can be requested. Lead time unknown, so ask early.** Until granted, due orders stay scheduled and nothing is charged                       |
-| `read_payment_terms`                                                                        | Deposits (`FEATURE_DEPOSITS`)                 | Read the due date and schedule of a deferred balance before charging it (`Order.paymentTerms`, `PaymentSchedule`) | Without it the deposits panel shows "grant scope" and no balance is ever charged                                                                                                    |
-| `write_merchant_managed_fulfillment_orders`                                                 | Fulfillment (`FEATURE_FULFILLMENT`)           | Hold, release, split and reschedule fulfillment orders                                                            | The app has only the read scope today                                                                                                                                               |
-| `read_third_party_fulfillment_orders`                                                       | Fulfillment                                   | Recognise orders handled by a fulfillment service                                                                 | Read only. Without it those orders report "not visible"                                                                                                                             |
-| `read_locales`, `read_translations`                                                         | Languages (`FEATURE_I18N`)                    | The shop's languages, and email wording translated in Translate & Adapt                                           | Without them the hourly read fails and the panel says so                                                                                                                            |
-| `read_locales`                                                                              | Cancellation, AI assist (optional)            | The merchant's language for the cancellation notice; the shop's published languages for AI drafts                 | Notice is English without it                                                                                                                                                        |
-| `read_publications`                                                                         | Channels (`FEATURE_CHANNELS`)                 | Which sales channels a product is published to                                                                    | Without it only the bundle check runs                                                                                                                                               |
-| `write_draft_orders`, `read_draft_orders`                                                   | Channels                                      | The B2B draft order for a wholesale preorder                                                                      |                                                                                                                                                                                     |
-| `read_customers` (or `read_companies`)                                                      | Channels                                      | Company and location search for that draft order                                                                  | Shopify documents either scope on `Company` and `CompanyLocation`. `read_customers` is already requested, so no new scope. B2B company data may need protected customer data access |
-| `read_locations` (optional, **need unconfirmed**)                                           | Alert triggers, Fulfillment                   | Location names in the inventory source report; whether a location is a third-party service                        | IDs are shown without it                                                                                                                                                            |
-| `read_validations` (optional); `write_validations` only if the app should activate the rule | Quantity caps (`FEATURE_QUANTITY_CAPS`)       | Whether the checkout rule is active in a store                                                                    | Without `read_validations` the panel state stays "unknown". `write_validations` is not needed when merchants activate the rule themselves                                           |
-| `read_markets` (optional)                                                                   | Markets (`FEATURE_MARKETS`)                   | Import the shop's Shopify Markets as market rules                                                                 | Without it markets are entered by hand                                                                                                                                              |
-| `read_themes` (optional)                                                                    | Storefront check (`FEATURE_STOREFRONT_CHECK`) | Only to receive `themes/publish`                                                                                  | Without it the checks still run on their schedule                                                                                                                                   |
-
-No extra scope: plans, order mail, quantity caps (server side), catalog rules, Flow,
-Klaviyo, Omnisend, Mailchimp, attribution, digests, public API, metafields, support.
-These rely on `read_orders` on the offline token where they read orders. Two points to
-confirm on a dev store: that `write_products` is enough to create and write the app-owned
-metafields (quantity caps, metafields), and that the offline token may call
-`flowTriggerReceive`.
-
-Staff permissions, not scopes: staff who use fulfillment actions need Shopify's "fulfill
-and ship orders" permission. Whether "Collect now" should require the store owner
-(Shopify's own permission is `pay_orders_by_vaulted_card`) is an open decision.
-
-### 4.2 Webhook topics
-
-| Topic                             | Subscribe when the first of these is on                                                    | What stops working without it                                                                                                                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `orders/paid`                     | Order mail, `ORDER_TAGS`, attribution, plans, alert triggers, Klaviyo, deposits, Flow, SMS | No confirmation email or text, no attribution, no Preorder Placed event. Plans still count orders from an hourly sweep, up to an hour late                                                                                                                                      |
-| `orders/cancelled`                | Cancellation, quantity caps, deposits, attribution, Klaviyo, Flow                          | Cancellations reconcile only by reading; caps do not release units promptly                                                                                                                                                                                                     |
-| `orders/edited`, `refunds/create` | Cancellation, quantity caps, deposits, attribution (`refunds/create`)                      | Same as above for partial cancellations and refunds. A refunded order keeps counting in full as recovered revenue                                                                                                                                                               |
-| `orders/create`                   | Order mail, plans, quantity caps, deposits, alert triggers, Flow                           | An order not paid at checkout (authorized only, pending, deposit) gets its confirmation and emailed cancel link only once it is paid. Deposit orders are never discovered. Caps count sold units late. "Preorder placed" does not fire at checkout for unpaid or deposit orders |
-| `orders/fulfilled`                | Deposits                                                                                   | A balance sold "at fulfillment" never falls due                                                                                                                                                                                                                                 |
-
-`orders/create` is in the block that is kept while `FEATURE_ORDER_MAIL=1` (required in
-production), because order mail handles it. `orders/fulfilled` is commented out in
-`shopify.app.example.toml`: uncomment it when deposits go on. Subscribed earlier, every
-delivery is answered 400.
-
-### 4.3 Protected customer data fields
-
-| Field                          | Feature                                                             | Why                                                                                                               |
-| ------------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Email                          | Order mail, delay email, attribution, Klaviyo events, Flow delivery | Address one message; match a paid order to an alert; send the buyer's email to the merchant's own Flow or Klaviyo |
-| Name                           | Signup                                                              | Optional first name, saved to the Shopify customer                                                                |
-| Phone                          | SMS, Klaviyo events                                                 | Order confirmation texts; phone on Klaviyo order events                                                           |
-| Fulfillment order object       | Fulfillment                                                         | Shopify's docs say it is protected                                                                                |
-| B2B company data (unconfirmed) | Channels                                                            | Company search for a draft order                                                                                  |
-
-Flow sends the buyer's email to the merchant's Flow, and the marketing integrations send
-it to the provider the merchant connects. Check that the app's protected customer data
-declaration and privacy policy cover both.
-
-## 5. Environment variables per feature
-
-All feature flags are off unless set to exactly `1`. The full table, with plans and
-topics, is `flags.md` section 7.
-
-| Feature            | Flag                      | Other variables                                                                                                                                                | What they do                                                                                                                                                                                                                             |
-| ------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Buyer cancellation | `FEATURE_CANCELLATION`    | `CANCELLATION_POLL_MS` (optional, default 800)                                                                                                                 | How often the cancel job is polled                                                                                                                                                                                                       |
-| Order confirmation | `FEATURE_ORDER_MAIL`      | none                                                                                                                                                           | Uses `RESEND_API_KEY`, `MAIL_FROM`                                                                                                                                                                                                       |
-| Plans and metering | `FEATURE_PLANS`           | `PLAN_TIERS`, `BETA_TIER`, `APP_EVENTS_VERSION` (all optional)                                                                                                 | JSON override of handles, prices, limits and meter handles; the tier a non-free beta handle gets (default free); App Events API version (default 2026-10). Also needs `PARTNER_ID`, `PARTNER_TOKEN`, `APP_ID`, `APP_HANDLE`, `BETA_PLAN` |
-| Quantity caps      | `FEATURE_QUANTITY_CAPS`   | `QUANTITY_CAPS_CHECKOUT_RULE`                                                                                                                                  | `1` declares the checkout rule active on the stores, which removes the panel warning. A deployment-wide statement by the owner                                                                                                           |
-| Deposits           | `FEATURE_DEPOSITS`        | `DEPOSITS_STOREFRONT`                                                                                                                                          | `1` allows deposit terms to be applied. **Keep unset until the new theme extension is deployed and a deposit plan was bought on a development store**: an older extension version takes a deposit plan off sale                          |
-| Signup quality     | `FEATURE_SIGNUP`          | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Alert triggers     | `FEATURE_ALERT_TRIGGERS`  | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Sender             | `FEATURE_SENDER`          | `RESEND_DOMAINS_KEY`                                                                                                                                           | Full-access Resend key for the domains API. A sending-only key is refused                                                                                                                                                                |
-| HTML templates     | `FEATURE_HTML_TEMPLATES`  | needs `MAIL_TEMPLATES=1`                                                                                                                                       |                                                                                                                                                                                                                                          |
-| Languages          | `FEATURE_I18N`            | needs `MAIL_TEMPLATES=1` for Translate & Adapt                                                                                                                 |                                                                                                                                                                                                                                          |
-| Fulfillment        | `FEATURE_FULFILLMENT`     | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Catalog rules      | `FEATURE_CATALOG_RULES`   | needs `CAMPAIGN_TOOLS=1`, `DATA_KEY`                                                                                                                           |                                                                                                                                                                                                                                          |
-| Channels           | `FEATURE_CHANNELS`        | none                                                                                                                                                           | POS routes answer 503 without `RESEND_API_KEY` and `MAIL_FROM`                                                                                                                                                                           |
-| Flow               | `FEATURE_FLOW`            | none                                                                                                                                                           | Verifies Flow requests with `SHOPIFY_API_SECRET`                                                                                                                                                                                         |
-| Klaviyo            | `FEATURE_KLAVIYO`         | `KLAVIYO_DELIVERY`, `KLAVIYO_REVISION` (optional, default 2026-10-15)                                                                                          | `KLAVIYO_DELIVERY=1` lets a merchant choose Klaviyo as the sending channel. Set it only after a Klaviyo flow per metric has been tested                                                                                                  |
-| Omnisend           | `FEATURE_OMNISEND`        | `OMNISEND_VERSION` (optional, default 2026-03-15)                                                                                                              | Pins the API version                                                                                                                                                                                                                     |
-| Mailchimp          | `FEATURE_MAILCHIMP`       | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| SMS                | `FEATURE_SMS`             | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID`; staging `SMS_QA_PHONE`; optional `SMS_PRICES`, `SMS_HELP_CONTACT`, `SMS_HELP_REPLY` | Twilio credentials and sender; the only number that can be texted outside production; price table override; contact named in HELP replies; `SMS_HELP_REPLY=0` stops the app replying to HELP                                             |
-| AI assist          | `FEATURE_ASSIST`          | `ANTHROPIC_API_KEY`; optional `ASSIST_MODEL`, `ASSIST_EFFORT`, `ASSIST_TIMEOUT_MS`, `ASSIST_HOURLY_LIMIT`, `ASSIST_DAILY_LIMIT`, `ASSIST_FALLBACKS`            | Key; model (default `claude-sonnet-5-6`); effort (default low); timeout (default 25 s); per-shop limits (10 an hour, 30 a day); `0` turns the fallback beta off                                                                          |
-| Digests            | `FEATURE_DIGESTS`         | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Attribution        | `FEATURE_ATTRIBUTION`     | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Waitlist import    | `FEATURE_WAITLIST_IMPORT` | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Subscriber records | `FEATURE_SUBSCRIBERS`     | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Public API         | `FEATURE_PUBLIC_API`      | none                                                                                                                                                           |                                                                                                                                                                                                                                          |
-| Metafields         | `FEATURE_METAFIELDS`      | `APP_ID` in every environment where it is on                                                                                                                   | Lets the panel show the resolved namespace                                                                                                                                                                                               |
-| Support            | `FEATURE_SUPPORT`         | `SUPPORT_EMAIL`, `SUPPORT_CHAT_SCRIPT_URL` (optional)                                                                                                          | Ticket inbox; https URL of a live-chat script                                                                                                                                                                                            |
-| Milestones         | `FEATURE_MILESTONES`      | `MILESTONES_REVIEW_COOLDOWN_DAYS` (optional, 60 to 365, default 90)                                                                                            | Days between review prompts. The recovered-sale milestone needs `FEATURE_ATTRIBUTION=1`                                                                                                                                                  |
-| Switching          | `FEATURE_SWITCH`          | `SWITCH_PLANS`, `SWITCH_COMPETITOR_PLANS` (optional)                                                                                                           | Our plan list as JSON; STOQ's published plans with the date they were read. No competitor price is hard-coded                                                                                                                            |
-
-Things that only work together:
-
-- `FEATURE_CANCELLATION` and `FEATURE_ORDER_MAIL` (section 1.8).
-- The marketing integrations sync nobody without `FEATURE_SIGNUP=1` and the merchant's
-  "ask for marketing consent" option.
-- Outside production only `QA_INBOX` receives mail. To test merchant notices, digests or
-  tickets on staging, the address under test must equal `QA_INBOX`.
-
-## 6. Provider accounts
+## 15. Provider accounts
 
 ### Resend
 
-- [ ] Verified sending domain for `MAIL_FROM` (section 2).
-- [ ] For `FEATURE_SENDER`: a full-access key in `RESEND_DOMAINS_KEY`.
-- [ ] Check that the sending key (`RESEND_API_KEY`) is not restricted to the app's own
-      domain, or mail from a merchant's verified domain will be refused.
-- [ ] Check the plan's limit on the number of domains. The feature creates one Resend
-      domain per merchant sending domain.
+- [ ] Verified sending domain for `MAIL_FROM` (section 14).
+- [ ] For `FEATURE_SENDER`: a full-access key in `RESEND_DOMAINS_KEY`. A sending-only key
+      is refused.
+- [ ] Check that the sending key is not restricted to the app's own domain, or mail from
+      a merchant's verified domain is refused.
+- [ ] Check the plan's limit on the number of domains: one Resend domain per merchant
+      sending domain.
 - [ ] Confirm the production container can make outbound DNS lookups. The ownership check
       uses them.
+- [ ] Commission an independent security review of the HTML sanitiser
+      (`features/html-templates/sanitize.js`) before `FEATURE_HTML_TEMPLATES` goes on. It
+      is hand-written.
 
 ### Twilio (D4)
 
@@ -351,25 +578,20 @@ Things that only work together:
       POST). `APP_URL` must be exactly the URL Twilio calls or signatures fail.
 - [ ] Decide who answers HELP. If Twilio's Advanced Opt-Out also replies, set
       `SMS_HELP_REPLY=0`.
-- [ ] Confirm the price table (`features/sms/prices.json`) and the Canadian and non-US +1
-      area-code lists (`countries.json`). Only the US and Canada are priced, so only they
-      can be texted.
+- [ ] Confirm the price table (`features/sms/prices.json`). Only the US and Canada are
+      priced, so only they can be texted.
 - [ ] Legal review of the consent wording (`features/sms/messages.js`) and of sending
       order confirmations on Shopify SMS marketing consent.
 - [ ] For merchant link domains: each domain must be added as a custom domain at the host
-      (Railway) so it gets a certificate. The app only checks the CNAME.
+      so it gets a certificate. The app only checks the CNAME.
 
 ### Klaviyo, Omnisend, Mailchimp
 
-- [ ] Open a developer or test account with each.
-- [ ] Run one end-to-end check each before enabling its flag (`verification.md`).
-- [ ] Decide whether private API keys are acceptable for launch. Klaviyo and Mailchimp
-      push OAuth for publicly listed integrations. OAuth is not built and would need app
-      registration with each provider.
+- [ ] Open a developer or test account with each and run `docs/verification/marketing-sync.md`.
 - [ ] Write merchant documentation: the Klaviyo key needs scopes `accounts:read`,
       `lists:read`, `lists:write`, `profiles:write`, `subscriptions:write`,
       `events:write`. For delivery mode the merchant must build one flow per metric
-      filtered on "SendMessage is true", or buyers receive nothing.
+      filtered on "SendMessage is true".
 - [ ] Name the three providers in the privacy policy and data-processing terms as
       merchant-directed recipients of buyer email addresses (and, for Klaviyo events,
       order name and phone).
@@ -377,196 +599,39 @@ Things that only work together:
 ### Anthropic (D6)
 
 - [ ] Create an API key and set `ANTHROPIC_API_KEY`.
-- [ ] Confirm the account can use `claude-sonnet-5-6` with structured outputs and the
-      `server-side-fallback-2026-07-01` beta. If the beta is refused, set
-      `ASSIST_FALLBACKS=0`.
+- [ ] Confirm the account can use the default model (`ASSIST_MODEL`) with structured
+      outputs and the fallback beta. If the beta is refused, set `ASSIST_FALLBACKS=0`.
 - [ ] Set a spend limit on the workspace. The in-app limits are per shop, not global.
 - [ ] Decide whether the privacy policy and listing must name Anthropic as a processor of
       merchant-written descriptions. No buyer data is sent.
 
 ### Live chat
 
-- [ ] Choose a provider, open the account and set `SUPPORT_CHAT_SCRIPT_URL`. If the
-      provider needs an explicit open call, supply a small adapter that defines
-      `window.PreStockItChat.open()`. No provider is integrated or tested.
+- [ ] Choose a provider or leave it off. No provider is integrated or tested.
 
-### Shopify App Events (overage billing)
+## 16. Translations and wording
 
-- [ ] Confirm that the app's client ID and secret are the credentials the App Events token
-      endpoint accepts.
-- [ ] After the first real overage, check Dev Dashboard, Logs, App Billing Event. A 202
-      from the API does not confirm that billing validation passed.
-
-## 7. Translations and wording
-
-- [ ] Commission native review of the 21 machine-translated languages, top markets first
-      (German, Italian, Dutch, Brazilian Portuguese and Japanese were suggested).
-      `translations.md` lists what to check. This now includes the self-service
-      cancellation wording and the two late-shipment mail strings added at integration.
+- [ ] Commission native review of the 21 machine-translated languages, in this order:
+      German, Italian, Dutch, Brazilian Portuguese, Japanese, then the rest.
+      `docs/verification/i18n.md` part C says what to read first in each language, and
+      `translations.md` holds the status table to update. The disclosures with legal
+      meaning come first: full payment today, the ship date is an estimate, an alert
+      reserves nothing, the refund goes to the original payment method, the buyer can
+      cancel before shipping.
+- [ ] Review first, in every language including French and Spanish: the two deposit
+      sentences and the other seven keys added to all 24 theme locale files in the last
+      pass. They are machine translated everywhere except English.
 - [ ] Native review of the French and Spanish written by the teams: cancellation page,
-      order status block, confirmation email, task list, signup pages and feature panels.
+      order status block, confirmation email, task list, signup pages, feature panels,
+      the theme-editor labels, the shortened extension names. In Spanish, "reserva" is
+      the word for preorder in buyer text, and the cancel link is «Gestionar o cancelar
+      tu reserva» everywhere; two reviewed flags-off strings (`mail.delay`,
+      `mail.delaySubject`) still say "pedido anticipado".
 - [ ] Have the waitlist import attestation and the rule "the original opt-in time becomes
       the request age" reviewed for the consent guide and merchant terms.
-- [ ] Update the privacy policy and data-processing terms for signup: optional first name,
-      marketing consent records kept 365 days, unconfirmed signups kept 3 days, consenting
-      signups shared with Shopify as customers. The two retention periods were the team's
-      choice; confirm them.
-- [ ] Before reminders are switched on for a shop: the restock email and storefront still
-      call the alert "one-time", but a subscriber can then receive up to 3 more emails.
-      Decide the new wording.
+- [ ] Update the privacy policy and data-processing terms for signup: optional first
+      name, marketing consent records kept 365 days, unconfirmed signups kept 3 days,
+      consenting signups shared with Shopify as customers.
 - [ ] Publish the merchant explanation of how the quantity cap works
-      (`features/quantity-caps/DESIGN.md` and the panel intro are the source), and the
-      note that a buyer can still be shipped an order if the warehouse fulfils just after
-      a cancellation.
-- [ ] Decide whether to publish `api.md`, `metafields.md` and `theme-developer.md` on a
-      public docs site. They are repo markdown only.
-- [ ] `compatibility.md` (bundle apps) has no row tested on a store. Test or label it as
-      untested before publishing.
-
-## 8. Decisions the teams left open
-
-Product:
-
-- [ ] **Timed launch.** `LAUNCH_SCHEDULER` cannot be completed by a merchant: an operator
-      channel review per product is required and was kept as a buyer-safety control. The
-      channels feature has a check (`clearance()`) that could replace it, but it only
-      passes after a check has run within a day, the product page action cannot run it,
-      and its Shopify queries are unverified.
-- [ ] **Channel warning as a hard stop.** Today a merchant can publish without
-      acknowledging the sales channel warning.
-- [ ] **Deposits on stores that are not Shopify Plus.** Shopify allows a custom amount on
-      a mandate payment only for Plus, so the app always collects the whole remaining
-      balance. Acceptable for launch?
-- [ ] **Deposits on the storefront.** The Preorder block, the cart review and the headless
-      SDK now sell a deposit plan and state the deposit, the balance and the day it is
-      charged (tests only, never in a real theme). Deploy the theme extension, run the
-      storefront steps in `docs/verification/deposits.md` on a development store, then set
-      `DEPOSITS_STOREFRONT=1`. The quick-view dialog still sends a deposit plan's buyer to
-      the product page.
-- [ ] **Orders past a backorder cap** are listed for the merchant and never cancelled or
-      refunded automatically. Confirm.
-- [ ] **Checkout rule failure.** If the cap Function fails to run, checkout continues by
-      default. Block instead?
-- [ ] **Presale from stock in the dashboard.** The draft filter in `admin.html` still
-      offers only sold-out products, so row 29 has no merchant path.
-- [ ] **Refusing publish at the order limit.** At a plan limit the storefront stops
-      offering, but a merchant can still publish offers. Leave as is?
-- [ ] **Plan tier calls** made in `features/plans/gates.js`: a deposit needs Lite although
-      row 12 is Free; fulfillment actions are Lite although row 34 is Free; the order
-      confirmation is Free although row 39 is Lite, because it carries the link every plan
-      needs; a reply-to address is Free and a sender domain is Lite. A Free merchant who
-      re-saves settings with a Lite option still ticked is refused until they untick it.
-- [ ] **How SMS is charged to merchants.** Segments are recorded and count toward the
-      plan's alert allowance. No per-segment Shopify charge exists.
-- [ ] **SMS marketing consent.** Nothing collects it. The tick box covers one restock
-      text. Klaviyo SMS (row 77) cannot work until something does.
-- [ ] **Delay emails in the buyer's language.** No buyer language is read from Shopify
-      for delay mail today. Changing that is a product and privacy decision (row 73).
-- [ ] **Metafields readable by other apps.** App-owned metafields are readable by themes
-      only. A merchant-owned namespace would open them to other apps and the Storefront
-      API but gives up write exclusivity.
-- [ ] **Re-subscribing in Klaviyo.** A buyer who unsubscribed in Klaviyo and later gives
-      new consent on our form is subscribed again. A later withdrawal on our side is not
-      passed to any provider.
-- [x] **Attribution and refunds.** Closed in code: a refund takes the refunded units and
-      their amount out of the recovered revenue (`refunds/create`, already subscribed
-      for cancellation).
-- [ ] **Retention figures in the merchant agreement.** Not added, because any text change
-      bumps the agreement hash and forces re-acceptance.
-- [ ] **Developer embed script.** About 5 KB inline, outside the asset budget. Accept or
-      move it to an asset.
-- [ ] **Per-IP limit on the public API.** The server now trusts the hosting proxy by hop
-      count (`TRUST_PROXY_HOPS`, section 10), so failed sign-ins are limited per caller
-      address on Railway. Confirm on the deployment with
-      `docs/verification/public-api.md` steps 1 to 4.
-- [ ] **AI effort level.** Defaults to low for speed. Copy quality in three languages has
-      not been evaluated.
-
-From the finish plan and still open:
-
-- [ ] D3 prices, D4 Twilio, D5 support cover, D6 AI provider (the code assumes the
-      recommendations for D4 and D6).
-
-## 9. Tasks waiting on the two unmerged branches
-
-Listed so nothing is lost. Do not act on these until the branches merge.
-
-`team/markets` (rows 23, 47, 62, 75):
-
-- [ ] `FEATURE_MARKETS=1` after a dev-store check.
-- [ ] `read_markets` scope if merchants should import from Shopify Markets.
-- [ ] Build and deploy the checkout Function in `extensions/prestockit-market-guard`, and
-      tell merchants to activate "PreStockIt market rule" under Checkout rules. Until it
-      ships, a buyer in an excluded market can still buy.
-- [ ] Confirm that a shop metafield in the app namespace needs no extra scope and that the
-      Function can read it.
-
-`team/placement` (rows 46, 87, 88, and the scheduled storefront check):
-
-- [ ] `FEATURE_STOREFRONT_CHECK=1` and `FEATURE_QUICK_CARDS=1` after a dev-store check.
-      Optional `STOREFRONT_CHECK_HOURS`, `STOREFRONT_CHECK_BATCH`.
-- [ ] Subscribe `themes/publish`. It may need `read_themes` (unconfirmed).
-- [ ] Decide on script size: `quick.js` adds about 4.8 KB gzip to scripts that are
-      already over 10 KB.
-- [ ] Check on Dawn, Horizon and one custom theme, desktop and mobile, with keyboard and a
-      screen reader.
-
-## 10. Production image
-
-`production/Dockerfile` cannot be built from this repository as it stands, and the
-repository does not say how the owner builds it. Nothing was changed in that file or in
-how it is built: the production image is built from a private bundle whose layout is not
-in the repository. The finding and both possible layouts are below; the owner confirms
-which one is real.
-
-**The finding.** `production/Dockerfile` line 5 is `COPY gate.mjs admin.html ... ./`.
-It takes `gate.mjs` from the **root** of the build context. In this repository the file
-is `production/gate.mjs`, and the root `.dockerignore` starts with `*` and lets nothing
-under `production/` in. So:
-
-| Build context                                  | Result                                                                  |
-| ---------------------------------------------- | ----------------------------------------------------------------------- |
-| Repository root (`-f production/Dockerfile .`) | `COPY gate.mjs` fails: the file is not at the root and is ignored       |
-| `production/`                                  | `gate.mjs` is found, the 43 application sources and `features/` are not |
-
-The start command `CMD ["node","gate.mjs"]` and `gate.mjs` itself
-(`new URL('./server.js', import.meta.url)`) both expect `gate.mjs` beside `server.js` in
-`/app`. Evidence: `docs/verification/builds.md`, sections 2 and 5.
-
-**Layout A: the private bundle is flat.** The bundle step copies `production/gate.mjs`
-to the root of the context, next to `server.js`, `features/`, `package.json`,
-`package-lock.json` and `mount.sh`, and brings its own ignore file (or none).
-
-- [ ] Confirm that this is what the bundle does. If so the Dockerfile is right as it is
-      and **must not be changed**: Layout B's edit would break this build.
-- [ ] Put the bundle step into the repository (a script, or the exact commands in
-      `docs/verification/builds.md`), so the build can be repeated and reviewed.
-- [ ] Check that the bundle carries `features/` without test files and test helpers.
-      The root `.dockerignore` keeps out `features/**/*.test.*`, `features/**/fixtures`,
-      `features/**/fixture.mjs` and `features/**/fake-*.mjs`; a bundle with its own
-      ignore file needs the same four lines, because those files import development
-      dependencies that the image does not install. They are not loaded at start, so a
-      bundle that carries them still runs, but they should not ship.
-
-**Layout B: the bundle is the repository as it is.** Then the build has never
-succeeded from this tree, and two lines make `docker build -f production/Dockerfile .`
-work from the repository root. `builds.md` section 5 simulated exactly this layout: every
-`COPY` is satisfied and the app starts.
-
-- [ ] `production/Dockerfile` line 5: `COPY gate.mjs admin.html ...` becomes
-      `COPY production/gate.mjs admin.html ...` (the destination `./` still puts it at
-      `/app/gate.mjs`).
-- [ ] `.dockerignore`: add `!production/gate.mjs` after `!feature-kit.js`.
-
-Do not apply Layout B's two lines while Layout A is in use, and do not copy `gate.mjs`
-to the repository root to satisfy both: two copies would drift.
-
-**Either way, before the next production build:**
-
-- [ ] Build the image and run it once closed (`MERCHANT_ACCESS` unset): `/health` must
-      answer `{"ok":1,"merchantAccess":false}` and every other path 503.
-- [ ] `TRUST_PROXY_HOPS`: on Railway the server trusts the one edge proxy without any
-      setting. On another host, or with a CDN in front, set it to the number of proxies
-      (0 to 3) after `docs/verification/public-api.md` step 1 shows which address the app
-      sees. A wrong number either puts every caller behind one address or lets a caller
-      choose its own.
+      (`features/quantity-caps/DESIGN.md` and the panel intro are the source).
+- [ ] Write help and merchant-terms text for the sender and HTML template features.

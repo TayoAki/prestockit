@@ -2,16 +2,16 @@
 
 Covers `features/tasklist/` (`TASK_LIST`) and the flags the enable team made
 production-capable (`docs/flags.md` section 1). Written by hardening session
-6 on 2026-12-26 from `docs/handoff/enable.md`.
+6 on 2026-12-26 from the enable team's hand-over notes (since folded into this file).
 
 ## 1. The reported items
 
 | #   | Reported                                                                                            | Now                                                                                                                                                                                                                                           |
 | --- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Channel review gate not lifted: publishing and timed launch need an operator review                 | Unchanged. The control is in `campaigns.js`, outside this session. `LAUNCH_SCHEDULER` stays off for general availability (`docs/flags.md`). Tester step T7 confirms the refusal is clean                                                      |
-| 2   | `LAUNCH_SCHEDULER` and `ORDER_TAGS` were never blocked in production under `ACCEPTANCE_MODE=live`   | Confirmed by reading `server.js`. The change only affects a deployment with no gate, which production cannot be. Reviewed in `SHARED-EDITS-session-6.md` (E2, E3): safe                                                                       |
+| 2   | `LAUNCH_SCHEDULER` and `ORDER_TAGS` were never blocked in production under `ACCEPTANCE_MODE=live`   | Confirmed by reading `server.js`. The change only affects a deployment with no gate, which production cannot be. Reviewed by hardening session 6: safe, and `enable.test.mjs` now pins that production cannot start without a gate                                                                       |
 | 3   | No default was changed                                                                              | Confirmed. Every flag is off unless set to exactly `1`. The app was started with all flags unset and with all set (`builds.md` section 5)                                                                                                     |
-| 4   | Requested units has no per-shop switch on the server                                                | Confirmed, low risk. `docs/flags.md` now says so plainly, and the fix is in `SHARED-EDITS-session-6.md` (E1)                                                                                                                                  |
+| 4   | Requested units has no per-shop switch on the server                                                | Closed since. The server now has a per-shop switch, set by the owner in the dashboard (`docs/flags.md` section 1)                                                                                                                                  |
 | 5   | Order export, waitlist export and demand planner not driven in a production configuration           | Unchanged. `enable.test.mjs` is outside this session's files. Tester steps T3 and T4                                                                                                                                                          |
 | 6   | Inbound planning, dashboard tools, batch drafts, history and targeting tested for reachability only | Unchanged, same reason. Tester step T5                                                                                                                                                                                                        |
 | 7   | "Show me" scrolls to a dashboard section; it cannot open one product or filter the catalog          | Unchanged. The shell exposes no hook for it, and `admin.html` is a shared file. Request: a `window.psShow(kind, id)` function in the shell that selects a product in the catalog list. Until then the button moves focus to the right section |
@@ -76,5 +76,6 @@ Staging service, flags from `docs/flags.md` section 6 except
   flags are still opt-in. Setting them in the production environment
   (`docs/flags.md` section 6) has the same effect and can be undone without
   a code change.
-- **Requested units (item 4).** Accept the bounded inflation risk, or ask
-  for the per-shop switch.
+- **Requested units (item 4).** Closed: the per-shop switch exists. A shop
+  that showed the field loses it until its owner ticks the switch
+  (`docs/owner-tasks.md` section 13).

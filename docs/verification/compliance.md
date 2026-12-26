@@ -7,15 +7,15 @@
 2. **One name for the link.** On the product page ("How to cancel a preorder"), in the
    confirmation email, in a delay email and in the order status block, in English,
    French and Spanish, the link is called "Manage or cancel your preorder" / "Gérer ou
-   annuler votre précommande" / "Gestionar o cancelar tu reserva". Today the Spanish
-   delay email and the merchant HTML templates still say "pedido anticipado"
-   (`SHARED-EDITS-session-1.md`, item 3).
+   annuler votre précommande" / "Gestionar o cancelar tu reserva". Two reviewed
+   Spanish strings that are sent with every flag off (`mail.delay`, `mail.delaySubject`)
+   still say "pedido anticipado"; the link itself has one name everywhere.
 3. **Theme render.** Run the `PS_THEME_RENDER` tests in `cancellation-contact.test.mjs`
    and `theme-custom-cart.test.mjs` on a machine with `@shopify/theme` installed. They
    have never run.
-4. **Dashboard.** Open the dashboard help section "Set up buyer cancellation
-   requests". It must not tell merchants to enable Shopify's cancellation request
-   (`SHARED-EDITS-session-1.md`, item 2). Do not submit while it does.
+4. **Dashboard.** Open the dashboard help section "How buyers cancel a preorder". It
+   must describe the self-service link and must not tell merchants to enable Shopify's
+   cancellation request. Do not submit if it does.
 5. **Protected customer data.** In the Partner or Dev Dashboard request protected
    customer data with the customer ID and the email field, using section 2 of the
    review notes. Confirm the app works with exactly those fields: a pre-order

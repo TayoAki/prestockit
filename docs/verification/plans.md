@@ -52,8 +52,9 @@ does not settle.
    No meter on the free plan and none on `unlimited`. Handles are
    case-sensitive. A graduated or volume meter, or included units, would make
    Shopify charge something other than what the app shows the merchant and
-   records as the owner's consent. Until the `billing.js` change in "Shared
-   edits" is made, nothing in the code refuses such a meter.
+   records as the owner's consent. `billing.js` now offers overage for a kind
+   only when its meter is exactly this shape; any other meter means that kind
+   pauses at the limit and bills nothing.
 
 3. **No yearly option on `lite` and `pro`.** Shopify does not combine usage
    charges with yearly billing. (If a store is on a yearly cycle anyway, the
@@ -87,7 +88,8 @@ Partner API answer once per case with the query `tieredSubscription` from
      only after the first event;
    - `tiers` of each meter (expected: one tier, `upTo` null,
      `amountPerUnit` "0.20", `amount` "0.00");
-   - `price.active` of every item (expected true);
+   - `price.active` of every item (expected true; false is accepted too, for a
+     subscriber still on a price the owner has since changed);
    - on a dev store, what "effective prices of $0" looks like: is
      `amount` "0.00", or the list price with a 100% `discount`?
      **If the unit price reads 0 the app bills nothing and pauses at the
@@ -210,7 +212,7 @@ without disconnecting.
   up to 2,000 lines). The handoff item is closed.
 - **The cap is optional** (step 1.4).
 
-## Shared edits (not made: outside this feature's files)
+## Shared edits (1 to 4 have been made; 5 is optional and open)
 
 1. `billing.js`, `entitlement()`, tiered branch and the non-tiered branch:
    `price.active !== true` refuses the subscription. The reference defines

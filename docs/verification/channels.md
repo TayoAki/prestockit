@@ -320,11 +320,15 @@ its row in `docs/compatibility.md`. No vendor has confirmed a signature.
   which the app already requests.
 - `extensions/prestockit-pos/src/config.js`: set `backend`; commit the `uid`
   the CLI writes.
-- Decide whether the go-live gate below should be wired in.
+- The go-live gate below is wired in: with the flag on, a first publication
+  needs the product's channel check. Confirm that is wanted.
 
 ## Shared edit: wiring `clearance()` into publish
 
-Not done here because `server.js` and `admin.html` are shared files.
+Done since: `server.js` refuses a first publication with
+`channels_check_required` (409) and `admin.html` explains it in English. The
+French and Spanish strings are open (`open-shared-edits.md`, S5-1). The
+original request is kept below as the record of what was wired.
 
 `server.js`:
 

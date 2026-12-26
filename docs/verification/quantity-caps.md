@@ -33,8 +33,8 @@ Function never limits a preorder line, the per-order limit does not exist,
 and one order can take any quantity. Everything else still works, but the
 owner must not set `QUANTITY_CAPS_CHECKOUT_RULE=1`.
 
-1. Owner: in `extensions/prestockit-cap-guard/`, add the `package.json` a
-   generated JavaScript validation Function has (see the README there), run
+1. Owner: in `extensions/prestockit-cap-guard/` (its `package.json` declares
+   `@shopify/shopify_function` and was never installed), run
    `npm install`, `shopify app function schema`, `shopify app function typegen`
    and `shopify app deploy`. `typegen` must accept the input query unchanged.
    If it rejects a field, stop and report the field.

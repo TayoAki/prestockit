@@ -1,7 +1,7 @@
 # Verification: text messaging (`FEATURE_SMS`)
 
 What could not be proven without a Twilio account and a development store.
-Most important first. Everything else in `docs/handoff/sms.md` is covered by
+Most important first. Everything else the SMS team reported is covered by
 tests in `features/sms/`.
 
 Checked against Twilio's public documentation on 2026-12-26 (Message

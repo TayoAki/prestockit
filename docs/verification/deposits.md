@@ -19,9 +19,9 @@ the webhook reference, on 2026-12-26. See "Documentation check" at the end.
 2. The app installed with these scopes **in addition to** the default line in
    `shopify.app.example.toml`:
    `write_payment_mandate, read_payment_mandate, read_customer_payment_methods, read_payment_terms`.
-   `read_payment_terms` is new: the documentation says `Order.paymentTerms`
-   and `PaymentSchedule` need it, and the example configuration does not list
-   it yet (see "Owner actions"). Shopify must approve the payment mandate
+   `read_payment_terms` is needed because the documentation says
+   `Order.paymentTerms` and `PaymentSchedule` require it; the example
+   configuration lists it with the deposits scopes. Shopify must approve the payment mandate
    scopes, and `PaymentTerms`, `PaymentSchedule` and `PaymentMandate` also need
    protected customer data access.
 3. Webhook topics subscribed: `orders/create`, `orders/paid`,
@@ -206,15 +206,16 @@ balance date, and confirm on the date that no transaction is created.
 
 ## 10. Storefront
 
-1. Product page: the Preorder block with a deposit plan (today it only
-   accepts a full checkout charge).
+1. Product page: the Preorder block with a deposit plan. Follow the six
+   steps under "Owner actions and decisions" below before
+   `DEPOSITS_STOREFRONT=1`.
 2. Cart page: the cart terms block (`extensions/preorder/blocks/cart-terms.liquid`)
    shows deposit, balance and date in the theme language. It cannot appear in
    cart drawers.
 
 ## Owner actions and decisions
 
-- **Scope**: add `read_payment_terms` to the deposits scope list, justify it
+- **Scope**: request `read_payment_terms` with the deposits scopes, justify it
   to Shopify, and request protected customer data access for payment terms.
 - **Storefront**: the Preorder block now sells deposit plans, but only in
   tests. Before `DEPOSITS_STOREFRONT=1`, deploy the theme extension and check

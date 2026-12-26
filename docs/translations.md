@@ -306,15 +306,9 @@ about 8.6 kB. The tests enforce all four limits.
 - The built-in email text used when email designs are off
   (`MAIL_TEMPLATES` not `1`) is English only. It lives in `alerts.js` and
   `delays.js`.
-- **Open, for the integrator:** the design editor's language picker
-  (`mail-admin.html`, a shared file this feature may not edit) still lists
-  three languages and its `selectionKey` check still accepts only
-  `en`, `es`, `fr`. The server accepts all 24 once `FEATURE_I18N=1`, but no
-  merchant can create a design in the 21 new languages from the UI until
-  the picker, that check and the preview language fallback are widened.
-  The load response carries the list to drive it from:
-  `features.i18n.locales` (present only with the flag on, so flag-off
-  stays at three languages).
+- The design editor's language picker (`mail-admin.html`) offers all 24
+  languages when `FEATURE_I18N=1` (it reads `features.i18n.locales`), and
+  three with the flag off.
 - Only the subject and body of the restock design are published for
   translation. The brand name is not (it is a name), nor is any other
   merchant-entered text of the app.
@@ -322,12 +316,8 @@ about 8.6 kB. The tests enforce all four limits.
   languages but nothing reads them yet.
 - Theme editor labels (the block's settings sidebar) ship in English,
   Spanish and French (`locales/*.schema.json`). The other languages are expected to use the default file (not stated in the pages read; verification step 4).
-- The withdrawal page takes its language list from the most recently built
-  application in the process when it is called without the environment,
-  because `withdrawalPage(req, res, done)` in `alert-link.js` receives
-  none. Production builds one application, so this is exact there.
-  `pageLocales(env)` is exact for any number of applications; passing `env`
-  through is one of the shared edits in `docs/verification/i18n.md`.
+- The withdrawal page takes its language list from the application that
+  serves the request (`withdrawalPage` receives `env`).
 
 ## Owner checklist
 

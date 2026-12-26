@@ -45,8 +45,9 @@ below comes from a page, the page is named.
 
 ## Problems found
 
-Each is in a file this session may not edit. The exact fix for each is in
-`SHARED-EDITS-session-6.md` under the same number.
+Each was in a file this session could not edit. P2, P3 and P4 have since been fixed.
+P1 is the owner's question in `../owner-tasks.md` section 7, and P5 waits for the first
+deploy (`open-shared-edits.md`).
 
 - **P1. `production/Dockerfile` line 5: `COPY gate.mjs ...` fails.** `gate.mjs`
   is at `production/gate.mjs`. With the repository root as build context the
