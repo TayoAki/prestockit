@@ -874,8 +874,15 @@ export default {
           if (!Array.isArray(answer?.variants)) return answer;
           const view = marketView(d, shop, country);
           const signup = signupGate(d, ctx.env, shop, [country]).ok;
+          const wording = notes(view.market);
           return {
             ...answer,
+            // The market wording, for a dialog that sells from this answer
+            // (quick cards).
+            market: {
+              key: view.market?.key ?? null,
+              ...(wording ? { notes: wording } : {}),
+            },
             variants: answer.variants.map((line) => {
               // A market that takes no signups offers no alert form.
               if (line?.mode === "alert" && !signup)

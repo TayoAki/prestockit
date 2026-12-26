@@ -18,17 +18,21 @@ const words = (locale) =>
 const next = () => new Promise((resolve) => setImmediate(resolve));
 const serverNow = 2000000000000;
 function owner(mode, locale = "en.default", proxy = "/apps/stock-options") {
-  return liquid
-    .slice(
-      liquid.indexOf("<prestockit-cards"),
-      liquid.indexOf("</prestockit-cards>") + 19,
-    )
-    .replace("{{ block.settings.layout | escape }}", mode)
-    .replace("{{ collection.id | default: 'all' }}", "930")
-    .replace("{{ block.settings.proxy | escape }}", proxy)
-    .replace("{{ 'preorder.badge' | t | escape }}", words(locale).badge)
-    .replace("{{ 'preorder.partial' | t | escape }}", words(locale).partial)
-    .replace("{{ block.shopify_attributes }}", "");
+  return (
+    liquid
+      .slice(
+        liquid.indexOf("<prestockit-cards"),
+        liquid.indexOf("</prestockit-cards>") + 19,
+      )
+      .replace("{{ block.settings.layout | escape }}", mode)
+      .replace("{{ collection.id | default: 'all' }}", "930")
+      .replace("{{ block.settings.proxy | escape }}", proxy)
+      // "Apply market rules" is off: the proxy path has no market suffix.
+      .replace(/{% if block\.settings\.market_rules %}.*?{% endif %}/, "")
+      .replace("{{ 'preorder.badge' | t | escape }}", words(locale).badge)
+      .replace("{{ 'preorder.partial' | t | escape }}", words(locale).partial)
+      .replace("{{ block.shopify_attributes }}", "")
+  );
 }
 function dawn(id) {
   return (

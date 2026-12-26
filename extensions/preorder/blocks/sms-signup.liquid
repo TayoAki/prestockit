@@ -54,7 +54,7 @@
       {% assign sms_error = 'We could not save your request. Try again later.' %}
   {% endcase %}
   <prestockit-sms hidden
-    data-proxy="{{ block.settings.proxy | escape }}"
+    data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
     data-section="{{ section.id | escape }}"
     data-selected="{{ product.selected_or_first_available_variant.id }}"
     data-out="{{ sms_out | escape }}"
@@ -129,6 +129,13 @@
   "enabled_on": { "templates": ["product"] },
   "stylesheet": "sms.css",
   "settings": [
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
+    },
     {
       "type": "text",
       "id": "proxy",

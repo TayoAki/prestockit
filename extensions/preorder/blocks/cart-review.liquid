@@ -1,5 +1,5 @@
 {% if block.settings.review %}
-  <prestockit-cart data-root="{{ routes.root_url | escape }}" data-proxy="{{ block.settings.proxy | escape }}"
+  <prestockit-cart data-root="{{ routes.root_url | escape }}" data-proxy="{{ block.settings.proxy | escape }}{% if block.settings.market_rules %}{% echo '/f/markets/c/' | append: localization.country.iso_code | escape %}{% endif %}"
     data-label="{{ 'cart_review.label' | t | escape }}"
     data-terms="{{ 'preorder.terms' | t | escape }}"
     data-part="{{ 'cart_review.terms_part' | t | escape }}"
@@ -46,6 +46,13 @@
       "label": "Review preorder terms before checkout",
       "default": false,
       "info": "Checks orders started in the Preorder block. Adds a review button beside supported cart checkout buttons. Native checkout stays available."
+    },
+    {
+      "type": "checkbox",
+      "id": "market_rules",
+      "label": "t:markets.rules.label",
+      "info": "t:markets.rules.info",
+      "default": false
     },
     {
       "type": "text",

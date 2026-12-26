@@ -46,13 +46,13 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 | Asset     | Loaded by                                                                     | Budget, bytes before compression | Budget, gzip bytes | Built, gzip bytes |
 | --------- | ----------------------------------------------------------------------------- | -------------------------------- | ------------------ | ----------------- |
 | stock.js  | Preorder block (product pages)                                                | 10,400                           | 3,950              | 3,907             |
-| cards.js  | Collection and featured badges                                                | 10,000                           | 2,400              | 2,368             |
-| review.js | Offer and cart review blocks                                                  | 10,000                           | 3,850              | 3,848             |
+| cards.js  | Collection and featured badges                                                | 10,000                           | 2,400              | 2,393             |
+| review.js | Offer and cart review blocks                                                  | 10,000                           | 3,880              | 3,875             |
 | signup.js | stock.js, on demand, when the app offers signup options and a form is shown   | 1,500                            | 750                | 708               |
-| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 12,600                           | 4,850              | 4,811             |
+| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 12,600                           | 4,880              | 4,878             |
 | sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 2,400                            | 1,130              | 1,091             |
 
-Scripts loaded by a block's schema: at most 15,050 gzip bytes together (built: 14,934). All scripts: at most 16,930 (built: 16,733). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,123 bytes, 123 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
+Scripts loaded by a block's schema: at most 15,110 gzip bytes together (built: 15,053). All scripts: at most 16,990 (built: 16,852). Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript. Without the opt-in quick blocks the block scripts are 10,123 bytes, 123 over it. quick.js (4,811) loads only on pages where a merchant adds a quick block: with the card badges that page loads 7,179 bytes. Before the signup options the rule was a single 10,000 byte total for everything, and it was full at 9,941.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 

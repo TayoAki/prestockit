@@ -152,7 +152,11 @@ if (!customElements.get("prestockit-cart")) {
             list.replaceChildren();
             message.textContent = d.wait;
             try {
-              require(/^\/(apps|a|tools|community)\/[\w-]+$/.test(d.proxy));
+              require(
+                /^\/(apps|a|tools|community)\/[\w-]+(\/f\/markets\/c\/[A-Z]{2})?$/.test(
+                  d.proxy,
+                ),
+              );
               const cart = () => read(root + ".js");
               const snapshot = await cart();
               if (!current()) return;
