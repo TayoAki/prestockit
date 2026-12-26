@@ -1220,6 +1220,7 @@ test("staff sessions bind Shopify identity and enforce product, inventory and or
     canEdit: false,
     canReport: false,
     canTagOrders: false,
+    canFulfill: false,
   });
   session.onlineAccessInfo.associated_user_scope =
     "write_products,write_purchase_options,read_orders";
@@ -1493,10 +1494,34 @@ test("billing declines missing, inactive and ambiguous plans and does not cache 
     null,
     { shop, items: [] },
     { shop, items: [item, item] },
-    { shop, items: [{ ...item, price: { ...item.price, active: false } }] },
+    // A price that does not say whether it is the plan's current one.
+    { shop, items: [{ ...item, price: { ...item.price, active: undefined } }] },
+    { shop, items: [{ ...item, price: { ...item.price, active: "true" } }] },
     { shop, items: [{ ...item, handle: "other" }] },
+    // An earlier price of the plan that was not free.
+    {
+      shop,
+      items: [
+        { ...item, price: { ...item.price, active: false, amount: "5.00" } },
+      ],
+    },
   ])
     assert.equal((await check(sub)).allowed, false);
+  // Price.active is false for a subscriber who is still on a plan's earlier
+  // price (Partner API: "False if the product has been updated to a
+  // different price"). It describes the price, not the subscription, so a
+  // shop on the matching free plan keeps its access. This case used to be
+  // refused, which would have locked out existing subscribers the moment
+  // the owner changed a published plan's price.
+  assert.equal(
+    (
+      await check({
+        shop,
+        items: [{ ...item, price: { ...item.price, active: false } }],
+      })
+    ).allowed,
+    true,
+  );
   await assert.rejects(
     entitlement({ NODE_ENV: "production" }, shop.myshopifyDomain),
     /Missing billing/,
