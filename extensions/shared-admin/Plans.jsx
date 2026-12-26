@@ -98,6 +98,10 @@ function Plans({ resource, close }) {
             "Review inventory, purchase options and all sibling variants in PreStockIt.",
           capacity_required:
             "Confirm you can fulfill every order and review channel changes.",
+          // features/channels: a first publication needs a confirmed
+          // channel check from the last 24 hours. The check lives in the app.
+          channels_check_required:
+            "Open PreStockIt, check this product under “Channels, wholesale and bundles” and confirm its warnings, then publish. The check is valid for 24 hours.",
         }[denial.error];
         if (reason) throw new Error(reason);
         throw new Error(
