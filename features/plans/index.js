@@ -8,7 +8,7 @@ import { rateLimit } from "express-rate-limit";
 import { entitlement, identity } from "../../billing.js";
 import * as meter from "./meter.js";
 import { sendUsageEvent, transport } from "./events.js";
-import { CAPABILITIES, TIER_ORDER, tiersFor } from "./tiers.js";
+import { CAPABILITIES, TIER_ORDER, tiersFor, toUnits } from "./tiers.js";
 import { warning } from "./copy.js";
 
 const minute = 60000;
@@ -231,14 +231,41 @@ function readAlerts(ctx, row) {
 // Report chosen overage to Shopify. The intent row exists before the first
 // request and its idempotency key never changes, so a lost response is
 // resolved by sending the identical event again: Shopify bills a key once.
-async function deliver(ctx, row) {
+//
+// Shopify bills an event on whatever plan the store has when it processes
+// the event, at that plan's meter price. Every pass that has something to
+// send therefore reads the plan again first, and a charge is sent only when
+// that read shows the same billing cycle, no trial, and a unit price no
+// higher than the one the charge was recorded at. A merchant who upgrades to stop paying
+// overage starts a new cycle at that moment, so every charge decided on the
+// old plan expires here instead of being billed on the new one. Without a
+// fresh verification nothing is sent: the charge waits, and expires with its
+// cycle.
+// How long a failed verification holds the next one back. Tests set it to 0.
+export const pacing = { verify: 2 * minute };
+const verifying = new WeakMap();
+async function deliver(ctx, row, read) {
   const open = ctx.d.all(
-    `SELECT id,kind,at,period,attempts,created FROM plans_charges WHERE shop=?
+    `SELECT id,kind,at,unit,period,attempts,created FROM plans_charges WHERE shop=?
      AND state IN('pending','sending','retry') ORDER BY created,rowid LIMIT 20`,
     ctx.shop,
   );
   if (!open.length) return;
-  const cycle = row.snapshot?.cycle;
+  // Read the plan again, in this pass, before anything is sent. After a
+  // failed read not again for two minutes per shop.
+  let failed = verifying.get(ctx.d);
+  if (!failed) verifying.set(ctx.d, (failed = new Map()));
+  if (ctx.now - (failed.get(ctx.shop) ?? -Infinity) < pacing.verify) return;
+  try {
+    meter.saveSnapshot(ctx.d, ctx.shop, await read(), ctx.now);
+    failed.delete(ctx.shop);
+  } catch {
+    failed.set(ctx.shop, ctx.now);
+    return;
+  }
+  row = meter.state(ctx.d, ctx.shop);
+  const snapshot = row.snapshot;
+  const cycle = snapshot?.cycle;
   const set = (id, state) =>
     ctx.d.run(
       "UPDATE plans_charges SET state=?,updated=? WHERE shop=? AND id=?",
@@ -258,6 +285,13 @@ async function deliver(ctx, row) {
       continue;
     }
     if (ctx.now >= cycle.end) continue;
+    // Never billed during a trial (Shopify refuses it anyway), and never at
+    // a price above the one recorded when the unit was counted.
+    const unit = snapshot.overage?.[charge.kind];
+    if (snapshot.trial || !(unit > 0) || toUnits(unit) > charge.unit) {
+      set(charge.id, "expired");
+      continue;
+    }
     if (charge.attempts >= 40) {
       set(charge.id, "failed");
       continue;
@@ -300,6 +334,10 @@ async function deliver(ctx, row) {
 async function warn(ctx, row) {
   const snapshot = row.snapshot;
   if (!snapshot) return;
+  // A plan that could not be verified for a day pauses nothing and bills
+  // nothing (meter.js), and its limits may have changed. Warn once it is
+  // verified again.
+  if (!(ctx.now - row.checked < meter.FRESH)) return;
   const period = meter.periodOf(snapshot, ctx.now);
   const warned =
     row.warned?.period === period.start
@@ -501,7 +539,10 @@ export default {
         ? Math.min(Math.max(event.segments, 1), 20)
         : 1;
       if (!/^[A-Za-z0-9_-]{1,60}$/.test(key)) return;
-      const at = Number.isSafeInteger(event.at) ? event.at : ctx.now;
+      // Never dated in the future: Shopify refuses such a usage event.
+      const at = Number.isSafeInteger(event.at)
+        ? Math.min(event.at, ctx.now)
+        : ctx.now;
       for (let part = 1; part <= segments; part++)
         meter.recordUsage(
           ctx.d,
@@ -520,16 +561,15 @@ export default {
   },
   expire: (ctx) => meter.expire(ctx.d, ctx.shop, ctx.now),
   async tick(ctx) {
-    let row = await refresh(ctx, () =>
-      entitlement(ctx.env, ctx.shop, ctx.g, transport.fetch),
-    );
+    const read = () => entitlement(ctx.env, ctx.shop, ctx.g, transport.fetch);
+    let row = await refresh(ctx, read);
     readAlerts(ctx, row);
     const owned = ownedPlans(ctx);
     await readQueued(ctx, owned);
     await sweep(ctx, owned, meter.state(ctx.d, ctx.shop));
     row = meter.state(ctx.d, ctx.shop);
-    await deliver(ctx, row);
-    await warn(ctx, row);
+    await deliver(ctx, row, read);
+    await warn(ctx, meter.state(ctx.d, ctx.shop));
   },
   panel: "panel.html",
   async load(ctx) {

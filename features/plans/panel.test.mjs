@@ -622,3 +622,40 @@ test("nothing is called paused while the storefront does not consult the limit g
   p.draw(view());
   assert.equal(p.el("plansOpen"), null);
 });
+
+test("a plan that could not be confirmed for a day is never shown as paused or billed", (t) => {
+  for (const [language, pattern] of [
+    ["en", /could not be confirmed with Shopify for more than a day/],
+    ["fr", /n’a pas pu être confirmé auprès de Shopify/],
+    ["es", /no se ha podido confirmar con Shopify/],
+  ]) {
+    const p = panel(t, language);
+    p.draw(
+      view({
+        stale: true,
+        language,
+        usage: {
+          // What summary() reports then: at the limit, gate open.
+          orders: usage(103, 100, {
+            mode: "overage",
+            paused: false,
+            atLimit: false,
+          }),
+          alerts: usage(1000, 1000, { paused: false, atLimit: false }),
+        },
+      }),
+    );
+    assert.deepEqual(p.notes(), [
+      ["orders", "limit", "false"],
+      ["alerts", "limit", "false"],
+    ]);
+    const warnings = [...p.el("plansPanel").querySelectorAll("[data-level]")]
+      .map((note) => note.textContent)
+      .join(" ");
+    assert.match(warnings, pattern);
+    assert.doesNotMatch(
+      warnings,
+      /are paused|is billed at|sont suspendues|est facturée|en pausa|se factura a/,
+    );
+  }
+});

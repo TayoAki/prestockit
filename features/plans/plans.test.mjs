@@ -6,7 +6,7 @@ import { build } from "../../server.js";
 import { vault } from "../../db.js";
 import { loadFeatures } from "../../registry.js";
 import * as meter from "./meter.js";
-import { queries } from "./index.js";
+import { pacing, queries } from "./index.js";
 import { warning } from "./copy.js";
 
 // Whether server.js consults the limit gate, as meter.js detected it.
@@ -576,8 +576,20 @@ test("at the limit new preorders pause by default, and chosen overage is reporte
     assert.deepEqual(event.attributes, { value: 1 });
     assert.match(event.idempotency_key, /^ps_[0-9a-f]{48}$/);
     assert.ok(!Number.isNaN(Date.parse(event.timestamp)));
-    // No order number or other buyer-linked value leaves the app.
-    assert.doesNotMatch(JSON.stringify(event), /30[01]/);
+    // No order number or other buyer-linked value leaves the app. (The key
+    // is random hex and the timestamp a time, so either can contain "300"
+    // by chance: the key is checked against the stored rows instead.)
+    const { idempotency_key: key, timestamp, ...rest } = event;
+    assert.doesNotMatch(JSON.stringify(rest), /30[01]/);
+    assert.ok(
+      d.one("select 1 from plans_charges where id=? and key<>?", key, key),
+    );
+    assert.equal(
+      timestamp,
+      new Date(
+        d.one("select at from plans_charges where id=?", key).at,
+      ).toISOString(),
+    );
   }
   assert.equal(world.tokens, 1);
   await work();
@@ -1080,4 +1092,442 @@ test("the warning email never says paused while the storefront does not consult 
         );
         assert.match(closed, /pause|suspendues|pausa/);
       }
+});
+
+// ---------------------------------------------------------------------------
+// Hardening: exactly-once counting, never billing on the wrong plan, and
+// what a billing outage may and may not do.
+
+// A usage meter as the Partner API reports it: its own subscription item,
+// whose handle is the meter's event handle, with a TieredPrice.
+const meterItem = (handle, perUnit) => ({
+  handle,
+  price: {
+    __typename: "TieredPrice",
+    active: true,
+    currency: "USD",
+    tiersMode: "VOLUME",
+    tiers: [{ upTo: null, amountPerUnit: perUnit, amount: "0" }],
+  },
+  discount: null,
+  usage: null,
+});
+const charges = (d) =>
+  d
+    .all("select state,attempts,unit from plans_charges order by rowid")
+    .map((row) => ({ ...row }));
+
+test("an order is one unit however often Shopify names it, and a later cancellation or edit changes neither the count nor the bill", async (t) => {
+  silence(t);
+  const { work, world, hook, admin, used, d } = fixture(t);
+  await work();
+  await admin(choose("overage")).expect(200);
+  for (let i = 0; i < 5; i++) {
+    world.orders.set(String(600 + i), order(String(600 + i)));
+    await hook("orders/create", { id: 600 + i }).expect(200);
+  }
+  await work();
+  assert.equal(used("orders"), 5);
+  assert.equal(world.events.length, 0);
+  // The sixth order is above the included five. Its create and paid
+  // webhooks both arrive, each of them twice, and the sweep sees it too.
+  world.orders.set("700", order("700"));
+  world.sweep.push(order("700"));
+  for (const topic of ["orders/create", "orders/create", "orders/paid"])
+    await hook(topic, { id: 700 }).expect(200);
+  await hook("orders/paid", { id: "700" }).expect(200);
+  d.run("update plans_state set swept=NULL");
+  await work();
+  assert.equal(used("orders"), 6);
+  assert.deepEqual(charges(d), [
+    { state: "accepted", attempts: 1, unit: 2000 },
+  ]);
+  assert.equal(world.events.length, 1);
+  // Redelivery and replay after it was counted and billed: nothing new.
+  await hook("orders/create", { id: 700 }).expect(200);
+  await hook("orders/paid", { id: 700 }).expect(200);
+  d.run("update plans_state set swept=NULL,sweep_done=NULL");
+  await work();
+  await work();
+  assert.equal(used("orders"), 6);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 1);
+  assert.equal(world.events.length, 1);
+  // The buyer cancels, and the merchant edits the order so that no preorder
+  // line is left. The unit was the order being placed: the count stays, the
+  // charge stays, and no correction (a negative value) is ever sent.
+  world.orders.set("700", order("700", { plan: null }));
+  await hook("orders/cancelled", { id: 700 });
+  await hook("orders/paid", { id: 700 }).expect(200);
+  d.run("update plans_state set swept=NULL,sweep_done=NULL");
+  await work();
+  assert.equal(used("orders"), 6);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 1);
+  assert.equal(world.events.length, 1);
+  assert.deepEqual(world.events[0].attributes, { value: 1 });
+  // An order edited later so that it gains a preorder line counts once, in
+  // the period it was created in.
+  world.orders.set("710", order("710", { plan: null }));
+  await hook("orders/create", { id: 710 }).expect(200);
+  await work();
+  assert.equal(used("orders"), 6);
+  world.orders.set("710", order("710"));
+  await hook("orders/paid", { id: 710 }).expect(200);
+  await hook("orders/paid", { id: 710 }).expect(200);
+  await work();
+  await work();
+  assert.equal(used("orders"), 7);
+  assert.equal(world.events.length, 2);
+  // An order from before the current billing cycle that is paid now is
+  // counted in its own period and never billed.
+  world.orders.set("720", order("720", { at: Date.now() - 40 * day }));
+  await hook("orders/paid", { id: 720 }).expect(200);
+  await work();
+  assert.equal(used("orders"), 8);
+  assert.equal(world.events.length, 2);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 2);
+  // Every event carried its own key, each at most 64 characters.
+  const keys = world.events.map((event) => event.idempotency_key);
+  assert.equal(new Set(keys).size, keys.length);
+  for (const key of keys) assert.ok(key.length <= 64);
+});
+
+test("an alert is one unit: delivery callbacks, replays and the buyer's later removal never count it twice, and delay notices are not metered", async (t) => {
+  silence(t);
+  const { work, world, admin, alertSent, used, d } = fixture(t);
+  await work();
+  await admin(choose("pause", "overage")).expect(200);
+  const jobs = [];
+  for (let i = 0; i < 6; i++) jobs.push(alertSent());
+  await work();
+  assert.equal(used("alerts"), 6);
+  assert.equal(world.events.length, 1);
+  assert.equal(world.events[0].event_handle, "restock_alert_overage");
+  // A delivery callback touches the row again, and the reading position is
+  // lost (as after a restore): the same jobs are read again.
+  d.run("update mail_jobs set updated=updated+5000 where shop=?", shop);
+  d.run("update plans_state set mail_updated=0,mail_job=''");
+  await work();
+  await work();
+  assert.equal(used("alerts"), 6);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 1);
+  assert.equal(world.events.length, 1);
+  // A shipping delay notice and an owner's test message are not alerts.
+  for (const [job, kind] of [
+    ["delay-1", "delay"],
+    ["test-1", "test"],
+  ])
+    d.run(
+      "insert into mail_jobs(shop,job,kind,state,provider_tag,started,updated,attempts) values(?,?,?,'accepted',?,?,?,1)",
+      shop,
+      job,
+      kind,
+      "tag-" + job,
+      Date.now() - 1000,
+      Date.now() + 9000,
+    );
+  await work();
+  assert.equal(used("alerts"), 6);
+  assert.equal(world.events.length, 1);
+  // The buyer is removed later: the mail row goes, the count and the charge
+  // stay, and nothing is reversed.
+  d.run("delete from alerts where shop=? and code=?", shop, jobs[5]);
+  await work();
+  assert.equal(used("alerts"), 6);
+  assert.deepEqual(charges(d), [{ state: "accepted", attempts: 1, unit: 100 }]);
+  // An alert whose mail row is removed BEFORE the worker reads it is never
+  // counted: the only miss is in the merchant's favour.
+  const lost = alertSent();
+  d.run("delete from alerts where shop=? and code=?", shop, lost);
+  await work();
+  assert.equal(used("alerts"), 6);
+  assert.equal(world.events.length, 1);
+});
+
+test("a merchant who upgrades is never billed overage that was decided on the old plan", async (t) => {
+  silence(t);
+  const { work, world, admin, used, gate, d } = fixture(t);
+  await work();
+  await admin(choose("overage")).expect(200);
+  // The merchant upgrades to Pro in Shopify. That starts a new billing cycle
+  // at once, and Shopify would bill any event sent now on Pro's meter. The
+  // app's snapshot still says Lite for up to fifteen minutes.
+  const upgraded = Date.now() - 1000;
+  world.subscription = subscriptionFor("pro", "29", {
+    currentBillingCycle: {
+      startTime: new Date(upgraded).toISOString(),
+      endTime: new Date(upgraded + 30 * day).toISOString(),
+    },
+  });
+  assert.equal(meter.state(d, shop).snapshot.tier, "lite");
+  for (let i = 0; i < 7; i++) world.sweep.push(order(String(100 + i)));
+  d.run("update plans_state set swept=NULL");
+  const partner = world.partner;
+  await work();
+  assert.equal(used("orders"), 7);
+  // Two units were above Lite's five and were written as charges. Before
+  // anything is sent the plan is read again, and they are dropped.
+  assert.equal(world.partner, partner + 1);
+  assert.deepEqual(charges(d), [
+    { state: "expired", attempts: 0, unit: 2000 },
+    { state: "expired", attempts: 0, unit: 2000 },
+  ]);
+  assert.equal(world.events.length, 0);
+  assert.equal(world.tokens, 0);
+  assert.equal(meter.state(d, shop).snapshot.tier, "pro");
+  // On Pro the same store is far inside its included amount.
+  assert.deepEqual(gate("orders"), { allowed: true, reason: "within" });
+  for (let i = 0; i < 3; i++)
+    world.sweep.push(order(String(200 + i), { at: Date.now() - 500 }));
+  d.run("update plans_state set swept=NULL");
+  await work();
+  await work();
+  assert.equal(world.events.length, 0);
+  const view = (await admin({ action: "plansRefresh" }).expect(200)).body.plans;
+  assert.equal(view.next.overage, 0);
+  assert.deepEqual(view.charges, { waiting: 0, unbilled: 0 });
+});
+
+test("a charge is sent only after the plan was verified again: a billing outage delays it, and a price above the accepted one or a trial drops it", async (t) => {
+  silence(t);
+  pacing.verify = 0;
+  t.after(() => (pacing.verify = 120000));
+  const sell = (f, from, count) => {
+    for (let i = 0; i < count; i++) f.world.sweep.push(order(String(from + i)));
+    f.d.run("update plans_state set swept=NULL");
+  };
+  // 1. The Partner API is down when the unit is counted.
+  const outage = fixture(t);
+  await outage.work();
+  await outage.admin(choose("overage", "pause", 0.2)).expect(200);
+  outage.world.partnerDown = true;
+  sell(outage, 100, 6);
+  await outage.work();
+  await outage.work();
+  assert.deepEqual(charges(outage.d), [
+    { state: "pending", attempts: 0, unit: 2000 },
+  ]);
+  assert.equal(outage.world.events.length, 0);
+  // The waiting charge already counts toward the owner's cap of 0.20.
+  assert.deepEqual(outage.gate("orders"), { allowed: false, reason: "limit" });
+  const id = outage.d.one("select id from plans_charges").id;
+  outage.world.partnerDown = false;
+  await outage.work();
+  assert.deepEqual(charges(outage.d), [
+    { state: "accepted", attempts: 1, unit: 2000 },
+  ]);
+  assert.equal(outage.world.events.length, 1);
+  assert.equal(outage.world.events[0].idempotency_key, id);
+
+  // 2. Shopify now reports a higher unit price than the owner accepted.
+  const dearer = fixture(t);
+  await dearer.work();
+  await dearer.admin(choose("overage")).expect(200);
+  dearer.world.subscription.items.push(
+    meterItem("preorder_order_overage", "0.50"),
+  );
+  sell(dearer, 100, 6);
+  await dearer.work();
+  assert.deepEqual(charges(dearer.d), [
+    { state: "expired", attempts: 0, unit: 2000 },
+  ]);
+  assert.equal(dearer.world.events.length, 0);
+  // And nothing more is billed until the owner accepts the new price.
+  assert.deepEqual(dearer.gate("orders"), { allowed: false, reason: "limit" });
+  sell(dearer, 200, 2);
+  await dearer.work();
+  assert.equal(dearer.d.one("select count(*) n from plans_charges").n, 1);
+  assert.equal(dearer.world.events.length, 0);
+
+  // 3. A lower price than the accepted one is billed (Shopify applies it).
+  const cheaper = fixture(t);
+  await cheaper.work();
+  await cheaper.admin(choose("overage")).expect(200);
+  cheaper.world.subscription.items.push(
+    meterItem("preorder_order_overage", "0.15"),
+  );
+  sell(cheaper, 100, 6);
+  await cheaper.work();
+  assert.equal(cheaper.world.events.length, 1);
+
+  // 4. The store is in a free trial again (a plan change with trial days
+  // left): Shopify bills no usage, so none is sent.
+  const trial = fixture(t);
+  await trial.work();
+  await trial.admin(choose("overage")).expect(200);
+  trial.world.subscription = subscriptionFor("lite", "10", {
+    currentBillingCycle: null,
+    trialEndsAt: new Date(Date.now() + 5 * day).toISOString(),
+  });
+  sell(trial, 100, 6);
+  await trial.work();
+  await trial.work();
+  assert.equal(trial.world.events.length, 0);
+  assert.equal(
+    trial.d.one(
+      "select count(*) n from plans_charges where state in('accepted','sending','retry')",
+    ).n,
+    0,
+  );
+});
+
+test("a billing outage or an unknown subscription shape never pauses a store and never bills it", async (t) => {
+  silence(t);
+  const { work, world, admin, hook, used, gate, d } = fixture(t);
+  await work();
+  await admin(choose("overage")).expect(200);
+  for (let i = 0; i < 5; i++) world.sweep.push(order(String(100 + i)));
+  d.run("update plans_state set swept=NULL");
+  await work();
+  assert.deepEqual(gate("orders"), { allowed: true, reason: "overage" });
+  // The tick re-reads the plan at most every five minutes per shop, so the
+  // test asks through the dashboard's refresh instead.
+  const recheck = () => admin({ action: "plansRefresh" }).expect(200);
+  const sell = async (id) => {
+    world.orders.set(String(id), order(String(id)));
+    await hook("orders/create", { id }).expect(200);
+  };
+
+  // Shopify answers with an item this app does not know. billing.js refuses
+  // the whole subscription, and the feature then has no verified plan:
+  // nothing pauses, and nothing is billed.
+  world.subscription.items.push(flat("some-new-add-on", "5"));
+  await recheck();
+  await sell(200);
+  await work();
+  assert.equal(meter.state(d, shop).snapshot, null);
+  assert.deepEqual(gate("orders"), { allowed: true, reason: "unverified" });
+  assert.equal(used("orders"), 6);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 0);
+  assert.equal(world.events.length, 0);
+
+  // The shape is understood again.
+  world.subscription.items.pop();
+  await recheck();
+  await work();
+  assert.deepEqual(gate("orders"), { allowed: true, reason: "overage" });
+
+  // The Partner API has been unreachable for more than a day. The last
+  // snapshot is kept for display, but it no longer pauses or bills.
+  world.partnerDown = true;
+  d.run("update plans_state set checked=?", Date.now() - meter.FRESH - 60000);
+  await sell(201);
+  const mails = world.mail.length;
+  await work();
+  assert.equal(meter.state(d, shop).snapshot.tier, "lite");
+  assert.deepEqual(gate("orders"), { allowed: true, reason: "stale" });
+  assert.equal(used("orders"), 7);
+  assert.equal(d.one("select count(*) n from plans_charges").n, 0);
+  assert.equal(world.events.length, 0);
+  // No warning is sent about limits that cannot be verified.
+  assert.equal(world.mail.length, mails);
+  // The same holds for a store that chose to pause.
+  d.run("update plans_state set orders_mode='pause'");
+  assert.deepEqual(gate("orders"), { allowed: true, reason: "stale" });
+  const view = meter.summary(d, { FEATURE_PLANS: "1" }, shop);
+  assert.equal(view.usage.orders.paused, false);
+  assert.equal(view.usage.orders.atLimit, false);
+  assert.equal(view.stale, true);
+
+  // Verified again: the owner's choice applies again.
+  world.partnerDown = false;
+  await recheck();
+  assert.deepEqual(gate("orders"), { allowed: false, reason: "limit" });
+});
+
+test("each threshold warns once per billing cycle, and again in the next cycle", async (t) => {
+  silence(t);
+  const { work, world, admin, alertSent, d } = fixture(t);
+  await work();
+  for (let i = 0; i < 4; i++) alertSent();
+  await work();
+  await work();
+  assert.equal(world.mail.length, 1);
+  alertSent();
+  alertSent();
+  await work();
+  await work();
+  await work();
+  assert.equal(world.mail.length, 2);
+  assert.match(world.mail[0].subject, /80%/);
+  assert.match(world.mail[1].subject, /all the restock alerts/);
+  // A restart or a lost "warned" marker does not send either mail again:
+  // the mail key is the threshold and the cycle.
+  d.run("update plans_state set warned=NULL");
+  await work();
+  assert.equal(world.mail.length, 2);
+  assert.equal(
+    d.one("select count(*) n from feature_mail where feature='plans'").n,
+    2,
+  );
+  // The next cycle starts where this one ended. The count starts again.
+  const start = Date.now() - 1000;
+  d.run("update plans_usage set at=at-?", 3 * day);
+  world.subscription.currentBillingCycle = {
+    startTime: new Date(start).toISOString(),
+    endTime: new Date(start + 30 * day).toISOString(),
+  };
+  await admin({ action: "plansRefresh" }).expect(200);
+  await work();
+  await work();
+  assert.equal(world.mail.length, 2);
+  for (let i = 0; i < 4; i++) alertSent();
+  await work();
+  await work();
+  assert.equal(world.mail.length, 3);
+  assert.match(world.mail[2].subject, /80%/);
+});
+
+test("at a limit nothing that already exists is touched: subscribers, offers, queued mail and the plan itself", async (t) => {
+  silence(t);
+  meter.wiring.enforced = true;
+  t.after(() => (meter.wiring.enforced = wired));
+  const { work, world, alertSent, gate, d } = fixture(t, {
+    plan: ["free", "0"],
+  });
+  await work();
+  // Two alerts were sent (the Free fixture includes two) and two orders
+  // placed, and one more alert is still queued.
+  alertSent();
+  alertSent();
+  const queued = alertSent(false);
+  for (let i = 0; i < 2; i++) world.sweep.push(order(String(100 + i)));
+  d.run("update plans_state set swept=NULL");
+  const dump = () =>
+    JSON.stringify(
+      ["alerts", "plans", "items"].map((table) =>
+        d.all("select * from " + table + " order by 1,2"),
+      ),
+    );
+  const before = dump();
+  await work();
+  await work();
+  assert.equal(gate("orders").allowed, false);
+  assert.equal(gate("alerts").allowed, false);
+  // Subscribers, selling plans and catalog rows are exactly as they were.
+  assert.equal(dump(), before);
+  // The queued alert was not cancelled by the plans feature.
+  assert.equal(
+    d.one(
+      "select count(*) n from mail_jobs where shop=? and job=?",
+      shop,
+      queued,
+    ).n,
+    1,
+  );
+  // When it is sent it is counted, above the limit, and stays free.
+  d.run(
+    "update mail_jobs set state='accepted',provider_tag='tag-late',updated=? where shop=? and job=?",
+    Date.now() + 1000,
+    shop,
+    queued,
+  );
+  await work();
+  assert.equal(
+    d.one("select count(*) n from plans_usage where kind='alerts'").n,
+    3,
+  );
+  assert.equal(d.one("select count(*) n from plans_charges").n, 0);
+  assert.equal(world.events.length, 0);
+  // The only requests that ever left were reads and the warning mail.
+  assert.deepEqual([...world.hosts].sort(), ["partners.shopify.com", shop]);
 });

@@ -1,8 +1,9 @@
 // End to end: the storefront routes of server.js at a plan limit, in pause
-// mode and in overage mode. The routes only pause once server.js consults
-// planGate() (features/plans/server-gate.patch, applied by the integrator,
-// because a feature may not edit server.js). Until then the wired tests are
-// skipped and the last test holds instead: nothing may claim to be paused.
+// mode and in overage mode. The routes only pause because server.js consults
+// planGate() (the integrator's edit recorded in server-gate.patch; a feature
+// may not edit server.js). If those calls were ever removed, the wired tests
+// would be skipped and the last test would hold instead: nothing may claim
+// to be paused.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
@@ -213,6 +214,35 @@ test(
       assert.equal((await f.status("4")).mode, "alert");
       await f.subscribe().expect(202);
     }
+  },
+);
+
+test(
+  "at the alert limit existing subscribers stay, and a plan that could not be verified for a day pauses nothing",
+  { skip: !wired && "server.js does not consult planGate yet" },
+  async () => {
+    const f = fixture();
+    meter.saveSnapshot(f.d, shop, lite(f.now), f.now);
+    await f.subscribe().expect(202);
+    const existing = JSON.stringify(f.d.all("select * from alerts"));
+    f.use("orders", 2);
+    f.use("alerts", 2);
+    assert.equal((await f.status("1")).mode, "blocked");
+    await f.subscribe().expect(409);
+    // The subscriber who signed up before the limit is exactly as stored.
+    assert.equal(JSON.stringify(f.d.all("select * from alerts")), existing);
+    // Shopify's billing could not be reached for more than a day: the app
+    // no longer knows the plan, so it stops pausing (and bills nothing).
+    f.d.run(
+      "update plans_state set checked=? where shop=?",
+      f.now - meter.FRESH - 1000,
+      shop,
+    );
+    assert.equal((await f.status("1")).mode, "preorder");
+    assert.equal((await f.status("4")).mode, "alert");
+    await f.subscribe().expect(202);
+    f.use("orders", 1);
+    assert.equal(f.d.one("select count(*) n from plans_charges").n, 0);
   },
 );
 

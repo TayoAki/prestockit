@@ -50,6 +50,9 @@ meter.wiring.enforced = true;
 const free = { allowed: true, tier: "free", limits: { orders: 2, alerts: 2 } };
 const gate = (d, kind, at = now, tenant = shop) =>
   meter.planGate(d, on, tenant, kind, at);
+// Pretend the plan was last verified at `at`.
+const verify = (d, at, tenant = shop) =>
+  d.run("UPDATE plans_state SET checked=? WHERE shop=?", at, tenant);
 
 test("the gate never blocks without evidence: flag off, no snapshot, no limit", () => {
   const { d, add } = setup(free);
@@ -109,6 +112,8 @@ test("at the limit only new activity of that kind pauses, and it resumes with th
     end: Date.parse("2027-03-01T00:00Z"),
     cycle: false,
   });
+  // (A pause needs a plan verified within a day, so the check is moved too.)
+  verify(d, Date.parse("2027-02-28T23:00Z"));
   assert.equal(
     gate(d, "orders", Date.parse("2027-02-28T23:59:59Z")).allowed,
     false,
@@ -179,23 +184,29 @@ test("overage is billed only by the owner's choice, at the accepted price, insid
   // A unit dated in a closed period is counted there and never billed.
   assert.deepEqual(add("orders", 1, cycle.start - 1), ["counted"]);
 
-  for (const [name, billing, choice, at] of [
+  // Each of these may not be billed. The first four are proven by a fresh
+  // plan check, so new activity pauses. The last two have no fresh proof
+  // (the plan could not be verified for a day; the verified cycle is over),
+  // so nothing is billed AND nothing is paused: the extra units are free.
+  for (const [name, billing, choice, at, pauses] of [
     [
       "trial",
       { ...lite, cycle: undefined, trial: { ends: now + day } },
       { orders: "overage" },
       now,
+      true,
     ],
-    ["free", free, { orders: "overage" }, now],
-    ["no consent", lite, { orders: "overage", consent: {} }, now],
+    ["free", free, { orders: "overage" }, now, true],
+    ["no consent", lite, { orders: "overage", consent: {} }, now, true],
     [
       "price rose",
       { ...lite, overage: { orders: 0.5, alerts: 0.01 } },
       { orders: "overage" },
       now,
+      true,
     ],
-    ["stale", lite, { orders: "overage" }, now + meter.FRESH],
-    ["cycle over", lite, { orders: "overage" }, cycle.end],
+    ["stale", lite, { orders: "overage" }, now + meter.FRESH, false],
+    ["cycle over", lite, { orders: "overage" }, cycle.end + 1000, false],
   ]) {
     const case_ = setup(billing, choice);
     for (let i = 0; i < 6; i++)
@@ -209,9 +220,11 @@ test("overage is billed only by the owner's choice, at the accepted price, insid
       0,
       name,
     );
-    assert.equal(
-      meter.planGate(case_.d, on, shop, "orders", at).allowed,
-      false,
+    assert.deepEqual(
+      meter.planGate(case_.d, on, shop, "orders", at),
+      pauses
+        ? { allowed: false, reason: "limit" }
+        : { allowed: true, reason: "stale" },
       name,
     );
   }

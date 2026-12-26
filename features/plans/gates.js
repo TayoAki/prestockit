@@ -22,6 +22,25 @@ const on = (value) => value === true;
 // A gate is a tier name, or a function of the request body that returns the
 // tier this particular request needs (null or "free" for none).
 const when = (test, capability) => (body) => (test(body) ? capability : null);
+// A marketing integration's Save action (features/_marketing/core.js) both
+// switches things on and switches them off. A request that only switches
+// off (stop syncing to a list, stop sending events, hand delivery back to
+// the built-in mailer, narrow the audience to consented buyers) is never
+// gated, so a merchant who moved to a lower plan can always turn it off
+// without disconnecting. Everything else needs the integration's tier.
+const OFF = Object.freeze({
+  listId: null,
+  events: false,
+  delivery: "app",
+  scope: "consented",
+});
+const offOnly = (body) =>
+  Boolean(body) &&
+  typeof body === "object" &&
+  Object.keys(body).every(
+    (key) => key === "action" || (key in OFF && body[key] === OFF[key]),
+  );
+const marketingSave = (body) => (offOnly(body) ? null : "integrations");
 
 // feature -> { rows, tier, gates }.
 //   rows   parity-matrix rows the feature delivers
@@ -115,20 +134,20 @@ export const FEATURE_TIERS = Object.freeze({
     gates: {
       klaviyoConnect: "integrations",
       klaviyoSave: (body) =>
-        body?.delivery === "klaviyo" ? "klaviyo_delivery" : "integrations",
+        body?.delivery === "klaviyo" ? "klaviyo_delivery" : marketingSave(body),
     },
   },
   mailchimp: {
     rows: [98],
     tier: "lite",
-    gates: { mailchimpConnect: "integrations", mailchimpSave: "integrations" },
+    gates: { mailchimpConnect: "integrations", mailchimpSave: marketingSave },
   },
   metafields: { rows: [102], tier: "free", gates: {} },
   milestones: { rows: [], tier: "free", gates: {} },
   omnisend: {
     rows: [98],
     tier: "lite",
-    gates: { omnisendConnect: "integrations", omnisendSave: "integrations" },
+    gates: { omnisendConnect: "integrations", omnisendSave: marketingSave },
   },
   // Row 39 is Lite at STOQ. Here the confirmation carries the cancellation
   // link that requirement 5.4.9 needs on every plan, and it has no merchant
