@@ -43,6 +43,8 @@ export const coverage = Object.freeze({
   attribution_matches: "attribution",
   attribution_settings: "none",
   attribution_totals: "none",
+  // Refunds already applied: a keyed digest of the refund ID and a time.
+  attribution_refunds: "none",
   cancellation_requests: "cancellation",
   cancellation_links: "cancellation",
   catalog_rules_jobs: "none",
@@ -171,6 +173,11 @@ export function featureRecords(db, key, shop, subject) {
   );
   const has = (...names) => names.every((name) => tables.has(name));
   const all = (sql, ...args) => db.prepare(sql).all(...args);
+  // Whether a table has a column, for columns added after a table shipped.
+  const column = (table, name) =>
+    db
+      .prepare("select 1 from pragma_table_info(?) where name=?")
+      .all(table, name).length > 0;
   const orders = [
     ...new Set(
       (subject.orders ?? []).map(String).filter((id) => numeric.test(id)),
@@ -508,7 +515,10 @@ export function featureRecords(db, key, shop, subject) {
           );
       if (has("alert_triggers_waitlist"))
         for (const row of all(
-          "select kind,product,locale,created,sent,variant from alert_triggers_waitlist where shop=? and recipient=? order by created",
+          // `pending` is absent in a snapshot older than double opt-in.
+          `select kind,product,locale,created,sent,variant,${
+            column("alert_triggers_waitlist", "pending") ? "pending" : "0"
+          } pending from alert_triggers_waitlist where shop=? and recipient=? order by created`,
           shop,
           recipient,
         ))
@@ -521,6 +531,8 @@ export function featureRecords(db, key, shop, subject) {
               productId: row.product,
               language: row.locale,
               requestedAtMs: row.created,
+              // Waiting for the buyer to confirm by email (double opt-in).
+              awaitingConfirmation: row.pending === 1 ? true : undefined,
               sentAtMs: row.sent,
               sentForVariantId: row.variant,
             }),

@@ -176,6 +176,18 @@ function seed(f, who, orderId, phone, { link = true } = {}) {
     "waitlist-" + orderId,
     now,
   );
+  // A second waitlist request that still awaits the buyer's confirmation
+  // by email (double opt-in). Its sealed confirmation mail is never exported.
+  run(
+    `INSERT INTO alert_triggers_waitlist(shop,kind,product,recipient,email,code,created,pending,confirm_message,confirm_state)
+     VALUES(?,'any','8',?,?,?,?,1,?,'pending')`,
+    shop,
+    recipient,
+    v.seal(shop, who),
+    "waiting-" + orderId,
+    now,
+    v.seal(shop, "CONFIRMATION-MAIL-BODY"),
+  );
   // waitlist-import
   run(
     `INSERT INTO waitlist_import_seen(shop,id,recipient,opted_in_at,batch,imported_at)
@@ -373,7 +385,11 @@ test("the export holds every feature's records for this buyer and nobody else's,
     ]),
   );
   assert.deepEqual(kinds, {
-    alertTriggers: ["launch_waitlist_signup", "restock_reminders"],
+    alertTriggers: [
+      "any_option_waitlist_signup",
+      "launch_waitlist_signup",
+      "restock_reminders",
+    ],
     attribution: ["order_after_restock_alert"],
     cancellation: ["cancellation", "manage_link_issued"],
     channels: ["preorder_link_sent_from_point_of_sale"],
@@ -401,6 +417,22 @@ test("the export holds every feature's records for this buyer and nobody else's,
       .sort(),
   );
   // Content, where it matters.
+  // The buyer sees which waitlist request is still unconfirmed, and nothing
+  // of the stored confirmation mail.
+  const waitlist = report.features.alertTriggers.filter(({ kind }) =>
+    kind.endsWith("waitlist_signup"),
+  );
+  assert.deepEqual(
+    waitlist.map(({ kind, awaitingConfirmation }) => [
+      kind,
+      awaitingConfirmation,
+    ]),
+    [
+      ["launch_waitlist_signup", undefined],
+      ["any_option_waitlist_signup", true],
+    ],
+  );
+  assert.doesNotMatch(raw, /CONFIRMATION-MAIL-BODY|confirm_message|waiting-/);
   const profile = report.features.signup[0];
   assert.equal(profile.firstName, "Ana");
   assert.equal(profile.marketingConsent.text, "Send me offers.");

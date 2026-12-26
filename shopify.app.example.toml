@@ -136,8 +136,17 @@ topics = [
   # cancellation (a mixed order's preorder lines were removed). Also:
   # quantity-caps (recount the order), deposits (deposit lines removed).
   "orders/edited",
-  # cancellation (the refund arrived). Also: quantity-caps, deposits.
+  # cancellation (the refund arrived). Also: quantity-caps, deposits,
+  # attribution (refunded units leave recovered revenue).
   "refunds/create",
+  # order-mail (confirmation for orders not paid at checkout: payment only
+  # authorized, pending, or a deposit. orders/paid is not sent for those
+  # until they are paid, so without this topic their buyers get the emailed
+  # cancellation link late). Also: plans (order metering at checkout),
+  # quantity-caps (count sold units at once), deposits (discover a deposit
+  # order), alert-triggers (stop reminders after a purchase), flow (Preorder
+  # placed at checkout).
+  "orders/create",
 ]
 uri = "/hooks"
 
@@ -146,10 +155,6 @@ uri = "/hooks"
 # earlier, every delivery is answered 400.
 # [[webhooks.subscriptions]]
 # topics = [
-#   # plans (order metering at checkout), quantity-caps (count sold units
-#   # at once), deposits (discover a deposit order), alert-triggers (stop
-#   # reminders after a purchase), flow (Preorder placed at checkout).
-#   "orders/create",
 #   # deposits (a balance sold "at fulfillment" falls due when the order ships).
 #   "orders/fulfilled",
 #   # storefront-check (a newly published theme makes every placement answer
