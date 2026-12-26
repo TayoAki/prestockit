@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fixture, seedItem, shop } from "./fake-shopify.mjs";
+import {
+  fixture,
+  maxCost,
+  requestedCost,
+  seedItem,
+  shop,
+} from "./fake-shopify.mjs";
 import {
   applyOrder,
   confirmOrders,
@@ -10,9 +16,11 @@ import {
   horizon,
   orderTag,
   overOrders,
+  queries,
   recordCancelled,
   recordCreated,
   recordTouched,
+  retryPause,
   sold,
   sweep,
 } from "./engine.js";
@@ -375,3 +383,148 @@ test("retention folds old orders into an anonymous total and drops unused record
   );
   assert.equal(expire(ctx(now)), false);
 });
+
+test("every query fits Shopify's single-query cost limit, and the fake enforces it", async (t) => {
+  const { fake } = setup(t);
+  for (const [name, query] of Object.entries(queries))
+    assert.ok(requestedCost(query) <= maxCost, name);
+  // The sweep is the expensive one: 25 orders of 10 lines.
+  assert.equal(requestedCost(queries.sweep), 827);
+  const wide = queries.sweep
+    .replace("first:25", "first:50")
+    .replace("first:10", "first:50");
+  assert.equal(requestedCost(wide), 7652);
+  await assert.rejects(
+    fake.g(wide, { query: "updated_at:>='2000-01-01T00:00:00Z'" }),
+    /max cost limit/,
+  );
+  assert.deepEqual(fake.refused, ["QuantityCapsSweep"]);
+});
+
+test("the sweep walks every page, a few per pass, and keeps its place", async (t) => {
+  const { d, ctx, fake } = setup(t, { rule: { cap: 500 } });
+  for (let order = 0; order < 60; order++) fake.checkout("11", 1);
+  const state = () => d.one("SELECT cursor,ran FROM quantity_caps_sweeps");
+  // One page of 25 per pass here. A walk under way continues at once.
+  assert.equal(await sweep(ctx(), 1), true);
+  assert.equal(sold(d, shop, rule(d)), 25);
+  assert.equal(state().cursor, "25");
+  assert.equal(await sweep(ctx(), 1), true);
+  assert.equal(await sweep(ctx(), 1), true);
+  assert.equal(sold(d, shop, rule(d)), 60);
+  assert.equal(state().cursor, null);
+  assert.ok(state().ran > 0);
+  assert.equal(await sweep(ctx(), 1), false);
+  assert.deepEqual(fake.refused, []);
+  assert.equal(
+    fake.log.filter((name) => name === "QuantityCapsSweep").length,
+    3,
+  );
+});
+
+test("an order too long for the sweep page is counted from its own read", async (t) => {
+  const { d, ctx, fake } = setup(t);
+  // Eleven ordinary lines first, so the capped line is not on the page.
+  fake.place([
+    ...Array.from({ length: 11 }, (_, n) => ({
+      variant: String(900 + n),
+      quantity: 1,
+    })),
+    { variant: "11", plan: "700", quantity: 2 },
+  ]);
+  assert.equal(await sweep(ctx()), true);
+  assert.equal(sold(d, shop, rule(d)), 0);
+  assert.equal(d.one("SELECT dirty FROM quantity_caps_orders").dirty, 1);
+  assert.deepEqual(await confirmOrders(ctx()), { read: 1, failed: false });
+  assert.equal(sold(d, shop, rule(d)), 2);
+});
+
+test("a failing sweep is retried on its schedule, not on every pass", async (t) => {
+  const { d, ctx, fake } = setup(t);
+  fake.checkout("11", 2);
+  fake.fault = (name) => (name === "QuantityCapsSweep" ? "refuse" : null);
+  const start = Date.now();
+  const asked = () =>
+    fake.log.filter((name) => name === "QuantityCapsSweep").length;
+  await assert.rejects(sweep(ctx(start)), /unavailable/);
+  assert.equal(d.one("SELECT failed FROM quantity_caps_sweeps").failed, start);
+  // The next worker passes do not ask again, and do not fail.
+  for (const later of [30000, 60000, 590000])
+    assert.equal(await sweep(ctx(start + later)), false);
+  assert.equal(asked(), 1);
+  await assert.rejects(sweep(ctx(start + 600000)), /unavailable/);
+  assert.equal(asked(), 2);
+  fake.fault = null;
+  assert.equal(await sweep(ctx(start + 1200000)), true);
+  assert.equal(sold(d, shop, rule(d)), 2);
+  assert.equal(d.one("SELECT failed FROM quantity_caps_sweeps").failed, 0);
+});
+
+test("an order for the variant without our plan never pauses the offer", async (t) => {
+  const { d, ctx, fake } = setup(t, { rule: { cap: 2 } });
+  recordCreated(ctx(), fake.checkout("11", 1).payload);
+  await confirmOrders(ctx());
+  await enforce(ctx(), null);
+  assert.equal(guard(fake).left, 1);
+  // A draft order for the same variant, sold without the preorder plan. Its
+  // webhook payload cannot be told apart from a preorder.
+  assert.equal(
+    recordCreated(ctx(), fake.place([{ variant: "11", quantity: 1 }]).payload),
+    true,
+  );
+  assert.equal(sold(d, shop, rule(d)), 2);
+  // Shopify cannot be read: the reversible guard moves, the offer stays.
+  fake.fault = (name) => (name === "QuantityCapsOrder" ? "refuse" : null);
+  await enforce(ctx(), null);
+  assert.equal(guard(fake).left, 0);
+  assert.ok(fake.offerFor("11"));
+  assert.equal(d.one("SELECT count(*) n FROM quantity_caps_pauses").n, 0);
+  // Once read, the order does not count and the guard reopens.
+  fake.fault = null;
+  await enforce(ctx(), null);
+  assert.equal(sold(d, shop, rule(d)), 1);
+  assert.equal(guard(fake).left, 1);
+  assert.ok(fake.offerFor("11"));
+  assert.equal(d.one("SELECT plan FROM items WHERE id='11'").plan, "700");
+  assert.equal(fake.log.includes("Remove"), false);
+  // A real preorder for the last unit still pauses it.
+  recordCreated(ctx(), fake.checkout("11", 1).payload);
+  await enforce(ctx(), null);
+  assert.equal(fake.offerFor("11"), undefined);
+  assert.equal(d.one("SELECT state FROM quantity_caps_pauses").state, "done");
+});
+
+for (const [what, broken] of [
+  ["the group read fails", "PlanContents"],
+  ["the delete fails", "Remove"],
+])
+  test(`an outage of any length ends with one pause once Shopify recovers (${what})`, async (t) => {
+    const { d, ctx, fake } = setup(t, { rule: { cap: 1 } });
+    recordCreated(ctx(), fake.checkout("11", 1).payload);
+    await confirmOrders(ctx());
+    fake.fault = (name) => (name === broken ? "refuse" : null);
+    const start = Date.now();
+    const pause = () =>
+      d.one("SELECT state,attempts FROM quantity_caps_pauses");
+    // A burst of order webhooks in the same moment tries twice, not eight
+    // times: one immediate repeat, then the wait.
+    for (let burst = 0; burst < 8; burst++) await enforce(ctx(start), null);
+    assert.equal(fake.log.filter((name) => name === "PlanContents").length, 2);
+    // Forty worker passes, twenty minutes, with Shopify still failing.
+    let now = start;
+    for (let pass = 0; pass < 40; pass++)
+      await enforce(ctx((now += 30000)), null);
+    assert.notEqual(pause().state, "blocked");
+    assert.notEqual(pause().state, "done");
+    assert.ok(pause().attempts > 5);
+    assert.ok(fake.offerFor("11"));
+    fake.fault = null;
+    fake.log.length = 0;
+    for (let pass = 0; pass < 3; pass++)
+      await enforce(ctx((now += 30000)), null);
+    assert.equal(pause().state, "done");
+    assert.equal(fake.offerFor("11"), undefined);
+    assert.equal(fake.log.filter((name) => name === "Remove").length, 1);
+    assert.equal(d.one("SELECT plan FROM items WHERE id='11'").plan, null);
+    assert.ok(retryPause < 30000);
+  });

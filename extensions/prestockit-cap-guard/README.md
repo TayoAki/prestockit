@@ -23,4 +23,7 @@ unit-tested from `features/quantity-caps/guard.test.mjs`.
   run errors.
 
 Until all three are done the cap is enforced by the counter and the automatic
-pause alone, and a single order can exceed what is left.
+pause alone, a single order can exceed what is left, and the per-order limit
+is not enforced. The dashboard panel says so until the deployment sets
+`QUANTITY_CAPS_CHECKOUT_RULE=1`. Set it only once the validation is active on
+the stores that use limits: the server does not check each store.

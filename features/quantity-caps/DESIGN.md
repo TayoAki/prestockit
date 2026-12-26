@@ -89,6 +89,16 @@ why.
    counts them from the same read, so a webhook that never arrived is still
    counted, and so is its later cancellation.
 
+The sweep query is sized for Shopify's limit of 1,000 requested cost points
+for a single query: 25 orders of 10 lines with two objects per line request
+about 850 points (50 by 50 would request about 7,650 and be refused every
+time). An order with more than 10 lines is marked and counted from its own
+read (about 300 points), whether or not the lines on the page were capped
+ones. The walk keeps its place page by page, three pages per pass. A failed
+attempt is recorded, so a failing sweep is tried again on the ten-minute
+schedule and fails one worker pass in twenty, not every pass. The test double
+calculates the requested cost of every query and refuses one above the limit.
+
 Idempotency does not rely on an event log. An order is keyed once; only its
 first event may insert it; every later event sets an absolute value or asks
 for a read. Duplicates, replays and a cancellation that overtakes its own
@@ -107,6 +117,23 @@ create all converge.
    plan group is deleted, the same operation as the merchant's Pause. On a
    plan-only product nothing can then be bought. Cancelled units return to
    the count, but a paused offer is never republished automatically.
+
+   The delete cannot be undone, so it acts only on a **confirmed** count: the
+   sum of orders read back from Shopify. A webhook payload does not say which
+   selling plan a line was bought with, so an ordinary sale of the same
+   variant (a draft order, point of sale, another channel) looks like a
+   preorder until it is read. When the provisional count reaches the cap, the
+   guard metafield moves first (reversible), the orders behind the count are
+   read in the same pass, and the offer is paused only if the confirmed count
+   still reaches the cap. If Shopify cannot be read, the guard stays at zero
+   and the pause waits for the read.
+
+   A pause is retried for as long as it takes. A failed read or a refused
+   delete returns it to `pending`: one immediate repeat, then at most one try
+   every 20 seconds, so an outage during a burst of orders does not use it
+   up. Only a plan group that is no longer exclusively ours ends it
+   (`blocked`).
+
 3. **Overage report.** Units sold past the cap are shown on the rule, and
    staff who may see orders can list the orders past the limit, oldest first.
 
@@ -115,7 +142,8 @@ on the rule, a `quantity_caps_pauses` row). One request is sent. If the answer
 is lost the state becomes `uncertain` and nothing is sent again: the next pass
 reads Shopify (the metafield, or `checkGroup`). Only a read that proves the
 write did not land allows one new attempt. A plan group that is no longer
-exclusively ours is never deleted (`blocked`, shown to the merchant).
+exclusively ours is never deleted (`blocked`, shown to the merchant, and the
+only state that is not retried).
 
 Webhook handlers do not hold the shop lock, so they record the count and
 start the Shopify work behind the response, inside the lock. At most one pass
@@ -157,8 +185,14 @@ order's units.
   merchant.
 
 Without the Function deployed and activated, layer 1 is absent: one order can
-take any quantity and only the automatic pause protects the cap. That is an
-owner task, not a default we can ship from here.
+take any quantity, the per-order limit is not enforced, and only the
+automatic pause protects the cap. The pause then also waits for the read of
+the orders that reached the cap, one request per unread order, which adds to
+the window. That is an owner task, not a default we can ship from here. The
+panel says so on every load until the owner sets
+`QUANTITY_CAPS_CHECKOUT_RULE=1` in the deployment. That variable is a
+declaration by the owner for the whole deployment. The server does not check
+each store.
 
 ## Privacy
 
@@ -185,17 +219,60 @@ creation time and units per variant. No customer ID, email, name or address.
   variants. The storefront block (`product.requires_selling_plan`), the
   ownership proofs (`protections`, `planonly`) and the reconciliation in
   `campaigns.js` all assume plan-only today.
-- The family and bulk editors (`saveFamilyDraft`, `batchDrafts`, `launches.js`)
-  and the dashboard's own candidate filter still require a sold-out product.
-  A `stock` offer goes through the single-variant draft, protect and publish
-  actions.
-- `knownOffer` (recovery of a publication whose acknowledgment was lost) still
-  expects `CONTINUE`, so a `stock` publication in that state needs a manual
-  repair instead of recovering by itself.
 - Detecting from the server whether the validation Function is active on the
   shop.
 - A notice to the merchant by email when an offer pauses itself.
 - Nothing here was run against a real store. See the open questions below.
+
+## Integrator requests
+
+`server.js` is a shared file. One change in it is required before a presale
+from stock can be bought on the product page, and it is not made here.
+
+`POST /proxy/status` answers `{ mode: "blocked" }` for every managed variant
+with stock, before it consults `publicPlans`. The theme block then disables
+the buy button. `/proxy/cart` is not affected. The change, tried locally and
+then reverted:
+
+```diff
+@@ import { ... } from "./shop.js";
+   pause,
++  fromStock,
+ } from "./shop.js";
+@@ app.post("/proxy/status", ...
+-    if (item.stock > 0)
++    // A live presale from stock (features/quantity-caps) holds stock by
++    // design. publicPlans below decides. fromStock is false without the flag.
++    if (
++      item.stock > 0 &&
++      !(item.plan && fromStock(d, req.query.shop, req.body.id))
++    )
+       return res.json(
+```
+
+The `item.plan` condition matters: without it a declared variant with stock
+and no live offer would fall through to the back-in-stock branch.
+`stock-flows.test.mjs` holds the test, "the product status offers a live
+presale from stock", marked `todo` until this lands. With the change it
+passes. Remove the mark then. The same file already asserts that the route
+keeps answering `blocked` with the flag off and once a declared variant has
+run out.
+
+`admin.html` is shared too. The server now accepts a declared stock variant
+in the family editor (`saveFamilyDraft`), the batch import (`batchDrafts`) and
+timed launches (`launches.js`), but the dashboard's own candidate filter still
+offers only sold-out products, so those paths are reachable for a stock offer
+only once that filter also accepts a variant that has a `stock` rule.
+
+`customers/data_request`: see Privacy.
+
+## Owner tasks
+
+- Build, deploy and activate the validation Function (see
+  `extensions/prestockit-cap-guard/README.md`), then set
+  `QUANTITY_CAPS_CHECKOUT_RULE=1`.
+- Subscribe the webhook topics `orders/create`, `orders/cancelled`,
+  `orders/edited` and `refunds/create` if they are not already.
 
 ## Assumptions to verify on a dev store
 
@@ -211,3 +288,6 @@ creation time and units per variant. No customer ID, email, name or address.
    `read_purchase_options`.
 5. Typical `orders/create` delivery delay on the target plan, to size the
    default hold-back advice.
+6. The requested cost of the sweep query, from `extensions.cost` in a real
+   response. The figure here (about 850) is calculated from the documented
+   rules, not measured.

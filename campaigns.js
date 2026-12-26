@@ -451,7 +451,9 @@ function writeFamilyDraft(d, shop, { id, product, name, lines }) {
         s.planonly !== anchor.planonly ||
         s.planonly !== s.owned ||
         !Number.isSafeInteger(s.stock) ||
-        s.stock > 0 ||
+        // A variant presold from stock may hold stock (features/quantity-caps).
+        // fromStock is always false without that feature.
+        (s.stock > 0 && !fromStock(d, shop, s.id)) ||
         !s.price ||
         !s.currency ||
         !s.handle ||
@@ -462,7 +464,7 @@ function writeFamilyDraft(d, shop, { id, product, name, lines }) {
             !s.owned ||
             !s.groupid ||
             s.groupid !== s.group_ref ||
-            s.policy !== "CONTINUE" ||
+            s.policy !== (fromStock(d, shop, s.id) ? "DENY" : "CONTINUE") ||
             !(Date.parse(s.eta + "T12:00Z") > saved))) ||
         (!s.plan && (s.group_ref || s.groupid || s.eta)),
     )
@@ -1290,6 +1292,11 @@ export function finishOffer(d, shop, id, body, before) {
 // infer ownership from a product's requiresSellingPlan flag or from a date.
 function knownOffer(d, shop, id, revision) {
   const now = Date.now();
+  // A presale from stock (features/quantity-caps) denies overselling and
+  // must still hold stock. fromStock is always false without that feature.
+  const terms = fromStock(d, shop, id)
+    ? "i.policy='DENY' AND i.stock>0"
+    : "i.policy='CONTINUE'";
   const item = d.one(
     `SELECT i.id,i.product_gid,i.url,i.plan,i.groupid,i.eta,o.changed,h.fingerprint,
       h.revision,inst.generation,health.attempted,health.completed,p.checked,p.theme,p.nonce
@@ -1304,7 +1311,7 @@ function knownOffer(d, shop, id, revision) {
      JOIN placement_receipts p USING(shop,id)
      WHERE o.shop=? AND o.id=? AND o.revision=? AND o.operation='publish'
        AND o.phase='pending' AND o.plan=i.plan AND i.groupid=c.group_ref
-       AND i.has_group=1 AND i.eta=h.date AND i.policy='CONTINUE' AND i.planonly=1
+       AND i.has_group=1 AND i.eta=h.date AND ${terms} AND i.planonly=1
        AND s.dirty=0 AND health.state='ready' AND health.attempted>=o.changed
        AND health.completed>=health.attempted AND health.completed BETWEEN ? AND ?
        AND p.surface='live' AND p.outcome='verified' AND p.template=c.template
@@ -1543,7 +1550,7 @@ export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
         item.plan ||
         item.has_group !== 0 ||
         item.stock == null ||
-        item.stock > 0 ||
+        (item.stock > 0 && !fromStock(d, shop, item.id)) ||
         r.sku !== (item.sku || "") ||
         Date.parse(r.date + "T12:00Z") <= now ||
         d.one("select 1 from pending_plans where shop=? and id=?", shop, r.id)
@@ -1558,7 +1565,7 @@ export function batchDrafts(d, shop, actor, body, secret, now = Date.now()) {
         family.some(
           (x) =>
             x.stock == null ||
-            x.stock > 0 ||
+            (x.stock > 0 && !fromStock(d, shop, x.id)) ||
             x.has_group === null ||
             (x.has_group && !x.plan),
         )

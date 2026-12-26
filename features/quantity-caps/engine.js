@@ -11,6 +11,10 @@ const day = 86400000;
 // is deleted. Nothing older is ever counted again, so it cannot count twice.
 export const horizon = 400 * day;
 const idle = 30 * day;
+// The shortest wait between two tries of one automatic pause.
+export const retryPause = 20000;
+// Orders read in one pass to confirm a count that has reached its cap.
+const confirmBatch = 25;
 const variantGid = "gid://shopify/ProductVariant/";
 const planGid = "gid://shopify/SellingPlan/";
 const orderGid = "gid://shopify/Order/";
@@ -18,7 +22,10 @@ const digits = /^[1-9]\d{0,23}$/;
 
 export const queries = Object.freeze({
   order: `query QuantityCapsOrder($id:ID!,$after:String){order(id:$id){id createdAt cancelledAt lineItems(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{currentQuantity variant{id} sellingPlan{sellingPlanId}}}}}`,
-  sweep: `query QuantityCapsSweep($query:String!,$after:String){orders(first:50,after:$after,query:$query,sortKey:UPDATED_AT){pageInfo{hasNextPage endCursor} nodes{id createdAt cancelledAt lineItems(first:50){pageInfo{hasNextPage} nodes{currentQuantity variant{id} sellingPlan{sellingPlanId}}}}}}`,
+  // Shopify refuses a single query whose requested cost is above 1,000
+  // points. 25 orders of 10 lines with two objects each request about 850.
+  // A longer order is counted from its own read (queries.order, about 300).
+  sweep: `query QuantityCapsSweep($query:String!,$after:String){orders(first:25,after:$after,query:$query,sortKey:UPDATED_AT){pageInfo{hasNextPage endCursor} nodes{id createdAt cancelledAt lineItems(first:10){pageInfo{hasNextPage} nodes{currentQuantity variant{id} sellingPlan{sellingPlanId}}}}}}`,
   guard: `query QuantityCapsGuard($id:ID!){productVariant(id:$id){id inventoryPolicy metafield(namespace:"${namespace}",key:"${key}"){value}}}`,
   reserve: `query QuantityCapsReserve($id:ID!){sellingPlanGroup(id:$id){id sellingPlans(first:2){nodes{id inventoryPolicy{reserve}}}}}`,
   set: `mutation QuantityCapsSet($metafields:[MetafieldsSetInput!]!){metafieldsSet(metafields:$metafields){metafields{key value} userErrors{message}}}`,
@@ -65,8 +72,18 @@ export function migrate(db) {
       PRIMARY KEY(shop,id,plan));
     CREATE TABLE IF NOT EXISTS quantity_caps_sweeps(
       shop TEXT PRIMARY KEY REFERENCES stores(shop) ON DELETE CASCADE,
-      since INTEGER NOT NULL,mark INTEGER NOT NULL,cursor TEXT,ran INTEGER NOT NULL DEFAULT 0);
+      since INTEGER NOT NULL,mark INTEGER NOT NULL,cursor TEXT,ran INTEGER NOT NULL DEFAULT 0,
+      failed INTEGER NOT NULL DEFAULT 0);
   `);
+  if (
+    !db
+      .prepare("PRAGMA table_info(quantity_caps_sweeps)")
+      .all()
+      .some((column) => column.name === "failed")
+  )
+    db.exec(
+      "ALTER TABLE quantity_caps_sweeps ADD COLUMN failed INTEGER NOT NULL DEFAULT 0",
+    );
 }
 
 // Orders are keyed by a keyed digest. The readable order ID is kept sealed,
@@ -305,12 +322,18 @@ async function readOrder(g, order) {
 }
 
 // Confirm provisional counts by reading each marked order.
-export async function confirmOrders(ctx, limit = 10) {
+// With a variant, only the orders that hold units of it.
+export async function confirmOrders(ctx, limit = 10, variant = null) {
   const { d, v, shop, now, g } = ctx;
   const rows = d.all(
-    `SELECT order_tag,ref FROM quantity_caps_orders
-     WHERE shop=? AND dirty=1 AND erased=0 ORDER BY attempts,updated LIMIT ?`,
+    `SELECT o.order_tag,o.ref FROM quantity_caps_orders o
+     WHERE o.shop=? AND o.dirty=1 AND o.erased=0 AND (? IS NULL OR EXISTS(
+       SELECT 1 FROM quantity_caps_lines l WHERE l.shop=o.shop
+         AND l.order_tag=o.order_tag AND l.id=? AND l.units>0))
+     ORDER BY o.attempts,o.updated LIMIT ?`,
     shop,
+    variant,
+    variant,
     limit,
   );
   let failed = false;
@@ -332,7 +355,9 @@ export async function confirmOrders(ctx, limit = 10) {
 }
 
 // Catch what webhooks missed: walk orders by update time, a few pages per
-// pass, and count them from the same read.
+// pass, and count them from the same read. A failed attempt is recorded, so
+// a persistent failure is retried on the sweep's own schedule and not on
+// every worker pass.
 export async function sweep(ctx, pages = 3, every = 600000) {
   const { d, shop, now, g } = ctx;
   const first = d.one(
@@ -342,7 +367,13 @@ export async function sweep(ctx, pages = 3, every = 600000) {
   if (first == null) return false;
   let state = d.one("SELECT * FROM quantity_caps_sweeps WHERE shop=?", shop);
   if (!state) {
-    state = { since: first - 60000, mark: now, cursor: null, ran: 0 };
+    state = {
+      since: first - 60000,
+      mark: now,
+      cursor: null,
+      ran: 0,
+      failed: 0,
+    };
     d.run(
       "INSERT INTO quantity_caps_sweeps(shop,since,mark,cursor,ran) VALUES(?,?,?,NULL,0)",
       shop,
@@ -350,48 +381,52 @@ export async function sweep(ctx, pages = 3, every = 600000) {
       now,
     );
   }
+  if (state.failed && now - state.failed < every) return false;
   if (!state.cursor) {
     if (now - state.ran < every) return false;
     state.mark = now;
   }
   let after = state.cursor;
-  for (let page = 0; page < pages; page++) {
-    const { orders } = await g(queries.sweep, {
-      query: "updated_at:>='" + new Date(state.since).toISOString() + "'",
-      after,
-    });
-    for (const node of orders.nodes) {
-      const order = node.id?.startsWith(orderGid)
-        ? node.id.slice(orderGid.length)
-        : "";
-      if (!digits.test(order)) continue;
-      if (node.lineItems.pageInfo.hasNextPage) {
-        // Too long for the list read. Count it from its own read instead.
-        const mine = node.lineItems.nodes.some((line) =>
-          capped(d, shop).has(line.variant?.id?.slice(variantGid.length)),
-        );
-        if (!recordTouched(ctx, order) && mine) {
-          const time = Date.parse(node.createdAt);
-          if (Number.isFinite(time) && time >= now - horizon)
-            insertOrder(ctx, orderTag(ctx.env, shop, order), order, time);
+  try {
+    for (let page = 0; page < pages; page++) {
+      const { orders } = await g(queries.sweep, {
+        query: "updated_at:>='" + new Date(state.since).toISOString() + "'",
+        after,
+      });
+      for (const node of orders.nodes) {
+        const order = node.id?.startsWith(orderGid)
+          ? node.id.slice(orderGid.length)
+          : "";
+        if (!digits.test(order)) continue;
+        if (node.lineItems.pageInfo.hasNextPage) {
+          // Too long for the list read, and the lines we were not shown may
+          // be the capped ones. Mark it for its own read.
+          if (!recordTouched(ctx, order)) {
+            const time = Date.parse(node.createdAt);
+            if (Number.isFinite(time) && time >= now - horizon)
+              insertOrder(ctx, orderTag(ctx.env, shop, order), order, time);
+          }
+          continue;
         }
-        continue;
+        applyOrder(ctx, order, { ...node, lines: node.lineItems.nodes });
       }
-      applyOrder(ctx, order, { ...node, lines: node.lineItems.nodes });
+      after = orders.pageInfo.hasNextPage ? orders.pageInfo.endCursor : null;
+      if (!after) break;
+      // Keep the place page by page, so a later failure repeats one page.
+      d.run(
+        "UPDATE quantity_caps_sweeps SET cursor=?,mark=?,failed=0 WHERE shop=?",
+        after,
+        state.mark,
+        shop,
+      );
     }
-    after = orders.pageInfo.hasNextPage ? orders.pageInfo.endCursor : null;
-    if (!after) break;
+  } catch (error) {
+    d.run("UPDATE quantity_caps_sweeps SET failed=? WHERE shop=?", now, shop);
+    throw error;
   }
-  if (after)
+  if (!after)
     d.run(
-      "UPDATE quantity_caps_sweeps SET cursor=?,mark=? WHERE shop=?",
-      after,
-      state.mark,
-      shop,
-    );
-  else
-    d.run(
-      "UPDATE quantity_caps_sweeps SET cursor=NULL,since=?,mark=?,ran=? WHERE shop=?",
+      "UPDATE quantity_caps_sweeps SET cursor=NULL,since=?,mark=?,ran=?,failed=0 WHERE shop=?",
       // Overlap the next pass so an order updated during this one is not lost.
       state.mark - 300000,
       state.mark,
@@ -402,23 +437,26 @@ export async function sweep(ctx, pages = 3, every = 600000) {
 }
 export function requestSweep(d, shop) {
   d.run(
-    `UPDATE quantity_caps_sweeps SET ran=0,cursor=NULL,
+    `UPDATE quantity_caps_sweeps SET ran=0,failed=0,cursor=NULL,
        since=(SELECT min(started)-60000 FROM quantity_caps_rules r WHERE r.shop=quantity_caps_sweeps.shop)
      WHERE shop=? AND EXISTS(SELECT 1 FROM quantity_caps_rules r WHERE r.shop=quantity_caps_sweeps.shop)`,
     shop,
   );
 }
 
-export function sold(d, shop, rule) {
+// confirmed leaves out every order whose count has not been read back from
+// Shopify since its last webhook.
+export function sold(d, shop, rule, confirmed = false) {
   return (
     rule.folded +
     d.one(
       `SELECT coalesce(sum(l.units),0) units FROM quantity_caps_lines l
        JOIN quantity_caps_orders o USING(shop,order_tag)
-       WHERE l.shop=? AND l.id=? AND o.created>=?`,
+       WHERE l.shop=? AND l.id=? AND o.created>=? AND (o.dirty=0 OR NOT ?)`,
       shop,
       rule.id,
       rule.started,
+      confirmed ? 1 : 0,
     ).units
   );
 }
@@ -563,22 +601,30 @@ async function autoPause(ctx, item, reason) {
     now,
   );
   const row = d.one(
-    "SELECT state,attempts FROM quantity_caps_pauses WHERE shop=? AND id=? AND plan=?",
+    "SELECT state,attempts,updated FROM quantity_caps_pauses WHERE shop=? AND id=? AND plan=?",
     shop,
     item.id,
     item.plan,
   );
-  if (row.state !== "pending") return;
+  // One failed try is repeated at once, since a single lost request is the
+  // common case and the offer is still selling. After that, wait between
+  // tries: a burst of order webhooks during an outage then costs one try per
+  // interval. The pause is retried for as long as it takes. Only a definite
+  // refusal ends it.
+  if (
+    row.state !== "pending" ||
+    (row.attempts > 1 && now - row.updated < retryPause)
+  )
+    return;
   const mark = (state) =>
     d.run(
       "UPDATE quantity_caps_pauses SET state=?,updated=? WHERE shop=? AND id=? AND plan=?",
       state,
-      Date.now(),
+      now,
       shop,
       item.id,
       item.plan,
     );
-  if (row.attempts >= 5) return mark("blocked");
   d.run(
     "UPDATE quantity_caps_pauses SET state='sending',attempts=attempts+1,updated=? WHERE shop=? AND id=? AND plan=?",
     now,
@@ -590,7 +636,8 @@ async function autoPause(ctx, item, reason) {
     await verifyExclusive(g, item);
   } catch (error) {
     // Nothing was written. A group that is no longer exactly ours is not
-    // ours to delete: leave it for the merchant.
+    // ours to delete: leave it for the merchant. Anything else is a failed
+    // read, which says nothing about the group.
     return mark(
       error?.message === "Selling plan no longer matches this variant"
         ? "blocked"
@@ -600,6 +647,7 @@ async function autoPause(ctx, item, reason) {
   try {
     await pause(d, shop, g, item);
   } catch (error) {
+    // A refusal wrote nothing. An unanswered delete is settled by a read.
     return mark(error?.message === "Delete failed" ? "pending" : "uncertain");
   }
   mark("done");
@@ -614,8 +662,8 @@ async function reconcilePauses(ctx) {
   )) {
     const { sellingPlanGroup } = await g(checkGroup, { id: row.groupid });
     if (sellingPlanGroup === null) forget(d, shop, row);
-    // A group that is still there proves the delete never landed, so the
-    // next enforcement pass may send it once more.
+    // A group that is still there proves the delete never landed, so it may
+    // be sent once more.
     d.run(
       "UPDATE quantity_caps_pauses SET state=?,updated=? WHERE shop=? AND id=? AND plan=?",
       sellingPlanGroup === null ? "done" : "pending",
@@ -673,8 +721,8 @@ export async function enforce(ctx, verifyEvery = 600000) {
       );
     let rule = read();
     let item = liveItem(d, shop, id);
-    const units = sold(d, shop, rule);
-    const remaining = left(rule, units);
+    let units = sold(d, shop, rule);
+    let remaining = left(rule, units);
     let drift = rule.drift;
     if (
       item?.plan &&
@@ -685,8 +733,23 @@ export async function enforce(ctx, verifyEvery = 600000) {
       drift = await verifyRule(ctx, rule, item);
       rule = read();
     }
-    if (item?.plan && remaining != null && remaining <= 0)
-      await autoPause(ctx, item, "cap");
+    let reached = false;
+    if (item?.plan && remaining != null && remaining <= 0) {
+      // Deleting the offer cannot be undone, so it never rests on a webhook
+      // payload alone: a payload counts every line of the variant, with or
+      // without our plan. The guard is reversible and moves first, on the
+      // provisional count. Then the orders behind that count are read, and
+      // the offer is paused only if the confirmed count still reaches the cap.
+      if (sold(d, shop, rule, true) !== units) {
+        await syncGuard(ctx, rule, guardValue(rule, item, units));
+        await confirmOrders(ctx, confirmBatch, id);
+        rule = read();
+        units = sold(d, shop, rule);
+        remaining = left(rule, units);
+      }
+      reached = left(rule, sold(d, shop, rule, true)) <= 0;
+    }
+    if (reached) await autoPause(ctx, item, "cap");
     else if (item?.plan && (drift === "policy" || drift === "reserve"))
       await autoPause(ctx, item, "drift");
     item = liveItem(d, shop, id);

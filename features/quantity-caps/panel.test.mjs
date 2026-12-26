@@ -136,3 +136,23 @@ test("orders past the limit are fetched only on request", async () => {
   assert.deepEqual(calls, [{ action: "quantityCapsOver", id: "11" }]);
   assert.ok(text().includes("Order 5001: 2 past the limit"));
 });
+
+test("the panel says in three languages that the checkout rule is not active yet", () => {
+  for (const [language, expected] of [
+    ["en", "The checkout rule for these limits is not active yet"],
+    ["fr", "La règle de paiement pour ces limites n’est pas encore active"],
+    ["es", "La regla de pago para estos límites aún no está activa"],
+  ]) {
+    const { draw, window } = open(language);
+    const note = window.document.getElementById("quantity-caps-checkout");
+    assert.equal(note.hidden, true);
+    // Shown when the server says inactive, and when it says nothing.
+    for (const checkout of ["inactive", undefined]) {
+      draw({ canEdit: true, canReport: true, checkout, rules: [rule] });
+      assert.equal(note.hidden, false);
+      assert.ok(note.textContent.includes(expected), language);
+    }
+    draw({ canEdit: true, canReport: true, checkout: "active", rules: [] });
+    assert.equal(note.hidden, true);
+  }
+});

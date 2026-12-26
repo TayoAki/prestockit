@@ -130,7 +130,8 @@ function kick(ctx) {
         await ctx.serial(ctx.shop, async () => {
           const work = { ...ctx, now: Date.now(), g: await ctx.offline() };
           // Act on the provisional count first: every request made before
-          // the guard moves is time in which another checkout can pass.
+          // the guard moves is time in which another checkout can pass. The
+          // pause itself waits for the orders at the cap to be read.
           await enforce(work, null);
           const { read } = await confirmOrders(work, 5);
           if (read) await enforce(work, null);
@@ -300,6 +301,13 @@ export default {
     return {
       canEdit: ctx.staff.canEdit === true,
       canReport: ctx.staff.canReport === true,
+      // The checkout validation Function (extensions/prestockit-cap-guard) is
+      // built, deployed and activated by the owner, outside this server.
+      // Until the owner declares it active with QUANTITY_CAPS_CHECKOUT_RULE=1
+      // the panel says that the per-order limit and a single order's
+      // overshoot are not enforced.
+      checkout:
+        ctx.env.QUANTITY_CAPS_CHECKOUT_RULE === "1" ? "active" : "inactive",
       rules: views(ctx.d, ctx.shop),
     };
   },

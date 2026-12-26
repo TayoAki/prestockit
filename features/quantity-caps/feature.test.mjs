@@ -313,3 +313,30 @@ test("erasure and retention run with the flag off", async (t) => {
       table,
     );
 });
+
+test("the dashboard is told the checkout rule is inactive until the owner declares it active", (t) => {
+  const { ctx } = fixture(t);
+  const load = (env) => feature.load({ ...ctx(), env, staff: {} }).checkout;
+  assert.equal(load({}), "inactive");
+  assert.equal(load({ QUANTITY_CAPS_CHECKOUT_RULE: "0" }), "inactive");
+  assert.equal(load({ QUANTITY_CAPS_CHECKOUT_RULE: "1" }), "active");
+});
+
+test("a failing sweep fails one worker pass, not every pass", async (t) => {
+  const { d, ctx, fake } = fixture(t);
+  seedItem(d, "11", fake, { plan: "700" });
+  d.run(
+    "INSERT INTO quantity_caps_rules(shop,id,cap,started,updated) VALUES(?,'11',5,0,0)",
+    shop,
+  );
+  fake.fault = (name) => (name === "QuantityCapsSweep" ? "refuse" : null);
+  const start = Date.now();
+  await assert.rejects(feature.tick(ctx(start)));
+  // Three failing passes in a row would turn /health to 503.
+  for (const later of [30000, 60000, 90000])
+    await feature.tick(ctx(start + later));
+  assert.equal(
+    fake.log.filter((name) => name === "QuantityCapsSweep").length,
+    1,
+  );
+});

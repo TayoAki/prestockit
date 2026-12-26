@@ -18,6 +18,61 @@ const planGid = "gid://shopify/SellingPlan/";
 const orderGid = "gid://shopify/Order/";
 export const eta = "2099-05-01";
 
+// The requested cost of a query as Shopify's Admin API calculates it before
+// running it: an object costs 1, a scalar 0, a connection 2 plus its page
+// size times the cost of one node, a mutation 10. A single query above
+// 1,000 points is refused outright, whatever the shop's rate limit is.
+export const maxCost = 1000;
+export function requestedCost(query) {
+  const tokens = query.match(
+    /"(?:[^"\\]|\\.)*"|\.\.\.|[A-Za-z_$][\w]*|\d+|[{}():]/g,
+  );
+  let at = 0;
+  // Skips a parenthesised argument list and returns its page size, if any.
+  const args = () => {
+    let size = null;
+    if (tokens[at] !== "(") return size;
+    for (at++; tokens[at] !== ")"; at++)
+      if (
+        (tokens[at] === "first" || tokens[at] === "last") &&
+        tokens[at + 1] === ":"
+      ) {
+        if (!/^\d+$/.test(tokens[at + 2]))
+          throw Error("Page size must be a literal in this fake");
+        size = Number(tokens[at + 2]);
+      }
+    at++;
+    return size;
+  };
+  // The cost of the fields between a pair of braces.
+  const fields = () => {
+    let cost = 0;
+    for (at++; tokens[at] !== "}";) {
+      if (tokens[at] === "...") {
+        at += tokens[at + 1] === "on" ? 3 : 1;
+        cost += fields();
+        continue;
+      }
+      const name = tokens[at++];
+      const size = args();
+      if (tokens[at] !== "{") continue; // a scalar
+      const inner = fields();
+      if (size != null) cost += 2 + size * inner;
+      else if (name === "pageInfo") cost += 0;
+      else if (name === "nodes" || name === "node" || name === "edges")
+        cost += name === "edges" ? inner : 1 + inner;
+      else cost += 1 + inner;
+    }
+    at++;
+    return cost;
+  };
+  const mutation = tokens[at] === "mutation";
+  while (tokens[at] !== "{" && tokens[at] !== "(") at++;
+  args();
+  const cost = fields();
+  return mutation ? Math.max(10, cost) : cost;
+}
+
 export function fakeShopify({ guard = true } = {}) {
   const variants = new Map();
   const groups = new Map();
@@ -33,6 +88,8 @@ export function fakeShopify({ guard = true } = {}) {
     orders,
     log,
     guard,
+    // Requests refused for their cost, by name.
+    refused: [],
     // fault(name, variables) may return "refuse" (fails before anything is
     // applied) or "lost" (applied, then the answer never arrives).
     fault: null,
@@ -104,6 +161,26 @@ export function fakeShopify({ guard = true } = {}) {
       });
       return { ok: true, order, payload: self.payload(order) };
     },
+    // An order that did not come through the storefront checkout: a draft
+    // order, point of sale or another channel. Lines are
+    // { variant, quantity, plan? }; without a plan the line is an ordinary
+    // sale of that variant.
+    place(lines) {
+      const order = String(nextOrder++);
+      const at = new Date((clock += 1)).toISOString();
+      orders.set(order, {
+        id: order,
+        createdAt: at,
+        updatedAt: at,
+        cancelledAt: null,
+        lines: lines.map(({ variant, quantity, plan = null }) => ({
+          variant,
+          plan,
+          quantity,
+        })),
+      });
+      return { order, payload: self.payload(order) };
+    },
     cancel(order) {
       const row = orders.get(order);
       row.cancelledAt = row.updatedAt = new Date((clock += 1)).toISOString();
@@ -121,18 +198,20 @@ export function fakeShopify({ guard = true } = {}) {
         })),
       };
     },
-    node(order) {
+    node(order, first = Infinity) {
       const row = orders.get(order);
       return {
         id: orderGid + order,
         createdAt: row.createdAt,
         cancelledAt: row.cancelledAt,
         lineItems: {
-          pageInfo: { hasNextPage: false, endCursor: null },
-          nodes: row.lines.map((line) => ({
+          pageInfo: { hasNextPage: row.lines.length > first, endCursor: null },
+          nodes: row.lines.slice(0, first).map((line) => ({
             currentQuantity: line.quantity,
             variant: { id: variantGid + line.variant },
-            sellingPlan: { sellingPlanId: planGid + line.plan },
+            sellingPlan: line.plan
+              ? { sellingPlanId: planGid + line.plan }
+              : null,
           })),
         },
       };
@@ -140,6 +219,10 @@ export function fakeShopify({ guard = true } = {}) {
     async g(query, variables = {}) {
       const name = /^\s*(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
       log.push(name);
+      if (requestedCost(query) > maxCost) {
+        self.refused.push(name);
+        throw Error("Query exceeds the single query max cost limit (1000)");
+      }
       const fault = self.fault?.(name, variables);
       if (fault === "refuse") throw Error("Shopify unavailable");
       const answer = self.answer(query, variables, name);
@@ -154,13 +237,30 @@ export function fakeShopify({ guard = true } = {}) {
             : null,
         };
       if (query === queries.sweep) {
+        // Pages as Shopify does: by update time, as many orders and lines
+        // as the query asks for, with a cursor for the rest.
         const since = Date.parse(/'([^']+)'/.exec(variables.query)[1]);
+        const [size, lines] = [...query.matchAll(/first:(\d+)/g)].map((m) =>
+          Number(m[1]),
+        );
+        const found = [...orders.values()]
+          .filter((row) => Date.parse(row.updatedAt) >= since)
+          .sort(
+            (a, b) =>
+              Date.parse(a.updatedAt) - Date.parse(b.updatedAt) ||
+              Number(a.id) - Number(b.id),
+          );
+        const start = variables.after ? Number(variables.after) : 0;
+        const more = found.length > start + size;
         return {
           orders: {
-            pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [...orders.values()]
-              .filter((row) => Date.parse(row.updatedAt) >= since)
-              .map((row) => self.node(row.id)),
+            pageInfo: {
+              hasNextPage: more,
+              endCursor: more ? String(start + size) : null,
+            },
+            nodes: found
+              .slice(start, start + size)
+              .map((row) => self.node(row.id, lines)),
           },
         };
       }

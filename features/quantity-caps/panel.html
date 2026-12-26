@@ -1,6 +1,7 @@
 <section id="quantity-caps-panel" hidden aria-labelledby="quantity-caps-title">
   <h2 id="quantity-caps-title"></h2>
   <p id="quantity-caps-intro"></p>
+  <p id="quantity-caps-checkout" role="note" hidden></p>
   <div id="quantity-caps-rules"></div>
   <form id="quantity-caps-form" hidden>
     <label
@@ -91,6 +92,8 @@
         removed: "Limit removed.",
         restarted: "Counting from now.",
         failed: "That did not work. Try again.",
+        checkoutOff:
+          "The checkout rule for these limits is not active yet. Until it is, the most units per order is not enforced, and a single order can take more units than a limit has left. Orders are still counted and the offer still pauses by itself when the limit is reached.",
         offer_live:
           "Pause the offer before changing where its units come from.",
         nothing_to_limit: "Enter a limit, or choose stock on hand.",
@@ -142,6 +145,8 @@
         removed: "Limite supprimée.",
         restarted: "Comptage à partir de maintenant.",
         failed: "Cela n’a pas fonctionné. Réessayez.",
+        checkoutOff:
+          "La règle de paiement pour ces limites n’est pas encore active. En attendant, le maximum d’unités par commande n’est pas appliqué, et une seule commande peut prendre plus d’unités qu’il n’en reste dans une limite. Les commandes sont toujours comptées et l’offre se met toujours en pause d’elle-même quand la limite est atteinte.",
         offer_live:
           "Mettez l’offre en pause avant de changer l’origine de ses unités.",
         nothing_to_limit:
@@ -192,6 +197,8 @@
         removed: "Límite quitado.",
         restarted: "Contando desde ahora.",
         failed: "No ha funcionado. Inténtalo de nuevo.",
+        checkoutOff:
+          "La regla de pago para estos límites aún no está activa. Hasta entonces, el máximo de unidades por pedido no se aplica, y un solo pedido puede llevarse más unidades de las que quedan en un límite. Los pedidos se siguen contando y la oferta se sigue pausando sola cuando se alcanza el límite.",
         offer_live:
           "Pausa la oferta antes de cambiar de dónde salen sus unidades.",
         nothing_to_limit:
@@ -227,6 +234,9 @@
       section.hidden = false;
       el("title").textContent = t.title;
       el("intro").textContent = t.intro;
+      // Shown unless the server says the checkout rule is active.
+      el("checkout").textContent = t.checkoutOff;
+      el("checkout").hidden = view.checkout === "active";
       for (const node of section.querySelectorAll("[data-t]"))
         node.textContent = t[node.dataset.t];
       const status = el("status");
