@@ -1,6 +1,8 @@
 # Shared-file findings from hardening session 6 (platform and builds)
 
 > **Status after the backend shared-file pass (2026-12-26).** Applied: P4 (`.dockerignore`, also `fake-*.mjs`), E1 (a per-shop server switch for requested units, set by the owner in the dashboard), E2 (the suggested test, in `enable.test.mjs`), S1 (`replyTo` in `sendMail`; `features/support` does not pass it yet). Documented, not changed: P1 (`docs/owner-tasks.md`, section 10 "Production image": the production image is built from a private bundle, so the Dockerfile was left as it is). Not applied: P2, P3, P5 (extension configuration, left for the extension pass).
+>
+> **Status after the extension and storefront pass (2026-12-26).** Applied: P2 (nine names shortened; the French and Spanish cap-guard names keep the brand, and the quantity-caps panel names the rule the same way; `features/_wiring/extensions.test.mjs`), P3 (no `command`, `path = "dist/index.wasm"`, a `package.json` declaring `@shopify/shopify_function`, never installed or built; the same for the market guard example). Not applied: P5 (nothing to commit before the first deploy writes the `uid` lines).
 
 Problems in files this session was told not to edit, each with the exact
 fix. Nothing here has been applied. Evidence for P1 to P5 is in `builds.md`.

@@ -1,6 +1,8 @@
 # Shared-file edits requested by hardening session 5
 
 > **Status after the backend shared-file pass (2026-12-26).** Applied: 1 (`server.js` gate and the English dashboard string; the French and Spanish strings wait for a translation table in `admin.html`), 2 (`TRUST_PROXY_HOPS`), 3 (413 on feature routes), 5 (`withdrawalPage` takes `env` and states `dir`; the `:lang` style rule was not needed), 9 (comments and owner documents). Not applied: 4 and 7 (they change the wording of buyer emails that go out with every flag off, with machine-composed strings nobody reviewed, and 7 needs a source for the buyer's language that `delays.js` does not read today: owner decision); 6 and 11 (extensions and admin pages); 8 (optional); 10 (needs Admin API 2027-01 and a store test); 12 (a decision, not an edit); 13 (only if the store test finds a null).
+>
+> **Status after the extension and storefront pass (2026-12-26).** Applied in part: 6 (the full-sentence keys `preorder.terms_date`, `preorder.each_price`, `preorder.countdown_time` exist in all 24 locale files with `[date]`, `[price]`, `[time]` markers, machine translated; the scripts still join the old fragments, because switching them does not fit the script budgets as they are). Also from the backend pass: the admin action extension now explains `channels_check_required`. Not applied: 11 and the French and Spanish strings of 1 (admin pages, dashboard pass).
 
 Session 5 (catalog rules, channels, developer surface, languages) may not edit
 the shared files. Each entry below is a change it needs someone else to make.

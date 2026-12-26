@@ -9,6 +9,27 @@ listed at the end.
 Shopify documentation was read on the same day from shopify.dev. Where a rule
 below comes from a page, the page is named.
 
+> **After this run (extension and storefront pass, 2026-12-26).** P2 and P3
+> are fixed and P4 was fixed by the backend pass; P5 waits for the first
+> deploy. The storefront assets changed after the table in section 4:
+>
+> | Asset       | Raw bytes | Raw budget | Gzip bytes | Gzip budget |
+> | ----------- | --------- | ---------- | ---------- | ----------- |
+> | `stock.js`  | 10,319    | 10,400     | 3,902      | 3,950       |
+> | `cards.js`  | 5,161     | 10,000     | 2,368      | 2,400       |
+> | `review.js` | 8,522     | 10,000     | 3,848      | 3,850       |
+> | `signup.js` | 1,372     | 1,500      | 703        | 750         |
+> | `quick.js`  | 12,455    | 12,600     | 4,811      | 4,850       |
+> | `sms.js`    | 2,286     | 2,400      | 1,091      | 1,130       |
+>
+> Scripts a block's schema loads: 14,929 of 15,050. All scripts: 16,723 of
+> 16,930. `sms.js` is new and is requested only on a store with text messages
+> on. `review.js` has 2 gzip bytes left. The theme extension now has 13
+> blocks and the largest locale file is `th.json`, 13,851 bytes of the 15,000
+> the tests allow. The TypeScript check of the five projects was run again
+> after the change to `extensions/shared-admin/Plans.jsx`: 0 errors. Nothing
+> was built or deployed by Shopify's tooling in this pass either.
+
 ## Summary
 
 | Check                                           | Result                                                                         |

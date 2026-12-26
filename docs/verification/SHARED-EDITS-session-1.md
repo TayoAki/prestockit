@@ -1,6 +1,8 @@
 # Shared-file edits requested by session 1 (review readiness)
 
 > **Status after the backend shared-file pass (2026-12-26).** Applied: 1 (`orders/create` registered, template and review notes updated), 4 (CORS header on a refused body, with the flag on), 5 (`TRUST_PROXY_HOPS`), 6 (`docs/flags.md`). Already done at integration: 2. Not applied, left for the owners of those files: 3 (Spanish link name in `features/i18n/strings/es.json` and `features/html-templates/render.js`).
+>
+> **Status after the extension and storefront pass (2026-12-26).** Applied: 3 (the Spanish link is «Gestionar o cancelar tu reserva» in `features/i18n/strings/es.json` (`mail.manage`, `mail.lateManage`, `mail.late`) and `features/html-templates/render.js`; `cancellation-contact.test.mjs` checks the name in every place for three languages). The reviewed flags-off strings `mail.delay` and `mail.delaySubject` keep "pedido anticipado".
 
 Session 1 may not edit shared files or other teams' directories. These are the edits
 it needs, most important first.

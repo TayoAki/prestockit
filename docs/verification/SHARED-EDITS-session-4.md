@@ -1,6 +1,8 @@
 # Shared-file changes requested by hardening session 4 (integrations)
 
 > **Status after the backend shared-file pass (2026-12-26).** Applied: 2 (`docs/flags.md`), 3 (a note in `shopify.app.example.toml`). Nothing to do: 1, 5. Not applied: 4 (`admin.html`), 6 (theme extension), left for the extension and dashboard pass.
+>
+> **Status after the extension and storefront pass (2026-12-26).** Applied: 6 (the block is `extensions/preorder/blocks/sms-signup.liquid`, with a budget for `sms.js`; the script is requested only when the store has text messages on; `features/sms/sms.test.mjs`, `ui.test.mjs`, `storefront-budget.test.mjs`). Not applied: 4 (`admin.html`, dashboard pass).
 
 None of these were made by this session. Each is small and independent.
 

@@ -1,6 +1,8 @@
 # Shared-file edits requested by hardening session 2 (money and stock)
 
 > **Status after the backend shared-file pass (2026-12-26).** Applied: 1, 3, 4 (`billing.js`), 2 and 6 (`shopify.app.example.toml`, `docs/flags.md`, `docs/owner-tasks.md`), 5 (`publicPlans` binds one JSON list), 9 (the publish action accepts `terms` with `FEATURE_DEPOSITS=1`, `features/_wiring/deposit-publish.js`), 10 (`canFulfill` on the staff session), the `billing.js` comment of 12. Not applied: 7 (`admin.html` candidate filter) and 8 (`extensions/preorder`), both left for the storefront and dashboard pass; 11 (optional fixture fields, tests pass without them); the `docs/data-processing.md` note of 12 (that file lists no feature tables).
+>
+> **Status after the extension and storefront pass (2026-12-26).** Applied: 8 (the Preorder block, the cart review and `storefront-sdk/headless.js` sell a deposit plan and state the deposit, the balance and its date; `storefront-deposit.test.mjs`, `storefront-cart.test.mjs`, `storefront-sdk/headless.test.mjs`). `DEPOSITS_STOREFRONT` stays the owner's switch until the store check in `docs/verification/deposits.md`. The quick-view dialog still sends a deposit plan's buyer to the product page. Not applied: 7 (`admin.html`, dashboard pass).
 
 None of these were made. Session 2 may only edit `features/deposits/`,
 `features/quantity-caps/`, `extensions/prestockit-cap-guard/`,

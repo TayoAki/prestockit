@@ -758,11 +758,9 @@ test("PS-07-09 Vaquxy's document keyboard trap cannot intercept the topmost revi
     assert.ok(h.dialog.open);
   }
   h.doc.addEventListener("keyup", (event) => seen.push("up-" + event.key));
-  h.dialog
-    .querySelector("[data-close]")
-    .dispatchEvent(
-      new h.w.KeyboardEvent("keyup", { key: "Escape", bubbles: true }),
-    );
+  h.dialog.querySelector("[data-close]").dispatchEvent(
+    new h.w.KeyboardEvent("keyup", { key: "Escape", bubbles: true }),
+  );
   assert.equal(h.dialog.open, false);
   assert.deepEqual(seen, []);
   h.doc

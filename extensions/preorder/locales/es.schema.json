@@ -1,6 +1,6 @@
 {
   "developer": {
-    "name": "Modo desarrollador de PreStockIt",
+    "name": "Modo desarrollador",
     "about": "Para desarrolladores de temas. Añade atributos de datos, eventos personalizados y propiedades CSS personalizadas a los bloques de PreStockIt. No se modifica ningún archivo de tu tema y, al desactivarlo, vuelven los bloques estándar.",
     "style": {
       "label": "Estilo",

@@ -1,6 +1,8 @@
 # Shared edits requested by hardening session 3 (alerts and messaging)
 
 > **Status after the backend shared-file pass (2026-12-26).** Applied: 3 (the refund patch, with the template comment and the privacy coverage; the patch and its test note are deleted), 3b (`awaitingConfirmation` in the export), 5 (`features/README.md`). Answered without an edit: 2 (`privateAlertLink(env, shop, code)` from `alert-link.js` is the supported removal link, the same one the restock email carries; the confirmation page may use it). Not applied: 1 and 6 (`extensions/preorder`, left for the extension pass); 4 (needs the plans owner's decision on what an import row gets at the limit).
+>
+> **Status after the extension and storefront pass (2026-12-26).** Applied: 1 (the waitlist block shows the server's confirmation text and sends `data-country`; `features/alert-triggers/waitlist-block.test.mjs`), 6 (French and Spanish editor labels for the waitlist block, the signup setting and the text alert block in `locales/*.schema.json`, machine translated).
 
 None of these were made: the files belong to other owners. Most important first.
 

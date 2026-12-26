@@ -71,3 +71,39 @@ test("the admin action explains every refusal the publish endpoint adds for a fe
   const action = read("shared-admin/Plans.jsx");
   assert.match(action, /channels_check_required:\s*"[^"]{40,}"/);
 });
+
+test("the theme extension stays inside Shopify's documented limits", () => {
+  // Theme app extension limits: 100 KB of Liquid, 30 blocks, 25 characters
+  // for a block name shown in the editor sidebar.
+  const liquid = ["blocks", "snippets"].flatMap((dir) =>
+    readdirSync(new URL("preorder/" + dir, root)).map((file) =>
+      read("preorder/" + dir + "/" + file),
+    ),
+  );
+  const bytes = liquid.reduce((sum, text) => sum + Buffer.byteLength(text), 0);
+  assert.ok(bytes < 100000, "Liquid: " + bytes);
+  const blocks = readdirSync(new URL("preorder/blocks", root));
+  assert.ok(blocks.length <= 30);
+  const labels = ["en.default", "fr", "es"].map((language) =>
+    JSON.parse(read("preorder/locales/" + language + ".schema.json")),
+  );
+  for (const file of blocks) {
+    const { name } = JSON.parse(
+      read("preorder/blocks/" + file)
+        .split("{% schema %}")[1]
+        .split("{% endschema %}")[0],
+    );
+    const names = name.startsWith("t:")
+      ? labels.map((words) =>
+          name
+            .slice(2)
+            .split(".")
+            .reduce((at, key) => at?.[key], words),
+        )
+      : [name];
+    for (const text of names) {
+      assert.equal(typeof text, "string", file);
+      assert.ok([...text].length <= 25, file + ": " + text);
+    }
+  }
+});

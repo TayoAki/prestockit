@@ -57,12 +57,12 @@ product that earns better reviews than STOQ's**. `parity-matrix.md` lists all 11
 partial and 47 are missing, so 77 rows are open. Every open row is assigned to a
 workstream in section 4.
 
-| Milestone                       | Outcome                                                            | Gate to exit                                   |
-| ------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------- |
-| **M1 Submit**                   | App passes App Store review and production opens to merchants      | Every item in section 3 done, review submitted |
-| **M2 Free and Lite parity**     | Every row STOQ includes on Free or Lite is built                   | Matrix shows no open Free or Lite row          |
-| **M3 Pro and Unlimited parity** | Every remaining row is built                                       | Matrix shows no open row                       |
-| **Quality bar**                 | Each workstream meets the "better than STOQ" criteria in section 5 | Runs through M1 to M3, not after them          |
+| Milestone | Outcome | Gate to exit |
+|---|---|---|
+| **M1 Submit** | App passes App Store review and production opens to merchants | Every item in section 3 done, review submitted |
+| **M2 Free and Lite parity** | Every row STOQ includes on Free or Lite is built | Matrix shows no open Free or Lite row |
+| **M3 Pro and Unlimited parity** | Every remaining row is built | Matrix shows no open row |
+| **Quality bar** | Each workstream meets the "better than STOQ" criteria in section 5 | Runs through M1 to M3, not after them |
 
 M1 is the only milestone with a hard external blocker. Build it first. M2 and M3
 workstreams can start as soon as Wave 0 lands, in parallel with M1.
@@ -71,14 +71,14 @@ workstreams can start as soon as Wave 0 lands, in parallel with M1.
 
 Recommendations are in bold. Only D1 is needed before teams start.
 
-| #   | Decision                      | Options                                                           | Recommendation                                                                                                                                               |
-| --- | ----------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| D1  | Buyer cancellation window     | Until fulfillment starts / until N days before ship date / always | **Until any preorder unit on the line is fulfilled**                                                                                                         |
-| D2  | Refund method on buyer cancel | Original payment method / store credit / merchant chooses         | **Original payment method** in M1, merchant setting for store credit in M2                                                                                   |
-| D3  | Plan prices and limits        | Match STOQ / undercut / more generous free tier                   | **Match STOQ's tiers and give Free more room** (for example 25 orders and 100 alerts). Several STOQ complaints are about the free tier and required upgrades |
-| D4  | SMS provider                  | Twilio / other                                                    | **Twilio.** Needs a contract and sender registration, which takes weeks, so start early                                                                      |
-| D5  | Support cover                 | Founder only / hired / outsourced                                 | **Decide before launch.** 59% of STOQ's written reviews mention support and 43% mention speed. See section 5.3                                               |
-| D6  | AI-assisted setup model       | Any                                                               | **Claude through the Anthropic API**, scoped to drafting offer copy and settings the merchant then confirms                                                  |
+| # | Decision | Options | Recommendation |
+|---|---|---|---|
+| D1 | Buyer cancellation window | Until fulfillment starts / until N days before ship date / always | **Until any preorder unit on the line is fulfilled** |
+| D2 | Refund method on buyer cancel | Original payment method / store credit / merchant chooses | **Original payment method** in M1, merchant setting for store credit in M2 |
+| D3 | Plan prices and limits | Match STOQ / undercut / more generous free tier | **Match STOQ's tiers and give Free more room** (for example 25 orders and 100 alerts). Several STOQ complaints are about the free tier and required upgrades |
+| D4 | SMS provider | Twilio / other | **Twilio.** Needs a contract and sender registration, which takes weeks, so start early |
+| D5 | Support cover | Founder only / hired / outsourced | **Decide before launch.** 59% of STOQ's written reviews mention support and 43% mention speed. See section 5.3 |
+| D6 | AI-assisted setup model | Any | **Claude through the Anthropic API**, scoped to drafting offer copy and settings the merchant then confirms |
 
 ## 3. M1 Submit: App Store blockers
 
@@ -141,18 +141,18 @@ back on the test payment method with no admin action.
 
 ### 3.2 Other review requirements
 
-| Req            | Requirement                                            | State                                       | Work                                                                                                            |
-| -------------- | ------------------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 5.4.1, 5.4.4   | Buyer-view screencasts on all supported browsers       | Missing                                     | Record after 3.1 lands. Human task                                                                              |
-| 5.4.3          | Scopes match purchase-option use                       | Unknown, no `shopify.app.toml` in repo      | Commit the app config, audit scopes, write justifications                                                       |
-| 5.4.6          | Manage plans from the Admin product page               | Built                                       | Verify on a clean install                                                                                       |
-| 5.4.9          | Portal link on order status page and in an email       | Missing                                     | Delivered by 3.1                                                                                                |
-| 5.4.10, 5.4.16 | Price, charge timing and plan name on product and cart | Built                                       | Screenshot evidence                                                                                             |
-| 5.4.17         | Tell buyers about delays                               | Built (`delays.js`)                         | Add the cancel link. Add consent handling for delays over 30 days: the delay email must offer cancel-and-refund |
-| 5.4.19         | Variant-level selection                                | Built                                       | None                                                                                                            |
-| 1.2.1 to 1.2.3 | Shopify billing, plan changes work                     | Partly. `billing.js` only accepts a $0 plan | See 3.3                                                                                                         |
-| 5.1.1 to 5.1.3 | Theme app extension, onboarding with deep link         | Built                                       | Verify deep link on a fresh theme                                                                               |
-| 5.1.5          | Data collected on the storefront reaches the merchant  | Built for owners                            | Confirm non-owner staff with the right permission can see signups                                               |
+| Req | Requirement | State | Work |
+|---|---|---|---|
+| 5.4.1, 5.4.4 | Buyer-view screencasts on all supported browsers | Missing | Record after 3.1 lands. Human task |
+| 5.4.3 | Scopes match purchase-option use | Unknown, no `shopify.app.toml` in repo | Commit the app config, audit scopes, write justifications |
+| 5.4.6 | Manage plans from the Admin product page | Built | Verify on a clean install |
+| 5.4.9 | Portal link on order status page and in an email | Missing | Delivered by 3.1 |
+| 5.4.10, 5.4.16 | Price, charge timing and plan name on product and cart | Built | Screenshot evidence |
+| 5.4.17 | Tell buyers about delays | Built (`delays.js`) | Add the cancel link. Add consent handling for delays over 30 days: the delay email must offer cancel-and-refund |
+| 5.4.19 | Variant-level selection | Built | None |
+| 1.2.1 to 1.2.3 | Shopify billing, plan changes work | Partly. `billing.js` only accepts a $0 plan | See 3.3 |
+| 5.1.1 to 5.1.3 | Theme app extension, onboarding with deep link | Built | Verify deep link on a fresh theme |
+| 5.1.5 | Data collected on the storefront reaches the merchant | Built for owners | Confirm non-owner staff with the right permission can see signups |
 
 ### 3.3 Billing and plans
 
@@ -192,47 +192,47 @@ or an external dependency).
 
 ### 4.1 M2: Free and Lite parity
 
-| ID     | Workstream                    | Rows                    | What gets built                                                                                                                                                                                                      | Size |
-| ------ | ----------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| ENABLE | Turn on what exists           | 9, 37, 40, 55, 67, 95   | QA each flagged feature, remove pilot-only limits, make them default on. The 25-product caps move to CAT                                                                                                             | S    |
-| BIL    | Plans and metering            | 1, 2, 63, B1, B2, B3    | Tiered plans, 14-day trial, monthly order and alert metering, optional overage. Overage needs usage charges, so confirm whether managed pricing supports them or move to the Billing API                             | M    |
-| INV    | Quantity caps and stock modes | 18, 29                  | Per-offer cap, preorder on mixed-stock products, presell from existing stock. Needs an oversell-safe counter proven under concurrent checkouts                                                                       | L    |
-| PAY    | Deposits and promotions       | 12, 13, 14, 15, 16      | Deposit plans, balance collection at fulfillment or on a date, balance date changes, preorder discount, savings in cart. Needs payment-mandate and payment-method scopes. Cancellation from 3.1 must refund deposits | L    |
-| FUL    | Fulfillment control           | 21, 22, 34              | Hold and release preorder fulfillments, split shipments, bulk release from the worksheet, order actions                                                                                                              | M    |
-| CAT    | Catalog-scale rules           | 30, 31, 32, 33          | Vendor, type, collection, CSV and whole-catalog rules without the 25-product limit, using bulk operations                                                                                                            | M    |
-| MKT    | Markets                       | 23, 47, 62, 75          | Per-market offers, dates, presentation, signup and alerts                                                                                                                                                            | M    |
-| CHN    | Other channels                | 25, 26, 84              | B2B catalogs, POS preorders, in-person waitlist signup. Starts with a design that does not depend on `requiresSellingPlan`, which unpublishes products elsewhere                                                     | L    |
-| MSG    | Messaging                     | 39, 41, 71              | Editable preorder confirmation, per-store sender domain with authentication check                                                                                                                                    | M    |
-| L10N   | Languages                     | 10, 43, 58, 73, 99, 106 | Translate & Adapt integration and 24 languages for widget, emails and portal                                                                                                                                         | M    |
-| SIGN   | Signup quality                | 54, 57, 59, 60, 97      | Double opt-in, marketing consent, subscriber name, one-click rejoin, save as Shopify customer                                                                                                                        | M    |
-| TRG    | Alert triggers                | 70, 74                  | Follow-up reminders, alerts limited to chosen inventory locations                                                                                                                                                    | M    |
-| INT    | Integrations                  | 44, 76, 96, 98, 100     | Flow triggers and actions, Klaviyo sync and messaging for both workflows, Omnisend and Mailchimp list sync                                                                                                           | L    |
-| RPT    | Reporting                     | 36, 90, 92, 93, 94      | Emailed weekly and monthly digests, editable subscriber records, recovered-order attribution, waitlist import with consent provenance                                                                                | M    |
-| WID    | Placement                     | 46, 87, 88              | Signup and preorder from collection cards, home page and quick view                                                                                                                                                  | M    |
-| DEV    | Developer surface             | 85, 101, 102, 103       | Public API with docs, headless signup, product and variant metafields, advanced theme mode                                                                                                                           | M    |
-| SMS    | Text messaging                | 39, 65, 66              | SMS alerts and confirmations with per-segment billing, consent and opt-out                                                                                                                                           | L    |
-| AI     | AI-assisted setup             | 11                      | Draft offer and message copy from a prompt, merchant confirms before anything is saved                                                                                                                               | S    |
-| SUP    | Support                       | 104                     | Not code. See section 5.3                                                                                                                                                                                            | n/a  |
+| ID | Workstream | Rows | What gets built | Size |
+|---|---|---|---|---|
+| ENABLE | Turn on what exists | 9, 37, 40, 55, 67, 95 | QA each flagged feature, remove pilot-only limits, make them default on. The 25-product caps move to CAT | S |
+| BIL | Plans and metering | 1, 2, 63, B1, B2, B3 | Tiered plans, 14-day trial, monthly order and alert metering, optional overage. Overage needs usage charges, so confirm whether managed pricing supports them or move to the Billing API | M |
+| INV | Quantity caps and stock modes | 18, 29 | Per-offer cap, preorder on mixed-stock products, presell from existing stock. Needs an oversell-safe counter proven under concurrent checkouts | L |
+| PAY | Deposits and promotions | 12, 13, 14, 15, 16 | Deposit plans, balance collection at fulfillment or on a date, balance date changes, preorder discount, savings in cart. Needs payment-mandate and payment-method scopes. Cancellation from 3.1 must refund deposits | L |
+| FUL | Fulfillment control | 21, 22, 34 | Hold and release preorder fulfillments, split shipments, bulk release from the worksheet, order actions | M |
+| CAT | Catalog-scale rules | 30, 31, 32, 33 | Vendor, type, collection, CSV and whole-catalog rules without the 25-product limit, using bulk operations | M |
+| MKT | Markets | 23, 47, 62, 75 | Per-market offers, dates, presentation, signup and alerts | M |
+| CHN | Other channels | 25, 26, 84 | B2B catalogs, POS preorders, in-person waitlist signup. Starts with a design that does not depend on `requiresSellingPlan`, which unpublishes products elsewhere | L |
+| MSG | Messaging | 39, 41, 71 | Editable preorder confirmation, per-store sender domain with authentication check | M |
+| L10N | Languages | 10, 43, 58, 73, 99, 106 | Translate & Adapt integration and 24 languages for widget, emails and portal | M |
+| SIGN | Signup quality | 54, 57, 59, 60, 97 | Double opt-in, marketing consent, subscriber name, one-click rejoin, save as Shopify customer | M |
+| TRG | Alert triggers | 70, 74 | Follow-up reminders, alerts limited to chosen inventory locations | M |
+| INT | Integrations | 44, 76, 96, 98, 100 | Flow triggers and actions, Klaviyo sync and messaging for both workflows, Omnisend and Mailchimp list sync | L |
+| RPT | Reporting | 36, 90, 92, 93, 94 | Emailed weekly and monthly digests, editable subscriber records, recovered-order attribution, waitlist import with consent provenance | M |
+| WID | Placement | 46, 87, 88 | Signup and preorder from collection cards, home page and quick view | M |
+| DEV | Developer surface | 85, 101, 102, 103 | Public API with docs, headless signup, product and variant metafields, advanced theme mode | M |
+| SMS | Text messaging | 39, 65, 66 | SMS alerts and confirmations with per-segment billing, consent and opt-out | L |
+| AI | AI-assisted setup | 11 | Draft offer and message copy from a prompt, merchant confirms before anything is saved | S |
+| SUP | Support | 104 | Not code. See section 5.3 | n/a |
 
 ### 4.2 M3: Pro and Unlimited parity
 
-| ID      | Workstream        | Rows       | What gets built                                                                     | Size |
-| ------- | ----------------- | ---------- | ----------------------------------------------------------------------------------- | ---- |
-| MSG-PRO | HTML templates    | 78         | Raw HTML template authoring with safe preview                                       | S    |
-| SMS-PRO | Branded links     | 79         | Merchant's own domain in SMS links                                                  | S    |
-| TRG-PRO | Advanced triggers | 80, 81, 82 | Alert on first publication, release in timed groups, alert when any variant returns | M    |
-| INT-PRO | Klaviyo delivery  | 77         | Klaviyo as the sending channel for email and SMS alerts                             | S    |
-| SUP-PRO | Slack support     | 105        | Not code                                                                            | n/a  |
+| ID | Workstream | Rows | What gets built | Size |
+|---|---|---|---|---|
+| MSG-PRO | HTML templates | 78 | Raw HTML template authoring with safe preview | S |
+| SMS-PRO | Branded links | 79 | Merchant's own domain in SMS links | S |
+| TRG-PRO | Advanced triggers | 80, 81, 82 | Alert on first publication, release in timed groups, alert when any variant returns | M |
+| INT-PRO | Klaviyo delivery | 77 | Klaviyo as the sending channel for email and SMS alerts | S |
+| SUP-PRO | Slack support | 105 | Not code | n/a |
 
 ### 4.3 External dependencies on the critical path
 
-| Dependency                                                          | Blocks | Lead time                                                    |
-| ------------------------------------------------------------------- | ------ | ------------------------------------------------------------ |
-| Shopify approval of payment-mandate and payment-method scopes       | PAY    | Unknown, request at once                                     |
-| SMS provider contract and sender registration                       | SMS    | Weeks                                                        |
-| Klaviyo, Omnisend and Mailchimp developer accounts and app approval | INT    | Days to weeks                                                |
-| Flow extension review                                               | INT    | Part of app review                                           |
-| Translations for 21 more languages                                  | L10N   | Machine translation first, native review for the top markets |
+| Dependency | Blocks | Lead time |
+|---|---|---|
+| Shopify approval of payment-mandate and payment-method scopes | PAY | Unknown, request at once |
+| SMS provider contract and sender registration | SMS | Weeks |
+| Klaviyo, Omnisend and Mailchimp developer accounts and app approval | INT | Days to weeks |
+| Flow extension review | INT | Part of app review |
+| Translations for 21 more languages | L10N | Machine translation first, native review for the top markets |
 
 ## 5. Being better than STOQ, not just equal
 
@@ -242,23 +242,23 @@ ones praise. Each item below is an acceptance criterion for the named workstream
 
 ### 5.1 Fix what STOQ's low-star reviews complain about
 
-| STOQ complaint (from the Cases sheet)                            | Our commitment                                                                                                                  | Workstream          |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| Preorder cap failed, overselling, cancellations                  | Cap enforced server-side and stress-tested with concurrent checkouts before release. Published explanation of how the cap works | INV                 |
-| Unexpected plan changes at limits                                | Never change a plan automatically. Warn at 80% and 100%, show the exact next charge, let the merchant choose pause or overage   | BIL                 |
-| Too many basics need an upgrade; cost unclear before setup       | Show the minimum plan next to every setting and the total monthly cost before the merchant configures anything                  | BIL                 |
-| Trouble recovering the remaining balance after a deposit         | Per-order payment timeline: what was paid, what is owed, when it will be charged, what failed and the next action               | PAY                 |
-| Button appears inconsistently; widgets missing on custom themes  | Live storefront check on every variant and template, run on a schedule and after each theme publish, with a plain-language fix  | WID, ENABLE         |
-| Unexpected changes to theme appearance and prices                | We never edit theme code. Every visual change is previewable and reversible in the theme editor                                 | all storefront work |
-| Inventory taken from the wrong locations                         | Show the inventory source for each variant in the offer and in alerts                                                           | TRG                 |
-| Sales from another channel arrive without preorder details       | Detect active channels and warn before an offer goes live. Then support those channels properly                                 | CHN                 |
-| Alerts not sent after a hard setup; spam and sender worries      | A "send me a test" step in onboarding that walks the full path, plus a sender authentication check with the DNS records to add  | MSG                 |
-| Needs support for everyday tasks; layout changes done by support | Everything support would do is a setting. Guided self-repair from the diagnostics panel                                         | WID, DEV            |
-| Interface hard to navigate                                       | One short task list on the home screen: what needs attention, in order                                                          | ENABLE              |
-| Privacy review blocked adoption (German merchant)                | Published data-processing terms, a consent guide, double opt-in on by default in the EU, retention shown in the app             | SIGN                |
-| Bundle app compatibility                                         | Published compatibility table per bundle app, and detection with a clear warning                                                | CHN                 |
-| Wanted waitlist sorting and filtering                            | Sort and filter by item, age and demand                                                                                         | RPT                 |
-| Small shop wanted translations and own sender on the entry tier  | Put translations and sender identity on the lowest paid tier or Free                                                            | BIL, L10N           |
+| STOQ complaint (from the Cases sheet) | Our commitment | Workstream |
+|---|---|---|
+| Preorder cap failed, overselling, cancellations | Cap enforced server-side and stress-tested with concurrent checkouts before release. Published explanation of how the cap works | INV |
+| Unexpected plan changes at limits | Never change a plan automatically. Warn at 80% and 100%, show the exact next charge, let the merchant choose pause or overage | BIL |
+| Too many basics need an upgrade; cost unclear before setup | Show the minimum plan next to every setting and the total monthly cost before the merchant configures anything | BIL |
+| Trouble recovering the remaining balance after a deposit | Per-order payment timeline: what was paid, what is owed, when it will be charged, what failed and the next action | PAY |
+| Button appears inconsistently; widgets missing on custom themes | Live storefront check on every variant and template, run on a schedule and after each theme publish, with a plain-language fix | WID, ENABLE |
+| Unexpected changes to theme appearance and prices | We never edit theme code. Every visual change is previewable and reversible in the theme editor | all storefront work |
+| Inventory taken from the wrong locations | Show the inventory source for each variant in the offer and in alerts | TRG |
+| Sales from another channel arrive without preorder details | Detect active channels and warn before an offer goes live. Then support those channels properly | CHN |
+| Alerts not sent after a hard setup; spam and sender worries | A "send me a test" step in onboarding that walks the full path, plus a sender authentication check with the DNS records to add | MSG |
+| Needs support for everyday tasks; layout changes done by support | Everything support would do is a setting. Guided self-repair from the diagnostics panel | WID, DEV |
+| Interface hard to navigate | One short task list on the home screen: what needs attention, in order | ENABLE |
+| Privacy review blocked adoption (German merchant) | Published data-processing terms, a consent guide, double opt-in on by default in the EU, retention shown in the app | SIGN |
+| Bundle app compatibility | Published compatibility table per bundle app, and detection with a clear warning | CHN |
+| Wanted waitlist sorting and filtering | Sort and filter by item, age and demand | RPT |
+| Small shop wanted translations and own sender on the entry tier | Put translations and sender identity on the lowest paid tier or Free | BIL, L10N |
 
 ### 5.2 Advantages we already have and must keep
 
@@ -306,14 +306,14 @@ time on merge conflicts. Wave 0 fixes that before anyone else starts.
 
 **Wave 1. M1. Six teams in parallel.**
 
-| Team                          | Owns                                                                                         | Delivers                                                                                                  | Depends on        |
-| ----------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------- |
-| A1 Cancellation engine        | new `cancellations.js`, its tests                                                            | Eligibility, `orderCancel` path, order-edit path, refund proof, reconciliation worker                     | F0                |
-| A2 Buyer portal               | new `portal.js`, proxy page, token module                                                    | Token, portal page in en/fr/es, accessible confirm flow, end states                                       | F0, A1 interface  |
-| A3 Customer account extension | new `extensions/prestockit-account/`                                                         | Order status page action that calls A1                                                                    | F0, A1 interface  |
-| A4 Order mail                 | `delays.js`, mail templates, new confirmation mail                                           | Confirmation email on `orders/paid`, cancel link in confirmation and delay mail, over-30-day consent copy | F0, A2 token      |
-| A5 Billing                    | `billing.js`, usage in `reports.js`, dashboard usage card                                    | Plan tiers, metering, limit warnings                                                                      | F0                |
-| A6 Compliance sweep           | `help-admin.html`, `agreement.js`, `preorder.liquid` settings, locales, scope justifications | Remove every "contact the store to cancel" instruction, update merchant terms, write the review notes     | A2 for final URLs |
+| Team | Owns | Delivers | Depends on |
+|---|---|---|---|
+| A1 Cancellation engine | new `cancellations.js`, its tests | Eligibility, `orderCancel` path, order-edit path, refund proof, reconciliation worker | F0 |
+| A2 Buyer portal | new `portal.js`, proxy page, token module | Token, portal page in en/fr/es, accessible confirm flow, end states | F0, A1 interface |
+| A3 Customer account extension | new `extensions/prestockit-account/` | Order status page action that calls A1 | F0, A1 interface |
+| A4 Order mail | `delays.js`, mail templates, new confirmation mail | Confirmation email on `orders/paid`, cancel link in confirmation and delay mail, over-30-day consent copy | F0, A2 token |
+| A5 Billing | `billing.js`, usage in `reports.js`, dashboard usage card | Plan tiers, metering, limit warnings | F0 |
+| A6 Compliance sweep | `help-admin.html`, `agreement.js`, `preorder.liquid` settings, locales, scope justifications | Remove every "contact the store to cancel" instruction, update merchant terms, write the review notes | A2 for final URLs |
 
 A1 publishes its function signatures in the first hour so A2, A3 and A4 can build against
 a stub.
@@ -375,11 +375,11 @@ Agents cannot do these, and several are on the critical path:
 
 ## 7. Risks
 
-| Risk                                        | Effect                                     | Mitigation                                                                                                                 |
-| ------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Order edit does not auto-refund             | Mixed-order cancel leaves the buyer unpaid | A1's first task is the dev-store proof. Add `refundCreate` if needed                                                       |
-| Review rejects a new scope                  | Resubmission cycle                         | Request only `write_orders`, `write_order_edits`, `read_all_orders`, each with a one-paragraph justification tied to 5.4.8 |
-| Buyer cancels as the warehouse ships        | Refund and shipment both happen            | Eligibility re-read at confirm time, and order edits fail on fulfilled lines. Document the residual race for merchants     |
-| Wave 0 refactor breaks behaviour            | Every later team is blocked                | No behaviour change allowed, full test suite as the gate                                                                   |
-| Parallel teams diverge on strings and style | Inconsistent buyer experience              | A6 owns final copy for all cancellation text                                                                               |
-| Review does not pre-approve designs         | 5.4.8 could still fail on details          | Provide both entry points and a screencast of each                                                                         |
+| Risk | Effect | Mitigation |
+|---|---|---|
+| Order edit does not auto-refund | Mixed-order cancel leaves the buyer unpaid | A1's first task is the dev-store proof. Add `refundCreate` if needed |
+| Review rejects a new scope | Resubmission cycle | Request only `write_orders`, `write_order_edits`, `read_all_orders`, each with a one-paragraph justification tied to 5.4.8 |
+| Buyer cancels as the warehouse ships | Refund and shipment both happen | Eligibility re-read at confirm time, and order edits fail on fulfilled lines. Document the residual race for merchants |
+| Wave 0 refactor breaks behaviour | Every later team is blocked | No behaviour change allowed, full test suite as the gate |
+| Parallel teams diverge on strings and style | Inconsistent buyer experience | A6 owns final copy for all cancellation text |
+| Review does not pre-approve designs | 5.4.8 could still fail on details | Provide both entry points and a screencast of each |
