@@ -1,6 +1,7 @@
 // Klaviyo API adapter. Private API key authentication, JSON:API bodies.
 // Scopes the key needs: accounts:read, lists:read, lists:write,
-// profiles:write, subscriptions:write, events:write.
+// profiles:write, subscriptions:write, events:write. SMS marketing consent
+// (sms.js) also needs profiles:read, to read a profile's consent back.
 import { z } from "zod";
 import { request } from "../_marketing/http.js";
 
@@ -52,6 +53,99 @@ export function sendEvent(c, env, event, at) {
       },
     },
   });
+}
+
+// ---- SMS marketing consent (sms.js) ----
+//
+// Bodies follow Klaviyo's "Bulk Subscribe Profiles", "Bulk Unsubscribe
+// Profiles" and "Get Profiles" reference pages for this revision. A profile
+// is identified by its phone number alone: the text signup collects no
+// email address.
+const smsProfile = (phone, consent) => ({
+  type: "profile",
+  attributes: {
+    phone_number: phone,
+    subscriptions: { sms: { marketing: { consent } } },
+  },
+});
+
+// Subscribe one number to SMS marketing. The job is accepted with 202 and
+// runs later at Klaviyo, so the caller confirms with smsConsentState(). With
+// a list, that list's opt-in setting applies. Without one, the account's.
+// A double opt-in setting makes Klaviyo text the buyer for confirmation.
+// consented_at is not sent: Klaviyo accepts it only for a historical
+// import, which would skip that confirmation.
+export function smsSubscribe(c, env, { phone, list }) {
+  return request({
+    method: "POST",
+    url: base + "/profile-subscription-bulk-create-jobs",
+    headers: headers(c, env),
+    body: {
+      data: {
+        type: "profile-subscription-bulk-create-job",
+        attributes: {
+          custom_source: "PreStockIt restock text signup",
+          profiles: { data: [smsProfile(phone, "SUBSCRIBED")] },
+        },
+        ...(list
+          ? {
+              relationships: { list: { data: { type: "list", id: list } } },
+            }
+          : {}),
+      },
+    },
+  });
+}
+
+// Withdraw SMS marketing consent for one number. No list is named, so the
+// number is unsubscribed from SMS marketing in the whole account. Email
+// consent is not touched. Unsubscribing twice changes nothing more.
+export function smsUnsubscribe(c, env, { phone }) {
+  return request({
+    method: "POST",
+    url: base + "/profile-subscription-bulk-delete-jobs",
+    headers: headers(c, env),
+    body: {
+      data: {
+        type: "profile-subscription-bulk-delete-job",
+        attributes: {
+          profiles: { data: [smsProfile(phone, "UNSUBSCRIBED")] },
+        },
+      },
+    },
+  });
+}
+
+// What Klaviyo holds for a number now. Resolves to a request() failure, or
+//   { kind: "ok", state }   "subscribed", "unsubscribed", "never" (a
+//                           profile without SMS marketing consent) or
+//                           "absent" (no profile has this number)
+// Only the one consent value is read. The rest of the profile is dropped.
+export async function smsConsentState(c, env, phone) {
+  if (!/^\+[1-9]\d{6,14}$/.test(phone))
+    return { kind: "failed", code: "phone" };
+  const r = await request({
+    url:
+      base +
+      "/profiles?filter=" +
+      encodeURIComponent('equals(phone_number,"' + phone + '")') +
+      "&additional-fields[profile]=subscriptions&page[size]=1",
+    headers: headers(c, env),
+  });
+  if (r.kind !== "ok") return r;
+  if (!Array.isArray(r.data?.data)) return { kind: "failed", code: "shape" };
+  if (!r.data.data.length) return { kind: "ok", state: "absent" };
+  const consent =
+    r.data.data[0]?.attributes?.subscriptions?.sms?.marketing?.consent;
+  return {
+    kind: "ok",
+    state:
+      consent === "SUBSCRIBED"
+        ? "subscribed"
+        : consent === "UNSUBSCRIBED"
+          ? "unsubscribed"
+          : "never",
+  };
 }
 
 export const provider = {

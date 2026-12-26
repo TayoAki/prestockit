@@ -9,6 +9,13 @@
   a product with a sold-out variant. With the feature or the store's setting
   off the form stays hidden and the script is never fetched.
 
+  SMS marketing consent (features/klaviyo/sms.js, FEATURE_KLAVIYO): a second,
+  separate box, hidden unless the store collects it, never required and
+  never pre-ticked. Its wording must stay identical to smsConsentText there
+  ("{shop}" is the store's name), data-marketing to smsConsentVersion and
+  data-marketing-lang to the language shown:
+  features/klaviyo/sms-consent.test.mjs checks them.
+
   The consent wording must stay identical to consentText in
   features/sms/messages.js, and data-consent to its consentVersion:
   features/sms/sms.test.mjs checks both. That wording exists in English,
@@ -61,6 +68,8 @@
     data-src="{{ 'sms.js' | asset_url | escape }}"
     data-locale="{{ request.locale.iso_code | escape }}"
     data-consent="sms-restock-v1"
+    data-marketing="klaviyo-sms-marketing-v1"
+    data-marketing-lang="{% if sms_lang == 'fr' or sms_lang == 'es' %}{{ sms_lang }}{% else %}en{% endif %}"
     data-msg-ok="{{ sms_ok | escape }}"
     data-msg-phone="{{ sms_phone | escape }}"
     data-msg-country="{{ sms_country | escape }}"
@@ -80,6 +89,18 @@
             {% when 'es' %}Acepto recibir un mensaje de texto automático en este número cuando este artículo vuelva a estar disponible. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja o HELP para obtener ayuda. El consentimiento no es una condición de compra.
             {% else %}I agree to receive one automated text message at this number when this item is back in stock. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase.
           {% endcase %}
+          {% if shop.privacy_policy.url != blank %}<a href="{{ shop.privacy_policy.url | escape }}">{{ shop.privacy_policy.title | escape }}</a>{% endif %}
+        </span>
+      </label>
+      <label data-marketing-label hidden>
+        <input type="checkbox" data-marketing-box autocomplete="off">
+        <span>
+          {% case sms_lang %}
+            {% when 'fr' %}J’accepte aussi de recevoir des SMS marketing automatiques et récurrents de {{ shop.name | escape }} à ce numéro, y compris des annonces de retour en stock et des offres. Ce consentement n’est pas une condition d’achat. La fréquence des messages varie. Des frais de messagerie et de données peuvent s’appliquer. Répondez STOP pour vous désabonner, HELP pour obtenir de l’aide.
+            {% when 'es' %}También acepto recibir mensajes de texto de marketing automáticos y recurrentes de {{ shop.name | escape }} en este número, incluidos avisos de reposición y ofertas. El consentimiento no es una condición de compra. La frecuencia de los mensajes varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para darte de baja o HELP para obtener ayuda.
+            {% else %}I also agree to receive recurring automated marketing text messages from {{ shop.name | escape }} at this number, including back-in-stock news and offers. Consent is not a condition of purchase. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe, HELP for help.
+          {% endcase %}
+          {% if shop.terms_of_service.url != blank %}<a href="{{ shop.terms_of_service.url | escape }}">{{ shop.terms_of_service.title | escape }}</a>{% endif %}
           {% if shop.privacy_policy.url != blank %}<a href="{{ shop.privacy_policy.url | escape }}">{{ shop.privacy_policy.title | escape }}</a>{% endif %}
         </span>
       </label>

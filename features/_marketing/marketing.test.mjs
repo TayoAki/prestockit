@@ -28,7 +28,7 @@ test("provider requests are classified without keeping the answer body", async (
   assert.deepEqual(await call(), { kind: "ok", status: 202, data: null });
   for (const status of [401, 403]) {
     answer = () => Response.json({ email: "x@example.test" }, { status });
-    assert.deepEqual(await call(), { kind: "auth", code: "auth" });
+    assert.deepEqual(await call(), { kind: "auth", code: "auth", status });
   }
   answer = () =>
     new Response("x@example.test", {
@@ -260,6 +260,8 @@ test("panel: shows the error state, saves settings and explains a refusal", asyn
     events: true,
     scope: "consented",
     delivery: "app",
+    // The SMS marketing consent box is off unless the owner ticks it.
+    smsMarketing: false,
   });
   assert.match(
     p.parent.querySelector("[role=status]").textContent,

@@ -9,6 +9,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { confirmAvailability } from "../../alerts.js";
 import { waitlistEnabled } from "../../mail.js";
+import { klaviyoRestockText } from "../klaviyo/sms.js";
 import { nextSendable, parsePhone, priceTable, sendable } from "./phone.js";
 import { countSegments } from "./segments.js";
 import {
@@ -432,6 +433,14 @@ export function createSms({
         audited = true;
       }
       const phone = ctx.v.open(ctx.shop, row.phone);
+      // Under Klaviyo delivery a number with SMS marketing consent gets its
+      // restock text from the store's Klaviyo flow, not a second one here.
+      const handed = klaviyoRestockText(ctx, ctx.shop, phone, row.id);
+      if (handed) {
+        if (handed === "sent") drop(row);
+        else defer(row, now + 300000);
+        continue;
+      }
       const body = restockText(row.locale, {
         brand: settings.brand,
         title: row.title,

@@ -27,6 +27,10 @@ import { gzipSync } from "node:zlib";
 //              messages switched on, and only on a product with a sold-out
 //              variant. Its own asset and budget: no existing per-asset
 //              limit changed for it, and the eager total is unchanged.
+//              Raised from 2,400 / 1,130 for the separate SMS marketing
+//              consent box (features/klaviyo): one question to the app
+//              whether the store collects it, and one request that records
+//              a ticked box. 621 bytes, 141 compressed, still on demand.
 //
 // To add a capability: keep stock.js lean, put optional code in its own
 // asset that loads only when its block or setting is used, give it a budget
@@ -40,7 +44,7 @@ export const budget = {
   review: { raw: 10000, gzip: 3850 }, //   8,522 / 3,848
   signup: { raw: 1500, gzip: 750 }, //    1,393 /   708
   quick: { raw: 12600, gzip: 4850 }, //  12,455 / 4,811
-  sms: { raw: 2400, gzip: 1130 }, //    2,286 / 1,091
+  sms: { raw: 3000, gzip: 1280 }, //    2,907 / 1,232
 };
 // Scripts a block's schema loads on its own page type. Together they sit at
 // 10,123 gzip bytes, 123 over Shopify's suggested 10 KB: stock.js grew by
@@ -58,8 +62,9 @@ export const budget = {
 export const eager = ["stock", "cards", "review", "quick"];
 export const eagerTotal = 15050;
 // Everything in the assets directory, including on-demand scripts. It grew
-// by exactly the budget of sms.js (1,130): 15,800 to 16,930.
-export const total = 16930;
+// by exactly the budget of sms.js (1,130): 15,800 to 16,930, and again by
+// the 150 that budget was raised for the marketing consent box: 17,080.
+export const total = 17080;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };
 }
