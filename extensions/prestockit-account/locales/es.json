@@ -1,5 +1,5 @@
 {
-  "name": "PreStockIt gestionar la reserva",
+  "name": "Gestionar la reserva",
   "heading": "Gestionar o cancelar tu reserva",
   "line": "{{title}} × {{quantity}}",
   "shipDate": "Envío previsto el {{date}}",

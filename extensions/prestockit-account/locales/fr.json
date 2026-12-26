@@ -1,5 +1,5 @@
 {
-  "name": "PreStockIt gérer la précommande",
+  "name": "Gérer la précommande",
   "heading": "Gérer ou annuler votre précommande",
   "line": "{{title}} × {{quantity}}",
   "shipDate": "Expédition prévue le {{date}}",

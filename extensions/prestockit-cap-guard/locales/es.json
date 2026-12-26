@@ -1,4 +1,4 @@
 {
-  "name": "Límite de reserva de PreStockIt",
+  "name": "Límite de reserva PreStockIt",
   "description": "Impide que un carrito o un pago tome más unidades en reserva de las que quedan en la oferta."
 }
