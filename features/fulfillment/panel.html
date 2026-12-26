@@ -1,0 +1,744 @@
+<section id="fulfillmentPanel" hidden>
+  <h2 data-ft="title"></h2>
+  <p data-ft="intro"></p>
+  <div id="fulfillmentResume"></div>
+  <fieldset>
+    <legend data-ft="batchesTitle"></legend>
+    <p data-ft="batchesHelp"></p>
+    <button
+      id="fulfillmentLoadBatches"
+      type="button"
+      data-ft="loadBatches"
+    ></button>
+    <div id="fulfillmentBatches"></div>
+  </fieldset>
+  <fieldset>
+    <legend data-ft="ordersTitle"></legend>
+    <p data-ft="ordersHelp"></p>
+    <button
+      id="fulfillmentLoadOrders"
+      type="button"
+      data-ft="loadOrders"
+    ></button>
+    <div id="fulfillmentOrders"></div>
+  </fieldset>
+  <fieldset>
+    <legend data-ft="actionTitle"></legend>
+    <label>
+      <span data-ft="actionLabel"></span>
+      <select id="fulfillmentKind">
+        <option value="release" data-ft="release"></option>
+        <option value="hold" data-ft="hold"></option>
+        <option value="split" data-ft="split"></option>
+        <option value="reschedule" data-ft="reschedule"></option>
+      </select>
+    </label>
+    <label id="fulfillmentDateField" hidden>
+      <span data-ft="dateLabel"></span>
+      <input id="fulfillmentDate" type="date" />
+    </label>
+    <p id="fulfillmentKindHelp"></p>
+    <button id="fulfillmentApply" type="button" data-ft="apply"></button>
+    <button
+      id="fulfillmentConfirm"
+      type="button"
+      data-ft="confirm"
+      hidden
+    ></button>
+    <button
+      id="fulfillmentCancel"
+      type="button"
+      data-ft="cancel"
+      hidden
+    ></button>
+  </fieldset>
+  <progress id="fulfillmentProgress" hidden></progress>
+  <p id="fulfillmentStatus" role="status" aria-live="polite"></p>
+  <div id="fulfillmentResults"></div>
+</section>
+<script>
+  (() => {
+    const text = {
+      en: {
+        title: "Preorder fulfillment",
+        intro:
+          "Hold preorder items until stock arrives, ship the in-stock part of a mixed order now, then release or reschedule one order, several orders or a whole batch. Works for orders you fulfill yourself. Orders handled by a fulfillment service are left unchanged.",
+        batchesTitle: "Batches by ship date",
+        batchesHelp:
+          "A batch is every paid, scheduled preorder unit of one product variant for one planned ship date.",
+        loadBatches: "Load batches",
+        ordersTitle: "Orders",
+        ordersHelp: "Orders with preorder units still to ship.",
+        loadOrders: "Load orders",
+        actionTitle: "Action",
+        actionLabel: "Do this to the selection",
+        release: "Release for fulfillment now",
+        hold: "Hold preorder items",
+        split: "Separate preorder items from in-stock items",
+        reschedule: "Change the ship date",
+        dateLabel: "New ship date",
+        apply: "Review selection",
+        confirm: "Confirm",
+        cancel: "Cancel",
+        helpRelease:
+          "Preorder items become ready to fulfill in Shopify. Holds placed by this app are removed. Holds placed by anyone else stay.",
+        helpHold:
+          "Preorder items that are ready to fulfill are put on hold. In a mixed order the other items are separated and can ship now. Items still scheduled for a future date are already waiting: change the ship date to keep them longer.",
+        helpSplit:
+          "Preorder items move to their own fulfillment order so the rest of the order can ship now.",
+        helpReschedule:
+          "Scheduled preorder items get the new date. Buyers whose date moves later receive the delay email.",
+        loading: "Loading…",
+        loadFailed:
+          "Could not load. Check that you can view orders and fulfillment, then try again.",
+        noBatches: "No scheduled preorder batches in this period.",
+        noOrders: "No orders with preorder units to ship.",
+        colSelect: "Select",
+        colDate: "Ship date",
+        colProduct: "Product",
+        colOrders: "Orders",
+        colUnits: "Units",
+        colOrder: "Order",
+        colOutcome: "Result",
+        outside: "Outside batches (on hold, open or needing review)",
+        details: "Check",
+        nothingSelected: "Select at least one batch or order.",
+        needDate: "Choose a new ship date in the future.",
+        review: "{action}: {orders} orders. Confirm to start.",
+        working: "{done} of {total} orders processed…",
+        waiting: "Shopify asked us to slow down. Continuing shortly…",
+        finished:
+          "Finished. {done} changed, {already} already as requested, {refused} not changed, {failed} failed, {uncertain} to check.",
+        interrupted:
+          "Interrupted. Nothing is repeated blindly: choose Continue to pick up where it stopped.",
+        resume: "Unfinished: {action}, {done} of {total} orders",
+        continue: "Continue",
+        state_planned: "Waiting",
+        state_done: "Changed",
+        state_already: "Already as requested",
+        state_refused: "Not changed",
+        state_failed: "Failed",
+        state_uncertain: "Waiting for confirmation from Shopify",
+        state_review: "Check this order in Shopify",
+        r_scope:
+          "Your account or this app is not allowed to manage fulfillment for this store.",
+        r_order_not_found: "Shopify no longer returns this order.",
+        r_order_cancelled: "The order is cancelled.",
+        r_too_large:
+          "The order has too many fulfillment orders to change safely here. Use Shopify.",
+        r_nothing_to_do: "No matching preorder items left to ship.",
+        r_third_party:
+          "A fulfillment service handles these items. This app only changes orders you fulfill yourself.",
+        r_not_supported:
+          "Shopify does not allow this in the current fulfillment state.",
+        r_scheduled:
+          "Still scheduled, so Shopify is already holding it until its date. Change the ship date to keep it longer.",
+        r_held_by_other:
+          "On hold for another reason, not placed by this app. Release it in Shopify.",
+        r_not_scheduled:
+          "Only scheduled items can get a new date. These are already released or on hold.",
+        r_shopify_refused: "Shopify refused the change. Nothing was changed.",
+        r_throttled: "Shopify was busy. Nothing was changed. Try again.",
+        r_unconfirmed_write:
+          "An earlier change to this order is still being confirmed. Try again in a few minutes.",
+        r_not_applied:
+          "Shopify did not apply the change. You can safely try again.",
+        r_check_in_shopify:
+          "We could not confirm the result. Check the order in Shopify before trying again.",
+        r_awaiting_confirmation:
+          "Sent once. Waiting to confirm it by reading the order. It will not be sent again.",
+        r_shopify_unavailable: "Shopify could not be reached. Try again.",
+        r_date_range: "Choose a date in the future, within two years.",
+        r_too_many_jobs: "Too many bulk actions in the last hour. Try later.",
+        fo: "{status} · {date} · preorder units {pre} · other units {other}",
+        noDate: "no date",
+        st_SCHEDULED: "Scheduled",
+        st_OPEN: "Ready to fulfill",
+        st_ON_HOLD: "On hold",
+        st_IN_PROGRESS: "In progress",
+      },
+      fr: {
+        title: "Traitement des précommandes",
+        intro:
+          "Retenez les articles en précommande jusqu’à l’arrivée du stock, expédiez dès maintenant la partie en stock d’une commande mixte, puis libérez ou reprogrammez une commande, plusieurs commandes ou un lot entier. Fonctionne pour les commandes que vous traitez vous-même. Les commandes confiées à un service de traitement ne sont pas modifiées.",
+        batchesTitle: "Lots par date d’expédition",
+        batchesHelp:
+          "Un lot regroupe toutes les unités en précommande payées et planifiées d’une variante pour une date d’expédition prévue.",
+        loadBatches: "Charger les lots",
+        ordersTitle: "Commandes",
+        ordersHelp:
+          "Commandes avec des unités en précommande restant à expédier.",
+        loadOrders: "Charger les commandes",
+        actionTitle: "Action",
+        actionLabel: "Appliquer à la sélection",
+        release: "Libérer pour traitement maintenant",
+        hold: "Retenir les articles en précommande",
+        split: "Séparer les articles en précommande des articles en stock",
+        reschedule: "Modifier la date d’expédition",
+        dateLabel: "Nouvelle date d’expédition",
+        apply: "Vérifier la sélection",
+        confirm: "Confirmer",
+        cancel: "Annuler",
+        helpRelease:
+          "Les articles en précommande deviennent prêts à traiter dans Shopify. Les retenues posées par cette application sont levées. Celles posées par d’autres restent.",
+        helpHold:
+          "Les articles en précommande prêts à traiter sont retenus. Dans une commande mixte, les autres articles sont séparés et peuvent partir maintenant. Les articles encore planifiés à une date future attendent déjà : modifiez la date d’expédition pour les garder plus longtemps.",
+        helpSplit:
+          "Les articles en précommande passent dans leur propre ordre de traitement afin que le reste de la commande puisse partir maintenant.",
+        helpReschedule:
+          "Les articles en précommande planifiés reçoivent la nouvelle date. Les acheteurs dont la date recule reçoivent l’e-mail de retard.",
+        loading: "Chargement…",
+        loadFailed:
+          "Chargement impossible. Vérifiez que vous pouvez voir les commandes et le traitement, puis réessayez.",
+        noBatches: "Aucun lot de précommandes planifié sur cette période.",
+        noOrders: "Aucune commande avec des unités en précommande à expédier.",
+        colSelect: "Sélectionner",
+        colDate: "Date d’expédition",
+        colProduct: "Produit",
+        colOrders: "Commandes",
+        colUnits: "Unités",
+        colOrder: "Commande",
+        colOutcome: "Résultat",
+        outside: "Hors lots (retenues, ouvertes ou à vérifier)",
+        details: "Vérifier",
+        nothingSelected: "Sélectionnez au moins un lot ou une commande.",
+        needDate: "Choisissez une nouvelle date d’expédition future.",
+        review: "{action} : {orders} commandes. Confirmez pour commencer.",
+        working: "{done} commandes traitées sur {total}…",
+        waiting: "Shopify nous demande de ralentir. Reprise dans un instant…",
+        finished:
+          "Terminé. {done} modifiées, {already} déjà conformes, {refused} non modifiées, {failed} en échec, {uncertain} à vérifier.",
+        interrupted:
+          "Interrompu. Rien n’est répété à l’aveugle : choisissez Continuer pour reprendre là où cela s’est arrêté.",
+        resume: "Inachevé : {action}, {done} commandes sur {total}",
+        continue: "Continuer",
+        state_planned: "En attente",
+        state_done: "Modifiée",
+        state_already: "Déjà conforme",
+        state_refused: "Non modifiée",
+        state_failed: "Échec",
+        state_uncertain: "En attente de confirmation de Shopify",
+        state_review: "Vérifiez cette commande dans Shopify",
+        r_scope:
+          "Votre compte ou cette application n’est pas autorisé à gérer le traitement des commandes de cette boutique.",
+        r_order_not_found: "Shopify ne renvoie plus cette commande.",
+        r_order_cancelled: "La commande est annulée.",
+        r_too_large:
+          "La commande compte trop d’ordres de traitement pour être modifiée ici en toute sécurité. Utilisez Shopify.",
+        r_nothing_to_do:
+          "Aucun article en précommande correspondant à expédier.",
+        r_third_party:
+          "Un service de traitement gère ces articles. Cette application ne modifie que les commandes que vous traitez vous-même.",
+        r_not_supported:
+          "Shopify ne le permet pas dans l’état de traitement actuel.",
+        r_scheduled:
+          "Encore planifiée : Shopify la retient déjà jusqu’à sa date. Modifiez la date d’expédition pour la garder plus longtemps.",
+        r_held_by_other:
+          "Retenue pour une autre raison, pas par cette application. Libérez-la dans Shopify.",
+        r_not_scheduled:
+          "Seuls les articles planifiés peuvent recevoir une nouvelle date. Ceux-ci sont déjà libérés ou retenus.",
+        r_shopify_refused: "Shopify a refusé la modification. Rien n’a changé.",
+        r_throttled: "Shopify était occupé. Rien n’a changé. Réessayez.",
+        r_unconfirmed_write:
+          "Une modification précédente de cette commande est encore en cours de confirmation. Réessayez dans quelques minutes.",
+        r_not_applied:
+          "Shopify n’a pas appliqué la modification. Vous pouvez réessayer sans risque.",
+        r_check_in_shopify:
+          "Nous n’avons pas pu confirmer le résultat. Vérifiez la commande dans Shopify avant de réessayer.",
+        r_awaiting_confirmation:
+          "Envoyée une fois. Nous attendons de la confirmer en relisant la commande. Elle ne sera pas renvoyée.",
+        r_shopify_unavailable: "Shopify est injoignable. Réessayez.",
+        r_date_range: "Choisissez une date future, dans les deux ans.",
+        r_too_many_jobs:
+          "Trop d’actions groupées au cours de la dernière heure. Réessayez plus tard.",
+        fo: "{status} · {date} · unités en précommande {pre} · autres unités {other}",
+        noDate: "sans date",
+        st_SCHEDULED: "Planifiée",
+        st_OPEN: "Prête à traiter",
+        st_ON_HOLD: "Retenue",
+        st_IN_PROGRESS: "En cours",
+      },
+      es: {
+        title: "Preparación de preventas",
+        intro:
+          "Retén los artículos en preventa hasta que llegue el stock, envía ya la parte disponible de un pedido mixto y después libera o reprograma un pedido, varios pedidos o un lote completo. Funciona con los pedidos que preparas tú. Los pedidos gestionados por un servicio de logística no se modifican.",
+        batchesTitle: "Lotes por fecha de envío",
+        batchesHelp:
+          "Un lote reúne todas las unidades en preventa pagadas y programadas de una variante para una fecha de envío prevista.",
+        loadBatches: "Cargar lotes",
+        ordersTitle: "Pedidos",
+        ordersHelp: "Pedidos con unidades en preventa pendientes de envío.",
+        loadOrders: "Cargar pedidos",
+        actionTitle: "Acción",
+        actionLabel: "Aplicar a la selección",
+        release: "Liberar para preparar ahora",
+        hold: "Retener los artículos en preventa",
+        split: "Separar los artículos en preventa de los disponibles",
+        reschedule: "Cambiar la fecha de envío",
+        dateLabel: "Nueva fecha de envío",
+        apply: "Revisar la selección",
+        confirm: "Confirmar",
+        cancel: "Cancelar",
+        helpRelease:
+          "Los artículos en preventa quedan listos para preparar en Shopify. Se quitan las retenciones puestas por esta aplicación. Las de otros se mantienen.",
+        helpHold:
+          "Los artículos en preventa listos para preparar quedan retenidos. En un pedido mixto, los demás artículos se separan y pueden enviarse ya. Los artículos aún programados para una fecha futura ya están esperando: cambia la fecha de envío para retenerlos más tiempo.",
+        helpSplit:
+          "Los artículos en preventa pasan a su propia orden de preparación para que el resto del pedido pueda enviarse ya.",
+        helpReschedule:
+          "Los artículos en preventa programados reciben la nueva fecha. Los compradores cuya fecha se retrasa reciben el correo de retraso.",
+        loading: "Cargando…",
+        loadFailed:
+          "No se pudo cargar. Comprueba que puedes ver pedidos y preparación, y vuelve a intentarlo.",
+        noBatches: "No hay lotes de preventa programados en este periodo.",
+        noOrders: "No hay pedidos con unidades en preventa por enviar.",
+        colSelect: "Seleccionar",
+        colDate: "Fecha de envío",
+        colProduct: "Producto",
+        colOrders: "Pedidos",
+        colUnits: "Unidades",
+        colOrder: "Pedido",
+        colOutcome: "Resultado",
+        outside: "Fuera de lotes (retenidos, abiertos o por revisar)",
+        details: "Comprobar",
+        nothingSelected: "Selecciona al menos un lote o un pedido.",
+        needDate: "Elige una nueva fecha de envío futura.",
+        review: "{action}: {orders} pedidos. Confirma para empezar.",
+        working: "{done} de {total} pedidos procesados…",
+        waiting: "Shopify nos pide ir más despacio. Continuamos enseguida…",
+        finished:
+          "Terminado. {done} modificados, {already} ya estaban así, {refused} sin cambios, {failed} con error, {uncertain} por comprobar.",
+        interrupted:
+          "Interrumpido. Nada se repite a ciegas: elige Continuar para seguir donde se detuvo.",
+        resume: "Sin terminar: {action}, {done} de {total} pedidos",
+        continue: "Continuar",
+        state_planned: "En espera",
+        state_done: "Modificado",
+        state_already: "Ya estaba así",
+        state_refused: "Sin cambios",
+        state_failed: "Error",
+        state_uncertain: "Esperando confirmación de Shopify",
+        state_review: "Comprueba este pedido en Shopify",
+        r_scope:
+          "Tu cuenta o esta aplicación no tiene permiso para gestionar la preparación de pedidos de esta tienda.",
+        r_order_not_found: "Shopify ya no devuelve este pedido.",
+        r_order_cancelled: "El pedido está cancelado.",
+        r_too_large:
+          "El pedido tiene demasiadas órdenes de preparación para cambiarlo aquí con seguridad. Usa Shopify.",
+        r_nothing_to_do:
+          "No quedan artículos en preventa coincidentes por enviar.",
+        r_third_party:
+          "Un servicio de logística gestiona estos artículos. Esta aplicación solo cambia los pedidos que preparas tú.",
+        r_not_supported:
+          "Shopify no lo permite en el estado de preparación actual.",
+        r_scheduled:
+          "Sigue programado: Shopify ya lo retiene hasta su fecha. Cambia la fecha de envío para retenerlo más tiempo.",
+        r_held_by_other:
+          "Retenido por otro motivo, no por esta aplicación. Libéralo en Shopify.",
+        r_not_scheduled:
+          "Solo los artículos programados pueden recibir una nueva fecha. Estos ya están liberados o retenidos.",
+        r_shopify_refused: "Shopify rechazó el cambio. No se cambió nada.",
+        r_throttled:
+          "Shopify estaba ocupado. No se cambió nada. Inténtalo de nuevo.",
+        r_unconfirmed_write:
+          "Un cambio anterior de este pedido aún se está confirmando. Inténtalo en unos minutos.",
+        r_not_applied:
+          "Shopify no aplicó el cambio. Puedes volver a intentarlo sin riesgo.",
+        r_check_in_shopify:
+          "No pudimos confirmar el resultado. Comprueba el pedido en Shopify antes de volver a intentarlo.",
+        r_awaiting_confirmation:
+          "Enviado una vez. Esperamos confirmarlo leyendo el pedido. No se volverá a enviar.",
+        r_shopify_unavailable:
+          "No se pudo conectar con Shopify. Inténtalo de nuevo.",
+        r_date_range: "Elige una fecha futura, dentro de dos años.",
+        r_too_many_jobs:
+          "Demasiadas acciones masivas en la última hora. Inténtalo más tarde.",
+        fo: "{status} · {date} · unidades en preventa {pre} · otras unidades {other}",
+        noDate: "sin fecha",
+        st_SCHEDULED: "Programado",
+        st_OPEN: "Listo para preparar",
+        st_ON_HOLD: "Retenido",
+        st_IN_PROGRESS: "En curso",
+      },
+    };
+    const lang = ["fr", "es"].find((code) =>
+      String(navigator.language || "")
+        .toLowerCase()
+        .startsWith(code),
+    );
+    const t = (key, values = {}) =>
+      (text[lang]?.[key] ?? text.en[key] ?? key).replace(
+        /\{(\w+)\}/g,
+        (_, name) => String(values[name] ?? ""),
+      );
+    const el = (id) => document.getElementById(id);
+    const add = (parent, tag, value) => {
+      const node = document.createElement(tag);
+      if (value !== undefined) node.textContent = value;
+      parent.append(node);
+      return node;
+    };
+    const digits = (value) => /(\d+)$/.exec(String(value ?? ""))?.[1];
+    const newKey = () =>
+      [...crypto.getRandomValues(new Uint8Array(16))]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+    const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+    // Selections and the running job outlive a redraw of the dashboard.
+    const picks = { batches: new Map(), orders: new Map() };
+    let busy = false;
+    let pending = null;
+    let api = null;
+
+    function table(parent, headings) {
+      const node = add(parent, "table");
+      const row = add(add(node, "thead"), "tr");
+      for (const heading of headings) add(row, "th", heading).scope = "col";
+      return add(node, "tbody");
+    }
+    function check(cell, label, onchange) {
+      const box = add(cell, "input");
+      box.type = "checkbox";
+      box.setAttribute("aria-label", label);
+      box.onchange = () => onchange(box.checked);
+      return box;
+    }
+    function link(parent, label, url) {
+      if (!/^https:\/\/admin\.shopify\.com\//.test(String(url)))
+        return add(parent, "span", label);
+      const node = add(parent, "a", label);
+      node.href = url;
+      node.target = "_top";
+      return node;
+    }
+    function status(message) {
+      el("fulfillmentStatus").textContent = message;
+    }
+    function orderRow(body, order) {
+      const id = digits(order.id);
+      if (!id) return;
+      const row = add(body, "tr");
+      check(add(row, "td"), t("colSelect") + " " + order.label, (on) =>
+        on ? picks.orders.set(id, order) : picks.orders.delete(id),
+      ).checked = picks.orders.has(id);
+      link(add(row, "td"), order.label, order.adminUrl);
+      const cell = add(row, "td");
+      const button = add(cell, "button", t("details"));
+      button.type = "button";
+      const out = add(cell, "ul");
+      button.onclick = async () => {
+        out.replaceChildren(add(out, "li", t("loading")));
+        try {
+          const info = await api.request({
+            action: "fulfillmentOrder",
+            order: id,
+          });
+          out.replaceChildren();
+          if (!info.ok) return void add(out, "li", t("r_" + info.reason));
+          if (!info.groups.length) add(out, "li", t("r_nothing_to_do"));
+          for (const group of info.groups) {
+            const item = add(
+              out,
+              "li",
+              t("fo", {
+                status: t("st_" + group.status),
+                date: group.fulfillAt
+                  ? new Date(group.fulfillAt).toISOString().slice(0, 10)
+                  : t("noDate"),
+                pre: group.preorderUnits,
+                other: group.otherUnits,
+              }),
+            );
+            if (group.thirdParty) add(item, "p", t("r_third_party"));
+            for (const kind of ["release", "hold", "split", "reschedule"]) {
+              if (group.can[kind] !== "ok") continue;
+              const act = add(item, "button", t(kind));
+              act.type = "button";
+              act.onclick = () => {
+                el("fulfillmentKind").value = kind;
+                kindChanged();
+                review([{ orders: [id] }]);
+              };
+            }
+          }
+        } catch {
+          out.replaceChildren(add(out, "li", t("loadFailed")));
+        }
+      };
+    }
+    async function loadBatches() {
+      const box = el("fulfillmentBatches");
+      box.replaceChildren(add(box, "p", t("loading")));
+      try {
+        const report = await api.request({
+          action: "orders",
+          filters: { view: "batches" },
+        });
+        box.replaceChildren();
+        picks.batches.clear();
+        if (!report.groups?.length) add(box, "p", t("noBatches"));
+        else {
+          const body = table(box, [
+            t("colSelect"),
+            t("colDate"),
+            t("colProduct"),
+            t("colOrders"),
+            t("colUnits"),
+          ]);
+          for (const group of report.groups) {
+            const key = group.release + "/" + group.variant;
+            const row = add(body, "tr");
+            check(
+              add(row, "td"),
+              t("colSelect") + " " + group.release + " " + group.title,
+              (on) =>
+                on ? picks.batches.set(key, group) : picks.batches.delete(key),
+            );
+            add(row, "td", group.release);
+            add(row, "td", group.title);
+            add(row, "td", String(group.orders.length));
+            add(row, "td", String(group.units));
+          }
+        }
+        // Held and open preorder units are not in a batch. List their
+        // orders so they can be released or checked one by one.
+        const seen = new Set();
+        const outside = (report.exceptions ?? []).filter(({ order }) => {
+          const id = digits(order?.id);
+          if (!id || seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        });
+        if (outside.length) {
+          add(box, "h3", t("outside"));
+          const body = table(box, [t("colSelect"), t("colOrder"), ""]);
+          for (const { order } of outside.slice(0, 200)) orderRow(body, order);
+        }
+      } catch {
+        box.replaceChildren(add(box, "p", t("loadFailed")));
+      }
+    }
+    async function loadOrders() {
+      const box = el("fulfillmentOrders");
+      box.replaceChildren(add(box, "p", t("loading")));
+      try {
+        const report = await api.request({
+          action: "orders",
+          filters: { due: "outstanding", limit: 100 },
+        });
+        box.replaceChildren();
+        if (!report.rows?.length) return void add(box, "p", t("noOrders"));
+        const body = table(box, [t("colSelect"), t("colOrder"), ""]);
+        for (const order of report.rows) orderRow(body, order);
+      } catch {
+        box.replaceChildren(add(box, "p", t("loadFailed")));
+      }
+    }
+    function kindChanged() {
+      const kind = el("fulfillmentKind").value;
+      el("fulfillmentDateField").hidden = kind !== "reschedule";
+      el("fulfillmentKindHelp").textContent = t(
+        "help" + kind[0].toUpperCase() + kind.slice(1),
+      );
+    }
+    function selection() {
+      const specs = [];
+      for (const group of picks.batches.values())
+        specs.push({
+          orders: group.orders.map((order) => digits(order.id)).filter(Boolean),
+          variant: digits(group.variant),
+          release: group.release,
+        });
+      if (picks.orders.size) specs.push({ orders: [...picks.orders.keys()] });
+      return specs;
+    }
+    function confirming(on) {
+      el("fulfillmentConfirm").hidden = !on;
+      el("fulfillmentCancel").hidden = !on;
+      el("fulfillmentApply").hidden = on;
+      if (!on) pending = null;
+    }
+    function review(specs) {
+      if (busy) return;
+      const kind = el("fulfillmentKind").value;
+      const date = el("fulfillmentDate").value;
+      const total = specs.reduce((sum, spec) => sum + spec.orders.length, 0);
+      if (!total) return status(t("nothingSelected"));
+      if (kind === "reschedule" && !/^\d{4}-\d{2}-\d{2}$/.test(date))
+        return status(t("needDate"));
+      // One job holds at most 100 orders. Each job gets its key now, so a
+      // repeated request can never start the same work twice.
+      const jobs = [];
+      for (const spec of specs)
+        for (let at = 0; at < spec.orders.length; at += 100)
+          jobs.push({
+            request: newKey(),
+            kind,
+            orders: spec.orders.slice(at, at + 100),
+            ...(spec.variant ? { variant: spec.variant } : {}),
+            ...(spec.release ? { release: spec.release } : {}),
+            ...(kind === "reschedule" ? { date } : {}),
+          });
+      pending = jobs;
+      confirming(true);
+      status(t("review", { action: t(kind), orders: total }));
+      el("fulfillmentConfirm").focus();
+    }
+    // Retry the same request a few times. Every action is safe to repeat.
+    async function steady(body) {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await api.request(body);
+        } catch (error) {
+          if (attempt >= 3) throw error;
+          await pause(1500 * (attempt + 1));
+        }
+      }
+    }
+    function showResults(reports) {
+      const box = el("fulfillmentResults");
+      box.replaceChildren();
+      const body = table(box, [t("colOrder"), t("colOutcome")]);
+      for (const report of reports)
+        for (const result of report.results ?? []) {
+          const row = add(body, "tr");
+          link(
+            add(row, "td"),
+            result.label || "#" + result.order,
+            result.adminUrl,
+          );
+          add(
+            row,
+            "td",
+            t("state_" + result.state) +
+              (result.reason ? ". " + t("r_" + result.reason) : ""),
+          );
+        }
+    }
+    async function drive(jobs) {
+      busy = true;
+      confirming(false);
+      const bar = el("fulfillmentProgress");
+      const reports = jobs.map(() => null);
+      const total = jobs.reduce((sum, job) => sum + job.total, 0);
+      bar.hidden = false;
+      bar.max = total;
+      const settled = () =>
+        reports.reduce(
+          (sum, report) =>
+            sum + (report ? report.total - report.counts.planned : 0),
+          0,
+        );
+      try {
+        for (const [index, job] of jobs.entries()) {
+          let report;
+          if (job.start) {
+            report = await steady({ action: "fulfillmentStart", ...job.start });
+            if (!report.ok) {
+              status(t("r_" + report.reason));
+              return;
+            }
+          }
+          let idle = 0;
+          for (;;) {
+            report = await steady({
+              action: "fulfillmentRun",
+              job: job.start ? job.start.request : job.id,
+            });
+            reports[index] = report;
+            bar.value = settled();
+            showResults(reports.filter(Boolean));
+            if (report.finished) break;
+            if (report.stalled) {
+              status(
+                t(
+                  report.stalled === "throttled"
+                    ? "waiting"
+                    : "r_shopify_unavailable",
+                ),
+              );
+              await pause(3000);
+            } else status(t("working", { done: settled(), total }));
+            // Only unconfirmed changes remain: the worker settles them by
+            // reading. Stop polling and let the merchant continue later.
+            if (!report.counts.planned) {
+              if (++idle > 3) break;
+              await pause(2000);
+            }
+          }
+        }
+        const sum = (key) =>
+          reports.reduce((n, report) => n + (report?.counts[key] ?? 0), 0);
+        status(
+          t("finished", {
+            done: sum("done"),
+            already: sum("already"),
+            refused: sum("refused"),
+            failed: sum("failed"),
+            uncertain: sum("uncertain") + sum("review"),
+          }),
+        );
+      } catch {
+        status(t("interrupted"));
+      } finally {
+        busy = false;
+        bar.hidden = true;
+        picks.batches.clear();
+        picks.orders.clear();
+        try {
+          await api.reload();
+        } catch {
+          // The next dashboard load shows any unfinished job.
+        }
+      }
+    }
+    (window.psFeatures ??= {})["fulfillment"] = (
+      parent,
+      view,
+      data,
+      request,
+      reload,
+    ) => {
+      const section = el("fulfillmentPanel");
+      section.hidden = Boolean(view.failed) || !view.canAct;
+      if (section.hidden) return;
+      api = { request, reload };
+      for (const node of section.querySelectorAll("[data-ft]"))
+        node.textContent = t(node.dataset.ft);
+      kindChanged();
+      el("fulfillmentKind").onchange = kindChanged;
+      el("fulfillmentLoadBatches").onclick = loadBatches;
+      el("fulfillmentLoadOrders").onclick = loadOrders;
+      el("fulfillmentApply").onclick = () => review(selection());
+      el("fulfillmentCancel").onclick = () => {
+        confirming(false);
+        status("");
+      };
+      el("fulfillmentConfirm").onclick = () => {
+        if (busy || !pending) return;
+        drive(
+          pending.map((body) => ({ start: body, total: body.orders.length })),
+        );
+      };
+      const resume = el("fulfillmentResume");
+      resume.replaceChildren();
+      if (busy) return;
+      for (const job of (view.jobs ?? []).filter((item) => !item.finished)) {
+        const line = add(
+          resume,
+          "p",
+          t("resume", {
+            action: t(job.kind),
+            done: job.total - job.counts.planned,
+            total: job.total,
+          }) + " ",
+        );
+        const button = add(line, "button", t("continue"));
+        button.type = "button";
+        button.onclick = () => {
+          if (!busy) drive([{ id: job.job, total: job.total }]);
+        };
+      }
+    };
+  })();
+</script>
