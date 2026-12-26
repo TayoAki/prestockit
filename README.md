@@ -1,0 +1,5 @@
+# PreStockIt
+
+Shopify preorder management and restock notifications. Public source snapshot for review and development. Use Node 24 and npm ci. Supply all credentials outside Git. The Shopify extension sources and standalone SDK are separate from the Railway server. Local operating materials, private QA documents and evidence are excluded. The restricted delivery rehearsal requires its original private fixture.
+
+The public source uses support and local client placeholders. The Docker build requires PUBLIC_SUPPORT_EMAIL and APPROVED_QA_CLIENT as non-secret build arguments to restore the approved identifiers. Do not enable merchant access by deploying a staging image to production. The production image has its own closed entry point. Never run a worker against a copied live database.

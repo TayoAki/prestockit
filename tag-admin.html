@@ -1,0 +1,204 @@
+<script>
+  (() => {
+    const explain = {
+      already_tagged:
+        "This order already has the tag. Choose an untagged example.",
+      not_paid: "Use a fully paid order.",
+      cancelled: "Cancelled orders are excluded.",
+      not_preorder:
+        "No current line matches a verified PreStockIt selling plan.",
+      outside_installation: "This order predates the current installation.",
+      test_order: "Test orders are excluded in this environment.",
+      live_order: "Only test orders are eligible here.",
+      incomplete: "Some lines could not be verified. Try another order.",
+      unavailable: "Shopify could not confirm this order.",
+    };
+    window.renderOrderTags = (parent, data, request) => {
+      if (!data?.orderTags || !data.canManagePlan) return;
+      function add(root, name, copy) {
+        const e = document.createElement(name);
+        if (copy !== undefined) e.textContent = copy;
+        root.append(e);
+        return e;
+      }
+      const box = add(parent, "details");
+      const title = add(box, "summary", "Tag orders with paid preorders");
+      add(
+        box,
+        "p",
+        "Add the PreStockIt tag to future fully paid orders with an eligible preorder. This includes mixed carts. Existing tags stay in place. " +
+          (data.orderTags.testsOnly
+            ? "Test orders only."
+            : "Test orders are excluded."),
+      );
+      const status = add(box, "p");
+      status.setAttribute("role", "status");
+      const panel = add(box, "div");
+      let seq = 0;
+      const current = (n) => n === seq && box.isConnected && box.open;
+      function button(root, label, fn) {
+        const b = add(root, "button", label);
+        b.type = "button";
+        b.onclick = () => {
+          if (b.isConnected && !b.disabled && box.open) fn();
+        };
+        return b;
+      }
+      async function run(mode = "status", params = {}) {
+        if (!box.open || !box.isConnected) return;
+        const n = ++seq;
+        panel.replaceChildren();
+        panel.setAttribute("aria-busy", "true");
+        status.textContent =
+          mode === "status"
+            ? "Checking permissions and recent runs…"
+            : mode === "preview"
+              ? "Checking the order in Shopify…"
+              : "Saving rule…";
+        try {
+          const r = await request({ action: "orderTags", mode, ...params });
+          if (!current(n)) return;
+          if (!Number.isSafeInteger(r.revision) || !r.runs || !r.tag)
+            throw Error();
+          panel.removeAttribute("aria-busy");
+          status.textContent = r.enabled
+            ? r.agreementCurrent && r.writeAccess
+              ? "On for eligible new orders."
+              : "Rule enabled. Permissions or agreement status could not be confirmed. Automatic tagging may continue until you stop the rule."
+            : "Off. Orders will stay unchanged.";
+          add(panel, "p", "Order tag · " + r.tag);
+          add(
+            panel,
+            "p",
+            "Last 30 days · " +
+              r.runs.applied +
+              " added · " +
+              r.runs.present +
+              " already tagged · " +
+              r.runs.rejected +
+              " rejected · " +
+              r.runs.review +
+              " to review",
+          );
+          if (r.queue?.waiting)
+            add(panel, "p", r.queue.waiting + " orders awaiting a check.");
+          if (r.queue?.failed)
+            add(
+              panel,
+              "p",
+              r.queue.failed +
+                " orders could not be checked. Check access and review them in Shopify.",
+            );
+          if (r.runs.rejected)
+            add(
+              panel,
+              "p",
+              "Shopify rejected one or more changes. Review existing tags and order permissions before taking action.",
+            );
+          if (r.runs.review)
+            add(
+              panel,
+              "p",
+              "Check recent orders in Shopify before making manual changes. An unconfirmed write is never sent again.",
+            );
+          const revision = r.revision;
+          if (r.enabled) {
+            if (r.activeFrom)
+              add(
+                panel,
+                "p",
+                "Active since " + new Date(r.activeFrom).toLocaleString() + ".",
+              );
+            if (r.disableProof)
+              button(panel, "Stop automatic tagging", () =>
+                run("disable", { revision, proof: r.disableProof }),
+              );
+            add(
+              panel,
+              "small",
+              "Stopping leaves existing tags on orders. Pending checks are discarded.",
+            );
+          } else if (r.writeAccess && data.billing?.allowed) {
+            const form = add(panel, "form");
+            const label = add(form, "label", "Example Shopify order ID");
+            const input = add(label, "input");
+            input.type = "text";
+            input.required = true;
+            input.pattern = "[1-9][0-9]{0,23}";
+            input.maxLength = 24;
+            input.inputMode = "numeric";
+            input.autocomplete = "off";
+            input.value = params.order || "";
+            add(
+              form,
+              "p",
+              "Use the number at the end of the Shopify Admin order URL. Previewing never edits the example order.",
+            );
+            add(form, "button", "Preview rule").type = "submit";
+            form.onsubmit = (e) => {
+              e.preventDefault();
+              if (input.reportValidity())
+                run("preview", { order: input.value, revision });
+            };
+            if (mode === "preview") {
+              const next = add(panel, "div");
+              input.oninput = () => {
+                next.replaceChildren();
+                status.textContent = "Order changed. Preview the rule again.";
+              };
+              if (r.matched === 1 && r.proof) {
+                status.textContent = "Example matches. No tag was added.";
+                const consent = add(next, "label");
+                const check = add(consent, "input");
+                check.type = "checkbox";
+                consent.append(
+                  " Apply this rule to future eligible orders, including mixed carts.",
+                );
+                const enable = button(next, "Enable automatic tagging", () => {
+                  if (check.checked && input.value === params.order)
+                    run("enable", {
+                      order: params.order,
+                      revision,
+                      proof: r.proof,
+                    });
+                });
+                enable.disabled = true;
+                check.onchange = () => {
+                  enable.disabled = !check.checked;
+                };
+                check.focus();
+              } else {
+                status.textContent = explain[r.reason] || explain.unavailable;
+                input.focus();
+              }
+            }
+          } else
+            add(
+              panel,
+              "p",
+              "Verify your app plan and order permissions to preview a rule.",
+            );
+          button(panel, "Refresh tagging status", () => run());
+          if (mode === "disable" || mode === "enable") title.focus();
+        } catch {
+          if (!current(n)) return;
+          panel.removeAttribute("aria-busy");
+          status.textContent =
+            mode === "enable" || mode === "disable"
+              ? "Save unconfirmed. Refresh status before making another change."
+              : "Could not verify the rule. Check your permissions and refresh.";
+          button(panel, "Refresh tagging status", () => run()).focus();
+        }
+      }
+      box.ontoggle = () => {
+        if (box.open) run();
+        else {
+          seq++;
+          panel.replaceChildren();
+          status.textContent = "";
+          panel.removeAttribute("aria-busy");
+        }
+      };
+    };
+  })();
+</script>

@@ -1,0 +1,17 @@
+api_version = "2026-10"
+
+[[extensions]]
+# Change the merchant-facing name of the extension in locales/en.default.json
+name = "t:name"
+handle = "prestockit-purchase"
+type = "ui_extension"
+uid = "32fa9267-5c47-af61-8328-283ccfcc9704c902ad3a"
+
+[[extensions.targeting]]
+module = "./src/ActionExtension.jsx"
+target = "admin.product-purchase-option.action.render"
+
+
+[[extensions.targeting]]
+module = "./src/ActionExtension.jsx"
+target = "admin.product-variant-purchase-option.action.render"

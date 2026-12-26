@@ -1,0 +1,846 @@
+<style>
+  .ps-diagnostics dt {
+    font-weight: 600;
+    margin: 10px 0 3px;
+  }
+  .ps-diagnostics dd {
+    margin: 0;
+  }
+  .ps-diagnostics code {
+    color: #175947;
+    background: #e3f2ec;
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+  .ps-diagnostics textarea {
+    font:
+      14px/1.5 ui-monospace,
+      monospace;
+  }
+  .ps-diagnostics label {
+    overflow: clip;
+    overflow-clip-margin: 3px;
+  }
+  .ps-diagnostics .ps-box select {
+    appearance: none;
+    padding-inline-end: 32px;
+    text-overflow: ellipsis;
+    background:
+      linear-gradient(45deg, transparent 50%, #175947 50%) right 16px center /
+        6px 6px no-repeat,
+      linear-gradient(135deg, #175947 50%, transparent 50%) right 10px center /
+        6px 6px no-repeat white;
+  }
+  .ps-diagnostics :is(input, select, textarea):focus-visible {
+    outline: 2px solid #175947;
+    outline-offset: -2px;
+  }
+  .ps-stock-levels dl {
+    display: grid;
+    margin: 6px 0 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ps-stock-levels dt {
+    margin: 0;
+    font-weight: 400;
+  }
+  .ps-stock-levels dd {
+    text-align: right;
+    font-weight: 600;
+  }
+</style>
+<script>
+  (() => {
+    const add = (parent, tag, text, style) => {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (style) node.className = style;
+      parent.append(node);
+      return node;
+    };
+    const button = (parent, label) => {
+      const b = add(parent, "button", label, "ps-alt");
+      b.type = "button";
+      return b;
+    };
+    const positive = (value) => Number.isSafeInteger(value) && value > 0;
+    const variantId = (value) =>
+      typeof value === "string" && /^[1-9]\d{0,23}$/.test(value);
+    const past = (stamp, now) => positive(stamp) && stamp <= now;
+    const ttl = 600000;
+    const flag = (value, yes, no) =>
+      value === true ? yes : value === false ? no : "unknown";
+    function catalog(h, now) {
+      if (h?.state === "failed") return "failed";
+      if (h?.state === "syncing") return "syncing";
+      if (h?.state === "unconfirmed") return "unconfirmed";
+      if (
+        h?.state !== "ready" ||
+        !past(h.completed, now) ||
+        !past(h.attempted, now)
+      )
+        return "unknown";
+      if (h.attempted > h.completed) return "unconfirmed";
+      return now - h.completed < ttl ? "fresh" : "stale";
+    }
+    function plan(b, now) {
+      if (b?.allowed === false) return "unconfirmed";
+      if (b?.allowed !== true) return "unknown";
+      if (b.mode === "Unmetered development") return "development";
+      if (b.ending === true)
+        return positive(b.ends) && b.ends <= now ? "expired" : "ending";
+      if (b.ending !== false) return "unknown";
+      if (b.mode === "Free plan verified") return "verified_free";
+      if (b.mode === "Free beta verified") return "verified_beta";
+      return "unknown";
+    }
+    function agreement(data, now, check) {
+      const a = data.acceptance;
+      if (
+        !a ||
+        !data.shop ||
+        a.shop !== data.shop ||
+        !past(a.completed, now) ||
+        check?.(a) !== true
+      )
+        return "unknown";
+      return flag(a.qa, "test_only", "recorded");
+    }
+    function draft(item, now) {
+      const d = item?.draft;
+      if (d === null) return "none";
+      if (
+        !past(d?.saved, now) ||
+        !positive(d.revision) ||
+        typeof d.name !== "string" ||
+        !d.name.trim() ||
+        typeof d.date !== "string" ||
+        !/^\d{4}-\d\d-\d\d$/.test(d.date)
+      )
+        return "unknown";
+      const ms = Date.parse(d.date + "T12:00Z");
+      if (
+        !Number.isFinite(ms) ||
+        !new Date(ms).toISOString().startsWith(d.date)
+      )
+        return "unknown";
+      return ms > now ? "future_date" : "elapsed";
+    }
+    // Persisted placement rows are live-only in catalogInfo. A direct inspector
+    // response also carries its template and surface. Never use a preview as proof.
+    const proofTargets = new WeakMap();
+    function block(item, now) {
+      const p = item?.placement;
+      if (!p) return "unknown";
+      if (p.surface === "preview") return "preview_only";
+      if (
+        (p.surface !== undefined && p.surface !== "live") ||
+        !past(p.checked, now) ||
+        !variantId(p.theme) ||
+        p.theme.length > 20
+      )
+        return "unknown";
+      if (now - p.checked >= ttl) return "stale";
+      if (
+        p.outcome === "wrong_target" ||
+        (p.template !== undefined && p.template !== item.template)
+      )
+        return "wrong_target";
+      if (p.outcome === "missing") return "missing";
+      if (p.outcome === "duplicate") return "duplicate";
+      if (p.outcome === "hidden") return "hidden";
+      if (p.outcome === "disconnected") return "disconnected";
+      if (
+        p.outcome !== "verified" ||
+        (p.template === undefined) !== (p.surface === undefined) ||
+        (item.url !== undefined && !item.url) ||
+        typeof item.template !== "string" ||
+        !/^product(?:\.[a-zA-Z0-9_-]{1,100})?$/.test(item.template) ||
+        ((p.total !== undefined || p.visible !== undefined) &&
+          (p.total !== 1 || p.visible !== 1)) ||
+        (p.expires !== undefined && p.expires !== p.checked + ttl)
+      )
+        return "unknown";
+      const key = JSON.stringify([
+        item.id,
+        item.product_gid,
+        item.url,
+        item.template,
+      ]);
+      if (!proofTargets.has(p)) proofTargets.set(p, key);
+      return proofTargets.get(p) === key ? "verified" : "wrong_target";
+    }
+    function draftCatalog(data, item, sync) {
+      if (!item) return "unknown";
+      if (sync !== "fresh") return "sync_required";
+      if (!/^gid:\/\/shopify\/Product\/[1-9]\d*$/.test(item.product_gid))
+        return "unknown";
+      const family = data.items.filter(
+        (x) => x.product_gid === item.product_gid,
+      );
+      if (family.some((v) => !positive(v.variant_count) || !variantId(v.id)))
+        return "unknown";
+      if (
+        new Set(family.map((v) => v.id)).size !== family.length ||
+        family.some((v) => !v.url || v.variant_count !== family.length)
+      )
+        return "incomplete";
+      const pending = data.operations?.needsReview;
+      if (
+        !Array.isArray(pending) ||
+        pending.length >= 25 ||
+        pending.some((r) => !variantId(r?.id))
+      )
+        return "unknown";
+      if (
+        family.some(
+          (v) => v.pending === 1 || pending.some((r) => r.id === v.id),
+        )
+      )
+        return "repair";
+      if (
+        family.some(
+          (v) =>
+            v.pending !== 0 ||
+            !Number.isSafeInteger(v.stock) ||
+            ![0, 1].includes(v.has_group) ||
+            ![0, 1].includes(v.owned) ||
+            ![0, 1].includes(v.planonly) ||
+            !["CONTINUE", "DENY"].includes(v.policy) ||
+            typeof v.groupMismatch !== "boolean" ||
+            (v.plan !== null && !variantId(v.plan)),
+        )
+      )
+        return "unknown";
+      if (family.some((v) => v.stock > 0)) return "stock_review";
+      if (
+        family.some(
+          (v) =>
+            v.groupMismatch ||
+            v.has_group !== (v.plan ? 1 : 0) ||
+            v.planonly !== v.owned ||
+            v.planonly !== item.planonly ||
+            (v.plan && !v.planonly),
+        )
+      )
+        return "options_review";
+      if (item.plan) return "plan_present";
+      if (
+        typeof item.price !== "string" ||
+        !/^\d+(?:\.\d+)?$/.test(item.price) ||
+        !/^[A-Z]{3}$/.test(item.currency)
+      )
+        return "unknown";
+      if (data.canEdit !== true || data.billing?.allowed !== true)
+        return "access_review";
+      return "candidate";
+    }
+    // Both event times and the snapshot time come from the app server. Leaving
+    // a tab open cannot turn a previously pending event into an overdue one.
+    function inventoryReceipt(signal) {
+      const { asOf, latest, processed, pendingSince } = signal ?? {};
+      if (!positive(asOf) || asOf > 8640000000000000) return "unknown";
+      // The server limits successful receipt evidence to one week but
+      // independently checks the oldest unresolved event still in the queue.
+      const cutoff = asOf - 7 * 86400000;
+      if (latest === null && processed === null && past(pendingSince, cutoff))
+        return "overdue";
+      if (
+        !past(latest, asOf) ||
+        latest <= cutoff ||
+        (processed !== null && (!past(processed, asOf) || processed < latest))
+      )
+        return "unknown";
+      if (pendingSince !== null) {
+        if (!past(pendingSince, latest)) return "unknown";
+        return asOf - pendingSince >= 300000 ? "overdue" : "pending";
+      }
+      return processed === null ? "unknown" : "processed";
+    }
+    const eventDetail = {
+      pending:
+        "At load, the oldest pending inventory update had waited less than five minutes for a sync. Reopen the app to check again.",
+      overdue:
+        "At load, the oldest pending inventory update had waited five minutes or more. Reopen the app to check whether syncing finished.",
+      processed:
+        "The latest inventory event received in the past seven days was processed after a catalog sync. This does not verify the current Shopify webhook subscription or future deliveries.",
+      unknown:
+        "No reliable inventory webhook receipt was available for the past seven days. A quiet store may have no events.",
+    };
+    // This allowlist is the entire report. Never serialize or spread dashboard
+    // records, merchant strings, errors, paths, identifiers or raw timestamps.
+    function read(data, item, check, now) {
+      const sync = catalog(data.catalogHealth, now);
+      return {
+        format: "prestockit_diagnostics",
+        ownerDashboard: "loaded",
+        editorPermission: flag(data.canEdit, "granted", "restricted"),
+        agreement: agreement(data, now, check),
+        plan: plan(data.billing, now),
+        appApproval: "unknown",
+        catalog: sync,
+        inventoryReceipt: inventoryReceipt(data.inventorySignal),
+        orderRead:
+          data.reportFailed === true
+            ? "failed"
+            : data.ordersEnabled === true && data.reportFailed === false
+              ? "recorded"
+              : "unknown",
+        sender:
+          data.localInbox === true
+            ? "local_only"
+            : flag(data.mail, "configured", "disabled"),
+        mailWebhook: flag(data.webhookConfigured, "configured", "disabled"),
+        variant: item ? "selected" : "unselected",
+        draft: draft(item, now),
+        draftCatalog: draftCatalog(data, item, sync),
+        liveBlock: block(item, now),
+      };
+    }
+    const remedies = {
+      verified: "One connected block was visible when checked.",
+      missing:
+        "Add one Preorder block in Product information and save the assigned template.",
+      duplicate: "Keep one Preorder block on the assigned template.",
+      hidden: "Move the block into visible product information.",
+      disconnected: "Check the app proxy path and reload the product page.",
+      wrong_target: "Confirm the assigned template and sync products again.",
+      stale: "Run Check placement again. Checks expire in ten minutes.",
+      preview_only:
+        "Repeat Check placement with the preview theme field empty.",
+      unknown: "Run Check placement for this variant on the published theme.",
+    };
+    function showLocations(
+      box,
+      status,
+      { levels, online, checkedAt },
+      current,
+    ) {
+      if (
+        !Number.isSafeInteger(online) ||
+        !positive(checkedAt) ||
+        !Array.isArray(levels) ||
+        levels.length > 1000 ||
+        levels.some(
+          (row) =>
+            !variantId(row?.location) ||
+            ![row.available, row.committed, row.incoming].every(
+              Number.isSafeInteger,
+            ),
+        ) ||
+        new Set(levels.map((row) => row.location)).size !== levels.length
+      )
+        throw Error();
+      const time =
+        new Date(checkedAt).toISOString().slice(0, 16).replace("T", " ") +
+        " UTC";
+      const summary = "Checked " + time + ". " + online + " sellable online. ";
+      if (!levels.length) {
+        status.textContent =
+          summary + "No inventory levels were returned for this variant.";
+        return;
+      }
+      const list = add(box, "ul");
+      const previous = button(box, "Previous locations");
+      const next = button(box, "Next locations");
+      previous.hidden = next.hidden = levels.length <= 10;
+      function page(offset) {
+        if (!current() || offset < 0 || offset >= levels.length) return;
+        const end = Math.min(levels.length, offset + 10);
+        status.textContent =
+          summary +
+          (levels.length === 1
+            ? "1 location."
+            : "Locations " +
+              (offset + 1) +
+              "–" +
+              end +
+              " of " +
+              levels.length +
+              ".");
+        previous.disabled = offset === 0;
+        next.disabled = end === levels.length;
+        list.replaceChildren();
+        for (const row of levels.slice(offset, end)) {
+          const li = add(list, "li");
+          add(li, "strong", "Location " + row.location);
+          const dl = add(li, "dl");
+          for (const key of ["available", "committed", "incoming"]) {
+            add(dl, "dt", key[0].toUpperCase() + key.slice(1));
+            add(dl, "dd", row[key]);
+          }
+        }
+        previous.onclick = () => {
+          page(offset - 10);
+          if (previous.disabled) next.focus();
+        };
+        next.onclick = () => {
+          page(offset + 10);
+          if (next.disabled) previous.focus();
+        };
+      }
+      page(0);
+    }
+    function variantCheckPanel(parent, data, authorized, requestAction, stock) {
+      if (data.canEdit !== true || typeof requestAction !== "function") return;
+      const panel = add(
+        parent,
+        "details",
+        null,
+        stock
+          ? "ps-tools ps-diagnostics ps-stock-levels"
+          : "ps-tools ps-diagnostics ps-structure",
+      );
+      add(
+        panel,
+        "summary",
+        stock
+          ? "Inventory by location"
+          : "Check for bundles and Combined Listings",
+      );
+      const valid = () =>
+        authorized() &&
+        data.canEdit === true &&
+        panel.open &&
+        panel.isConnected;
+      let revision = 0;
+      panel.ontoggle = () => {
+        revision++;
+        panel.querySelector("section")?.remove();
+        if (!valid()) return;
+        const box = add(panel, "section", null, "ps-box");
+        box.setAttribute(
+          "aria-label",
+          stock ? "Shopify inventory levels" : "Shopify product relationships",
+        );
+        add(
+          box,
+          "small",
+          stock
+            ? "Shopify calculates the online quantity separately. Each location ID shows recorded stock. Check shipping eligibility in Shopify. Incoming quantities exclude your planning log."
+            : "Select one size to check the whole product in Shopify. Keep bundles, bundle components and Combined Listings out of this pilot. Review any third-party bundle app separately.",
+        );
+        const input = add(
+          add(
+            box,
+            "label",
+            stock
+              ? "Find inventory by name, SKU or ID"
+              : "Search by name, variant ID or SKU",
+          ),
+          "input",
+        );
+        input.type = "search";
+        input.maxLength = 160;
+        input.autocomplete = "off";
+        const pick = add(
+          add(box, "label", stock ? "Inventory variant" : "Variant to check"),
+          "select",
+        );
+        const hint = add(box, "small");
+        const check = button(
+          box,
+          stock ? "Check inventory in Shopify" : "Check product in Shopify",
+        );
+        const status = add(box, "p");
+        status.setAttribute("role", "status");
+        status.setAttribute("aria-atomic", "true");
+        const levels = stock ? add(box, "section") : null;
+        const entries = new Map();
+        const selected = () => entries.get(pick.value);
+        const owned = (row) =>
+          row?.url &&
+          row?.id === pick.value &&
+          row?.product_gid === selected()?.product;
+        function clear() {
+          revision++;
+          status.textContent = "";
+          levels?.replaceChildren();
+          delete status.dataset.problem;
+          check.disabled = !valid() || !selected() || !owned(selected().row);
+        }
+        function options() {
+          entries.clear();
+          pick.replaceChildren();
+          add(pick, "option", "Choose a variant").value = "";
+          const query = input.value.trim().normalize("NFKC").toLowerCase();
+          let more = false;
+          for (const row of data.items || []) {
+            if (
+              !row.url ||
+              !variantId(row.id) ||
+              !/^gid:\/\/shopify\/Product\/[1-9]\d{0,23}$/.test(row.product_gid)
+            )
+              continue;
+            const label = [row.title, row.sku, row.id]
+              .filter(Boolean)
+              .join(" · ");
+            if (!label.normalize("NFKC").toLowerCase().includes(query))
+              continue;
+            if (entries.size >= 25) {
+              more = true;
+              break;
+            }
+            entries.set(row.id, { row, product: row.product_gid });
+            add(pick, "option", label).value = row.id;
+          }
+          pick.value = "";
+          hint.textContent = !entries.size
+            ? "No matching synced variants. Check the search or sync products."
+            : more
+              ? "Showing the first 25 matches. Narrow the search to find a specific size."
+              : "Only synced variants with a current product page appear.";
+          clear();
+        }
+        input.oninput = options;
+        pick.onchange = clear;
+        check.onclick = async () => {
+          const target = selected();
+          if (check.disabled || !valid() || !target || !owned(target.row))
+            return;
+          const ticket = ++revision;
+          const { product, row } = target;
+          const id = row.id;
+          const current = () =>
+            ticket === revision &&
+            valid() &&
+            box.isConnected &&
+            selected() === target &&
+            owned(row);
+          check.disabled = true;
+          levels?.replaceChildren();
+          delete status.dataset.problem;
+          status.textContent = stock
+            ? "Checking inventory in Shopify…"
+            : "Checking Shopify product details…";
+          try {
+            const result = await requestAction({
+              action: stock ? "inventoryByLocation" : "productStructure",
+              id,
+              product,
+            });
+            if (!current()) return;
+            if (result?.id !== id || result.product !== product) throw Error();
+            if (stock) return showLocations(levels, status, result, current);
+            if (
+              ![null, "PARENT", "CHILD"].includes(result.listing) ||
+              typeof result.component !== "boolean" ||
+              typeof result.bundle !== "boolean"
+            )
+              throw Error();
+            const reasons = [];
+            if (result.listing)
+              reasons.push("Combined Listing " + result.listing.toLowerCase());
+            if (result.bundle) reasons.push("Shopify bundle");
+            if (result.component) reasons.push("bundle component");
+            status.textContent = reasons.length
+              ? "Keep this product out of the pilot. Shopify reported " +
+                reasons.join(", ") +
+                "."
+              : "No Shopify bundle or Combined Listing found at this check. Sales still require a separate channel review, inventory checks and a working theme block.";
+          } catch {
+            if (current()) {
+              levels?.replaceChildren();
+              status.dataset.problem = "yes";
+              status.textContent = stock
+                ? "Could not verify inventory. Check that Shopify tracks this variant, sync products and try again."
+                : "Could not verify this product. Keep preorders off. Sync products and try again.";
+            }
+          } finally {
+            if (current()) check.disabled = false;
+          }
+        };
+        options();
+      };
+    }
+    // Only the report for this exact dashboard may be opened from Help.
+    // The adjacent Shopify checks share its styling but require separate actions.
+    const reports = new WeakMap();
+    window.diagnosticsPanel = (data) => reports.get(data)?.();
+    window.renderDiagnostics = (parent, data, completeTerms, requestAction) => {
+      const authorized = () =>
+        !!data?.preferences &&
+        data.canManagePlan === true &&
+        data.themeEditorAccess === "owner";
+      if (!authorized()) return;
+      variantCheckPanel(parent, data, authorized, requestAction, false);
+      variantCheckPanel(parent, data, authorized, requestAction, true);
+      const pane = add(parent, "details", null, "ps-tools ps-diagnostics");
+      pane.id = "ps-developer-diagnostics";
+      const summary = add(pane, "summary", "Developer diagnostics");
+      const shop = data.shop;
+      reports.set(data, () => {
+        if (
+          authorized() &&
+          shop === data.shop &&
+          pane.parentElement === parent &&
+          document.getElementById("ps-developer-diagnostics") === pane &&
+          pane.firstElementChild === summary
+        )
+          return pane;
+      });
+      let stop;
+      pane.ontoggle = () => {
+        if (!pane.open) {
+          stop?.();
+          return;
+        }
+        if (stop || !pane.isConnected || !authorized()) return;
+        const panel = add(pane, "section", null, "ps-box");
+        panel.setAttribute("aria-label", "Developer diagnostics");
+        add(
+          panel,
+          "small",
+          "Read-only checks from this dashboard. Reopen the app for new evidence. This tool never contacts Shopify, changes settings or sends a report.",
+        );
+        const search = add(
+          add(panel, "label", "Find a variant by ID, SKU or title"),
+          "input",
+        );
+        search.type = "search";
+        search.autocomplete = "off";
+        search.maxLength = 160;
+        const select = add(add(panel, "label", "Inspect a variant"), "select");
+        const hint = add(panel, "small");
+        const refresh = button(panel, "Recheck loaded evidence");
+        const checks = add(panel, "dl");
+        add(
+          panel,
+          "small",
+          "Review these status codes before sharing. Only the JSON below is copied or downloaded. The variant selector stays private.",
+        );
+        const report = add(
+          add(panel, "label", "Support report (JSON)"),
+          "textarea",
+        );
+        report.rows = 7;
+        report.readOnly = true;
+        report.spellcheck = false;
+        const copy = button(panel, "Copy report"),
+          download = button(panel, "Download JSON");
+        const feedback = add(panel, "p");
+        feedback.setAttribute("role", "status");
+        let prior = "",
+          timer,
+          revision = 0;
+        const live = () =>
+          pane.open &&
+          panel.isConnected &&
+          pane.parentElement === parent &&
+          panel.parentElement === pane &&
+          panel.contains(select) &&
+          panel.contains(report) &&
+          authorized();
+        const refreshEvidence = () => update(true);
+        const lifecycle = new MutationObserver(() => {
+          if (!live()) stop?.();
+        });
+        const changes = new MutationObserver(() => {
+          if (!live()) return stop?.();
+          update(true);
+        });
+        stop = () => {
+          changes.disconnect();
+          lifecycle.disconnect();
+          parent.ownerDocument.removeEventListener(
+            "ps:placement-change",
+            refreshEvidence,
+          );
+          parent.ownerDocument.removeEventListener(
+            "visibilitychange",
+            refreshEvidence,
+          );
+          clearTimeout(timer);
+          report.value = prior = "";
+          checks.replaceChildren();
+          revision++;
+          panel.remove();
+          stop = null;
+        };
+        function update(warn = false) {
+          if (!live()) {
+            stop?.();
+            return false;
+          }
+          const chosen = select.value;
+          const selected = variantId(chosen)
+            ? (data.items || []).filter((i) => i.id === chosen)
+            : [];
+          const item = selected.length === 1 ? selected[0] : null;
+          if (chosen && !item) select.value = "";
+          const now = window.psEvidenceTime?.() ?? Date.now();
+          const r = read(data, item, completeTerms, now);
+          const text = JSON.stringify(r, null, 2);
+          if (report.value !== text) report.value = text;
+          clearTimeout(timer);
+          const next = [
+            data.catalogHealth?.completed + ttl,
+            past(item?.placement?.checked, now)
+              ? item.placement.checked + ttl
+              : null,
+            Date.parse(item?.draft?.date + "T12:00Z"),
+            data.billing?.ends,
+          ].filter((n) => Number.isSafeInteger(n) && n > now);
+          if (next.length)
+            timer = setTimeout(
+              () => update(true),
+              Math.min(2147483647, Math.min(...next) - now),
+            );
+          if (prior === text) return true;
+          const changed = !!prior;
+          prior = text;
+          revision++;
+          feedback.textContent =
+            warn && changed
+              ? "Evidence changed. Review the updated report before sharing."
+              : "";
+          checks.replaceChildren();
+          const check = (label, value, detail) => {
+            add(checks, "dt", label);
+            const line = add(checks, "dd");
+            add(line, "code", value);
+            line.append(" " + detail);
+          };
+          check(
+            "Dashboard access",
+            r.editorPermission,
+            "Owner dashboard loaded. Product editing is checked separately.",
+          );
+          check(
+            "Agreement",
+            r.agreement,
+            r.agreement === "test_only"
+              ? "A test receipt is nonbinding."
+              : "Check the current acceptance receipt.",
+          );
+          check(
+            "Plan",
+            r.plan,
+            "Billing evidence comes from the last dashboard load. Shopify approval is unavailable here.",
+          );
+          check(
+            "Catalog sync",
+            r.catalog,
+            "A full sync is fresh for ten minutes. It can also run without a webhook.",
+          );
+          check(
+            "Store inventory webhook at dashboard load",
+            r.inventoryReceipt,
+            eventDetail[r.inventoryReceipt],
+          );
+          check(
+            "Order report",
+            r.orderRead,
+            "A successful read shows report access at load time only.",
+          );
+          check(
+            "Sending configuration",
+            r.sender,
+            "Local test delivery cannot confirm external email delivery.",
+          );
+          check(
+            "Mail webhook",
+            r.mailWebhook,
+            "Configuration alone cannot verify delivery.",
+          );
+          if (item) {
+            check(
+              "Saved draft",
+              r.draft,
+              "The date uses noon UTC. Local edits are excluded.",
+            );
+            check(
+              "Draft catalog check",
+              r.draftCatalog,
+              "Review stock and purchase options across all sizes. A candidate still needs publication checks.",
+            );
+            check("Live block", r.liveBlock, remedies[r.liveBlock]);
+          }
+          return !warn || !changed;
+        }
+        function choices() {
+          if (!live()) return;
+          const normalize = (v) => v.normalize("NFKC").trim().toLowerCase();
+          const query = normalize(search.value);
+          select.replaceChildren();
+          add(select, "option", "Store checks only").value = "";
+          const found = [];
+          for (const i of data.items || []) {
+            if (!variantId(i?.id)) continue;
+            const label = [i.title, i.sku, "#" + i.id]
+              .filter(Boolean)
+              .join(" · ");
+            if (query === i.id) found.unshift([i.id, label]);
+            else if (normalize(label).includes(query))
+              found.push([i.id, label]);
+          }
+          for (const [id, label] of found.slice(0, 25))
+            add(select, "option", label).value = id;
+          hint.textContent = !found.length
+            ? "No match. Try another search."
+            : found.length > 25
+              ? "Showing the first 25 results. Narrow the search to find another size."
+              : "Select a size to include its checks.";
+          update();
+        }
+        search.oninput = choices;
+        select.onchange = () => update();
+        refresh.onclick = () => {
+          if (update())
+            feedback.textContent = "Rechecked the evidence already loaded.";
+        };
+        copy.onclick = async () => {
+          if (copy.disabled || !update(true)) return;
+          const ticket = revision;
+          copy.disabled = true;
+          try {
+            await navigator.clipboard.writeText(prior);
+            if (live() && ticket === revision)
+              feedback.textContent = "Report copied.";
+          } catch {
+            if (live() && ticket === revision) {
+              report.focus();
+              report.select();
+              feedback.textContent =
+                "Copy the selected report manually or download JSON.";
+            }
+          } finally {
+            copy.disabled = false;
+          }
+        };
+        download.onclick = () => {
+          if (!update(true)) return;
+          const link = document.createElement("a");
+          let href;
+          try {
+            href = URL.createObjectURL(
+              new Blob([prior], { type: "application/json" }),
+            );
+            link.href = href;
+            link.download = "prestockit-diagnostics.json";
+            link.hidden = true;
+            panel.append(link);
+            link.click();
+            feedback.textContent = "Download requested.";
+          } catch {
+            feedback.textContent =
+              "Download unavailable. Copy the report instead.";
+          } finally {
+            link.remove();
+            if (href) setTimeout(() => URL.revokeObjectURL(href), 1000);
+          }
+        };
+        choices();
+        changes.observe(parent, { childList: true });
+        for (let node = pane; node; node = node.parentNode)
+          lifecycle.observe(node, { childList: true });
+        lifecycle.observe(panel, { childList: true, subtree: true });
+        document.addEventListener("ps:placement-change", refreshEvidence);
+        document.addEventListener("visibilitychange", refreshEvidence);
+      };
+      document.dispatchEvent(new Event("ps:diagnostics-change"));
+    };
+  })();
+</script>

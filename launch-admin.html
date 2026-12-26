@@ -1,0 +1,234 @@
+<script>
+  (() => {
+    const add = (parent, tag, label = "") => {
+      const el = document.createElement(tag);
+      el.textContent = label;
+      parent.append(el);
+      return el;
+    };
+    const reasons = {
+      structure_conflict: "The product is a bundle, bundle component or Combined Listing. Keep it out of the pilot.",
+      structure_unverified: "Could not check bundle and Combined Listings status. Check the product before retrying.",
+      missed_window: "The two-minute start window passed.",
+      disabled: "Scheduling or store agreement unavailable.",
+      approval_changed: "Approval or timezone changed.",
+      draft_conflict: "Draft or product details changed.",
+      channel_review_required: "Ask support to verify sales channels and checkout paths through the launch date.",
+      launch_blocked: "Check your billing plan.",
+      placement_required: "The live block did not pass inspection.",
+      placement_unavailable: "The theme inspector was unavailable.",
+      check_shopify:
+        "The Shopify write was not confirmed. Sync and inspect purchase options before retrying.",
+      interrupted:
+        "Interrupted. Check purchase options and sync before retrying.",
+      unavailable: "Verification unavailable.",
+      ineligible: "Review inventory and purchase options.",
+      unowned_protection: "Review checkout protection ownership.",
+      repair_required: "A previous operation needs review.",
+    };
+    window.renderLaunches = (wrap, data, send, refresh) => {
+      if (!Array.isArray(data.launches)) return;
+      const panel = add(wrap, "details");
+      const pending = data.launches.filter((x) => x.state === "queued");
+      add(
+        panel,
+        "summary",
+        "Timed launches · " + pending.length + " scheduled",
+      );
+      add(
+        panel,
+        "p",
+        "Leave two minutes between starts. Schedule only one variant of a product at a time. Each launch uses one saved draft on a protected, sold-out product. Checkouts charge in full. If verification fails or the two-minute window passes, the app skips the launch.",
+      );
+      const hint = add(panel, "p");
+      hint.setAttribute("role", "status");
+      const list = add(panel, "ul");
+      for (const r of data.launches) {
+        const li = add(
+          list,
+          "li",
+          (data.items.find((i) => i.id === r.id)?.title || "Variant " + r.id) +
+            " · " +
+            new Date(r.starts).toLocaleString(undefined, { timeZone: r.zone }) +
+            " " +
+            r.zone +
+            " · " +
+            r.state,
+        );
+        if (r.reason)
+          add(
+            li,
+            "p",
+            reasons[r.reason] ||
+              "Review the current product before trying again.",
+          );
+        if (r.state === "review")
+          add(
+            wrap,
+            "p",
+            "A timed launch needs review. Inspect purchase options in Shopify and sync before retrying.",
+          ).className = "warning";
+        if (r.state !== "queued") continue;
+        const button = add(li, "button", "Cancel scheduled start");
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const result = await send({
+              action: "launch",
+              mode: "cancel",
+              id: r.id,
+              run: r.run,
+            });
+            if (!result.cancelled) throw Error();
+            hint.textContent = "Start cancelled. Existing plans are unchanged.";
+            await refresh();
+          } catch {
+            hint.textContent =
+              "Unable to confirm cancellation. Reload and check Shopify before retrying.";
+            button.disabled = false;
+          }
+        };
+      }
+      const reserved = new Set(
+        data.launches
+          .filter((r) => ["queued", "checking"].includes(r.state))
+          .map((r) => data.items.find((i) => i.id === r.id)?.product_gid)
+          .filter(Boolean),
+      );
+      const options = data.items.filter(
+        (x) =>
+          !reserved.has(x.product_gid) &&
+          x.draft &&
+          x.owned &&
+          x.planonly &&
+          x.policy === "CONTINUE" &&
+          x.stock != null &&
+          x.stock <= 0 &&
+          !x.plan &&
+          !x.pending &&
+          !data.launches.some(
+            (r) =>
+              r.id === x.id &&
+              (r.revision === x.draft.revision || r.state === "queued"),
+          ),
+      );
+      if (!options.length) {
+        add(
+          panel,
+          "p",
+          "No eligible new revisions. Save a new draft after verifying protection and inventory.",
+        );
+        return;
+      }
+      const select = add(add(panel, "label", "Saved draft "), "select");
+      for (const x of options)
+        add(select, "option", x.title + " · " + x.draft.name).value = x.id;
+      const time = add(add(panel, "label", " Start time in UTC "), "input");
+      time.type = "datetime-local";
+      time.required = true;
+      time.style.maxWidth = "100%";
+      const preview = add(panel, "button", "Preview start");
+      const review = add(panel, "fieldset");
+      review.hidden = true;
+      const clear = () => {
+        review.replaceChildren();
+        review.hidden = true;
+        hint.textContent = "";
+      };
+      time.oninput = select.onchange = clear;
+      const lock = (value) => {
+        select.disabled =
+          time.disabled =
+          preview.disabled =
+          review.disabled =
+            value;
+      };
+      preview.onclick = async () => {
+        clear();
+        if (!time.reportValidity()) return;
+        const item = options.find((i) => i.id === select.value);
+        const args = {
+          action: "launch",
+          id: item.id,
+          start: Date.parse(time.value + "Z"),
+          revision: item.draft.revision,
+        };
+        lock(true);
+        hint.textContent = "Checking store terms…";
+        try {
+          const info = await send({ ...args, mode: "preview" });
+          if (!panel.isConnected || !info.proof) return;
+          hint.textContent =
+            "Confirm within five minutes. No launch is scheduled yet.";
+          review.hidden = false;
+          add(review, "legend", "Confirm this launch");
+          add(
+            review,
+            "p",
+            info.title +
+              " · " +
+              info.price +
+              " " +
+              info.currency +
+              " before discounts. Start " +
+              info.local +
+              " (" +
+              info.zone +
+              "). Dispatch " +
+              info.eta +
+              " at noon UTC.",
+          );
+          const checks = [
+            "I can fulfill every accepted preorder without a quantity cap.",
+            "I reviewed the effect on every variant and sales channel.",
+          ].map((label) => {
+            const row = add(review, "label"),
+              box = add(row, "input");
+            box.type = "checkbox";
+            row.append(label);
+            row.style.display = "block";
+            return box;
+          });
+          const approve = add(review, "button", "Schedule preorder");
+          approve.disabled = true;
+          for (const box of checks)
+            box.onchange = () =>
+              (approve.disabled = !checks.every((c) => c.checked));
+          approve.onclick = async () => {
+            if (
+              !checks.every((c) => c.checked) ||
+              review.disabled ||
+              !approve.isConnected
+            )
+              return;
+            lock(true);
+            try {
+              const status = await send({
+                ...args,
+                mode: "confirm",
+                proof: info.proof,
+                capacity: true,
+                channels: true,
+              });
+              if (!status.run) throw Error();
+              clear();
+              hint.textContent =
+                "Start scheduled. No selling plan created yet.";
+              await refresh();
+            } catch (e) {
+              clear();
+              hint.textContent =
+                e.message + " Reload to check the scheduled list.";
+            } finally {
+              lock(false);
+            }
+          };
+        } catch (e) {
+          hint.textContent = e.message;
+        } finally {
+          lock(false);
+        }
+      };
+    };
+  })();
+</script>

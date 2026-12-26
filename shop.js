@@ -1,0 +1,798 @@
+import { randomUUID } from "node:crypto";
+import "@shopify/shopify-api/adapters/node";
+import { shopifyApi, RequestedTokenType } from "@shopify/shopify-api";
+export const version = "2026-10";
+export const domain = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
+export function client(env) {
+  return shopifyApi({
+    apiKey: env.SHOPIFY_API_KEY,
+    apiSecretKey: env.SHOPIFY_API_SECRET,
+    hostName: new URL(env.APP_URL).host,
+    apiVersion: version,
+    isEmbeddedApp: true,
+    scopes: env.SCOPES?.split(",") || [],
+  });
+}
+export function sessionManager(api, d, v) {
+  function save(session, expectedShop) {
+    if (session.shop !== expectedShop || session.isOnline)
+      throw Error("Invalid offline session binding");
+    const { shop, accessToken, refreshToken, expires } = session;
+    if (!refreshToken || !accessToken || !expires)
+      throw Error("Missing credentials");
+    d.run(
+      "insert into stores(shop,token) values(?,?) on conflict(shop) do update set token=excluded.token",
+      shop,
+      v.seal(shop, { accessToken, refreshToken, expires: +expires }),
+    );
+    return accessToken;
+  }
+  return async (shop, sessionToken, { rotate = false } = {}) => {
+    const row = d.one("select token from stores where shop=?", shop);
+    if (row) {
+      const token = v.open(shop, row.token);
+      if (!rotate && token.expires > Date.now() + 120000)
+        return token.accessToken;
+      try {
+        return save(
+          (
+            await api.auth.refreshToken({
+              shop,
+              refreshToken: token.refreshToken,
+            })
+          ).session,
+          shop,
+        );
+      } catch (e) {
+        if (!sessionToken) throw e;
+      }
+    }
+    if (!sessionToken) throw Error("Reopen app");
+    return save(
+      (
+        await api.auth.tokenExchange({
+          shop,
+          sessionToken,
+          requestedTokenType: RequestedTokenType.OfflineAccessToken,
+          expiring: true,
+        })
+      ).session,
+      shop,
+    );
+  };
+}
+// The HTTP middleware logs only error names. Keep categories static and free
+// of Shopify payloads, IDs and customer or staff details.
+function operationError(name, message) {
+  return Object.assign(new Error(message), { name });
+}
+
+export function graphql(
+  shop,
+  token,
+  transport = fetch,
+  delay = (ms) => new Promise((done) => setTimeout(done, ms)),
+) {
+  if (!domain.test(shop)) throw Error("Invalid domain");
+  return async (query, variables) => {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const retry = attempt < 3 && /^\s*query\b/.test(query);
+      const r = await transport(
+        "https://" + shop + "/admin/api/" + version + "/graphql.json",
+        {
+          method: "POST",
+          headers: {
+            "X-Shopify-Access-Token": token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ query, variables }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (retry && [429, 502, 503, 504].includes(r.status)) {
+        await delay(
+          Math.max(
+            500 * 2 ** attempt,
+            Math.min(10000, Number(r.headers.get("Retry-After")) * 1000 || 0),
+          ),
+        );
+        continue;
+      }
+      if (!r.ok)
+        throw operationError(
+          "ShopifyHttp" + r.status,
+          "Admin HTTP " + r.status,
+        );
+      const { data, errors } = await r.json();
+      if (
+        retry &&
+        errors?.length &&
+        errors.every((e) => e.extensions?.code === "THROTTLED")
+      ) {
+        await delay(1000 * 2 ** attempt);
+        continue;
+      }
+      if (errors?.length || !data) {
+        const code = errors?.[0]?.extensions?.code;
+        const type =
+          code === "THROTTLED"
+            ? "ShopifyThrottled"
+            : code === "ACCESS_DENIED"
+              ? "ShopifyScopeDenied"
+              : "ShopifyGraphQL";
+        throw operationError(type, "Admin GraphQL error");
+      }
+      return data;
+    }
+  };
+}
+export const catalog = `query Catalog($after:String){ shop{currencyCode} productVariants(first:100,after:$after,query:"product_status:active"){pageInfo{hasNextPage endCursor} nodes{id sellingPlanGroups(first:2){nodes{id}} displayName sku price selectedOptions{name value} sellableOnlineQuantity inventoryPolicy inventoryItem{tracked} product{id variantsCount{count} requiresSellingPlan onlineStoreUrl publishedAt handle templateSuffix}}}}`;
+export const create = `mutation Create($input:SellingPlanGroupInput!,$resources:SellingPlanGroupResourceInput!){sellingPlanGroupCreate(input:$input,resources:$resources){userErrors{message} sellingPlanGroup{id sellingPlans(first:1){nodes{id}}}}}`;
+export const remove = `mutation Remove($id:ID!){sellingPlanGroupDelete(id:$id){deletedSellingPlanGroupId userErrors{message}}}`;
+export async function sync(d, shop, g) {
+  const scan = randomUUID();
+  d.atomic(() => {
+    const started = Date.now();
+    d.run(
+      "INSERT INTO catalog_health(shop,attempted,state) VALUES(?,?,'syncing') ON CONFLICT(shop) DO UPDATE SET attempted=excluded.attempted,state='syncing'",
+      shop,
+      started,
+    );
+    const binding = d.run(
+      `INSERT INTO catalog_binding(shop,generation,scan,attempted)
+       SELECT shop,generation,?,? FROM installations WHERE shop=?
+       ON CONFLICT(shop) DO UPDATE SET generation=excluded.generation,
+         scan=excluded.scan,attempted=excluded.attempted,completed=NULL`,
+      scan,
+      started,
+      shop,
+    );
+    if (!binding.changes) throw Error("No catalog installation");
+  });
+  try {
+    return await syncSnapshot(d, shop, g, true, scan);
+  } catch (error) {
+    d.run(
+      `UPDATE catalog_health SET state='failed' WHERE shop=?
+      AND EXISTS (SELECT 1 FROM catalog_binding b
+        WHERE b.shop=catalog_health.shop AND b.scan=? AND b.completed IS NULL)`,
+      shop,
+      scan,
+    );
+    throw error;
+  }
+}
+
+async function syncSnapshot(d, shop, g, retry, scan) {
+  let after = null;
+  const items = [];
+  let currency = null;
+  const cursors = new Set();
+  do {
+    const {
+      shop: info,
+      productVariants: { nodes, pageInfo },
+    } = await g(catalog, { after });
+    if (currency && currency !== info?.currencyCode)
+      throw Error("Currency changed mid-sync");
+    currency = info?.currencyCode ?? null;
+    items.push(
+      ...nodes.filter(
+        (n) =>
+          (n.product.onlineStoreUrl || n.product.publishedAt) &&
+          n.inventoryItem.tracked,
+      ),
+    );
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+    if (pageInfo.hasNextPage && (!after || cursors.has(after))) {
+      // Shopify search can temporarily lose a cursor during bulk deletion.
+      if (!retry) throw Error("Invalid catalog cursor");
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      return syncSnapshot(d, shop, g, false, scan);
+    }
+    cursors.add(after);
+  } while (after);
+  d.atomic(() => {
+    if (
+      !d.one(
+        `SELECT 1 FROM catalog_binding b
+      JOIN installations i USING(shop,generation)
+      JOIN catalog_health h USING(shop,attempted)
+      WHERE b.shop=? AND b.scan=? AND b.completed IS NULL AND h.state='syncing'`,
+        shop,
+        scan,
+      )
+    )
+      throw Error("Catalog sync superseded");
+    d.run("update items set url=null where shop=?", shop);
+    for (const n of items)
+      d.run(
+        `insert into items(shop,id,title,url,stock,policy,planonly,variant_count,product_gid,has_group) values(?,?,?,?,?,?,?,?,?,?) on conflict(shop,id) do update set title=excluded.title,url=excluded.url,stock=excluded.stock,policy=excluded.policy,planonly=excluded.planonly,variant_count=excluded.variant_count,has_group=excluded.has_group,product_gid=excluded.product_gid`,
+        shop,
+        n.id.split("/").pop(),
+        n.displayName,
+        n.product.onlineStoreUrl ||
+          "https://" + shop + "/products/" + n.product.handle,
+        n.sellableOnlineQuantity,
+        n.inventoryPolicy,
+        Number(n.product.requiresSellingPlan === true),
+        n.product.variantsCount?.count ?? null,
+        n.product.id ?? null,
+        n.sellingPlanGroups
+          ? Number(n.sellingPlanGroups.nodes.length > 0)
+          : null,
+      );
+    // A merchant may have released checkout protection in Shopify. A new
+    // external restriction must never inherit authority from the old one.
+    d.run(
+      "delete from protections where shop=? and id in (select id from items where shop=? and url is not null and planonly=0)",
+      shop,
+      shop,
+    );
+    d.run("delete from catalog_meta where shop=?", shop);
+    for (const n of items)
+      d.run(
+        "insert into catalog_meta(shop,id,sku,price,currency,template,handle,options,group_ref) values(?,?,?,?,?,?,?,?,?)",
+        shop,
+        n.id.split("/").pop(),
+        n.sku ?? null,
+        n.price ?? null,
+        currency,
+        "product" +
+          (n.product.templateSuffix ? "." + n.product.templateSuffix : ""),
+        n.product.handle ?? null,
+        JSON.stringify(n.selectedOptions || []),
+        n.sellingPlanGroups?.nodes.length === 1
+          ? n.sellingPlanGroups.nodes[0].id
+          : null,
+      );
+    d.run(
+      `DELETE FROM placement_checks AS p WHERE p.shop=? AND NOT EXISTS (
+      SELECT 1 FROM catalog_meta c JOIN items i USING(shop,id)
+      WHERE c.shop=p.shop AND c.id=p.id AND c.template=p.template AND i.product_gid=p.product AND i.url IS NOT NULL)`,
+      shop,
+    );
+    const completed = Date.now();
+    d.run(
+      "UPDATE catalog_binding SET completed=? WHERE shop=? AND scan=?",
+      completed,
+      shop,
+      scan,
+    );
+    d.run(
+      "update catalog_health set state='ready',completed=? where shop=?",
+      completed,
+      shop,
+    );
+  });
+}
+export const lookupPlans = `query VariantPlans($id:ID!){productVariant(id:$id){sellingPlanGroups(first:20){pageInfo{hasNextPage} nodes{id merchantCode sellingPlans(first:2){nodes{id category deliveryPolicy{... on SellingPlanFixedDeliveryPolicy{fulfillmentExactTime}}}}}}}}`;
+export const recoveryOwner = `query RecoverOwner($filter:String!){sellingPlanGroups(first:2,query:$filter){nodes{id merchantCode} pageInfo{hasNextPage}}}`;
+
+// Liquid appId is optional and can be null. Only an exact group returned
+// under the authenticated app's CURRENT filter proves this association.
+// It does not grant permission to change product-wide purchase protection.
+export async function verifyOwnedGroup(g, groupid, code) {
+  const match = /^gid:\/\/shopify\/SellingPlanGroup\/([1-9]\d{0,23})$/.exec(
+    groupid,
+  );
+  if (!match || (code !== undefined && !code)) return false;
+  const { sellingPlanGroups } = await g(recoveryOwner, {
+    filter: "app_id:CURRENT AND id:" + match[1],
+  });
+  const rows = sellingPlanGroups?.nodes;
+  return (
+    sellingPlanGroups?.pageInfo?.hasNextPage === false &&
+    rows?.length === 1 &&
+    rows[0].id === groupid &&
+    (code === undefined || rows[0].merchantCode === code)
+  );
+}
+export async function recoverPlan(d, shop, g, pending) {
+  const { productVariant } = await g(lookupPlans, {
+    id: "gid://shopify/ProductVariant/" + pending.id,
+  });
+  if (!productVariant || productVariant.sellingPlanGroups.pageInfo.hasNextPage)
+    return false;
+  const groups = productVariant.sellingPlanGroups.nodes.filter(
+    (n) => n.merchantCode === pending.code,
+  );
+  if (!groups.length) {
+    // Require a separate deliberate publish after a fresh negative lookup.
+    if (Date.now() - pending.created > 300000)
+      d.run(
+        "delete from pending_plans where shop=? and code=?",
+        shop,
+        pending.code,
+      );
+    return false;
+  }
+  if (groups.length !== 1 || groups[0].sellingPlans.nodes.length !== 1)
+    return false;
+  if (
+    productVariant.sellingPlanGroups.nodes.length !== 1 ||
+    !pending.code ||
+    !(await verifyOwnedGroup(g, groups[0].id, pending.code))
+  )
+    return false;
+  const plan = groups[0].sellingPlans.nodes[0];
+  if (
+    plan.category !== "PRE_ORDER" ||
+    Date.parse(plan.deliveryPolicy?.fulfillmentExactTime) !==
+      Date.parse(pending.eta + "T12:00Z")
+  )
+    return false;
+  // Only reconcile a guarded publish for the exact revision that created this
+  // pending write. A later date-change recovery is not a second publication.
+  const offer = d.one(
+    `SELECT o.revision FROM offer_changes o
+    JOIN draft_history h USING(shop,id,revision)
+    JOIN items i USING(shop,id)
+    WHERE o.shop=? AND o.id=? AND o.operation='publish' AND o.phase='pending'
+      AND i.plan IS NULL AND o.changed<=? AND h.date=?
+    ORDER BY o.changed DESC,o.revision DESC LIMIT 1`,
+    shop,
+    pending.id,
+    pending.created,
+    pending.eta,
+  );
+  if (offer)
+    await verifyPublished(g, {
+      ...pending,
+      groupid: groups[0].id,
+      plan: plan.id.split("/").pop(),
+    });
+  recordPlan(d, shop, pending, pending.eta, groups[0], offer?.revision);
+  return true;
+}
+export function family(d, shop, item) {
+  if (item.variant_count === 1) return [item];
+  if (!item.product_gid || !(item.variant_count > 1)) return [];
+  const rows = d.all(
+    "select i.*,exists(select 1 from pending_plans p where p.shop=i.shop and p.id=i.id) pending from items i where shop=? and product_gid=? and url is not null",
+    shop,
+    item.product_gid,
+  );
+  return rows.length === item.variant_count &&
+    rows.every((r) => r.variant_count === item.variant_count) &&
+    rows.some((r) => r.id === item.id)
+    ? rows
+    : [];
+}
+export async function publish(d, shop, g, item, date, verify = false) {
+  const eta = new Date(date + "T12:00:00Z");
+  const available = item.planonly ? family(d, shop, item) : [];
+  if (
+    !(eta > Date.now()) ||
+    eta.toISOString().slice(0, 10) !== date ||
+    item.plan ||
+    !item.planonly ||
+    !available.length ||
+    available.some((s) => s.stock == null || s.stock > 0) ||
+    !item.url ||
+    item.policy !== "CONTINUE" ||
+    item.stock > 0
+  )
+    throw Error("Ineligible");
+  const pending = d.one(
+    "select * from pending_plans where shop=? and id=?",
+    shop,
+    item.id,
+  );
+  if (pending) {
+    if (await recoverPlan(d, shop, g, pending)) return;
+    throw Error("Publication awaiting reconciliation");
+  }
+  if (item.has_group !== 0)
+    throw Error("Check existing Shopify purchase options before publishing");
+  const code = "Preorder " + randomUUID();
+  d.run(
+    "insert into pending_plans values(?,?,?,?,?)",
+    shop,
+    item.id,
+    code,
+    date,
+    Date.now(),
+  );
+  const name = "Preorder · ships " + date;
+  const {
+    sellingPlanGroupCreate: { sellingPlanGroup: group, userErrors },
+  } = await g(create, {
+    resources: {
+      productVariantIds: ["gid://shopify/ProductVariant/" + item.id],
+    },
+    input: {
+      name,
+      merchantCode: code,
+      options: ["Shipping date"],
+      sellingPlansToCreate: [
+        {
+          name,
+          options: [date],
+          category: "PRE_ORDER",
+          billingPolicy: {
+            fixed: {
+              checkoutCharge: {
+                type: "PERCENTAGE",
+                value: { percentage: 100 },
+              },
+              remainingBalanceChargeTrigger: "NO_REMAINING_BALANCE",
+            },
+          },
+          deliveryPolicy: {
+            fixed: {
+              fulfillmentTrigger: "EXACT_TIME",
+              fulfillmentExactTime: eta.toISOString(),
+            },
+          },
+          inventoryPolicy: { reserve: "ON_FULFILLMENT" },
+        },
+      ],
+    },
+  });
+  if (userErrors.length && !group)
+    d.run("delete from pending_plans where shop=? and id=?", shop, item.id);
+  if (userErrors.length || !group) throw Error("Plan rejected");
+  if (verify)
+    await verifyPublished(g, {
+      ...item,
+      groupid: group.id,
+      plan: group.sellingPlans.nodes[0].id.split("/").pop(),
+      eta: date,
+    });
+  recordPlan(d, shop, item, date, group);
+}
+function recordPlan(d, shop, item, date, group, recoveredRevision) {
+  d.atomic(() => {
+    d.run("delete from pending_plans where shop=? and id=?", shop, item.id);
+    d.run(
+      "update catalog_meta set group_ref=? where shop=? and id=?",
+      group.id,
+      shop,
+      item.id,
+    );
+    // An attributed plan is still on hold until a subsequent explicit sync
+    // has independently validated the whole family and current placement.
+    if (recoveredRevision)
+      d.run(
+        "update offer_changes set changed=?,plan=? where shop=? and id=? and revision=? and operation='publish' and phase='pending'",
+        Date.now(),
+        group.sellingPlans.nodes[0].id.split("/").pop(),
+        shop,
+        item.id,
+        recoveredRevision,
+      );
+    d.run(
+      "insert or ignore into plans(shop,plan) values(?,?)",
+      shop,
+      group.sellingPlans.nodes[0].id.split("/").pop(),
+    );
+    d.run(
+      "update items set plan=?,groupid=?,eta=?,has_group=1 where shop=? and id=?",
+      group.sellingPlans.nodes[0].id.split("/").pop(),
+      group.id,
+      date,
+      shop,
+      item.id,
+    );
+  });
+}
+export async function pause(d, shop, g, item) {
+  const { sellingPlanGroupDelete: r } = await g(remove, { id: item.groupid });
+  if (r.userErrors.length || r.deletedSellingPlanGroupId !== item.groupid)
+    throw Error("Delete failed");
+  d.run(
+    "update items set plan=null,groupid=null,eta=null,has_group=null where shop=? and id=?",
+    shop,
+    item.id,
+  );
+}
+
+export const protectProduct = `mutation Protect($product:ProductUpdateInput!){productUpdate(product:$product){product{id requiresSellingPlan} userErrors{message}}}`;
+export const inspectProduct = `query Inspect($id:ID!){productVariant(id:$id){inventoryPolicy sellableOnlineQuantity product{id requiresSellingPlan variantsCount{count} sellingPlanGroupsCount{count}} sellingPlanGroups(first:2){nodes{id}}}}`;
+export async function protect(g, item, siblings = [item]) {
+  const { productVariant: variant } = await g(inspectProduct, {
+    id: "gid://shopify/ProductVariant/" + item.id,
+  });
+  if (
+    !variant ||
+    !siblings.length ||
+    variant.inventoryPolicy !== "DENY" ||
+    variant.product.sellingPlanGroupsCount?.count !== 0 ||
+    variant.sellableOnlineQuantity == null ||
+    (item.product_gid && variant.product.id !== item.product_gid) ||
+    variant.product.variantsCount?.count !== siblings.length ||
+    (siblings.length > 1 &&
+      (variant.product.id !== item.product_gid ||
+        siblings.some(
+          (s) =>
+            s.stock > 0 ||
+            s.has_group !== 0 ||
+            s.plan ||
+            s.pending ||
+            s.policy !== "DENY",
+        ))) ||
+    variant.sellableOnlineQuantity > 0 ||
+    !item.url ||
+    variant.sellingPlanGroups.nodes.some((group) => group.id !== item.groupid)
+  )
+    throw Error("Product is not eligible for plan-only checkout");
+  if (variant.product.requiresSellingPlan) return false;
+  const id = variant.product.id;
+  const { productUpdate: result } = await g(protectProduct, {
+    product: { id, requiresSellingPlan: true },
+  });
+  if (
+    result.userErrors.length ||
+    result.product?.id !== id ||
+    !result.product.requiresSellingPlan
+  )
+    throw Error("Shopify did not confirm checkout protection");
+  return true;
+}
+
+export async function restoreSales(d, shop, g, item) {
+  if (
+    item.plan ||
+    item.groupid ||
+    !d.one("select 1 from protections where shop=? and id=?", shop, item.id) ||
+    d.one("select 1 from pending_plans where shop=? and id=?", shop, item.id)
+  )
+    throw operationError(
+      "RestoreOwnershipConflict",
+      "Protection not managed here or publication active",
+    );
+  const siblings = item.variant_count > 1 ? family(d, shop, item) : [item];
+  if (
+    !siblings.length ||
+    (siblings.length > 1 &&
+      siblings.some(
+        (s) =>
+          s.policy !== "DENY" ||
+          s.plan ||
+          s.has_group !== 0 ||
+          s.pending ||
+          !d.one("select 1 from protections where shop=? and id=?", shop, s.id),
+      ))
+  )
+    throw operationError(
+      "RestoreVariantConflict",
+      "Check every variant before restoring sales",
+    );
+  const { productVariant: v } = await g(inspectProduct, {
+    id: "gid://shopify/ProductVariant/" + item.id,
+  });
+  if (
+    !v ||
+    v.inventoryPolicy !== "DENY" ||
+    v.product.variantsCount?.count !== siblings.length ||
+    (siblings.length > 1 && v.product.id !== item.product_gid) ||
+    v.sellingPlanGroups.nodes.length ||
+    v.product.sellingPlanGroupsCount?.count !== 0
+  )
+    throw operationError(
+      "RestoreInventoryConflict",
+      "Check inventory and purchase options",
+    );
+  if (v.product.requiresSellingPlan) {
+    const id = v.product.id;
+    const { productUpdate: r } = await g(protectProduct, {
+      product: { id, requiresSellingPlan: false },
+    });
+    if (
+      r.userErrors.length ||
+      r.product?.id !== id ||
+      r.product.requiresSellingPlan !== false
+    )
+      throw operationError(
+        "RestoreMutationUnconfirmed",
+        "Restoration not confirmed",
+      );
+  }
+  d.atomic(() => {
+    for (const s of siblings)
+      d.run("delete from protections where shop=? and id=?", shop, s.id);
+  });
+}
+
+export const checkGroup = `query CheckGroup($id:ID!){sellingPlanGroup(id:$id){id productVariants(first:2){nodes{id}} products(first:1){nodes{id}} sellingPlans(first:2){nodes{id category deliveryPolicy{... on SellingPlanFixedDeliveryPolicy{fulfillmentExactTime}}}}}}`;
+export async function expirePlans(d, shop, g, now = Date.now()) {
+  const due = d.all(
+    "select * from items where shop=? and plan is not null and groupid is not null and not exists(select 1 from pending_plans p where p.shop=items.shop and p.id=items.id) and (eta||'T12:00:00.000Z'<=? or exists(select 1 from end_schedule e where e.shop=items.shop and e.id=items.id and e.plan=items.plan and e.ends<=?)) order by eta",
+    shop,
+    new Date(now).toISOString(),
+    now,
+  );
+  for (const item of due) {
+    try {
+      const { sellingPlanGroup: group } = await g(checkGroup, {
+        id: item.groupid,
+      });
+      if (group === null) {
+        d.run(
+          "update items set plan=null,groupid=null,eta=null,has_group=null where shop=? and id=? and groupid=?",
+          shop,
+          item.id,
+          item.groupid,
+        );
+        continue;
+      }
+      assertExclusive(group, item);
+      await pause(d, shop, g, item);
+    } catch {
+      console.error("Expired plan needs reconciliation", shop, item.id);
+    }
+  }
+}
+
+// Never persist interactive tokens or fall back to store credentials for staff requests.
+export async function staffSession(api, shop, sessionToken, subject) {
+  const { session } = await api.auth.tokenExchange({
+    shop,
+    sessionToken,
+    requestedTokenType: RequestedTokenType.OnlineAccessToken,
+  });
+  const info = session.onlineAccessInfo;
+  if (
+    !session.isOnline ||
+    session.shop !== shop ||
+    !session.accessToken ||
+    !subject ||
+    String(info?.associated_user?.id) !== String(subject)
+  )
+    return null;
+  const scopes = new Set(
+    (info.associated_user_scope || "").split(",").map((s) => s.trim()),
+  );
+  const read = (name) =>
+    scopes.has("read_" + name) || scopes.has("write_" + name);
+  if (!read("products") || !read("inventory") || !read("purchase_options"))
+    return null;
+  return {
+    ...(info.associated_user.account_owner === true &&
+    info.associated_user.email_verified === true &&
+    info.associated_user.email
+      ? {
+          owner: {
+            id: String(subject),
+            email: info.associated_user.email,
+            name: [
+              info.associated_user.first_name,
+              info.associated_user.last_name,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          },
+        }
+      : {}),
+    token: session.accessToken,
+    canEdit:
+      scopes.has("write_products") && scopes.has("write_purchase_options"),
+    canReport: read("orders"),
+    canTagOrders: scopes.has("write_orders"),
+  };
+}
+
+export const planContents = `query PlanContents($id:ID!){ sellingPlanGroup(id:$id){id productVariants(first:2){nodes{id}} products(first:1){nodes{id}} sellingPlans(first:2){nodes{id category billingPolicy{... on SellingPlanFixedBillingPolicy{remainingBalanceChargeTrigger checkoutCharge{type value{... on SellingPlanCheckoutChargePercentageValue{percentage}}}}} deliveryPolicy{... on SellingPlanFixedDeliveryPolicy{fulfillmentExactTime}}}}}}`;
+export const updateOffer = `mutation ChangeOffer($id:ID!,$input:SellingPlanGroupInput!){sellingPlanGroupUpdate(id:$id,input:$input){userErrors{message} sellingPlanGroup{id sellingPlans(first:2){nodes{id deliveryPolicy{... on SellingPlanFixedDeliveryPolicy{fulfillmentExactTime}}}}}}}`;
+export async function verifyExclusive(g, item) {
+  const { sellingPlanGroup: group } = await g(planContents, {
+    id: item.groupid,
+  });
+  return assertExclusive(group, item);
+}
+function assertExclusive(group, item) {
+  const plans = group?.sellingPlans?.nodes;
+  if (
+    !item.groupid ||
+    group?.id !== item.groupid ||
+    group.products.nodes.length ||
+    group.productVariants.nodes.length !== 1 ||
+    group.productVariants.nodes[0].id !==
+      "gid://shopify/ProductVariant/" + item.id ||
+    plans?.length !== 1 ||
+    plans[0].id !== "gid://shopify/SellingPlan/" + item.plan ||
+    plans[0].category !== "PRE_ORDER" ||
+    Date.parse(plans[0].deliveryPolicy?.fulfillmentExactTime) !==
+      Date.parse(item.eta + "T12:00Z")
+  )
+    throw Error("Selling plan no longer matches this variant");
+  return plans[0];
+}
+export async function verifyPublished(g, item) {
+  const plan = await verifyExclusive(g, item);
+  const fixed = plan.billingPolicy;
+  if (
+    fixed?.remainingBalanceChargeTrigger !== "NO_REMAINING_BALANCE" ||
+    fixed.checkoutCharge?.type !== "PERCENTAGE" ||
+    fixed.checkoutCharge.value?.percentage !== 100
+  )
+    throw Error("Shopify checkout charge could not be confirmed");
+}
+export async function updateShipDate(d, shop, g, item, date) {
+  const when = Date.parse(date + "T12:00Z");
+  const siblings = family(d, shop, item);
+  const cutoff = d.one(
+    "select ends from end_schedule where shop=? and id=? and plan=?",
+    shop,
+    item.id,
+    item.plan,
+  );
+  if (
+    !siblings.length ||
+    siblings.some(
+      (row) =>
+        row.stock == null ||
+        row.stock > 0 ||
+        !row.planonly ||
+        !d.one(
+          "select 1 from protections where shop=? and id=?",
+          shop,
+          row.id,
+        ) ||
+        row.pending ||
+        row.has_group !== Number(Boolean(row.plan)),
+    ) ||
+    (cutoff && (cutoff.ends >= when || cutoff.ends <= Date.now()))
+  )
+    throw Error("Ineligible");
+  if (
+    !(when > Date.now()) ||
+    new Date(when).toISOString().slice(0, 10) !== date ||
+    date === item.eta ||
+    !item.planonly ||
+    !item.plan ||
+    item.stock > 0 ||
+    item.policy !== "CONTINUE" ||
+    Date.parse(item.eta + "T12:00Z") <= Date.now()
+  )
+    throw Error("Ineligible");
+  await verifyPublished(g, item);
+  const name = "Preorder · ships " + date,
+    code = "Preorder " + randomUUID(),
+    plan = "gid://shopify/SellingPlan/" + item.plan;
+  d.run(
+    "insert into pending_plans values(?,?,?,?,?)",
+    shop,
+    item.id,
+    code,
+    date,
+    Date.now(),
+  );
+  const {
+    sellingPlanGroupUpdate: { sellingPlanGroup: group, userErrors },
+  } = await g(updateOffer, {
+    id: item.groupid,
+    input: {
+      name,
+      merchantCode: code,
+      options: ["Shipping date"],
+      sellingPlansToUpdate: [
+        {
+          id: plan,
+          name,
+          options: [date],
+          deliveryPolicy: {
+            fixed: {
+              fulfillmentTrigger: "EXACT_TIME",
+              fulfillmentExactTime: new Date(when).toISOString(),
+            },
+          },
+        },
+      ],
+    },
+  });
+  if (userErrors.length && !group)
+    d.run("delete from pending_plans where shop=? and code=?", shop, code);
+  if (
+    userErrors.length ||
+    group?.id !== item.groupid ||
+    group.sellingPlans.nodes.length !== 1 ||
+    group.sellingPlans.nodes[0].id !== plan ||
+    Date.parse(
+      group.sellingPlans.nodes[0].deliveryPolicy?.fulfillmentExactTime,
+    ) !== when
+  )
+    throw Error("Date change not confirmed");
+  recordPlan(d, shop, item, date, group);
+}

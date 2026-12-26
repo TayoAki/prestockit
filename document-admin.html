@@ -1,0 +1,135 @@
+<style>
+  .ps-documents textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 10rem;
+    font:
+      14px/1.5 ui-monospace,
+      monospace;
+    margin: 6px 0;
+    resize: vertical;
+  }
+  .ps-documents label {
+    display: block;
+    max-width: 100%;
+    margin-top: 10px;
+  }
+  .ps-documents select {
+    max-width: 100%;
+    min-height: 44px;
+  }
+  .ps-documents p {
+    overflow-wrap: anywhere;
+  }
+</style>
+<script>
+  (() => {
+    const words = {
+      English: [
+        "Original cart dispatch estimate",
+        "Preorder · original dispatch estimate",
+      ],
+      Español: [
+        "Envío estimado en el carrito original",
+        "Pedido anticipado · envío previsto inicialmente",
+      ],
+      Français: [
+        "Expédition estimée dans le panier initial",
+        "Précommande · expédition initialement prévue",
+      ],
+    };
+    // A cart property is customer-editable. Keep it out of the confirmation.
+    // Use only the Shopify allocation there. Never infer fulfillment from a slip.
+    const snippets = ([slip, email]) => [
+      `{%- if line_item.shipping_quantity > 0 -%}
+  {%- assign psi_cart_plan = '' -%}
+  {%- assign psi_cart_eta = '' -%}
+  {%- for psi_prop in line_item.properties -%}
+    {%- if psi_prop.first == '_preorder_plan' -%}
+      {%- assign psi_cart_plan = psi_prop.last | append: '' -%}
+    {%- elsif psi_prop.first == 'Expected shipment' -%}
+      {%- assign psi_cart_eta = psi_prop.last | append: '' -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- assign psi_num = psi_cart_plan | plus: 0 -%}
+  {%- assign psi_key = psi_num | append: '' -%}
+  {%- assign psi_day = psi_cart_eta | date: '%Y-%m-%d' -%}
+  {%- assign psi_year = psi_cart_eta | date: '%Y' -%}
+  {%- if psi_num > 0 and psi_key == psi_cart_plan and psi_day == psi_cart_eta and psi_day.size == 10 and psi_year.size == 4 -%}
+    <span>${slip} · {{ psi_day | escape }}</span>
+  {%- endif -%}
+{%- endif -%}`,
+      `{%- if line.selling_plan_allocation and line.current_quantity > 0 -%}
+  {%- assign psi_name = line.selling_plan_allocation.selling_plan.name -%}
+  {%- assign psi_eta = psi_name | remove_first: 'Preorder · ships ' -%}
+  {%- assign psi_date = psi_eta | date: '%Y-%m-%d' -%}
+  {%- assign psi_expected_name = 'Preorder · ships ' | append: psi_date -%}
+  {%- assign psi_year = psi_eta | date: '%Y' -%}
+  {%- if psi_name == psi_expected_name and psi_date.size == 10 and psi_year.size == 4 -%}
+    <span>${email} · {{ psi_date | escape }}</span>
+  {%- endif -%}
+{%- endif -%}`,
+    ];
+    function add(el, tag, text) {
+      const n = document.createElement(tag);
+      if (text) n.textContent = text;
+      el.append(n);
+      return n;
+    }
+    window.renderDocuments = (wrap, data) => {
+      if (
+        !data?.preferences ||
+        data.canManagePlan !== true ||
+        data.themeEditorAccess !== "owner"
+      )
+        return;
+      const panel = add(wrap, "details");
+      panel.className = "ps-tools ps-documents";
+      add(panel, "summary", "Packing slips and order confirmations");
+      const box = add(panel, "section");
+      box.className = "ps-box";
+      box.setAttribute("aria-label", "Shopify document templates");
+      add(
+        box,
+        "p",
+        "Optional Shopify Liquid snippets. Back up the current template. Check whether it already prints the date. Preview your edits with a mixed order before saving. Nothing here edits Shopify or sends email.",
+      );
+      function choice(label, values) {
+        const select = add(add(box, "label", label), "select");
+        for (const text of values) add(select, "option", text);
+        return select;
+      }
+      const type = choice("Document", ["Packing slip", "Order confirmation"]);
+      const language = choice("Customer language", Object.keys(words));
+      const instructions = add(box, "p");
+      const note = add(box, "p");
+      const code = add(add(box, "label", "Shopify Liquid"), "textarea");
+      code.readOnly = true;
+      code.spellcheck = false;
+      code.rows = 9;
+      const copy = add(box, "button", "Select code");
+      copy.type = "button";
+      const result = add(box, "small");
+      result.setAttribute("role", "status");
+      copy.onclick = () => {
+        code.focus();
+        code.select();
+        result.textContent = "Use Copy on your device, then paste in Shopify.";
+      };
+      type.onchange = language.onchange = () => {
+        result.textContent = "";
+        const email = type.selectedIndex === 1;
+        instructions.textContent = email
+          ? "In Settings → Notifications → Customer notifications → Order confirmation, insert inside the order item loop using line, beside the title. Apply each translation to the matching template."
+          : "In Settings → Shipping and delivery → Documents, edit Packing slip. Insert inside the line_item loop over line_items_in_shipment, beside the item title.";
+        note.textContent = email
+          ? "Uses the original PreStockIt plan name on the order. Lines without a matching Shopify selling plan are skipped. Later changes to dates are separate."
+          : "Shows only the cart’s original estimate for shipped lines with both PreStockIt properties. Buyers can change cart fields. Always check the fulfillment schedule in Shopify before shipping.";
+        code.value = snippets(words[language.value])[email ? 1 : 0];
+      };
+      type.onchange();
+    };
+  })();
+</script>

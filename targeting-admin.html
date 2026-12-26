@@ -1,0 +1,745 @@
+<style>
+  .ps-targets .ps-product {
+    padding: 10px 0;
+    border-top: 1px solid #c5d5cf;
+  }
+  .ps-targets .ps-product-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .ps-targets .ps-product-header strong {
+    min-width: 0;
+  }
+  .ps-targets small,
+  .ps-exclusions small {
+    display: block;
+  }
+  .ps-targets button,
+  .ps-exclusions button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ps-targets .ps-reason-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .ps-targets .ps-reason-groups > div,
+  .ps-targets .ps-reason-nav {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #d5dfdc;
+    border-radius: 10px;
+    background: white;
+  }
+  .ps-targets .ps-reason-nav {
+    background: #e8f6ef;
+    margin-bottom: 8px;
+  }
+  .ps-targets .ps-reason-index h3 {
+    margin: 10px 0 4px;
+  }
+  .ps-targets :is(.ps-reason-index, .ps-reason-nav) small {
+    margin: 4px 0 8px;
+    line-height: 1.5;
+  }
+  .ps-targets .ps-reason-nav strong {
+    display: block;
+    scroll-margin-top: 20px;
+  }
+  .ps-targets [data-review-match] {
+    border-inline-start: 3px solid #17765a;
+    padding-inline-start: 8px;
+    background: #e8f6ef;
+  }
+  .ps-targets :focus-visible {
+    outline: 2px solid #125c42;
+    outline-offset: 2px;
+  }
+</style>
+<script>
+  (() => {
+    function add(parent, tag, label, className) {
+      const node = document.createElement(tag);
+      if (label != null) node.textContent = label;
+      if (className) node.className = className;
+      parent.append(node);
+      return node;
+    }
+    function field(parent, label, type) {
+      const wrap = add(parent, "label", label);
+      const input = add(wrap, "input");
+      input.type = type;
+      input.required = true;
+      if (type === "checkbox") {
+        wrap.className = "ps-tick";
+        wrap.prepend(input);
+      }
+      return input;
+    }
+    function button(parent, label) {
+      const control = add(parent, "button", label);
+      control.type = "button";
+      return control;
+    }
+    // The preview can return one result for a whole product, or a product-wide
+    // conflict repeated on each variant. Count only the IDs in this preview.
+    const guidance = new Map([
+      [
+        "Publish online, track every variant and sync products.",
+        [
+          "Product availability",
+          "Check publication and inventory tracking for every variant in Shopify, then sync products.",
+        ],
+      ],
+      [
+        "Shopify details changed. Sync products and preview again.",
+        [
+          "Catalog changed",
+          "Sync products and preview again. Changes to one variant can affect the entire product.",
+        ],
+      ],
+      [
+        "Review the existing purchase options or checkout restriction.",
+        [
+          "Selling plans",
+          "Check existing purchase options, pending changes and checkout restrictions for this product before trying again.",
+        ],
+      ],
+      [
+        "Every variant must be tracked and sold out.",
+        [
+          "Stock check",
+          "Check every size and color in Shopify. One in-stock or unverified variant blocks the whole product. Use alerts for sold-out sizes in the meantime.",
+        ],
+      ],
+      [
+        "Disable overselling before applying checkout protection.",
+        [
+          "Checkout settings",
+          "Check “Continue selling when out of stock” on each variant. Keep this product out until overselling is disabled.",
+        ],
+      ],
+      [
+        "Existing draft kept.",
+        [
+          "Existing draft",
+          "Use Saved drafts to review or change the existing draft. Other eligible variants remain included here.",
+        ],
+      ],
+      [
+        "SKU exceeds the batch limit.",
+        [
+          "SKU length",
+          "Check this SKU in Shopify. Batch drafts support up to 120 characters. Other eligible variants remain included.",
+        ],
+      ],
+      [
+        "Excluded from this batch.",
+        [
+          "Your exclusions",
+          "Use Undo exclusion on a product to check all its variants again.",
+        ],
+      ],
+    ]);
+    function reasonIndex(target, members, views, fresh) {
+      if (!members.size) return;
+      const buckets = new Map();
+      function group(key, product, rows) {
+        if (!buckets.has(key)) buckets.set(key, new Map());
+        const entries = buckets.get(key);
+        if (!entries.has(product)) entries.set(product, []);
+        entries.get(product).push(...rows);
+      }
+      const mixed = Symbol(),
+        ready = Symbol();
+      for (const [product, rows] of members) {
+        const skipped = rows.filter((r) => r.reason);
+        const count = rows.length - skipped.length;
+        if (count && skipped.length) group(mixed, product, rows);
+        for (const r of skipped) group(r.reason, product, [r]);
+        if (count)
+          group(
+            ready,
+            product,
+            rows.filter((r) => !r.reason),
+          );
+        const { note } = views.get(product);
+        if (rows.length > 1)
+          note.textContent =
+            count +
+            " eligible · " +
+            skipped.length +
+            " skipped. " +
+            (skipped.length === 0
+              ? "All shown variants can receive new drafts."
+              : count
+                ? "Check each variant below. Saving includes only eligible variants. Excluding the product skips them all."
+                : "No new drafts for this product. Check the reasons below.");
+        else note.remove();
+      }
+      if (buckets.size === 1 && buckets.has(ready) && members.size < 4) return;
+      const labels = new Map([
+        [
+          mixed,
+          [
+            "Mixed outcomes",
+            "Compare variants on the same product. Only eligible variants get a new draft. Exclude the product to skip all of its variants.",
+          ],
+        ],
+        ...guidance,
+        [
+          ready,
+          [
+            "Eligible for new drafts",
+            "Check the name, date and prices. The final confirmation includes every eligible variant in this review.",
+          ],
+        ],
+      ]);
+      add(target, "h3", "Review by reason");
+      add(
+        target,
+        "small",
+        "A product may appear in several groups. Jumping to a match keeps every row and the full approval scope unchanged.",
+      );
+      const cards = add(target, "div", null, "ps-reason-groups");
+      const nav = add(target, "div", null, "ps-reason-nav");
+      const marked = [];
+      function resetHighlights() {
+        for (const row of marked.splice(0))
+          row.removeAttribute("data-review-match");
+      }
+      nav.hidden = true;
+      const keys = [...labels.keys()]
+        .filter((k) => buckets.has(k))
+        .concat([...buckets.keys()].filter((k) => !labels.has(k)));
+      for (const key of keys) {
+        const [title, next] = labels.get(key) ?? [
+          "Other issue",
+          "Read the skipped row and check it in Shopify before previewing again.",
+        ];
+        const entries = [...buckets.get(key)];
+        const n = entries.length;
+        const rows = entries.flatMap(([, list]) => list);
+        const count = rows.filter((r) => r.id).length;
+        const card = add(cards, "div");
+        const where =
+          title +
+          " · " +
+          n +
+          (n === 1 ? " product" : " products") +
+          (count
+            ? " · " + count + (count === 1 ? " variant" : " variants")
+            : "") +
+          (count < rows.length
+            ? " · Variant count unavailable" +
+              (count ? " for some products" : "")
+            : "");
+        add(card, "strong", where);
+        add(card, "small", next);
+        const jump = button(
+          card,
+          "Review " + title.toLowerCase().replace(/^sku /, "SKU "),
+        );
+        jump.className = "ps-alt";
+        function move(index, source) {
+          if (!source.isConnected || !fresh()) return;
+          const [product, matches] = entries[index];
+          const { section, lines } = views.get(product);
+          resetHighlights();
+          for (const match of matches) {
+            const row = lines.get(match);
+            row.setAttribute("data-review-match", "");
+            marked.push(row);
+          }
+          section.prepend(nav);
+          nav.hidden = false;
+          nav.replaceChildren();
+          const position = add(
+            nav,
+            "strong",
+            title + " · " + (index + 1) + " of " + n + " · Product #" + product,
+          );
+          position.tabIndex = -1;
+          add(nav, "small", next);
+          if (n > 3) {
+            const picker = add(
+              add(nav, "label", "Go to a matching product"),
+              "select",
+            );
+            for (const [id, matched] of entries)
+              add(picker, "option", "#" + id + " · " + matched[0].title).value =
+                id;
+            picker.selectedIndex = index;
+            picker.onchange = () => {
+              const i = picker.selectedIndex;
+              if (i >= 0 && i < n && i !== index) move(i, picker);
+            };
+          }
+          function step(label, delta) {
+            const b = button(nav, label);
+            b.className = "ps-alt";
+            b.onclick = () => move(index + delta, b);
+          }
+          if (index > 0) step("Previous match", -1);
+          if (index + 1 < n) step("Next match", 1);
+          const back = button(nav, "Back to groups");
+          back.className = "ps-alt";
+          back.onclick = () => {
+            if (!back.isConnected || !fresh()) return;
+            nav.hidden = true;
+            resetHighlights();
+            jump.focus();
+          };
+          position.focus();
+        }
+        jump.onclick = () => move(0, jump);
+      }
+    }
+    window.renderTargeting = (wrap, data, requestAction, refresh) => {
+      if (data?.campaignTools !== true || data.canEdit !== true) return;
+      const shop = data.shop,
+        synced = data.catalogHealth?.completed;
+      const authorized = () =>
+        data.canEdit === true &&
+        data.campaignTools === true &&
+        data.shop === shop &&
+        data.catalogHealth?.state === "ready" &&
+        data.catalogHealth.completed === synced;
+      let expiryTimer;
+      const pane = add(wrap, "details", null, "ps-tools");
+      add(pane, "summary", "Create drafts by product group");
+      const box = add(pane, "section", null, "ps-box");
+      box.setAttribute("aria-label", "Product group draft review");
+      add(
+        box,
+        "small",
+        "Review up to 25 variants at a time. Only new drafts can be saved. No automatic enrollment, publishing or changes to existing drafts and orders.",
+      );
+      if (data.catalogHealth?.state !== "ready") {
+        add(box, "p", "Sync products before checking membership.");
+        return;
+      }
+      const filters = add(box, "fieldset");
+      add(filters, "legend", "Choose a source");
+      const kind = add(add(filters, "label", "Source "), "select");
+      for (const [value, label] of [
+        ["collection", "Collection"],
+        ["tag", "Product tag"],
+        ["vendor", "Vendor"],
+        ["productType", "Product type"],
+        ["catalog", "Entire catalog"],
+      ])
+        add(kind, "option", label).value = value;
+      const value = field(filters, "Collection ID", "text");
+      const help = add(filters, "small");
+      const pair = add(filters, "div", null, "ps-pair");
+      const name = field(pair, "Draft name", "text");
+      name.maxLength = 120;
+      const date = field(pair, "Expected dispatch at noon UTC", "date");
+      date.min = new Date().toISOString().slice(0, 10);
+      const omit = field(filters, "Exclude product IDs (optional)", "text");
+      omit.required = false;
+      omit.maxLength = 680;
+      add(
+        filters,
+        "small",
+        "Separate product IDs with commas or exclude whole products in the preview. Excluding or undoing a product checks the group again. Only this batch is affected.",
+      );
+      const exclusions = () =>
+        omit.value.trim() ? omit.value.trim().split(/[,\s]+/) : [];
+      const preview = button(filters, "Preview drafts");
+      const chips = add(filters, "div", null, "ps-exclusions");
+      const status = add(box, "p");
+      status.setAttribute("role", "status");
+      status.tabIndex = -1;
+      const results = add(box, "fieldset");
+      results.className = "ps-targets";
+      const details = add(box, "fieldset");
+      let busy = false,
+        revision = 0;
+      const numeric = (id) =>
+        typeof id === "string" && /^[1-9]\d{0,23}$/.test(id);
+      const valid = (ids) =>
+        ids.length <= 25 &&
+        ids.every(numeric) &&
+        new Set(ids).size === ids.length;
+      const same = (ticket, command) =>
+        pane.isConnected &&
+        ticket === revision &&
+        JSON.stringify(command) === JSON.stringify(payload());
+      function updateChips() {
+        const ids = exclusions();
+        chips.replaceChildren();
+        chips.hidden = !ids.length || !valid(ids);
+        if (chips.hidden) return;
+        add(chips, "small", ids.length + " selected for exclusion");
+        for (const product of ids) {
+          const remove = button(
+            chips,
+            "Remove #" + product + " from exclusions",
+          );
+          remove.className = "ps-alt";
+          remove.onclick = () => changeExclusion(remove, product, false);
+        }
+      }
+      function changeExclusion(trigger, product, exclude) {
+        if (busy || !trigger.isConnected || !pane.isConnected) return;
+        const ids = new Set(exclusions());
+        if (exclude) ids.add(product);
+        else ids.delete(product);
+        omit.value = [...ids].join(", ");
+        return runPreview(product);
+      }
+      const payload = () => ({
+        action: "targetDrafts",
+        mode: "preview",
+        kind: kind.value,
+        value: kind.value === "catalog" ? "all" : value.value.trim(),
+        ...(exclusions().length ? { exclude: exclusions() } : {}),
+        name: name.value.trim(),
+        date: date.value,
+      });
+      function say(text, problem = false) {
+        status.textContent = text;
+        status.dataset.problem = problem ? "yes" : "no";
+        if (problem) status.focus();
+      }
+      function clear() {
+        clearTimeout(expiryTimer);
+        revision++;
+        updateChips();
+        results.hidden = true;
+        results.replaceChildren();
+        details.hidden = true;
+        details.replaceChildren();
+        say("");
+      }
+      function configure() {
+        clear();
+        const catalog = kind.value === "catalog",
+          collection = kind.value === "collection";
+        const label = {
+          vendor: "Exact vendor",
+          productType: "Exact product type",
+          tag: "Exact product tag",
+          collection: "Collection ID",
+          catalog: "All products",
+        };
+        value.previousSibling.textContent = label[kind.value];
+        value.value = omit.value = "";
+        updateChips();
+        value.required = !catalog;
+        value.parentElement.hidden = catalog;
+        value.disabled = catalog;
+        value.maxLength = collection ? 24 : 255;
+        value.inputMode = collection ? "numeric" : "text";
+        if (!collection) value.removeAttribute("pattern");
+        else value.pattern = "[1-9][0-9]{0,23}";
+        help.textContent = catalog
+          ? "Review every product in a small store. The catalog must have at most 25 products and 25 variants in total."
+          : collection
+            ? "Enter the number at the end of the collection URL in Shopify admin."
+            : "Matches the complete value, ignoring case and outer spaces. Supports shops with up to 250 products and up to 25 matching variants.";
+      }
+      function freeze(active) {
+        busy = filters.disabled = results.disabled = details.disabled = active;
+        box.setAttribute("aria-busy", String(active));
+      }
+      filters.oninput = clear;
+      kind.onchange = configure;
+      configure();
+      preview.onclick = () => runPreview();
+      async function runPreview(focusProduct) {
+        if (busy || !pane.isConnected) return;
+        clear();
+        if (!authorized())
+          return say(
+            "Access or catalog changed. Reload before previewing.",
+            true,
+          );
+        if ([value, name, date].some((field) => !field.reportValidity()))
+          return;
+        const command = payload();
+        const ticket = revision;
+        const exclude = command.exclude || [];
+        if (!valid(exclude)) {
+          say("Use up to 25 different numeric product IDs.", true);
+          return;
+        }
+        if (
+          !command.value ||
+          !command.name ||
+          !(Date.parse(command.date + "T12:00Z") > Date.now())
+        ) {
+          say("Enter a source, draft name and future dispatch date.", true);
+          return;
+        }
+        freeze(true);
+        let focus;
+        say("Checking current Shopify membership and inventory…");
+        try {
+          const result = await requestAction(command);
+          if (!same(ticket, command)) return;
+          if (!authorized())
+            return say(
+              "Access or catalog changed. Reload before previewing.",
+              true,
+            );
+          const {
+            rows,
+            matched,
+            added,
+            removed,
+            eligible,
+            selection,
+            expires,
+          } = result;
+          const skip = new Set(exclude);
+          const members = new Map();
+          const ids = [],
+            seen = new Set();
+          const incomplete = () => {
+            throw Error("Incomplete preview. Try again.");
+          };
+          if (
+            !Array.isArray(rows) ||
+            rows.length > 25 ||
+            !Array.isArray(added) ||
+            !Array.isArray(removed) ||
+            !valid(added) ||
+            !valid(removed)
+          )
+            incomplete();
+          for (const row of rows) {
+            if (
+              !numeric(row?.product) ||
+              typeof row.title !== "string" ||
+              (row.reason !== undefined &&
+                (typeof row.reason !== "string" || !row.reason.trim())) ||
+              (row.id !== undefined &&
+                (!numeric(row.id) || seen.has(row.id))) ||
+              skip.has(row.product) !==
+                (row.reason === "Excluded from this batch.") ||
+              (!row.reason && (!numeric(row.id) || skip.has(row.product)))
+            )
+              incomplete();
+            if (row.id) seen.add(row.id);
+            if (!members.has(row.product)) members.set(row.product, []);
+            members.get(row.product).push(row);
+            if (!row.reason) ids.push(row.id);
+          }
+          if (
+            members.size !== matched ||
+            [...members.values()].some(
+              (rows) => rows.length > 1 && rows.some((r) => !r.id),
+            ) ||
+            !Number.isSafeInteger(expires) ||
+            Date.now() >= expires ||
+            ids.length !== eligible ||
+            added.some((id) => !members.has(id)) ||
+            removed.some((id) => members.has(id)) ||
+            exclude.some((id) => !members.has(id)) ||
+            (eligible && (typeof selection !== "string" || !selection.trim()))
+          )
+            incomplete();
+          results.hidden = false;
+          const heading = add(
+            results,
+            "legend",
+            result.label +
+              " · " +
+              matched +
+              " matching " +
+              (matched === 1 ? "product" : "products"),
+          );
+          heading.tabIndex = -1;
+          focus = heading;
+          const excluded = [...members.keys()].filter((id) =>
+            skip.has(id),
+          ).length;
+          add(
+            results,
+            "p",
+            excluded +
+              " excluded · " +
+              eligible +
+              " eligible " +
+              (eligible === 1 ? "variant" : "variants") +
+              " · " +
+              added.length +
+              " added and " +
+              removed.length +
+              " removed since your last preview of this source in the past 24 hours. First checks show all matches as new.",
+          );
+          if (removed.length)
+            add(
+              results,
+              "p",
+              "Removed products · " +
+                removed.map((id) => "#" + id).join(", ") +
+                ". Existing drafts and orders stay unchanged.",
+            );
+          const until = Math.min(
+            expires,
+            Date.now() + 300000,
+            Date.parse(command.date + "T12:00Z"),
+          );
+          function fresh() {
+            if (busy || !pane.isConnected || revision !== ticket) return false;
+            if (
+              !authorized() ||
+              !same(ticket, command) ||
+              Date.now() >= until
+            ) {
+              clear();
+              say("This preview changed or expired. Preview again.", true);
+              return false;
+            }
+            return true;
+          }
+          expiryTimer = setTimeout(
+            () => {
+              if (!busy && pane.isConnected && revision === ticket) {
+                const focused =
+                  results.contains(document.activeElement) ||
+                  details.contains(document.activeElement);
+                clear();
+                say("Preview expired. Preview again before saving.", focused);
+              }
+            },
+            Math.max(0, until - Date.now()),
+          );
+          const index = add(results, "div", null, "ps-reason-index"),
+            views = new Map();
+          for (const [product, group] of members) {
+            const skipped = skip.has(product);
+            const section = add(results, "div", null, "ps-product");
+            const header = add(section, "div", null, "ps-product-header");
+            add(
+              header,
+              "strong",
+              (added.includes(product) ? "New match · " : "") +
+                "Product #" +
+                product,
+            );
+            const toggle = button(
+              header,
+              (skipped ? "Undo exclusion #" : "Exclude product #") + product,
+            );
+            toggle.className = "ps-alt";
+            toggle.onclick = () => {
+              if (!toggle.isConnected || !fresh()) return;
+              return changeExclusion(toggle, product, !skipped);
+            };
+            if (product === focusProduct) focus = toggle;
+            const lines = new Map();
+            views.set(product, { section, note: add(section, "small"), lines });
+            const list = add(section, "ul");
+            for (const row of group) {
+              const li = add(list, "li", row.title);
+              lines.set(row, li);
+              if (row.id)
+                add(
+                  li,
+                  "small",
+                  "Variant #" +
+                    row.id +
+                    (row.sku ? " · " + row.sku : "") +
+                    " · " +
+                    row.currency +
+                    " " +
+                    row.price,
+                );
+              add(
+                li,
+                "small",
+                row.reason
+                  ? "Skipped · " + row.reason
+                  : "New draft · " + command.name + " · " + command.date,
+              );
+            }
+          }
+          reasonIndex(index, members, views, fresh);
+          if (!eligible) {
+            say("No eligible new drafts. Check the source and any exclusions.");
+            return;
+          }
+          details.hidden = false;
+          add(details, "legend", "Approve these drafts");
+          const approve = field(
+            details,
+            "I reviewed the membership changes and exclusions. Save " +
+              eligible +
+              " new drafts only.",
+            "checkbox",
+          );
+          const save = button(details, "Save new drafts");
+          save.disabled = true;
+          approve.onchange = () => {
+            save.disabled = !fresh() || !approve.checked;
+          };
+          say(
+            "Review these results within five minutes. Shopify membership will be checked again when you save.",
+          );
+          save.onclick = async () => {
+            if (busy || !save.isConnected || !approve.checked || save.disabled)
+              return;
+            if (!fresh()) return;
+            freeze(true);
+            say("Rechecking membership and saving drafts…");
+            try {
+              const response = await requestAction({
+                ...command,
+                mode: "save",
+                selection,
+                reviewed: true,
+              });
+              if (!pane.isConnected) return;
+              if (
+                !authorized() ||
+                !same(ticket, command) ||
+                response.saved !== eligible ||
+                !Array.isArray(response.ids) ||
+                response.ids.length !== ids.length ||
+                !response.ids.every((id, i) => id === ids[i])
+              )
+                throw Error();
+              clear();
+              say(
+                "Saved " +
+                  response.saved +
+                  " new drafts. Existing orders and plans are unchanged.",
+              );
+              try {
+                await refresh();
+              } catch {
+                say("Drafts saved. Reload the catalog to see them.");
+              }
+            } catch {
+              if (!pane.isConnected) return;
+              clear();
+              say(
+                "Could not confirm this save. Check current drafts, then preview the latest membership before retrying.",
+                true,
+              );
+            } finally {
+              freeze(false);
+            }
+          };
+        } catch (error) {
+          if (!same(ticket, command)) return;
+          clear();
+          say(error.message || "Sync products and preview again.", true);
+        } finally {
+          freeze(false);
+          if (focus?.isConnected && same(ticket, command)) focus.focus();
+        }
+      }
+    };
+  })();
+</script>

@@ -1,0 +1,2440 @@
+<style>
+  .ps-tools {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ps-tools summary {
+    cursor: pointer;
+    min-height: 32px;
+    padding: 8px 0;
+    font-weight: 600;
+    color: #175947;
+  }
+  .ps-tools .ps-box {
+    background: #f7faf9;
+    border: 1px solid #d5dfdc;
+    border-radius: 12px;
+    min-width: 0;
+    margin: 8px 0;
+    padding: 12px;
+  }
+  .ps-tools :is(input, button, textarea, select) {
+    font: inherit;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    min-width: 0;
+  }
+  .ps-tools :is(label, input:not([type="checkbox"]), textarea, select) {
+    display: block;
+    width: 100%;
+  }
+  .ps-tools label {
+    font-weight: 500;
+    margin: 6px 0;
+    min-width: 0;
+  }
+  .ps-tools input,
+  .ps-tools select,
+  .ps-tools textarea {
+    margin-top: 4px;
+    background: white;
+    color: #253b33;
+  }
+  .ps-tools input[type="checkbox"] {
+    min-height: 20px;
+    width: 20px;
+    flex: none;
+    margin: 0;
+    accent-color: #175947;
+  }
+  .ps-tools button {
+    margin: 4px 4px 4px 0;
+  }
+  .ps-tools .ps-alt {
+    background: #fff;
+    color: #184739;
+  }
+  .ps-tools textarea,
+  .ps-tools select {
+    resize: vertical;
+    border: 1px solid #999;
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .ps-tools label.ps-tick {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 400;
+  }
+  .ps-tools ul {
+    list-style: none;
+    padding: 0;
+    margin: 6px 0;
+  }
+  .ps-tools li {
+    border-top: 1px solid #d5dfdc;
+    padding: 6px 0;
+  }
+  .ps-tools [role="status"] {
+    font-weight: 500;
+    color: #1f5844;
+    margin: 8px 0;
+  }
+  .ps-tools [role="status"][data-problem="yes"] {
+    color: #8c3708;
+  }
+  .ps-tools fieldset {
+    padding: 0;
+    border: none;
+    min-width: 0;
+    margin: 0;
+  }
+  .ps-tools legend {
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  #progress .ps-tools .ps-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(206px, 100%), 1fr));
+    gap: 12px;
+  }
+  .ps-tools [hidden] {
+    display: none !important;
+  }
+  .ps-saved select,
+  .ps-catalog-csv select {
+    height: max(44px, 2.75em);
+  }
+  @media (max-width: 520px) {
+    .ps-tools button {
+      width: 100%;
+    }
+    .ps-tools .ps-box {
+      padding: 10px;
+    }
+  }
+</style>
+<script>
+  (() => {
+    const add = (parent, tag, text, css) => {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (css) node.className = css;
+      parent.append(node);
+      return node;
+    };
+    const input = (parent, text, type, value = "") => {
+      const label = add(parent, "label", text);
+      const field = add(label, "input");
+      field.type = type;
+      if (type === "checkbox") {
+        label.className = "ps-tick";
+        label.prepend(field);
+      } else field.value = value;
+      return field;
+    };
+    const btn = (parent, text, secondary = false) => {
+      const b = add(parent, "button", text, secondary ? "ps-alt" : "");
+      b.type = "button";
+      return b;
+    };
+    function feedback(parent) {
+      const p = add(parent, "p");
+      p.setAttribute("role", "status");
+      p.tabIndex = -1;
+      return (text = "", problem = false, focus = problem) => {
+        p.dataset.problem = problem ? "yes" : "no";
+        p.textContent = text;
+        if (focus) p.focus();
+      };
+    }
+    const iso = (ms) => new Date(ms).toISOString().slice(0, 16);
+    const showTime = (ms) => iso(ms).replace("T", " ") + " UTC";
+    const validDate = (v) =>
+      typeof v === "string" &&
+      /^\d{4}-\d\d-\d\d$/.test(v) &&
+      Number.isFinite(Date.parse(v + "T12:00Z")) &&
+      iso(Date.parse(v + "T12:00Z")).startsWith(v);
+    const futureDate = (date) =>
+      validDate(date) && Date.parse(date + "T12:00Z") > Date.now();
+    // Drafts can belong to published, paused or expired offers. Retain only
+    // plain display text and a date, never an allocation, proof or revision.
+    function plainLabel(value) {
+      if (typeof value !== "string" || value.length > 120) return "";
+      const plain = value.normalize("NFKC").trim();
+      if (
+        !plain ||
+        /^[{\["]/.test(plain) ||
+        /[<>\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(
+          value.normalize("NFKC"),
+        ) ||
+        /\S+@\S+|gid:\/\/shopify\//i.test(plain)
+      )
+        return "";
+      return value.trim();
+    }
+    function templateFields(draft) {
+      const name = plainLabel(draft?.name);
+      return name
+        ? { name, date: futureDate(draft.date) ? draft.date : "" }
+        : null;
+    }
+    const formula = (s) =>
+      /^(?:[\s\p{Cf}]*[=+@-])|[\u0000-\u001f\u007f]/u.test(s.normalize("NFKC"));
+    const bytes = (s) => new Blob([s]).size;
+    const quote = (s) => '"' + s.replaceAll('"', '""') + '"';
+    function readRow(text) {
+      const columns = [];
+      let s = "",
+        quoted = false,
+        closed = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (quoted) {
+          if (c !== '"') s += c;
+          else if (text[i + 1] === '"') {
+            s += '"';
+            i++;
+          } else {
+            quoted = false;
+            closed = true;
+          }
+        } else if (c === ",") {
+          columns.push(s);
+          s = "";
+          closed = false;
+        } else if (closed) throw Error("Unexpected text after a quoted value.");
+        else if (c === '"') {
+          if (s) throw Error("A quote must start a field.");
+          quoted = true;
+        } else s += c;
+      }
+      if (quoted) throw Error("Missing closing quote.");
+      columns.push(s);
+      return columns;
+    }
+    function parseCSV(text, items) {
+      if (text.length > 16384 || bytes(text) > 16384)
+        throw Error("Use a CSV under 16 KiB.");
+      const lines = text
+        .replace(/^\uFEFF/, "")
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/);
+      const header = readRow(lines.shift());
+      if (header.length !== 3 || header.join(",") !== "variant,sku,dispatch")
+        throw Error("Expected header variant,sku,dispatch.");
+      if (!lines.length || lines.length > 25)
+        throw Error("Choose 1–25 CSV rows.");
+      const seen = new Set();
+      return lines.map((line, i) => {
+        const bad = (reason) => {
+          throw Error("Row " + (i + 2) + " · " + reason);
+        };
+        let values;
+        try {
+          values = readRow(line);
+        } catch (error) {
+          bad(error.message);
+        }
+        const [id, sku, date] = values;
+        if (values.length !== 3 || !/^\d{1,24}$/.test(id) || id.startsWith("0"))
+          bad("Expected variant ID, SKU and dispatch date.");
+        if (seen.has(id)) bad("Duplicate variant.");
+        if (formula(sku) || sku.length > 120)
+          bad("Unsafe or oversized SKU. Use catalog selection instead.");
+        if (!futureDate(date))
+          bad("Use a future dispatch date in YYYY-MM-DD format.");
+        if (!items.has(id) || sku !== (items.get(id).sku || ""))
+          bad("Variant or SKU does not match this shop. Sync before retrying.");
+        seen.add(id);
+        return { id, sku, date };
+      });
+    }
+    function downloadCSV(parent, entries, filename, templateOnly = false) {
+      const text =
+        [
+          "variant,sku,dispatch",
+          ...entries.map(({ id, sku, date }) => {
+            if (typeof id !== "string" || !/^[1-9]\d{0,23}$/.test(id))
+              throw Error("Sync products before exporting.");
+            if (typeof sku !== "string" || sku.length > 120 || formula(sku))
+              throw Error(
+                "The SKU for #" +
+                  id +
+                  " cannot be exported safely. Exclude it or use catalog selection.",
+              );
+            if (!templateOnly && !validDate(date))
+              throw Error(
+                "Review the dispatch date for #" + id + " before exporting.",
+              );
+            return [
+              quote(id),
+              quote(sku),
+              quote(templateOnly ? "" : date),
+            ].join(",");
+          }),
+        ].join("\r\n") + "\r\n";
+      if (bytes(text) > 16384)
+        throw Error("Export fewer variants to stay within 16 KiB.");
+      saveCSV(parent, text, filename);
+    }
+    function saveCSV(parent, text, filename) {
+      const href = URL.createObjectURL(
+        new Blob([text], { type: "text/csv;charset=utf-8" }),
+      );
+      let link;
+      try {
+        link = add(parent, "a");
+        link.href = href;
+        link.download = filename;
+        link.hidden = true;
+        link.click();
+      } finally {
+        link?.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
+      }
+    }
+
+    function campaignOwner(data, shop) {
+      return (
+        data.campaignTools === true &&
+        data.canEdit === true &&
+        data.canManagePlan === true &&
+        data.canViewAlerts === true &&
+        data.themeEditorAccess === "owner" &&
+        data.billing?.allowed === true &&
+        !data.billing.ending &&
+        data.shop === shop &&
+        typeof shop === "string" &&
+        /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(shop)
+      );
+    }
+    const catalogHeader =
+      "synced_at_utc,product_gid,variant_gid,display_name,sku,price,shop_currency,online_quantity";
+    const fileLimit = 16 * 1024 * 1024;
+    const tooLarge =
+      "This selection exceeds 16 MiB. Narrow the export filters and review again.";
+    const staleCatalog =
+      "Sync products and review a catalog snapshot less than 10 minutes old.";
+    class ExportIssue extends Error {}
+    function safeCell(raw) {
+      if (typeof raw !== "string" || raw.length > 1024 || formula(raw))
+        return false;
+      const plain = raw.normalize("NFKC");
+      if (/[\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/u.test(plain)) return false;
+      const visible = plain.replace(/\p{Cf}/gu, "").trim();
+      return !/^[=+@−-]|\S@\S|:\/\/|\.myshopify\.com|\b(?:shpat|shpca|shpss|shpua|shppa)_|\bbearer\s|\b(?:token|password|secret|api[ _-]?key)\s*[:=]/i.test(
+        visible,
+      );
+    }
+    function catalogRow(i, stamp) {
+      const sku = i.sku ?? "";
+      // Preserve the original text and decimal representations. Full Shopify
+      // GIDs avoid spreadsheet coercion of 64-bit numeric identifiers.
+      if (!safeCell(i.title) || !i.title.trim() || !safeCell(sku))
+        throw new ExportIssue(
+          "Check the name and SKU for variant #" +
+            i.id +
+            ". Remove formulas, links, private details or unsupported text in Shopify, then sync or narrow the selection.",
+        );
+      if (
+        (i.stock !== null && !Number.isSafeInteger(i.stock)) ||
+        !(
+          (i.price == null && i.currency == null) ||
+          (typeof i.price === "string" &&
+            /^(0|[1-9]\d{0,18})(\.\d{1,18})?$/.test(i.price) &&
+            typeof i.currency === "string" &&
+            /^[A-Z]{3}$/.test(i.currency))
+        )
+      )
+        throw new ExportIssue(
+          "Check quantity, shop price and currency for variant #" +
+            i.id +
+            " and sync again.",
+        );
+      return [
+        stamp,
+        i.product_gid,
+        "gid://shopify/ProductVariant/" + i.id,
+        i.title,
+        sku,
+        i.price ?? "",
+        i.currency ?? "",
+        String(i.stock ?? ""),
+      ]
+        .map(quote)
+        .join(",");
+    }
+    function renderCatalogExport(parent, data, requestAction) {
+      const shop = data.shop;
+      const owner = () => campaignOwner(data, shop);
+      if (!owner()) return;
+      const proof = data.catalogExportProof;
+      const now = () => window.psEvidenceTime?.() ?? Date.now();
+      const pane = add(parent, "details", null, "ps-tools ps-catalog-csv");
+      const heading = add(pane, "summary", "Export synced catalog");
+      const box = add(pane, "section", null, "ps-box");
+      box.setAttribute("aria-label", "Catalog CSV export");
+      if (
+        typeof requestAction !== "function" ||
+        typeof proof !== "string" ||
+        !/^[a-f0-9]{64}$/.test(proof) ||
+        !expiry()
+      ) {
+        heading.textContent += " · Sync products to refresh";
+        add(
+          box,
+          "p",
+          "Sync products and reload PreStockIt to verify owner access and a recent catalog before exporting.",
+        );
+        return;
+      }
+      add(
+        box,
+        "p",
+        "Includes tracked variants from the last product sync across all pages. Only the filters below apply. Historical records without a current product page are excluded. Each CSV can contain up to 16 MiB.",
+      );
+      add(
+        box,
+        "small",
+        "One row per variant with sync time, product and variant IDs, display name, SKU, shop price, currency and online quantity. Blank quantities are unknown. Import SKUs as text to preserve leading zeroes. Use the separate draft template to prepare dispatch dates.",
+      );
+      const pair = add(box, "div", null, "ps-pair");
+      function choices(title, options) {
+        const s = add(add(pair, "label", title), "select");
+        s.setAttribute("aria-label", title);
+        for (const [value, label] of Object.entries(options))
+          add(s, "option", label).value = value;
+        return s;
+      }
+      const scopes = {
+        all: "All synced variants",
+        sold: "Sold out",
+        stock: "In stock",
+        unknown: "Unknown quantity",
+      };
+      const filters = {
+        text: "Words in name or SKU",
+        sku: "Exact SKU",
+        product: "Shopify product ID",
+        variant: "Shopify variant ID",
+      };
+      const stock = choices("Export stock", scopes);
+      const field = choices("Export match", filters);
+      const search = input(box, "Search export", "search");
+      search.setAttribute("aria-label", "Search export");
+      search.maxLength = 160;
+      search.autocomplete = "off";
+      const clear = btn(box, "Reset export filters", true);
+      const review = btn(box, "Review catalog export");
+      const say = feedback(box);
+      const summary = add(box, "section");
+      summary.tabIndex = -1;
+      summary.setAttribute("aria-label", "Catalog export review");
+      let timer, reviewed, pending, timeout;
+      function expiry() {
+        const h = data.catalogHealth,
+          t = now();
+        return h?.state === "ready" &&
+          Number.isSafeInteger(h.completed) &&
+          Number.isSafeInteger(h.attempted) &&
+          h.attempted > 0 &&
+          h.attempted <= h.completed &&
+          h.completed <= t &&
+          t - h.completed < 600000
+          ? h.completed + 600000
+          : 0;
+      }
+      const active = () =>
+        pane.isConnected &&
+        pane.open &&
+        !pane.closest("[hidden]") &&
+        owner() &&
+        !document.hidden;
+      const normalized = (s) => s.normalize("NFKC").toLowerCase().trim();
+      function snapshot() {
+        if (!active() || !expiry()) throw new ExportIssue(staleCatalog);
+        if (data.catalogExportProof !== proof)
+          throw new ExportIssue(
+            "The catalog changed. Sync products and reload before reviewing a new export.",
+          );
+        const { attempted, completed } = data.catalogHealth;
+        const stamp = new Date(completed).toISOString();
+        const phase = stock.value,
+          match = field.value,
+          text = match === "sku" ? search.value : search.value.trim();
+        if (
+          !Object.hasOwn(scopes, phase) ||
+          !Object.hasOwn(filters, match) ||
+          text.length > 160
+        )
+          throw new ExportIssue("Check the current export filters.");
+        const exact = match === "product" || match === "variant";
+        const query = exact
+          ? (match === "product"
+              ? /^(?:gid:\/\/shopify\/Product\/)?([1-9]\d{0,23})$/
+              : /^(?:gid:\/\/shopify\/ProductVariant\/)?([1-9]\d{0,23})$/
+            ).exec(text)?.[1]
+          : text;
+        if (match !== "text" && !query?.trim())
+          throw new ExportIssue(
+            "Enter an exact SKU or Shopify ID for this search.",
+          );
+        const tokens = normalized(text).split(/\s+/);
+        const seen = new Set(),
+          products = new Set(),
+          sample = [],
+          rows = [catalogHeader];
+        let length = catalogHeader.length + 2;
+        for (const i of data.items) {
+          // The dashboard also carries retained plans absent from the last
+          // sync. Only current rows have a storefront URL. Never export it.
+          if (!i.url) continue;
+          if (
+            typeof i.id !== "string" ||
+            !/^[1-9]\d{0,23}$/.test(i.id) ||
+            typeof i.product_gid !== "string" ||
+            !/^gid:\/\/shopify\/Product\/[1-9]\d{0,23}$/.test(i.product_gid) ||
+            seen.has(i.id)
+          )
+            throw new ExportIssue(
+              "Missing or duplicate catalog IDs. Sync products before exporting.",
+            );
+          seen.add(i.id);
+          if (
+            (phase === "sold" &&
+              !(Number.isSafeInteger(i.stock) && i.stock <= 0)) ||
+            (phase === "stock" &&
+              !(Number.isSafeInteger(i.stock) && i.stock > 0)) ||
+            (phase === "unknown" && i.stock !== null)
+          )
+            continue;
+          if (
+            (match === "product" &&
+              i.product_gid !== "gid://shopify/Product/" + query) ||
+            (match === "variant" && i.id !== query) ||
+            (match === "sku" && i.sku !== text)
+          )
+            continue;
+          if (match === "text" && text) {
+            const haystack = normalized([i.title, i.sku].join(" "));
+            if (!tokens.every((token) => haystack.includes(token))) continue;
+          }
+          const row = catalogRow(i, stamp);
+          length += row.length + 2;
+          if (length > fileLimit) throw new ExportIssue(tooLarge);
+          rows.push(row);
+          if (sample.length < 3) sample.push(i.title + " · #" + i.id);
+          products.add(i.product_gid);
+        }
+        if (rows.length === 1)
+          throw new ExportIssue(
+            "No matching synced variants. Check filters or sync products.",
+          );
+        const csv = rows.join("\r\n") + "\r\n";
+        if (bytes(csv) > fileLimit) throw new ExportIssue(tooLarge);
+        const key = JSON.stringify([
+          attempted,
+          completed,
+          phase,
+          match,
+          search.value,
+          seen.size,
+        ]);
+        return {
+          key,
+          csv,
+          stamp,
+          sample,
+          products: products.size,
+          variants: rows.length - 1,
+          total: seen.size,
+        };
+      }
+      function reset() {
+        clearTimeout(timer);
+        clearTimeout(timeout);
+        pending = null;
+        reviewed = null;
+        summary.removeAttribute("aria-busy");
+        summary.replaceChildren();
+        review.disabled =
+          !expiry() || !owner() || data.catalogExportProof !== proof;
+        say(review.disabled ? staleCatalog : "");
+      }
+      function cancel() {
+        reset();
+        stock.value = "all";
+        field.value = "text";
+        search.value = "";
+      }
+      function failure(error, focus = true) {
+        reset();
+        if (active())
+          say(
+            error instanceof ExportIssue
+              ? error.message
+              : "Could not prepare the CSV. Retry from this browser.",
+            true,
+            focus,
+          );
+      }
+      function matchingSnapshot() {
+        const fresh = snapshot();
+        if (
+          !expiry() ||
+          fresh.key !== reviewed?.key ||
+          fresh.csv !== reviewed.csv
+        )
+          throw new ExportIssue(
+            "The catalog or filters changed. Review the export again.",
+          );
+        return fresh;
+      }
+      async function download(allow, button) {
+        if (
+          pending ||
+          !button.isConnected ||
+          !reviewed ||
+          !allow.checked ||
+          button.disabled
+        )
+          return;
+        if (!active()) return cancel();
+        const attempt = Symbol();
+        let focus = document.activeElement;
+        try {
+          matchingSnapshot();
+          pending = attempt;
+          button.disabled = allow.disabled = review.disabled = true;
+          summary.setAttribute("aria-busy", "true");
+          say("Checking current owner access and catalog…");
+          focus = document.activeElement;
+          // Every click requires fresh authorization. Clear, expiry, closing
+          // and filter edits all detach this attempt from any later review.
+          const elapsed =
+            "Verification timed out. No file created. Review the export again.";
+          const deadline = now() + 30000;
+          timeout = setTimeout(() => {
+            if (pending === attempt)
+              failure(
+                new ExportIssue(elapsed),
+                document.activeElement === focus,
+              );
+          }, 30000);
+          let receipt;
+          try {
+            receipt = await requestAction({ action: "catalogExport", proof });
+          } catch {
+            if (pending !== attempt) return;
+            throw new ExportIssue(
+              "Could not verify owner access and the current catalog. Sync products, then review the export again.",
+            );
+          }
+          if (pending !== attempt) return;
+          if (
+            !active() ||
+            !button.isConnected ||
+            !allow.isConnected ||
+            !allow.checked
+          )
+            return cancel();
+          if (now() >= deadline) throw new ExportIssue(elapsed);
+          if (
+            receipt?.catalogExport !== true ||
+            receipt.proof !== proof ||
+            Object.keys(receipt).length !== 2
+          )
+            throw new ExportIssue(
+              "Export access or catalog could not be confirmed. Sync products and review the export again.",
+            );
+          const fresh = matchingSnapshot();
+          const clock = fresh.stamp.slice(0, 19).replace(/[-:]/g, "") + "Z";
+          const refocus = document.activeElement === focus;
+          reset();
+          saveCSV(box, fresh.csv, "prestockit-catalog-" + clock + ".csv");
+          say("Download requested. Keep the file private.");
+          if (refocus) review.focus();
+        } catch (error) {
+          failure(error, document.activeElement === focus);
+        }
+      }
+      review.onclick = () => {
+        if (pending || review.disabled) return;
+        reset();
+        if (!active()) return;
+        try {
+          const view = snapshot();
+          if (!expiry()) throw new ExportIssue(staleCatalog);
+          reviewed = view;
+          const count = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+          add(
+            summary,
+            "strong",
+            count(view.products, "product") +
+              " · " +
+              count(view.variants, "variant") +
+              " of " +
+              view.total +
+              " synced",
+          );
+          add(
+            summary,
+            "p",
+            "Snapshot · " +
+              view.stamp.slice(0, 19).replace("T", " ") +
+              " UTC · " +
+              scopes[stock.value] +
+              (search.value.trim() ? " · " + filters[field.value] : ""),
+          );
+          add(
+            summary,
+            "small",
+            view.variants > 3 ? "First 3 variants" : "Included variants",
+          );
+          for (const example of view.sample) add(summary, "small", example);
+          const allow = input(
+            summary,
+            "I reviewed this scope and will keep product details and stock levels private.",
+            "checkbox",
+          );
+          allow.autocomplete = "off";
+          const button = btn(summary, "Download catalog CSV");
+          button.disabled = true;
+          allow.onchange = () => {
+            button.disabled =
+              !!pending || !allow.checked || !active() || !expiry();
+          };
+          button.onclick = () => download(allow, button);
+          timer = setTimeout(
+            () => {
+              reset();
+              if (active()) say(staleCatalog);
+            },
+            Math.max(1, expiry() - now()),
+          );
+          summary.focus();
+        } catch (error) {
+          failure(error);
+        }
+      };
+      search.oninput = field.onchange = stock.onchange = reset;
+      clear.onclick = () => {
+        cancel();
+        search.focus();
+      };
+      pane.ontoggle = () => {
+        if (!pane.open) cancel();
+      };
+      const hidden = () => {
+        if (document.hidden) cancel();
+      };
+      document.addEventListener("visibilitychange", hidden);
+      const navigation = ["pagehide", "popstate", "hashchange"];
+      for (const event of navigation) window.addEventListener(event, cancel);
+      // Toggle events can coalesce. Closing and reopening the panel during
+      // the same turn must still revoke a pending download.
+      const cleanup = new MutationObserver((changes) => {
+        if (pane.isConnected) {
+          if (!owner()) {
+            cancel();
+            if (!pane.hidden) pane.hidden = true;
+          } else if (
+            reviewed &&
+            changes.some(
+              (m) =>
+                (m.attributeName === "open" && m.oldValue !== null) ||
+                (m.attributeName === "hidden" && m.oldValue === null) ||
+                Array.from(m.removedNodes).includes(pane),
+            )
+          ) {
+            cancel();
+          } else if (!expiry() || data.catalogExportProof !== proof) {
+            reset();
+            say(staleCatalog);
+          }
+          return;
+        }
+        cancel();
+        cleanup.disconnect();
+        document.removeEventListener("visibilitychange", hidden);
+        for (const event of navigation)
+          window.removeEventListener(event, cancel);
+      });
+      cleanup.observe(parent, { childList: true });
+      cleanup.observe(pane, {
+        attributeFilter: ["open", "hidden"],
+        attributeOldValue: true,
+      });
+    }
+
+    // The Shopify amount-off UI can target variants, but cannot express
+    // "only when this exact PreStockIt plan is allocated". This is a local
+    // worksheet, isolated from draft saves, activation and checkout.
+    // https://help.shopify.com/en/manual/discounts/discounts-faq
+    // https://help.shopify.com/en/manual/discounts/discount-types/percentage-fixed-amount
+    function promotionPlanner(box, list, data, navigation, usable, repaint) {
+      const shop = data.shop;
+      const owner = () => campaignOwner(data, shop);
+      if (!owner() || !Intl.supportedValuesOf) return;
+      const marks = new Map();
+      const now = () => window.psEvidenceTime?.() ?? Date.now();
+      const panel = add(box, "details", null, "ps-promotion");
+      list.before(panel);
+      const heading = add(panel, "summary");
+      const body = add(panel, "section", null, "ps-box");
+      add(
+        body,
+        "p",
+        "Mark up to 25 saved variants below, across pages. This worksheet uses synced shop prices and saved revisions only. Nothing is saved, scheduled or applied.",
+      );
+      add(
+        body,
+        "small",
+        "Use sold-out products with no active plan or pending changes. A Shopify code can also discount ordinary purchases of these variants. Closing Saved drafts clears all marks.",
+      );
+      const chosen = add(body, "section");
+      const clear = btn(body, "Clear marks", true);
+      const fields = add(body, "fieldset");
+      add(fields, "legend", "Percentage code for marked variants");
+      const choices = (parent, name, options) => {
+        const el = add(add(parent, "label", name), "select");
+        el.setAttribute("aria-label", name);
+        for (const [key, text] of options) add(el, "option", text).value = key;
+        return el;
+      };
+      const field = (parent, label, type = "text") => {
+        const el = input(parent, label, type);
+        el.setAttribute("aria-label", label);
+        el.autocomplete = "off";
+        return el;
+      };
+      const pair = add(fields, "div", null, "ps-pair");
+      const percent = field(pair, "Percentage off");
+      percent.inputMode = "numeric";
+      percent.placeholder = "1–99, whole numbers";
+      const minimum = choices(pair, "Minimum requirement", [
+        ["none", "None"],
+        ["quantity", "Number of items"],
+        ["amount", "Purchase amount"],
+      ]);
+      const quantity = field(fields, "Minimum quantity");
+      quantity.inputMode = "numeric";
+      const amount = field(fields, "Minimum amount");
+      amount.inputMode = "decimal";
+      const unit = add(fields, "small");
+      const dates = add(fields, "div", null, "ps-pair");
+      const start = field(dates, "Start (UTC)", "datetime-local");
+      const end = field(dates, "End (UTC)", "datetime-local");
+      const zone = choices(fields, "Shopify admin time zone", [
+        ["", "Choose the zone shown in Discounts"],
+      ]);
+      add(
+        fields,
+        "small",
+        "Enter future UTC times ending before the earliest dispatch at noon UTC. Review the converted times before entering them in Shopify.",
+      );
+      const preview = btn(body, "Review discount plan");
+      const say = feedback(body);
+      const result = add(body, "section");
+      result.setAttribute("aria-label", "Shopify discount checklist");
+      result.tabIndex = -1;
+
+      const currencies = new Set(Intl.supportedValuesOf("currency"));
+      const precision = new Map();
+      // Convert strings directly to integer minor units. Extra zeroes in a
+      // catalog price are harmless. A nonzero subunit is never rounded away.
+      function money(value, currency) {
+        if (
+          !currencies.has(currency) ||
+          typeof value !== "string" ||
+          !/^(0|[1-9]\d{0,14})(\.\d{1,8})?$/.test(value)
+        )
+          return;
+        if (!precision.has(currency))
+          precision.set(
+            currency,
+            new Intl.NumberFormat("en", {
+              style: "currency",
+              currency,
+            }).resolvedOptions().maximumFractionDigits,
+          );
+        const scale = precision.get(currency);
+        const [whole, fraction = ""] = value.split(".");
+        if (/[1-9]/.test(fraction.slice(scale))) return;
+        return BigInt(whole + fraction.slice(0, scale).padEnd(scale, "0"));
+      }
+      function fmt(minor, currency) {
+        const scale = precision.get(currency);
+        const digits = String(minor).padStart(scale + 1, "0");
+        return (
+          currency +
+          " " +
+          (scale
+            ? digits.slice(0, -scale) + "." + digits.slice(-scale)
+            : digits)
+        );
+      }
+      const expired =
+        "Sync products to confirm current prices and availability.";
+      const changed =
+        "A marked offer changed. Review the saved revisions and mark the variants again.";
+      function scope() {
+        const health = data.catalogHealth,
+          t = now();
+        if (
+          !usable() ||
+          !owner() ||
+          !Number.isSafeInteger(health?.attempted) ||
+          !Number.isSafeInteger(health.completed) ||
+          health.attempted <= 0 ||
+          health.attempted > health.completed ||
+          health.completed > t ||
+          t - health.completed >= 600000
+        )
+          return () => null;
+        const editable = navigation.editable(),
+          groups = new Map(),
+          families = new Map(),
+          byId = new Map();
+        const conflicts = new Set(
+          (data.operations?.needsReview || []).map((x) => x.id),
+        );
+        for (const r of data.launches || [])
+          if (["queued", "checking", "review"].includes(r.state))
+            conflicts.add(r.id);
+        for (const item of data.items) {
+          if (byId.has(item.id)) conflicts.add(item.id);
+          byId.set(item.id, item);
+          if (!groups.has(item.product_gid)) groups.set(item.product_gid, []);
+          groups.get(item.product_gid).push(item);
+        }
+        return (id) => {
+          const item = byId.get(id),
+            draft = item?.draft;
+          if (
+            !draft ||
+            !editable.has(id) ||
+            !validDate(draft.date) ||
+            !Number.isSafeInteger(draft.revision) ||
+            draft.revision < 1 ||
+            !Number.isSafeInteger(draft.saved) ||
+            draft.saved <= 0 ||
+            draft.saved > t ||
+            !/^gid:\/\/shopify\/Product\/[1-9]\d{0,23}$/.test(item.product_gid)
+          )
+            return;
+          const until = Date.parse(draft.date + "T12:00Z");
+          const price = money(item.price, item.currency);
+          const family = groups.get(item.product_gid);
+          if (!price || until <= t) return;
+          // Share the same family stamp across all visible siblings. A
+          // product can have thousands of sizes, including off-page sizes.
+          if (!families.has(family)) {
+            if (
+              family.some(
+                (x) =>
+                  typeof x.id !== "string" ||
+                  !/^[1-9]\d{0,23}$/.test(x.id) ||
+                  conflicts.has(x.id) ||
+                  !x.url ||
+                  x.variant_count !== family.length ||
+                  !Number.isSafeInteger(x.stock) ||
+                  x.stock > 0 ||
+                  x.lastPhase !== null ||
+                  x.currency !== item.currency ||
+                  x.pending !== 0 ||
+                  x.has_group !== 0 ||
+                  x.groupMismatch !== false ||
+                  x.plan !== null ||
+                  x.eta !== null ||
+                  x.groupid !== null ||
+                  x.ends !== null ||
+                  ![0, 1].includes(x.planonly) ||
+                  x.planonly !== x.owned ||
+                  x.planonly !== item.planonly ||
+                  !(
+                    x.policy === "DENY" ||
+                    (x.owned && x.policy === "CONTINUE")
+                  ),
+              )
+            ) {
+              families.set(family, null);
+            } else {
+              families.set(
+                family,
+                JSON.stringify(
+                  family.map((x) => [
+                    x.id,
+                    x.stock,
+                    x.url,
+                    x.policy,
+                    x.owned,
+                    x.template,
+                  ]),
+                ),
+              );
+            }
+          }
+          const familyStamp = families.get(family);
+          if (!familyStamp) return;
+          const stamp = JSON.stringify([
+            shop,
+            health.completed,
+            item.product_gid,
+            id,
+            item.sku,
+            item.title,
+            item.price,
+            item.currency,
+            draft.revision,
+            draft.name,
+            draft.date,
+            draft.saved,
+          ]);
+          return { item, stamp, familyStamp, price, until };
+        };
+      }
+      const matches = (current, marked) =>
+        current?.stamp === marked.stamp &&
+        current.familyStamp === marked.familyStamp;
+      function invalid(message) {
+        throw Error(message);
+      }
+      function utc(el) {
+        const value = el.value;
+        if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value))
+          invalid("Enter both UTC dates and times, to the minute.");
+        const time = Date.parse(value + "Z");
+        if (!Number.isSafeInteger(time) || iso(time) !== value)
+          invalid("Check the UTC date and time.");
+        return time;
+      }
+      function local(time) {
+        if (!zone.value)
+          invalid("Choose the time zone displayed in Shopify Discounts.");
+        const formatter = new Intl.DateTimeFormat("en", {
+          timeZone: zone.value,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        });
+        const wall = (instant) => {
+          const p = Object.fromEntries(
+            formatter.formatToParts(instant).map((x) => [x.type, x.value]),
+          );
+          return (
+            p.year + "-" + p.month + "-" + p.day + "T" + p.hour + ":" + p.minute
+          );
+        };
+        // A repeated local minute cannot be entered unambiguously in a
+        // wall-clock editor, even though the input UTC instant was unique.
+        const offset = (instant) => Date.parse(wall(instant) + "Z") - instant;
+        for (const day of [-86400000, 86400000]) {
+          const alternative = time + offset(time) - offset(time + day);
+          if (alternative !== time && wall(alternative) === wall(time))
+            invalid(
+              "This time repeats when the clocks change. Choose another UTC time.",
+            );
+        }
+        return wall(time).replace("T", " ");
+      }
+
+      let timer, displayed;
+      const values = () =>
+        JSON.stringify([
+          percent.value,
+          minimum.value,
+          quantity.value,
+          amount.value,
+          start.value,
+          end.value,
+          zone.value,
+          [...marks.keys()],
+        ]);
+      function reset(message = "") {
+        clearTimeout(timer);
+        result.replaceChildren();
+        say(message);
+      }
+      function minimumFields() {
+        for (const [kind, field] of [
+          ["amount", amount],
+          ["quantity", quantity],
+        ]) {
+          field.parentElement.hidden = minimum.value !== kind;
+          field.disabled = field.parentElement.hidden;
+          if (field.disabled) field.value = "";
+        }
+      }
+      function reflect() {
+        heading.textContent =
+          "Plan a Shopify discount · " + marks.size + " marked";
+        clear.disabled = preview.disabled = !marks.size;
+        chosen.replaceChildren();
+        const units = new Set();
+        for (const [id, m] of marks) {
+          const line = add(chosen, "div");
+          add(line, "small", m.label);
+          units.add(m.currency);
+          btn(line, "Remove #" + id + " from plan", true).onclick = () => {
+            marks.delete(id);
+            reset();
+            repaint();
+            heading.focus();
+          };
+        }
+        unit.textContent =
+          units.size === 1
+            ? "Use shop prices in " +
+              [...units][0] +
+              ". Count only matching items."
+            : "Use variants with the same shop currency.";
+      }
+      function validate() {
+        const read = scope();
+        const rows = [];
+        for (const [id, m] of marks) {
+          const row = read(id);
+          if (!matches(row, m)) invalid(row === null ? expired : changed);
+          rows.push(row);
+        }
+        return rows;
+      }
+      function update() {
+        panel.hidden = !owner();
+        if (!panel.open && !marks.size) return;
+        displayed = scope();
+        if ([...marks].some(([id, m]) => !matches(displayed(id), m))) {
+          marks.clear();
+          reset(changed);
+        }
+        reflect();
+      }
+      function mark(row, item) {
+        if (!panel.open || !owner()) return;
+        const snapshot = displayed(item.id);
+        const label = "Plan discount for #" + item.id;
+        const flag = input(row, label, "checkbox");
+        flag.setAttribute("aria-label", label);
+        flag.disabled = !snapshot;
+        flag.checked = marks.has(item.id);
+        if (!snapshot) {
+          add(
+            row,
+            "small",
+            snapshot === null
+              ? expired
+              : "Needs a future, unlaunched draft with a valid price, clear purchase options and all sizes sold out.",
+          );
+          return;
+        }
+        flag.onchange = () => {
+          if (!flag.isConnected || !panel.open) return;
+          const live = scope()(item.id);
+          if (!matches(live, snapshot)) {
+            panel.open = true;
+            repaint();
+            say(changed, true);
+            return;
+          }
+          if (!flag.checked) marks.delete(item.id);
+          else if (marks.size >= 25) {
+            flag.checked = false;
+            panel.open = true;
+            say("Plan up to 25 variants at a time.", true);
+            return;
+          } else
+            marks.set(item.id, {
+              stamp: live.stamp,
+              familyStamp: snapshot.familyStamp,
+              label:
+                item.title +
+                " · #" +
+                item.id +
+                " · " +
+                fmt(live.price, item.currency),
+              currency: item.currency,
+            });
+          reset();
+          reflect();
+        };
+      }
+      function review() {
+        reset();
+        if (
+          !panel.isConnected ||
+          !panel.open ||
+          !marks.size ||
+          !usable() ||
+          !owner()
+        )
+          return;
+        try {
+          const rows = validate();
+          const currency = rows[0].item.currency;
+          if (rows.some((r) => r.item.currency !== currency))
+            invalid("Choose variants in the same shop currency.");
+          if (!/^[1-9]\d?$/.test(percent.value))
+            invalid("Use a whole percentage from 1 to 99.");
+          const from = utc(start),
+            to = utc(end);
+          if (from <= now() || to <= from || rows.some((r) => to >= r.until))
+            invalid(
+              "Start in the future and end later, before every selected dispatch.",
+            );
+          const dates = local(from) + " to " + local(to) + " · " + zone.value;
+          const total = rows.reduce((sum, r) => sum + r.price, 0n);
+          const format = (n) => fmt(n, currency);
+          let rule = "No minimum",
+            gap = "";
+          if (minimum.value === "quantity") {
+            if (!/^[1-9]\d{0,3}$/.test(quantity.value))
+              invalid("Enter a minimum of 1 to 9,999 eligible items.");
+            const diff = Number(quantity.value) - rows.length;
+            rule = "Minimum quantity · " + quantity.value;
+            if (diff > 0)
+              gap =
+                "Needs " + diff + " more unit" + (diff === 1 ? "" : "s") + ".";
+          } else if (minimum.value === "amount") {
+            const threshold = money(amount.value, currency);
+            if (!threshold)
+              invalid(
+                "Enter a positive minimum in " +
+                  currency +
+                  " without extra decimal places.",
+              );
+            rule = "Minimum amount · " + format(threshold);
+            if (total < threshold)
+              gap = "Short by " + format(threshold - total) + ".";
+          } else if (minimum.value !== "none")
+            invalid("Choose one minimum requirement.");
+          const stamp = values();
+          add(
+            result,
+            "strong",
+            percent.value +
+              "% off · " +
+              rows.length +
+              " marked variant" +
+              (rows.length === 1 ? "" : "s"),
+          );
+          add(result, "p", dates);
+          add(
+            result,
+            "p",
+            rule +
+              ". One of each totals " +
+              format(total) +
+              " before discounts. " +
+              (gap || "This sample meets the minimum."),
+          );
+          for (const { item, price } of rows) {
+            const scaled = price * (100n - BigInt(percent.value));
+            add(
+              result,
+              "p",
+              item.title +
+                " · " +
+                (item.sku || "No SKU") +
+                " · #" +
+                item.id +
+                " · Revision " +
+                item.draft.revision +
+                " · Dispatch " +
+                item.draft.date,
+            );
+            add(
+              result,
+              "small",
+              format(price) +
+                " per unit. " +
+                (scaled % 100n
+                  ? "Confirm rounding in Shopify. No unit estimate shown."
+                  : "Qualifying unit estimate " + format(scaled / 100n) + "."),
+            );
+          }
+          add(
+            result,
+            "p",
+            "After verifying the offers, choose Create discount → Amount off products → Discount code. Choose Percentage and Specific products. Select only the listed variants. Set the requirement and both dates shown here. Check the time zone and purchase types. Leave combinations off.",
+          );
+          add(
+            result,
+            "p",
+            "Test mixed carts and quantities above and below any minimum. Shopify determines the final total at checkout. The full checkout total is due upfront. Disable the code if an offer changes or stops.",
+          );
+          const ack = input(
+            result,
+            "I understand this code can apply to ordinary purchases of these variants, including every matching unit.",
+            "checkbox",
+          );
+          const valid = () => {
+            try {
+              if (
+                panel.isConnected &&
+                panel.open &&
+                owner() &&
+                usable() &&
+                stamp === values() &&
+                now() < from &&
+                validate().length === rows.length
+              )
+                return true;
+            } catch {}
+            reset(changed);
+            repaint();
+            return false;
+          };
+          let link;
+          ack.onchange = () => {
+            link?.remove();
+            if (!ack.isConnected || !ack.checked || !valid()) return;
+            link = add(result, "a", "Open Shopify Discounts in a new tab");
+            link.href =
+              "https://admin.shopify.com/store/" +
+              shop.split(".")[0] +
+              "/discounts";
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.onclick = link.onauxclick = (e) => {
+              if (
+                !e.currentTarget.isConnected ||
+                e.currentTarget !== link ||
+                !ack.checked ||
+                !valid()
+              )
+                e.preventDefault();
+            };
+          };
+          timer = setTimeout(
+            () => {
+              reset(
+                "Check the schedule and sync prices again before continuing.",
+              );
+              repaint();
+            },
+            Math.max(
+              1,
+              Math.min(from, data.catalogHealth.completed + 600000) - now(),
+            ),
+          );
+          result.focus();
+        } catch (e) {
+          say(e.message, true);
+        }
+      }
+      clear.onclick = () => {
+        marks.clear();
+        reset();
+        repaint();
+        heading.focus();
+      };
+      preview.onclick = review;
+      fields.oninput = fields.onchange = () => {
+        reset();
+        minimumFields();
+      };
+      panel.ontoggle = () => {
+        repaint();
+        if (!panel.open) return reset();
+        if (zone.options.length === 1)
+          for (const value of ["UTC", ...Intl.supportedValuesOf("timeZone")])
+            add(zone, "option", value).value = value;
+      };
+      minimumFields();
+      reflect();
+      return {
+        update,
+        mark,
+        active: () => panel.open || marks.size,
+        close: () => {
+          marks.clear();
+          reset();
+          reflect();
+        },
+      };
+    }
+
+    // Only the catalog decides whether a variant may be edited. Use its existing
+    // editor, keeping local changes separate from the saved dates in this list.
+    function renderSaved(parent, data, navigation) {
+      if (
+        !navigation ||
+        !data.billing?.allowed ||
+        !data.items.some((i) => i.draft || i.deletedRevision)
+      )
+        return;
+      const pane = add(parent, "details", null, "ps-tools ps-saved");
+      add(pane, "summary", "Saved drafts");
+      const box = add(pane, "section", null, "ps-box");
+      box.setAttribute("aria-label", "Saved draft revisions");
+      const search = input(
+        box,
+        "Search saved drafts by name, product, SKU or variant ID",
+        "search",
+      );
+      search.maxLength = 160;
+      const pair = add(box, "div", null, "ps-pair");
+      const select = (title, choices) => {
+        const field = add(add(pair, "label", title), "select");
+        field.setAttribute("aria-label", title);
+        for (const [value, label] of choices)
+          add(field, "option", label).value = value;
+        return field;
+      };
+      const when = select("Dispatch window", [
+        ["all", "All saved dates"],
+        ["elapsed", "Needs a new date"],
+        ["soon", "Next 7 days"],
+        ["future", "All future dates"],
+      ]);
+      const order = select("Sort saved drafts", [
+        ["saved", "Last saved"],
+        ["date", "Earliest dispatch"],
+        ["name", "Campaign name"],
+      ]);
+      const reset = btn(box, "Reset draft filters", true);
+      const count = add(box, "p");
+      count.setAttribute("aria-live", "polite");
+      count.tabIndex = -1;
+      add(
+        box,
+        "small",
+        "Export up to 25 saved dates per page. Files contain only variant IDs, SKUs and dispatch dates. Keep IDs as text. Imports require future dates and a shared draft name.",
+      );
+      const download = btn(box, "Export this page", true);
+      const say = feedback(box);
+      const list = add(box, "ul");
+      const previous = btn(box, "Previous drafts", true);
+      const next = btn(box, "Next drafts", true);
+      let offset = 0,
+        stamp;
+      const normalize = (s) => s.normalize("NFKC").toLowerCase();
+      const usable = () =>
+        pane.isConnected &&
+        pane.open &&
+        data.campaignTools &&
+        data.canEdit &&
+        data.billing?.allowed &&
+        data.catalogHealth?.state === "ready";
+      const planner = promotionPlanner(
+        box,
+        list,
+        data,
+        navigation,
+        usable,
+        () => draw(),
+      );
+      function page() {
+        if (!usable()) return null;
+        const editable = navigation.editable();
+        const now = Date.now();
+        const tokens = normalize(search.value.trim()).split(/\s+/);
+        const rows = [];
+        for (const item of data.items) {
+          const d = item.draft;
+          if (!d) continue;
+          const name = d.name || item.title;
+          const until = validDate(d.date)
+            ? Date.parse(d.date + "T12:00Z") - now
+            : 0;
+          if (
+            (when.value === "elapsed" && until > 0) ||
+            (when.value === "soon" && until > 7 * 86400000) ||
+            ((when.value === "future" || when.value === "soon") && until <= 0)
+          )
+            continue;
+          const text = normalize(
+            [name, item.title, item.sku, item.id].join(" "),
+          );
+          if (tokens.every((token) => text.includes(token)))
+            rows.push({
+              item,
+              name,
+              revision: d.revision,
+              saved: d.saved,
+              date: d.date,
+              elapsed: until <= 0,
+              edit: editable.has(item.id),
+            });
+        }
+        rows.sort(
+          (a, b) =>
+            (order.value === "name"
+              ? a.name.localeCompare(b.name)
+              : order.value === "date"
+                ? String(a.date).localeCompare(String(b.date))
+                : b.saved - a.saved) ||
+            a.item.id.length - b.item.id.length ||
+            a.item.id.localeCompare(b.item.id),
+        );
+        const start = Math.min(
+          offset,
+          Math.max(0, Math.floor((rows.length - 1) / 25) * 25),
+        );
+        const visible = rows.slice(start, start + 25);
+        const version = JSON.stringify([
+          start,
+          rows.length,
+          visible.map(({ item, ...fields }) => [
+            item.id,
+            item.sku,
+            item.title,
+            fields,
+          ]),
+        ]);
+        return { start, total: rows.length, visible, version };
+      }
+      function current() {
+        const view = page();
+        if (view && view.version === stamp) return true;
+        draw(view);
+        if (view)
+          say(
+            "Saved drafts changed. Review these results and try again.",
+            true,
+          );
+        return false;
+      }
+      function draw(view = page()) {
+        say();
+        planner?.update();
+        list.replaceChildren();
+        download.disabled = true;
+        previous.hidden = next.hidden = true;
+        if (!view) {
+          stamp = null;
+          count.textContent = "Sync products to review saved drafts.";
+          return;
+        }
+        const { start, total, visible, version } = view;
+        offset = start;
+        stamp = version;
+        const end = start + visible.length;
+        count.textContent = total
+          ? start +
+            1 +
+            "–" +
+            end +
+            " of " +
+            total +
+            " saved " +
+            (total === 1 ? "draft" : "drafts")
+          : "No matching saved drafts.";
+        previous.hidden = next.hidden = total <= 25;
+        previous.disabled = !start;
+        next.disabled = end === total;
+        download.disabled = !total;
+        download.onclick = () => {
+          if (
+            !download.isConnected ||
+            stamp !== version ||
+            !total ||
+            !current()
+          )
+            return;
+          try {
+            downloadCSV(
+              box,
+              visible.map(({ item, date }) => ({
+                id: item.id,
+                sku: item.sku || "",
+                date,
+              })),
+              "prestockit-saved-drafts-" + (start + 1) + "-" + end + ".csv",
+            );
+            say("Download requested for rows " + (start + 1) + "–" + end + ".");
+          } catch (error) {
+            say(error.message, true);
+          }
+        };
+        for (const {
+          item,
+          name,
+          revision,
+          saved,
+          date,
+          elapsed,
+          edit,
+        } of visible) {
+          const row = add(list, "li");
+          add(row, "strong", name);
+          add(
+            row,
+            "p",
+            item.title + " · " + (item.sku || "No SKU") + " · #" + item.id,
+          );
+          const savedAt =
+            Number.isSafeInteger(saved) && saved > 0 && saved < 8640000000000000
+              ? showTime(saved)
+              : "Time unavailable";
+          add(row, "small", "Revision " + revision + " · " + savedAt);
+          add(
+            row,
+            "p",
+            (validDate(date)
+              ? "Dispatch " + date + " at noon UTC"
+              : "Check dispatch") + (elapsed ? " · Needs a new date" : ""),
+          );
+          const go = btn(
+            row,
+            (edit ? "Edit draft #" : "View variant #") + item.id,
+            true,
+          );
+          go.onclick = () => {
+            if (!go.isConnected || !current()) return;
+            if (edit) navigation.choose(item);
+            else navigation.findVariant(item.id);
+          };
+          planner?.mark(row, item);
+        }
+      }
+      function first() {
+        offset = 0;
+        draw();
+      }
+      search.oninput = when.onchange = order.onchange = first;
+      reset.onclick = () => {
+        search.value = "";
+        when.value = "all";
+        order.value = "saved";
+        first();
+        search.focus();
+      };
+      function move(delta) {
+        if (!current()) return;
+        offset += delta;
+        draw();
+        count.focus();
+      }
+      previous.onclick = () => move(-25);
+      next.onclick = () => move(25);
+      // Local delete, duplicate, family save and restore replace the progress
+      // header, leaving the rest of this workspace mounted.
+      const changes = new MutationObserver(() => {
+        if (!pane.isConnected || !pane.open) {
+          planner?.close();
+          return changes.disconnect();
+        }
+        const view = page();
+        if (view?.version !== stamp || planner?.active()) draw(view);
+      });
+      pane.ontoggle = () => {
+        changes.disconnect();
+        if (!pane.open) return planner?.close();
+        draw();
+        changes.observe(parent, { childList: true });
+      };
+    }
+    window.renderBatch = (parent, data, requestAction, refresh, navigation) => {
+      if (!data?.campaignTools || !data.canEdit) return;
+      const pane = add(parent, "details", null, "ps-tools");
+      renderCatalogExport(parent, data, requestAction);
+      add(pane, "summary", "Create multiple drafts");
+      const box = add(pane, "section", null, "ps-box");
+      box.setAttribute("aria-label", "Batch draft editor");
+      add(
+        box,
+        "small",
+        "Choose up to 25 variants. Saving adds draft revisions only. No plans are published and no orders change.",
+      );
+      if (data.catalogHealth?.state !== "ready") {
+        add(box, "p", "Sync products successfully before preparing a batch.");
+        return;
+      }
+      renderSaved(parent, data, navigation);
+      const items = new Map(data.items.map((i) => [String(i.id), i]));
+      const selected = new Map();
+      const editor = add(box, "fieldset");
+      const sources = new Map();
+      for (const [id, item] of items) {
+        if (!item.draft) continue;
+        const fields = templateFields(item.draft);
+        if (fields) sources.set(id, fields);
+      }
+      let copying = null;
+      const templates = sources.size ? add(editor, "details") : null;
+      const pair = add(editor, "div", null, "ps-pair");
+      const name = input(pair, "Draft name", "text"),
+        date = input(pair, "Expected dispatch", "date");
+      name.maxLength = 120;
+      date.min = iso(Date.now()).slice(0, 10);
+      add(
+        editor,
+        "small",
+        "Dispatch is at noon UTC. Changing the shared date replaces individual dates.",
+      );
+      const catalog = add(editor, "details");
+      catalog.open = true;
+      add(catalog, "summary", "Select from catalog");
+      const search = input(
+        catalog,
+        "Find by product, variant ID or SKU",
+        "search",
+      );
+      const addFiltered = btn(catalog, "Select matching candidates", true);
+      const clear = btn(catalog, "Clear selection", true);
+      const count = add(catalog, "small");
+      count.setAttribute("aria-live", "polite");
+      const variants = add(catalog, "ul");
+      const prev = btn(catalog, "Previous variants", true),
+        next = btn(catalog, "Next variants", true);
+      const fileBox = add(editor, "details");
+      add(fileBox, "summary", "Import or export CSV");
+      add(
+        fileBox,
+        "small",
+        "Use UTF-8 with the header variant,sku,dispatch. One variant per row, exact SKU, dates as YYYY-MM-DD. Preserve long IDs as text. Import replaces your selection after validation. Customer information and consent fields are rejected. Staged reviews expire in five minutes.",
+      );
+      const upload = input(fileBox, "CSV file up to 16 KiB", "file");
+      upload.accept = ".csv,text/csv";
+      const csv = add(add(fileBox, "label", "Or paste CSV"), "textarea");
+      csv.rows = 4;
+      csv.spellcheck = false;
+      const fileNote = add(fileBox, "small");
+      fileNote.setAttribute("aria-live", "polite");
+      const apply = btn(fileBox, "Use CSV rows", true),
+        clearCSV = btn(fileBox, "Clear CSV", true),
+        download = btn(fileBox, "Export selection", true),
+        template = btn(fileBox, "Download CSV template", true);
+      add(
+        fileBox,
+        "small",
+        "The template includes selected IDs and SKUs with blank dates. With no selection, it contains just the header.",
+      );
+      const selectedBox = add(editor, "details");
+      const selectedCount = add(selectedBox, "summary");
+      const selection = add(selectedBox, "ul");
+      const preview = btn(editor, "Preview eligibility");
+      const say = feedback(box);
+      const review = add(box, "fieldset");
+      let offset = 0,
+        proof = null,
+        busy = false,
+        readVersion = 0;
+      function invalidate() {
+        proof = null;
+        review.replaceChildren();
+        review.hidden = true;
+        say();
+      }
+      function prevent(message) {
+        invalidate();
+        say(message, true);
+      }
+      function freeze(value) {
+        busy = value;
+        editor.disabled = review.disabled = value;
+        box.setAttribute("aria-busy", String(value));
+      }
+      if (templates) {
+        const heading = add(templates, "summary", "Copy a saved draft");
+        add(
+          templates,
+          "small",
+          "Use a saved draft as a template for new variants. Applying it replaces the name and all dispatch dates. Existing plans, protections and orders stay unchanged.",
+        );
+        const find =
+          sources.size > 25
+            ? input(templates, "Find by draft, SKU or variant ID", "search")
+            : null;
+        const picker = add(add(templates, "label", "Saved draft"), "select");
+        const details = add(templates, "small");
+        details.setAttribute("aria-live", "polite");
+        const use = btn(templates, "Use as template", true);
+        const discard = btn(templates, "Discard copied name and dates", true);
+        discard.hidden = true;
+        function selectedTemplate() {
+          const fields = sources.get(picker.value);
+          use.disabled = !fields;
+          details.textContent = fields
+            ? fields.name +
+              " · " +
+              (futureDate(fields.date)
+                ? "Dispatch " + fields.date
+                : "Choose a new dispatch date")
+            : sources.size > 25
+              ? "Up to 25 results. Narrow your search to see more."
+              : "";
+        }
+        function showSources() {
+          picker.replaceChildren();
+          add(picker, "option", "Choose a draft").value = "";
+          const term = find?.value.trim().toLowerCase() || "";
+          for (const [id, fields] of sources) {
+            const label =
+              fields.name +
+              " · " +
+              (items.get(id).sku || "No SKU") +
+              " · #" +
+              id;
+            if (!term || label.toLowerCase().includes(term))
+              add(picker, "option", label).value = id;
+            if (picker.length > 25) break;
+          }
+          selectedTemplate();
+        }
+        picker.onchange = selectedTemplate;
+        if (find) find.oninput = showSources;
+        showSources();
+        function applyFields(source, fields) {
+          copying = source;
+          name.value = fields?.name || "";
+          date.value = futureDate(fields?.date) ? fields.date : "";
+          for (const target of selected.values()) target.date = null;
+          picker.disabled = use.hidden = Boolean(source);
+          if (find) find.disabled = Boolean(source);
+          discard.hidden = !source;
+          heading.textContent = source
+            ? "Copying draft from #" + source
+            : "Copy a saved draft";
+          change();
+          selectedTemplate();
+          if (!source) {
+            picker.focus();
+            return;
+          }
+          say(
+            date.value
+              ? "Select the new variants and preview each copy."
+              : "The saved date was unavailable or expired. Choose a future dispatch date.",
+          );
+          if (date.value) name.focus();
+          else date.focus();
+        }
+        use.onclick = () => {
+          if (busy || copying || !sources.has(picker.value)) return;
+          if (
+            [...selected].some(([id, v]) => id === picker.value || v.item.draft)
+          )
+            return prevent(
+              "Remove the source and variants with saved drafts from your selection before copying.",
+            );
+          applyFields(picker.value, sources.get(picker.value));
+        };
+        discard.onclick = () => {
+          if (!busy && copying) applyFields(null, null);
+        };
+      }
+      function reason(i) {
+        if (copying === String(i.id)) return "Template source";
+        if (copying && i.draft) return "Already has a draft";
+        if (i.pending) return "Pending repair";
+        if (i.plan || i.has_group !== 0) return "Check purchase options";
+        if (i.stock == null || i.stock > 0) return "Check stock";
+        if (!i.url || !i.product_gid || !i.currency || !i.price)
+          return "Sync product";
+        if ((i.sku || "").length > 120) return "SKU too long";
+        return "";
+      }
+      function draw() {
+        variants.replaceChildren();
+        const term = search.value.toLowerCase().trim();
+        const visible = [...items.values()].filter((i) =>
+          [i.id, i.sku, i.title].join(" ").toLowerCase().includes(term),
+        );
+        const candidates = visible.filter(
+          (i) => !reason(i) && !selected.has(String(i.id)),
+        );
+        offset = Math.min(
+          offset,
+          Math.max(0, Math.floor((visible.length - 1) / 10) * 10),
+        );
+        prev.hidden = next.hidden = visible.length <= 10;
+        prev.disabled = offset === 0;
+        next.disabled = offset + 10 >= visible.length;
+        addFiltered.disabled = !candidates.length || selected.size >= 25;
+        clear.disabled = !selected.size;
+        addFiltered.onclick = () => {
+          if (busy) return;
+          if (candidates.length + selected.size > 25)
+            return prevent(
+              "More than 25 variants. Narrow your filter or select individual rows.",
+            );
+          for (const item of candidates)
+            selected.set(String(item.id), { item, date: null });
+          change();
+        };
+        count.textContent =
+          (visible.length
+            ? String(offset + 1) +
+              "–" +
+              Math.min(offset + 10, visible.length) +
+              " of " +
+              visible.length
+            : "No matches") +
+          " · " +
+          candidates.length +
+          " selectable · " +
+          selected.size +
+          " selected";
+        for (const i of visible.slice(offset, offset + 10)) {
+          const id = String(i.id);
+          const li = add(variants, "li");
+          const toggle = input(
+            li,
+            i.title + " · " + (i.sku || "No SKU") + " · #" + id,
+            "checkbox",
+          );
+          const why = reason(i);
+          toggle.checked = selected.has(id);
+          toggle.disabled = !toggle.checked && (!!why || selected.size >= 25);
+          if (why) add(li, "small", why);
+          toggle.onchange = () => {
+            if (busy) return;
+            if (toggle.checked && selected.size < 25 && !why)
+              selected.set(id, { item: i, date: null });
+            else selected.delete(id);
+            change();
+            variants
+              .querySelectorAll("input")
+              [visible.indexOf(i) - offset]?.focus();
+          };
+        }
+      }
+      function change() {
+        invalidate();
+        draw();
+        selection.replaceChildren();
+        selectedCount.textContent =
+          "Selected variants · " + selected.size + " of 25";
+        download.disabled = preview.disabled = !selected.size;
+        for (const [id, v] of selected) {
+          const li = add(selection, "li");
+          const inputDate = input(
+            li,
+            v.item.title + " · #" + id,
+            "date",
+            v.date ?? date.value,
+          );
+          inputDate.min = date.min;
+          inputDate.oninput = () => {
+            v.date = inputDate.value;
+            invalidate();
+          };
+          const remove = btn(li, "Remove #" + id, true);
+          remove.onclick = () => {
+            selected.delete(id);
+            change();
+            selectedCount.focus();
+          };
+        }
+      }
+      function rows() {
+        return [...selected].map(([id, v]) => {
+          if (copying && (copying === id || v.item.draft))
+            throw Error("Choose new variants without saved drafts.");
+          const dispatch = v.date ?? date.value;
+          if (!futureDate(dispatch))
+            throw Error(
+              "Choose a future dispatch date for #" +
+                id +
+                ". Dispatch is at noon UTC.",
+            );
+          return { id, sku: v.item.sku || "", date: dispatch };
+        });
+      }
+      name.oninput = () => invalidate();
+      date.oninput = () => {
+        for (const v of selected.values()) v.date = null;
+        change();
+      };
+      search.oninput = () => {
+        offset = 0;
+        draw();
+      };
+      prev.onclick = () => {
+        offset -= 10;
+        draw();
+      };
+      next.onclick = () => {
+        offset += 10;
+        draw();
+      };
+      clear.onclick = () => {
+        selected.clear();
+        change();
+      };
+      function inspectCSV() {
+        clearCSV.disabled = !csv.value;
+        fileNote.textContent = "";
+        if (!csv.value) return;
+        try {
+          const count = parseCSV(csv.value, items).length;
+          fileNote.textContent =
+            count +
+            (count === 1 ? " valid row." : " valid rows.") +
+            " Choose Use CSV rows to replace your selection.";
+        } catch (error) {
+          fileNote.textContent = error.message;
+        }
+      }
+      inspectCSV();
+      upload.onchange = async () => {
+        const file = upload.files?.[0];
+        if (!file || busy) return;
+        const version = ++readVersion;
+        invalidate();
+        csv.value = "";
+        upload.value = "";
+        inspectCSV();
+        if (
+          /\.(json|xml)$/i.test(file.name || "") ||
+          /(?:json|xml)(?:$|;)/i.test(file.type || "")
+        )
+          return prevent(
+            "Choose a CSV file. JSON and XML imports are unsupported.",
+          );
+        if (file.size > 16384) return prevent("Use a CSV under 16 KiB.");
+        freeze(true);
+        try {
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(
+            await file.arrayBuffer(),
+          );
+          if (version === readVersion && pane.isConnected) {
+            csv.value = text;
+            inspectCSV();
+            if (!text) say("The CSV file is empty.", true);
+          }
+        } catch {
+          prevent("Could not read this file as UTF-8.");
+        } finally {
+          freeze(false);
+        }
+      };
+      csv.oninput = () => {
+        readVersion++;
+        invalidate();
+        inspectCSV();
+      };
+      clearCSV.onclick = () => {
+        if (busy) return;
+        csv.value = upload.value = "";
+        csv.oninput();
+        csv.focus();
+      };
+      apply.onclick = () => {
+        if (busy) return;
+        try {
+          const imported = parseCSV(csv.value, items);
+          if (
+            copying &&
+            imported.some(
+              (row) => copying === row.id || items.get(row.id).draft,
+            )
+          )
+            return prevent(
+              "Only choose new variants without saved drafts for a copy.",
+            );
+          selected.clear();
+          for (const row of imported)
+            selected.set(row.id, { item: items.get(row.id), date: row.date });
+          date.value = "";
+          change();
+          selectedBox.open = true;
+          catalog.open = false;
+          say(
+            "Loaded " +
+              imported.length +
+              " rows. Review individual dates before preview.",
+          );
+        } catch (e) {
+          prevent(e.message);
+        }
+      };
+      template.onclick = () => exportCSV(true);
+      download.onclick = () => exportCSV(false);
+      function exportCSV(templateOnly) {
+        if (busy) return;
+        try {
+          const entries = templateOnly
+            ? [...selected].map(([id, v]) => ({
+                id,
+                sku: v.item.sku || "",
+                date: "",
+              }))
+            : rows();
+          downloadCSV(
+            editor,
+            entries,
+            templateOnly
+              ? "prestockit-drafts-template.csv"
+              : "prestockit-drafts.csv",
+            templateOnly,
+          );
+          say(
+            templateOnly
+              ? "Template download requested."
+              : "Selection download requested.",
+          );
+        } catch (e) {
+          prevent(e.message);
+        }
+      }
+      function payload() {
+        const body = {
+          action: "batchDrafts",
+          rows: rows(),
+          name: name.value.trim(),
+        };
+        if (!body.name || !body.rows.length)
+          throw Error("Enter a draft name and select variants.");
+        if (copying && !plainLabel(name.value))
+          throw Error(
+            "Use a plain draft name without markup, identifiers or contact information.",
+          );
+        if (bytes(JSON.stringify({ ...body, proof: "x".repeat(100) })) > 4096)
+          throw Error("This batch exceeds 4 KiB. Choose fewer variants.");
+        return body;
+      }
+      preview.onclick = async () => {
+        if (busy || !pane.isConnected) return;
+        invalidate();
+        let body;
+        try {
+          body = payload();
+        } catch (e) {
+          return prevent(e.message);
+        }
+        freeze(true);
+        say("Checking variant eligibility…");
+        try {
+          const result = await requestAction(body);
+          if (!pane.isConnected) return;
+          if (
+            typeof result.proof !== "string" ||
+            !/^\d+\.[a-zA-Z0-9_-]+$/.test(result.proof) ||
+            result.proof.length > 100 ||
+            !Number.isSafeInteger(Number(result.proof.split(".")[0])) ||
+            !Array.isArray(result.rows) ||
+            result.rows.length !== body.rows.length ||
+            result.rows.some((row, i) =>
+              ["id", "sku", "date"].some(
+                (key) => row[key] !== body.rows[i][key],
+              ),
+            ) ||
+            result.eligible !== result.rows.filter((r) => !r.reason).length
+          )
+            throw Error();
+          if (
+            copying &&
+            result.rows.some((row) => !row.reason && row.revision !== 0)
+          )
+            return prevent(
+              "A selected variant now has a draft. Sync before copying. No drafts were saved.",
+            );
+          proof = result.proof;
+          review.hidden = false;
+          const excluded = result.rows.length - result.eligible;
+          const heading = add(
+            review,
+            "legend",
+            "Review · " +
+              result.eligible +
+              " eligible · " +
+              excluded +
+              " excluded",
+          );
+          heading.tabIndex = -1;
+          const approvals = [];
+          if (copying)
+            add(
+              review,
+              "small",
+              "New drafts · " +
+                body.name +
+                ". Review each copy. Prices are from the synced catalog. Published preorders charge in full at checkout.",
+            );
+          const outcomes = add(review, "ul");
+          for (const row of result.rows) {
+            const li = add(
+              outcomes,
+              "li",
+              items.get(row.id)?.title + " · #" + row.id + " · " + row.date,
+            );
+            add(
+              li,
+              "small",
+              row.reason
+                ? "Excluded · " + row.reason
+                : row.revision
+                  ? "New revision after " + row.revision
+                  : "New draft",
+            );
+            if (copying && !row.reason) {
+              const item = items.get(row.id);
+              approvals.push(
+                input(
+                  li,
+                  "Copy to #" +
+                    row.id +
+                    " · " +
+                    item.currency +
+                    " " +
+                    item.price,
+                  "checkbox",
+                ),
+              );
+            }
+          }
+          if (!result.eligible) {
+            say("No eligible rows. Review exclusions and preview again.", true);
+            return;
+          }
+          approvals.push(
+            input(
+              review,
+              "Save " +
+                result.eligible +
+                " eligible drafts only. I reviewed all revisions and " +
+                excluded +
+                " exclusions.",
+              "checkbox",
+            ),
+          );
+          const save = btn(review, "Save eligible drafts");
+          const undo = btn(review, "Discard staged review", true);
+          undo.onclick = async () => {
+            if (busy || !proof || !undo.isConnected) return;
+            freeze(true);
+            try {
+              const result = await requestAction({
+                action: "discardReview",
+                proof,
+              });
+              if (!result.discarded) throw Error();
+              selected.clear();
+              csv.value = "";
+              upload.value = "";
+              inspectCSV();
+              change();
+              say("Review discarded. No drafts or subscriptions changed.");
+              name.focus();
+            } catch {
+              prevent(
+                "Review no longer active or unconfirmed. Reload and check saved drafts.",
+              );
+            } finally {
+              freeze(false);
+            }
+          };
+          save.disabled = true;
+          const confirmed = () => approvals.every((field) => field.checked);
+          for (const field of approvals)
+            field.onchange = () => {
+              save.disabled = !confirmed();
+            };
+          save.onclick = async () => {
+            if (busy || !save.isConnected || !confirmed() || !proof) return;
+            try {
+              if (
+                proof !== result.proof ||
+                Number(proof.split(".")[0]) <= Date.now() ||
+                JSON.stringify(payload()) !== JSON.stringify(body)
+              )
+                return prevent(
+                  "This preview changed or expired. Preview again.",
+                );
+            } catch (e) {
+              return prevent(e.message);
+            }
+            freeze(true);
+            say("Saving eligible drafts…");
+            try {
+              const response = await requestAction({ ...body, proof });
+              if (!pane.isConnected) return;
+              if (response.saved !== result.eligible) throw Error();
+              box.setAttribute("aria-busy", "false");
+              say(
+                "Saved " +
+                  response.saved +
+                  " drafts. " +
+                  excluded +
+                  " excluded. No plans published.",
+              );
+              try {
+                await refresh();
+              } catch {
+                say("Drafts saved. Reload the catalog to see revisions.", true);
+              }
+            } catch {
+              if (pane.isConnected) {
+                freeze(false);
+                prevent(
+                  "Could not confirm the save. Check current drafts and preview again before retrying.",
+                );
+              }
+            }
+          };
+          say("Preview valid for five minutes. Changes require a new preview.");
+          heading.focus();
+        } catch {
+          if (pane.isConnected)
+            prevent(
+              "Unable to verify eligibility. Sync products and preview again.",
+            );
+        } finally {
+          freeze(false);
+        }
+      };
+      change();
+    };
+    window.renderSchedule = (parent, item, requestAction, refresh) => {
+      if (!item?.plan || item.pending) return;
+      const previousEnd = item.ends ?? null;
+      const pane = add(parent, "details", null, "ps-tools");
+      const eta = Date.parse(item.eta + "T12:00Z");
+      const hasSchedule = previousEnd !== null;
+      const safeEnd =
+        !hasSchedule ||
+        (Number.isSafeInteger(previousEnd) &&
+          previousEnd > 0 &&
+          previousEnd < eta);
+      const summary = add(
+        pane,
+        "summary",
+        hasSchedule && safeEnd
+          ? "Scheduled end · " + showTime(previousEnd)
+          : "Schedule preorder end",
+      );
+      if (
+        !validDate(item.eta) ||
+        !safeEnd ||
+        Math.min(previousEnd ?? eta, eta) <= Date.now()
+      ) {
+        add(
+          pane,
+          "p",
+          "Cutoff expired or missing. Sync products to check the current offer.",
+        );
+        return;
+      }
+      const box = add(pane, "section", null, "ps-box");
+      box.setAttribute("aria-label", "Preorder end for " + item.title);
+      add(
+        box,
+        "small",
+        "PreStockIt hides the preorder offer at the cutoff. Removing the Shopify plan can take longer. Existing orders and purchase protection stay in place. Dispatch is " +
+          showTime(eta) +
+          ".",
+      );
+      const controls = add(box, "fieldset");
+      const cutoff = input(
+        controls,
+        "Stop taking preorders at (UTC)",
+        "datetime-local",
+        hasSchedule ? iso(previousEnd) : "",
+      );
+      cutoff.min = iso(Date.now() + 60000);
+      cutoff.max = iso(eta - 60000);
+      const review = btn(
+        controls,
+        hasSchedule ? "Review changed cutoff" : "Review cutoff",
+      );
+      const cancel = hasSchedule
+        ? btn(controls, "Cancel scheduled end", true)
+        : null;
+      const confirmation = add(controls, "fieldset");
+      const say = feedback(box);
+      let busy = false;
+      function reset() {
+        confirmation.hidden = true;
+        confirmation.replaceChildren();
+        say();
+      }
+      cutoff.oninput = reset;
+      function reviewChange(end) {
+        if (busy || !pane.isConnected) return;
+        reset();
+        if (
+          end !== null &&
+          (!Number.isFinite(end) ||
+            end <= Date.now() ||
+            end >= eta ||
+            !cutoff.validity.valid)
+        )
+          return say("Choose a future time in UTC before dispatch.", true);
+        if (end === previousEnd) return say("Select a different cutoff.", true);
+        const copy =
+          end === null
+            ? "Remove the early cutoff. Preorders can continue until dispatch unless paused."
+            : "Stop new preorders for " +
+              item.title +
+              " at " +
+              showTime(end) +
+              ".";
+        confirmation.hidden = false;
+        const legend = add(confirmation, "legend", copy);
+        legend.tabIndex = -1;
+        const save = btn(
+          confirmation,
+          end === null ? "Confirm removal" : "Save cutoff",
+        );
+        const back = btn(confirmation, "Go back", true);
+        back.onclick = () => {
+          reset();
+          cutoff.focus();
+        };
+        legend.focus();
+        save.onclick = async () => {
+          if (busy || !save.isConnected) return;
+          if (
+            (hasSchedule && previousEnd <= Date.now()) ||
+            (end !== null &&
+              (end <= Date.now() || Date.parse(cutoff.value + "Z") !== end))
+          ) {
+            reset();
+            return say(
+              "The cutoff changed or expired. Sync and review again.",
+              true,
+            );
+          }
+          busy = controls.disabled = true;
+          box.setAttribute("aria-busy", "true");
+          say("Saving schedule…");
+          try {
+            const result = await requestAction({
+              action: "scheduleEnd",
+              id: String(item.id),
+              plan: String(item.plan),
+              previousEnd,
+              end,
+            });
+            if (!pane.isConnected) return;
+            if (result.end !== end) throw Error();
+            summary.textContent =
+              end === null
+                ? "Scheduled end removed"
+                : "Scheduled end · " + showTime(end);
+            controls.hidden = true;
+            say("Schedule saved. Existing orders unchanged.");
+            try {
+              await refresh();
+            } catch {
+              say("Schedule saved. Reload the catalog to check it.", true);
+            }
+          } catch {
+            if (!pane.isConnected) return;
+            say(
+              "Could not confirm the schedule. Sync products before trying again.",
+              true,
+            );
+          } finally {
+            box.setAttribute("aria-busy", "false");
+          }
+        };
+      }
+      review.onclick = () => reviewChange(Date.parse(cutoff.value + "Z"));
+      if (cancel) cancel.onclick = () => reviewChange(null);
+      reset();
+    };
+  })();
+</script>

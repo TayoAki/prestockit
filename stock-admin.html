@@ -1,0 +1,361 @@
+<style>
+  .stock-tools {
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .stock-tools summary {
+    color: #175947;
+    min-height: 32px;
+  }
+  .stock-tools section {
+    background: #f7faf9;
+    box-shadow: none;
+    border: 1px solid #d5dfdc;
+    padding: 12px;
+  }
+  .stock-tools label {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    min-height: 44px;
+  }
+  .stock-tools input[type="number"] {
+    width: 86px;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+  .stock-tools input[type="checkbox"] {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    min-height: 21px;
+    accent-color: #175947;
+  }
+  .stock-tools button {
+    margin: 6px 6px 6px 0;
+    max-width: 100%;
+  }
+  .stock-tools .alt {
+    color: #184739;
+    background: #fff;
+  }
+  .stock-tools fieldset {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    margin: 0;
+  }
+  .stock-tools h3 {
+    margin: 14px 0 6px;
+    font-size: 15px;
+  }
+  .stock-tools ol,
+  .stock-tools ul {
+    padding-inline-start: 22px;
+  }
+  .stock-tools [role="status"] {
+    color: #1f5844;
+  }
+  .stock-tools [data-failure="yes"] {
+    color: #8c3708;
+  }
+  @media (max-width: 520px) {
+    .stock-tools button {
+      width: 100%;
+    }
+  }
+</style>
+<script>
+  (() => {
+    const add = (parent, tag, text) => {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    function button(parent, text, alt = false) {
+      const node = add(parent, "button", text);
+      node.type = "button";
+      if (alt) node.className = "alt";
+      return node;
+    }
+    const stamp = (ms) =>
+      new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    function approve(parent, text, buttonText) {
+      const label = add(parent, "label", text);
+      const check = add(label, "input");
+      check.type = "checkbox";
+      label.prepend(check);
+      const save = button(parent, buttonText);
+      save.disabled = true;
+      check.onchange = () => (save.disabled = !check.checked);
+      return { save, check };
+    }
+    window.renderStockRules = (wrap, data, requestAction) => {
+      if (!data?.stockRules || !data.canEdit) return;
+      const pane = add(wrap, "details");
+      pane.className = "stock-tools";
+      add(pane, "summary", "Inventory warnings and restock review");
+      const box = add(pane, "section");
+      box.setAttribute("aria-label", "Inventory warnings");
+      add(
+        box,
+        "small",
+        "Review online inventory from full catalog syncs. Warnings stay here. These tools never change Shopify, publish offers or send messages.",
+      );
+      const load = button(box, "Load inventory rules", true);
+      const note = add(box, "p");
+      note.setAttribute("role", "status");
+      note.tabIndex = -1;
+      const view = add(box, "fieldset");
+      let busy = false;
+      function say(text, failed = false) {
+        note.textContent = text;
+        note.dataset.failure = failed ? "yes" : "no";
+        if (failed) note.focus();
+      }
+      async function run(command, text, done) {
+        if (busy || !pane.isConnected) return;
+        busy = load.disabled = view.disabled = true;
+        say(text);
+        try {
+          const result = await requestAction({
+            action: "stockRules",
+            ...command,
+          });
+          if (pane.isConnected) done(result);
+        } catch {
+          if (pane.isConnected) {
+            view.replaceChildren();
+            say(
+              "Could not verify the rule. Reload inventory rules to check the saved state before trying again.",
+              true,
+            );
+          }
+        } finally {
+          busy = load.disabled = view.disabled = false;
+        }
+      }
+      function write(command) {
+        return run(command, "Checking and saving the rule…", (result) => {
+          if (
+            result.revision !== command.revision + 1 ||
+            result.enabled !== (command.mode === "enable")
+          )
+            throw Error();
+          view.replaceChildren();
+          say(
+            result.enabled
+              ? "Rule enabled. Future crossings will appear here after a catalog sync. Reload to review."
+              : "Rule disabled. Existing history is preserved. Reload to review.",
+          );
+          load.focus();
+        });
+      }
+      function draw(state) {
+        view.replaceChildren();
+        load.textContent = "Reload inventory rules";
+        say(
+          state.fresh
+            ? "Catalog checked " + stamp(state.completed) + "."
+            : "Catalog out of date or updating. Sync products and reload before previewing.",
+          !state.fresh,
+        );
+        const threshold = state.threshold;
+        add(
+          view,
+          "h3",
+          state.enabled
+            ? "Low stock warnings on · " + threshold + " units or fewer"
+            : "Low stock warnings off",
+        );
+        add(
+          view,
+          "small",
+          "The next verified full sync checks all tracked online variants. A drop from above the threshold triggers one warning. Recovery above it rearms the warning. Enabling or resetting records a new starting point without alerting for existing low stock.",
+        );
+        const label = add(view, "label", "Warn at or below");
+        const field = add(label, "input");
+        Object.assign(field, {
+          type: "number",
+          min: "0",
+          max: "9999",
+          step: "1",
+          value: String(threshold),
+          required: true,
+        });
+        const preview = button(view, "Preview low stock");
+        field.disabled = preview.disabled = !state.fresh;
+        const review = add(view, "fieldset");
+        const clear = () => review.replaceChildren();
+        field.oninput = clear;
+        preview.onclick = () => {
+          if (!preview.isConnected || busy || !state.fresh) return;
+          clear();
+          if (!field.checkValidity())
+            return say("Enter a whole number from 0 to 9999.", true);
+          const command = {
+            revision: state.revision,
+            threshold: field.valueAsNumber,
+          };
+          return run(
+            { ...command, mode: "preview" },
+            "Checking online quantities…",
+            (result) => {
+              if (
+                !result.proof ||
+                result.revision !== command.revision ||
+                result.expires <= Date.now()
+              )
+                throw Error();
+              const title = add(
+                review,
+                "h3",
+                result.matched +
+                  " of " +
+                  result.total +
+                  " variants at or below " +
+                  command.threshold,
+              );
+              add(
+                review,
+                "small",
+                "Checked " +
+                  stamp(result.completed) +
+                  ". Up to 10 examples. Review before " +
+                  stamp(result.expires) +
+                  ".",
+              );
+              const list = add(review, "ul");
+              for (const row of result.examples)
+                add(
+                  list,
+                  "li",
+                  row.title + " · #" + row.id + " · " + row.stock + " units",
+                );
+              const { save, check } = approve(
+                review,
+                "I reviewed this threshold and want a new baseline.",
+                state.enabled ? "Reset rule" : "Enable rule",
+              );
+              save.onclick = () => {
+                if (!save.isConnected || busy || !check.checked) return;
+                if (
+                  result.expires <= Date.now() ||
+                  field.valueAsNumber !== command.threshold
+                ) {
+                  clear();
+                  return say(
+                    "This preview changed or expired. Preview again.",
+                    true,
+                  );
+                }
+                return write({
+                  ...command,
+                  mode: "enable",
+                  proof: result.proof,
+                });
+              };
+              say("Preview only. No settings changed.");
+              title.tabIndex = -1;
+              title.focus();
+            },
+          );
+        };
+        if (state.enabled) {
+          add(view, "small", "Last observation " + stamp(state.observed) + ".");
+          const { save, check } = approve(
+            view,
+            "Stop future warnings and keep recent history.",
+            "Disable rule",
+          );
+          save.className = "alt";
+          save.onclick = () => {
+            if (!save.isConnected || !check.checked || busy) return;
+            return write({
+              mode: "disable",
+              revision: state.revision,
+              proof: state.proof,
+            });
+          };
+        }
+        add(view, "h3", "Latest crossings");
+        add(view, "small", "Up to 20 changes from the past 30 days.");
+        const history = add(view, "ul");
+        for (const row of state.events)
+          add(
+            history,
+            "li",
+            (row.quantity <= row.threshold ? "Low stock" : "Recovered") +
+              " · " +
+              row.title +
+              " · #" +
+              row.id +
+              " · " +
+              row.prior +
+              " → " +
+              row.quantity +
+              " units · threshold " +
+              row.threshold +
+              " · " +
+              stamp(row.observed),
+          );
+        if (!state.events.length) add(view, "small", "No recorded crossings.");
+        if (!state.fresh) return;
+        add(view, "h3", "Restocked products with preorder plans");
+        add(
+          view,
+          "small",
+          "Up to 20 plans with stock on this product or another size. The widget withholds these offers. Review Shopify checkout and protections separately.",
+        );
+        const restocks = add(view, "ul");
+        for (const row of state.restocks)
+          add(
+            restocks,
+            "li",
+            row.title +
+              " · #" +
+              row.id +
+              " · " +
+              row.inStock +
+              " in-stock variants · " +
+              (row.recognized
+                ? "Review the current plan before resuming sales."
+                : "Protection or plan ownership unverified. Check purchase options in Shopify."),
+          );
+        if (!state.restocks.length) add(view, "small", "No matching plans.");
+        if (!state.suggestions) return;
+        add(view, "h3", "Campaign ideas for the store owner");
+        add(
+          view,
+          "small",
+          "Up to 10 products ranked by active restock requests from the past 90 days. Each has at least three requests and all sizes sold out, tracked and free of purchase restrictions in this sync. Interest does not establish paid commitments or permission to contact buyers. Review capacity and eligibility before publishing.",
+        );
+        const ranked = add(view, "ol");
+        for (const row of state.suggestions)
+          add(
+            ranked,
+            "li",
+            row.title +
+              " · top variant #" +
+              row.id +
+              " · " +
+              row.requests +
+              " requests across " +
+              row.variants +
+              " variants · latest request " +
+              stamp(row.latest),
+          );
+        if (!state.suggestions.length)
+          add(
+            view,
+            "small",
+            "No products meet the coverage and demand checks.",
+          );
+      }
+      load.onclick = () =>
+        run({ mode: "load" }, "Loading inventory rules…", draw);
+    };
+  })();
+</script>

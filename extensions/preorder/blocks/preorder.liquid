@@ -1,0 +1,442 @@
+{% if product %}
+  {% assign guard_offer = false %}
+  {% if product.requires_selling_plan and product.selling_plan_groups.size > 0 %}
+    {% assign guard_offer = true %}
+    {% for group in product.selling_plan_groups %}
+      {% assign offer_prefix = group.name | slice: 0, 17 %}
+      {% unless offer_prefix == 'Preorder · ships ' %}
+        {% assign guard_offer = false %}
+        {% break %}
+      {% endunless %}
+    {% endfor %}
+  {% endif %}
+  {% if block.settings.custom_design %}
+    {% assign button_bg = block.settings.button_bg | color_to_hex %}
+    {% assign button_fg = block.settings.button_fg | color_to_hex %}
+    {% assign contrast = button_bg | color_contrast: button_fg | default: 0 %}
+    {% assign psi_tokens = '' %}
+    {% if contrast < 4.5 or button_bg == blank or button_fg == blank %}
+      {% assign button_bg = '#142c36' %}
+      {% assign button_fg = '#ffffff' %}
+      {% assign contrast = 0 %}
+    {% elsif block.settings.custom_tokens %}
+      {% capture psi_tokens %}{% render 'button-tokens', declarations: block.settings.button_rules %}{% endcapture %}
+      {% comment %}Shopify can wrap rendered snippets in HTML comments, including in the editor.{% endcomment %}
+      {% assign psi_tokens = psi_tokens | strip_html | strip %}
+    {% endif %}
+  {% endif %}
+  {% comment %}
+    Merchant messages are supplemental plain text. Keep the required terms
+    and neutral signup response independent of every optional translation.
+  {% endcomment %}
+  {% assign psi_preorder = '' %}
+  {% assign psi_alert = '' %}
+  {% assign psi_signup = '' %}
+  {% if block.settings.custom_messages %}
+    {% assign psi_language = request.locale.iso_code | downcase | split: '-' | first %}
+    {% assign psi_suffix = '' %}
+    {% if block.settings.translate %}
+      {% case psi_language %}
+        {% when 'fr' %}{% assign psi_suffix = '_fr' %}
+        {% when 'es' %}{% assign psi_suffix = '_es' %}
+      {% endcase %}
+    {% endif %}
+    {% assign psi_preorder_key = 'preorder_note' | append: psi_suffix %}
+    {% assign psi_alert_key = 'alert_note' | append: psi_suffix %}
+    {% assign psi_signup_key = 'signup_note' | append: psi_suffix %}
+    {% assign psi_preorder = block.settings[psi_preorder_key] | strip_html | strip | truncate: 160 %}
+    {% assign psi_alert = block.settings[psi_alert_key] | strip_html | strip | truncate: 160 %}
+    {% assign psi_signup = block.settings[psi_signup_key] | strip_html | strip | truncate: 160 %}
+    {% comment %}Keep the translated confirmation even if a note contains a missing-translation marker.{% endcomment %}
+    {% if psi_signup contains 'Translation missing' or psi_signup contains '{{' %}
+      {% assign psi_signup = '' %}
+    {% endif %}
+  {% endif %}
+  {% comment %}
+    Dawn prints public line values in its cart. Only send a selected reminder,
+    never the block’s free-text notes, buyer inputs or any cart-wide attribute.
+  {% endcomment %}
+  {% assign psi_line = '' %}
+  {% if block.settings.cart_reminder == 'payment' or block.settings.cart_reminder == 'both' %}
+    {% assign psi_line = 'Full payment at checkout. The ship date is an estimate.' %}
+    {% if block.settings.translate %}{% assign psi_line = 'preorder.line_payment' | t %}{% endif %}
+  {% endif %}
+  {% if block.settings.cart_reminder == 'cancellation' or block.settings.cart_reminder == 'both' %}
+    {% assign psi_cancel = 'Request cancellations before shipment. The store reviews each request.' %}
+    {% if block.settings.translate %}{% assign psi_cancel = 'preorder.line_cancellation' | t %}{% endif %}
+    {% assign psi_line = psi_line | append: ' ' | append: psi_cancel | strip %}
+  {% endif %}
+  {% if psi_line contains '<' or psi_line contains '>' or psi_line contains '/' or psi_line contains '{{' or psi_line contains 'Translation missing' or psi_line.size > 200 %}
+    {% assign psi_line = '' %}
+  {% endif %}
+  {% comment %}
+    Keep English fallbacks for runtime messages with the block. Liquid can
+    serve missing translations as nonempty strings. The script checks these
+    before using a translation, and always carries the payment terms itself.
+  {% endcomment %}
+  <stock-options {% if guard_offer %}data-plan-required{% endif %}
+    data-section="{{ section.id | escape }}" data-root="{{ routes.root_url | escape }}"
+    data-id="{{ product.selected_or_first_available_variant.id }}"
+    data-block="{{ block.id | escape }}" data-product="{{ product.id }}"
+    {% if psi_line != blank %}data-msg-reminder="{{ psi_line | escape }}"{% endif %}
+    data-template="{{ template.name | escape }}{% if template.suffix != blank %}.{{ template.suffix | escape }}{% endif %}"
+    data-theme="{{ theme.id }}" data-version="2"
+    data-en-required="Enter your private withdrawal code."
+    data-en-removed="Withdrawal processed for any matching alert."
+    data-en-failed="Withdrawal failed. Try again."
+    data-en-checking="Checking preorders."
+    data-en-unavailable="Preorders unavailable."
+    data-en-changed="Options changed. Check again."
+    data-en-each="per item before discounts."
+    data-en-outage="Preorder check failed. Retrying."
+    data-en-quantity="Enter a whole number above 0."
+    data-en-unconfirmed="Preorder could not be confirmed. Check your cart before paying."
+    data-en-received="One restock email if eligible. Keep your original withdrawal code."
+    data-en-cart="Check your cart before trying again."
+    data-en-unsaved="Alert failed. Try again."
+    {% if block.settings.custom_design %}
+      data-design="{{ block.settings.typography | escape }}"
+      style="--psi-bg:{{ button_bg | escape }};--psi-fg:{{ button_fg | escape }}"
+      {% if psi_tokens != blank and psi_tokens != 'invalid' %}
+        data-psi-tokens="{{ psi_tokens | escape }}"
+      {% endif %}
+    {% endif %}
+    {% if block.settings.custom_messages and block.settings.message_style == 'accent' %}data-psi-accent{% endif %}
+    {% if block.settings.translate %}
+      data-msg-checking="{{ 'preorder.checking' | t | escape }}"
+      data-msg-required="{{ 'preorder.required' | t | escape }}"
+      data-msg-removed="{{ 'preorder.removed' | t | escape }}"
+      data-msg-failed="{{ 'preorder.failed' | t | escape }}"
+      data-msg-unavailable="{{ 'preorder.unavailable' | t | escape }}"
+      data-msg-changed="{{ 'preorder.changed' | t | escape }}"
+      data-msg-each="{{ 'preorder.each' | t | escape }}"
+      data-msg-terms="{{ 'preorder.terms' | t | escape }}"
+      data-msg-outage="{{ 'preorder.outage' | t | escape }}"
+      data-msg-quantity="{{ 'preorder.quantity' | t | escape }}"
+      data-msg-unconfirmed="{{ 'preorder.unconfirmed' | t | escape }}"
+      data-msg-cart="{{ 'preorder.cart' | t | escape }}"
+      data-msg-unsaved="{{ 'preorder.unsaved' | t | escape }}"
+    {% endif %}
+    {% if block.settings.translate or psi_signup != blank %}
+      data-msg-received="{% if block.settings.translate %}{{ 'preorder.received' | t | escape }}{% else %}If eligible, you’ll receive one restock email. Already signed up? Keep your original withdrawal code.{% endif %}{% if psi_signup != blank %} {{ psi_signup | escape }}{% endif %}"
+    {% endif %}
+    data-proxy="{{ block.settings.proxy | escape }}" {{ block.shopify_attributes }}>
+    {% if request.design_mode and psi_line != blank %}
+      <p data-psi-line-preview>Cart reminder · {{ psi_line | escape }}</p>
+    {% endif %}
+    {% if request.design_mode and block.settings.custom_design and contrast < 4.5 %}
+      <p role="status">Colors were reset to an accessible pair. Choose more contrast between button and text.</p>
+    {% elsif request.design_mode and block.settings.custom_design and psi_tokens == 'invalid' %}
+      <p role="status">Button rules were ignored. Use each supported property once with a listed value. Separate rules with a semicolon. Selectors, links and other properties are unsupported.</p>
+    {% elsif request.design_mode and block.settings.custom_tokens and block.settings.custom_design == false %}
+      <p role="status">Enable Customize buttons to preview button rules.</p>
+    {% endif %}
+    {% assign allocations = product.selected_or_first_available_variant.selling_plan_allocations %}
+    {% for allocation in allocations %}
+      {% if block.settings.choice and guard_offer and allocations.size != 1 %}{% break %}{% endif %}
+      {% if allocation.checkout_charge_amount == allocation.price %}
+        <span hidden data-full-charge="{{ allocation.selling_plan.id }}">{{ allocation.checkout_charge_amount | money_with_currency | strip_html | escape }}</span>
+      {% endif %}
+    {% endfor %}
+    <p data-loading role="status" {% unless guard_offer %}hidden{% endunless %}>{% if block.settings.translate %}{{ 'preorder.checking' | t | escape }}{% else %}Checking preorder availability…{% endif %}</p>
+    <button type="button" data-retry hidden>{% if block.settings.translate %}{{ 'preorder.retry' | t | escape }}{% else %}Check availability again{% endif %}</button>
+    {% if guard_offer %}<noscript>{% if block.settings.translate %}{{ 'preorder.noscript' | t | escape }}{% else %}Enable JavaScript to check preorder availability.{% endif %}</noscript>{% endif %}
+    <div hidden data-panel>
+      {% if block.settings.choice and guard_offer %}
+        <fieldset hidden data-choice="{{ block.settings.choice | escape }}">
+          <legend>{% if block.settings.translate %}{{ 'preorder.choice' | t | escape }}{% else %}Choose an option{% endif %}</legend>
+          <label>
+            <input type="radio" autocomplete="off" name="psi-choice-{{ section.id | escape }}-{{ block.id | escape }}" value="preorder" form="prestockit-choice-{{ block.id | escape }}" aria-describedby="prestockit-terms-{{ block.id | escape }}">
+            {% if block.settings.translate %}{{ 'preorder.choice_buy' | t | escape }}{% else %}Preorder and pay in full today{% endif %}
+          </label>
+          <label>
+            <input type="radio" autocomplete="off" name="psi-choice-{{ section.id | escape }}-{{ block.id | escape }}" value="alert" form="prestockit-choice-{{ block.id | escape }}" aria-describedby="prestockit-disclosure-{{ block.id | escape }}">
+            {% if block.settings.translate %}{{ 'preorder.choice_alert' | t | escape }}{% else %}Get one free restock email{% endif %}
+          </label>
+        </fieldset>
+      {% endif %}
+      <div hidden data-sale>
+        {% if psi_preorder != blank %}
+          <p data-psi-note dir="auto" id="prestockit-preorder-note-{{ block.id | escape }}">{{ psi_preorder | escape }}</p>
+        {% endif %}
+        <p data-terms id="prestockit-terms-{{ block.id | escape }}" aria-live="polite"></p>
+        <details data-preorder-help>
+          <summary>{% if block.settings.translate %}{{ 'preorder.help' | t | escape }}{% else %}How to request a cancellation{% endif %}</summary>
+          <p>{% if block.settings.translate %}{{ 'preorder.step' | t | escape }}{% else %}Before shipment, open your order from the confirmation email{% endif %}{% if shop.customer_accounts_enabled and routes.account_url != blank %} {% if block.settings.translate %}{{ 'preorder.or' | t | escape }}{% else %}or{% endif %} <a href="{{ routes.account_url | escape }}">{% if block.settings.translate %}{{ 'preorder.account' | t | escape }}{% else %}your account{% endif %}</a>{% endif %}. {% if block.settings.translate %}{{ 'preorder.cancel' | t | escape }}{% else %}If Cancel items is available, sign in, choose only the preorder items and quantities you want to cancel and submit your request. Otherwise, use the store’s contact details in your confirmation or on its website and include your order number.{% endif %}</p>
+          {% assign contact_page = block.settings.cancel_contact %}
+          {% if contact_page != blank and contact_page.handle != blank %}
+            {% assign contact_slug = contact_page.handle | url_encode %}
+            {% assign contact_path = '/pages/' | append: contact_slug %}
+            {% assign localized_path = routes.root_url | append: contact_path | replace: '//', '/' %}
+            {% if contact_slug == contact_page.handle and contact_slug != '.' and contact_slug != '..' %}
+              {% if contact_page.url == contact_path or contact_page.url == localized_path %}
+                <a data-cancel-contact href="{{ contact_page.url | escape }}">{% if block.settings.translate %}{{ 'preorder.contact' | t | escape }}{% else %}Contact the store{% endif %}</a>
+              {% endif %}
+            {% endif %}
+          {% endif %}
+          <p>{% if block.settings.translate %}{{ 'preorder.review' | t | escape }}{% else %}The store reviews requests. Your order stays active until cancellation is confirmed. Check any refund separately.{% endif %}{% if shop.refund_policy.body != blank and shop.refund_policy.url != blank %} <a href="{{ shop.refund_policy.url | escape }}">{% if block.settings.translate %}{{ 'preorder.refund' | t | escape }}{% else %}Refund policy{% endif %}</a>{% endif %}</p>
+        </details>
+        {% if block.settings.acknowledge %}
+          <label data-ack-label>
+            <input type="checkbox" required autocomplete="off" data-ack="{{ block.settings.acknowledge | escape }}" form="prestockit-ack-{{ block.id | escape }}" aria-describedby="prestockit-terms-{{ block.id | escape }}">
+            {% if block.settings.translate %}{{ 'preorder.acknowledge' | t | escape }}{% else %}I understand I’ll pay in full today and the ship date is an estimate.{% endif %}
+          </label>
+        {% endif %}
+        <button type="button" class="button" data-buy aria-describedby="prestockit-terms-{{ block.id | escape }}{% if psi_preorder != blank %} prestockit-preorder-note-{{ block.id | escape }}{% endif %}">{% assign custom_buy = block.settings.buy_label | strip_html | strip %}{% if block.settings.custom_design and custom_buy != blank %}{{ custom_buy | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.buy' | t | escape }}{% else %}Preorder now{% endif %}</button>
+      </div>
+      <div hidden data-alert>
+        <p data-wait-instead hidden>{% if block.settings.translate %}{{ 'preorder.wait' | t | escape }}{% else %}Prefer to wait for stock?{% endif %}</p>
+        {% if block.settings.alert_image and product.featured_image != blank %}
+          <img data-psi-image src="{{ product.featured_image | image_url: width: 112, height: 112, crop: 'center' | escape }}" width="56" height="56" alt="" loading="lazy">
+        {% endif %}
+        {% if psi_alert != blank %}
+          <p data-psi-note dir="auto" id="prestockit-alert-note-{{ block.id | escape }}">{{ psi_alert | escape }}</p>
+        {% endif %}
+        <label>{% if block.settings.translate %}{{ 'preorder.email' | t | escape }}{% else %}Email for one restock alert{% endif %}
+          <input type="email" form="prestockit-signup-{{ block.id | escape }}" aria-describedby="prestockit-disclosure-{{ block.id | escape }}{% if psi_alert != blank %} prestockit-alert-note-{{ block.id | escape }}{% endif %}" autocomplete="email" maxlength="254" required>
+        </label>
+        {% if block.settings.alert_units %}
+          <label hidden>{% if block.settings.translate %}{{ 'preorder.units' | t | escape }}{% else %}How many would you like? Optional, for demand planning only.{% endif %}
+            <select data-units form="prestockit-signup-{{ block.id | escape }}" autocomplete="off" aria-describedby="prestockit-disclosure-{{ block.id | escape }}">
+              <option value="">—</option>
+              {% for count in (1..10) %}<option value="{{ count }}">{{ count }}</option>{% endfor %}
+            </select>
+          </label>
+        {% endif %}
+        <p id="prestockit-disclosure-{{ block.id | escape }}">{% if block.settings.translate %}{{ 'preorder.disclosure' | t | escape }}{% else %}No charge. This does not reserve stock.{% endif %}</p>
+        <button type="button" class="button" data-notify>{% assign custom_notify = block.settings.notify_label | strip_html | strip %}{% if block.settings.custom_design and custom_notify != blank %}{{ custom_notify | truncate: 48 | escape }}{% elsif block.settings.translate %}{{ 'preorder.notify' | t | escape }}{% else %}Notify me{% endif %}</button>
+      </div>
+      <p role="status"></p>
+    </div>
+    <details hidden data-withdraw>
+      <summary>{% if block.settings.translate %}{{ 'preorder.withdraw' | t | escape }}{% else %}Withdraw a stock alert{% endif %}</summary>
+      <p data-receipt hidden>{% if block.settings.translate %}{{ 'preorder.save' | t | escape }}{% else %}Save this private code to withdraw your request here later.{% endif %} <code></code></p>
+      <label>{% if block.settings.translate %}{{ 'preorder.code' | t | escape }}{% else %}Private withdrawal code{% endif %}
+        <textarea rows="2" maxlength="128" form="prestockit-signup-{{ block.id | escape }}" autocomplete="off" spellcheck="false"></textarea>
+      </label>
+      <button type="button" class="button" data-remove>{% if block.settings.translate %}{{ 'preorder.remove' | t | escape }}{% else %}Withdraw alert{% endif %}</button>
+      <p role="status"></p>
+    </details>
+  </stock-options>
+{% endif %}
+{% schema %}
+{
+  "name": "Preorder",
+  "target": "section",
+  "javascript": "stock.js",
+  "stylesheet": "stock.css",
+  "settings": [
+    {
+      "type": "text",
+      "id": "proxy",
+      "label": "App proxy path",
+      "default": "/apps/stock-options"
+    },
+    {
+      "type": "checkbox",
+      "id": "translate",
+      "label": "Localize buyer text in French and Spanish",
+      "default": false
+    },
+    {
+      "type": "page",
+      "id": "cancel_contact",
+      "label": "Contact page for cancellations",
+      "info": "Optional. Choose a published page where buyers can contact your team if Cancel items is unavailable."
+    },
+    {
+      "type": "checkbox",
+      "id": "choice",
+      "label": "Show a preorder or restock alert selector",
+      "info": "When both options are available, buyers choose one before using this block. Other checkout paths are unchanged.",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "acknowledge",
+      "label": "Ask buyers to confirm preorder terms",
+      "info": "Applies only to this block’s preorder button. Other cart and checkout paths are unchanged.",
+      "default": false
+    },
+    {
+      "type": "select",
+      "id": "cart_reminder",
+      "label": "Reminder on new preorder lines",
+      "default": "none",
+      "info": "Adds a public Preorder property to items added through this block. It can appear in cart, checkout and order details. Existing lines stay unchanged.",
+      "options": [
+        { "value": "none", "label": "No reminder" },
+        { "value": "payment", "label": "Full payment and estimated ship date" },
+        { "value": "cancellation", "label": "How cancellation requests work" },
+        { "value": "both", "label": "Both reminders" }
+      ]
+    },
+    {
+      "type": "header",
+      "content": "Storefront messages"
+    },
+    {
+      "type": "checkbox",
+      "id": "custom_messages",
+      "label": "Show custom messages",
+      "default": false,
+      "info": "Add up to 160 characters per message. Keep product dates, charges and stock promises out of these notes. PreStockIt shows the current terms separately."
+    },
+    {
+      "type": "select",
+      "id": "message_style",
+      "label": "Message style",
+      "default": "plain",
+      "options": [
+        {
+          "value": "plain",
+          "label": "Plain text"
+        },
+        {
+          "value": "accent",
+          "label": "Accent line"
+        }
+      ],
+      "visible_if": "{{ block.settings.custom_messages }}"
+    },
+    {
+      "type": "checkbox",
+      "id": "alert_units",
+      "label": "Ask how many units shoppers want",
+      "info": "Optional on eligible development stores. This does not reserve units or affect alert timing.",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "alert_image",
+      "label": "Show product image above email field",
+      "default": false,
+      "info": "Uses the product’s main image for all variants."
+    },
+    {
+      "type": "textarea",
+      "id": "preorder_note",
+      "label": "Preorder message · English",
+      "visible_if": "{{ block.settings.custom_messages }}",
+      "info": "English appears for all shoppers unless you enable localized text above. Blank translations omit the note."
+    },
+    {
+      "type": "textarea",
+      "id": "alert_note",
+      "label": "Stock alert message · English",
+      "visible_if": "{{ block.settings.custom_messages }}"
+    },
+    {
+      "type": "textarea",
+      "id": "signup_note",
+      "label": "Signup confirmation note · English",
+      "visible_if": "{{ block.settings.custom_messages }}",
+      "info": "Appended to the same confirmation for new and repeat requests. Leave blank for the standard message."
+    },
+    {
+      "type": "textarea",
+      "id": "preorder_note_fr",
+      "label": "Preorder message · French",
+      "visible_if": "{{ block.settings.custom_messages and block.settings.translate }}"
+    },
+    {
+      "type": "textarea",
+      "id": "alert_note_fr",
+      "label": "Stock alert message · French",
+      "visible_if": "{{ block.settings.custom_messages and block.settings.translate }}"
+    },
+    {
+      "type": "textarea",
+      "id": "signup_note_fr",
+      "label": "Signup confirmation note · French",
+      "visible_if": "{{ block.settings.custom_messages and block.settings.translate }}",
+      "info": "Appended to the same confirmation for new and repeat requests. Leave blank for the standard message."
+    },
+    {
+      "type": "textarea",
+      "id": "preorder_note_es",
+      "label": "Preorder message · Spanish",
+      "visible_if": "{{ block.settings.custom_messages and block.settings.translate }}"
+    },
+    {
+      "type": "textarea",
+      "id": "alert_note_es",
+      "label": "Stock alert message · Spanish",
+      "visible_if": "{{ block.settings.custom_messages and block.settings.translate }}"
+    },
+    {
+      "type": "textarea",
+      "id": "signup_note_es",
+      "label": "Signup confirmation note · Spanish",
+      "visible_if": "{{ block.settings.custom_messages and block.settings.translate }}",
+      "info": "Appended to the same confirmation for new and repeat requests. Leave blank for the standard message."
+    },
+    {
+      "type": "header",
+      "content": "Button design"
+    },
+    {
+      "type": "checkbox",
+      "id": "custom_design",
+      "label": "Customize buttons",
+      "default": false
+    },
+    {
+      "type": "text",
+      "id": "buy_label",
+      "label": "Preorder button label",
+      "info": "Leave blank to use translated text. A custom label applies in all languages."
+    },
+    {
+      "type": "text",
+      "id": "notify_label",
+      "label": "Stock alert button label"
+    },
+    {
+      "type": "color",
+      "id": "button_bg",
+      "label": "Button background",
+      "default": "#142c36"
+    },
+    {
+      "type": "color",
+      "id": "button_fg",
+      "label": "Button text",
+      "default": "#ffffff"
+    },
+    {
+      "type": "select",
+      "id": "typography",
+      "label": "Button font",
+      "default": "theme",
+      "options": [
+        {
+          "value": "theme",
+          "label": "Match theme"
+        },
+        {
+          "value": "serif",
+          "label": "Serif"
+        },
+        {
+          "value": "sans",
+          "label": "System sans serif"
+        }
+      ]
+    },
+    {
+      "type": "checkbox",
+      "id": "custom_tokens",
+      "label": "Apply advanced button rules",
+      "info": "Requires Customize buttons. Applies only to the preorder and stock alert signup buttons in this block.",
+      "default": false
+    },
+    {
+      "type": "textarea",
+      "id": "button_rules",
+      "label": "Button rules",
+      "info": "Use border-radius (0px, 4px, 8px, 16px), border-width (1px, 2px, 3px) and font-weight (400, 500, 600, 700). Example — border-radius: 8px; font-weight: 600"
+    }
+  ]
+}
+{% endschema %}

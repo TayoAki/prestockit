@@ -1,0 +1,2340 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="shopify-api-key" content="API_KEY" />
+    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+    <script src="https://cdn.shopify.com/shopifycloud/polaris.js"></script>
+    <title>Preorders</title>
+    <style>
+      body {
+        font: 14px/1.5 system-ui;
+        margin: 0;
+        color: #262626;
+        background: #f6f6f7;
+      }
+      main {
+        margin: auto;
+        max-width: 980px;
+        padding: 24px;
+      }
+      header,
+      article,
+      #stats {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header,
+      article {
+        justify-content: space-between;
+      }
+      section,
+      #stats div {
+        background: white;
+        border-radius: 14px;
+        padding: 18px;
+        box-shadow: 0 1px 3px #0002;
+      }
+      #stats div {
+        flex: 1;
+        min-width: 110px;
+      }
+      strong {
+        font-size: 24px;
+        display: block;
+      }
+      article {
+        border-top: 1px solid #eee;
+        padding: 16px 0;
+      }
+      input,
+      button {
+        border: 1px solid #aaa;
+        border-radius: 8px;
+        padding: 8px;
+        font: inherit;
+      }
+      button {
+        background: #272727;
+        color: white;
+        cursor: pointer;
+      }
+      article button,
+      nav button {
+        min-height: 44px;
+      }
+      article label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+      }
+      article input[type="checkbox"] {
+        width: 22px;
+        height: 22px;
+        min-height: 22px;
+        flex: none;
+      }
+      #pages:not([hidden]) {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      #search {
+        width: 100%;
+        box-sizing: border-box;
+        margin-bottom: 12px;
+      }
+      small {
+        display: block;
+        color: #565656;
+      }
+      h1,
+      article div,
+      #notice {
+        overflow-wrap: anywhere;
+        min-width: 0;
+      }
+      #setup summary {
+        cursor: pointer;
+        font-weight: 600;
+        padding: 14px 0;
+      }
+      #setup li { margin: 10px 0; }
+      #setup { overflow-wrap: anywhere; line-height: 1.5; }
+      #theme summary, .editorHelp summary {
+        min-height:44px; box-sizing:border-box; padding:12px 0;
+        font-weight:600; cursor:pointer; color:#065641;
+      }
+      #theme a { display: inline-block; padding: 12px 0; }
+      :focus-visible {
+        outline: 3px solid #185abe;
+        outline-offset: 3px;
+      }
+      @media (max-width: 550px) {
+        main {
+          padding: 12px;
+        }
+        h1 {
+          font-size: 22px;
+          margin: 0;
+        }
+        header {
+          margin: 10px 0 16px;
+        }
+        section,
+        #stats div {
+          padding: 12px;
+        }
+        #stats {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+        }
+        #stats div {
+          min-width: 0;
+          height: 100%;
+          box-sizing: border-box;
+        }
+        article div {
+          width: 100%;
+        }
+        input,
+        button {
+          font-size: 16px;
+          min-height: 44px;
+          box-sizing: border-box;
+          max-width: 100%;
+        }
+      }
+      [hidden] { display:none !important }
+      #agreement, #accessRecovery {max-width: 590px; margin: 6vh auto; padding: clamp(20px,4vw,36px); line-height:1.6}
+      #agreement h1, #accessRecovery h1 {font-size:24px; letter-spacing:-.5px; line-height:1.22}
+      #agreement a {color:#006b53}
+      #agreement label {display:flex; gap:10px; align-items:flex-start; margin:20px 0}
+      #agreement input {width:18px;height:18px;flex-shrink:0;accent-color:#006b53}
+      #agreement button, #accessRecovery button {min-height:44px; padding:10px 18px;background:#173933;color:white;cursor:pointer}
+      #agreement #agreementPDF {background:white;color:#173933;border-color:#9aafa9}
+      #agreement input {min-height:18px}
+      #agreement button:disabled, #accessRecovery button:disabled {opacity:.55;cursor:default}
+      #agreement small {color:#526461;overflow-wrap:anywhere}
+      #agreement ol {padding-left:1.4em}
+      #agreement li {margin:10px 0}
+      .agreements details {border-top:1px solid #d9dfdc;padding:13px 0}
+      .agreements details:last-child {border-bottom:1px solid #d9dfdc}
+      .agreements summary {font-weight:600;color:#11634f;cursor:pointer}
+      .agreements p {white-space:pre-line;overflow-wrap:anywhere}
+      .agreements h2 {font-size:16px;margin:18px 0 4px}
+      #receipt {margin:8px 0 18px;overflow-wrap:anywhere}
+      #receipt>summary {min-height:44px;box-sizing:border-box;padding:10px 0}
+      #billing {display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}
+      #billing a {color:#00543c;font-weight:600;padding:12px 0}
+      #billing button {min-height:44px}
+      #billing small {flex-basis:100%}
+      #alertPanel {margin:16px 0;overflow-wrap:anywhere}
+      #alertPanel summary {cursor:pointer;font-weight:600;padding:14px 0}
+      #alertPanel[open] {background:white;padding:0 18px 16px;border-radius:14px}
+      #alertFilters, #alertRows li, #alertRows .actions {display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+      #alertFilters label {flex:1 1 145px;min-width:0;display:grid;gap:5px;font-weight:600}
+      #alertFilters label:first-child {flex:2 1 210px}
+      #alertFilters :is(select,input),#alertPanel button {font:inherit;min-width:0;min-height:44px;max-width:100%;box-sizing:border-box}
+      #alertFilters :is(select,input) {border:1px solid #888;border-radius:8px;background:white;color:#252525;font-weight:400;padding:8px;width:100%}
+      #alertRows {padding:0;list-style:none;margin:0}
+      #alertRows li {border-top:1px solid #ddd;padding:14px 0;align-items:center}
+      #alertRows li > div:first-child {flex:1 1 230px;min-width:0}
+      #alertRows .actions {align-items:center;max-width:100%}
+      #alertRows .actions span {flex-basis:100%;max-width:40ch}
+      #alertPanel strong {font-size:15px}
+      #alertPanel .stop {background:#982b15}
+      #alertPanel .light {background:white;color:#272727;border-color:#aaa}
+      #alertPanel small {display:block;color:#50555a;font-size:13px}
+      #agreementError {color:#842b18}
+      #progress {margin:16px 0;overflow-wrap:anywhere}
+      #progress .warning {padding:10px 14px;border-radius:8px;color:#754100;background:#fff4df}
+      #progress select,#progress input:not([type="checkbox"]),#progress button {
+        box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;
+      }
+      #progress fieldset {min-width:0;box-sizing:border-box;margin:12px 0;padding:12px;border:1px solid #ccc;border-radius:10px}
+      #progress fieldset label {margin:8px 0;cursor:pointer;min-height:44px}
+      #progress legend {max-width:100%;font-weight:600}
+      #progress input[type="checkbox"] {vertical-align:middle;min-height:20px;width:20px;accent-color:#006b53}
+      #progress select {padding:8px;display:block;font-size:16px;border:1px solid #aaa;border-radius:8px;background:white}
+      /* Native WebKit menus can override min-height. Allow enlarged text as well. */
+      #dashboard select:not([multiple]) {height:max(44px,2.75em);box-sizing:border-box}
+      #progress button:disabled {opacity:.6;cursor:default}
+      #progress details {margin:8px 0}
+      #progress summary {font-weight:550;cursor:pointer;padding:8px 0}
+      #progress li {margin:6px 0}
+      .phase {display:inline-block;margin-inline:8px;padding:2px 9px;border-radius:12px;background:#ebedee;font-weight:550;font-size:12px;text-transform:capitalize}
+      .phase.active {background:#dff6ed;color:#05533d}
+      .phase.repair,.phase.expired {background:#ffebd6;color:#883505}
+      #catalogTools {display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:12px}
+      #catalogTools label {flex:1 1 145px;min-width:0}
+      #catalogTools label:first-child {flex-basis:100%}
+      #catalogTools select,#catalogTools input,#catalogTools button {display:block;min-height:44px;font:inherit;max-width:100%;border-radius:8px;margin:4px 0}
+      #catalogTools select,#catalogTools input {box-sizing:border-box;min-width:0;width:100%;background:white;padding:8px;border:1px solid #aaa}
+      #catalogTools button {background:white;color:#20463b}
+      #list :is(article,article>div,details,li,button) {min-width:0;overflow-wrap:anywhere}
+      #list article>div:first-child {flex:1 1 360px}
+      #list article small {display:block;line-height:1.55}
+      #list .catalogFamily {width:100%;padding:0}
+      #list .catalogFamily summary {padding:10px 0;color:#20463b;cursor:pointer}
+      #list .catalogFamily ul {padding-left:18px;margin:0}
+      #list .catalogFamily li {margin:8px 0 14px}
+      #list .catalogFamily button {margin-top:6px;background:white;color:#20463b}
+      #list .familyDraft {width:100%;overflow-wrap:anywhere}
+      #list .familyDraft [hidden] {display:none}
+      #list .familyDraft summary {cursor:pointer;color:#065641;font-weight:600;padding:12px 0}
+      #list .familyDraft fieldset {margin:12px 0;padding:12px;min-width:0;border:1px solid #cbd6d1;border-radius:10px}
+      #list .familyDraft legend {font-weight:600;max-width:100%}
+      #list .familyDraft label:not([hidden]):not(:has([type=checkbox])) {display:grid;gap:4px}
+      #list .familyDraft input:not([type=checkbox]) {width:100%;min-width:0;max-width:100%;font-size:16px;box-sizing:border-box;min-height:44px}
+      #list .familyDraft .sibling {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:8px;align-items:center;padding:12px 0;border-top:1px solid #d9dfdc}
+      #list .familyDraft .sibling:first-of-type {border-top:0}
+      #list .familyDraft .sibling>label {min-width:0}
+      #list .familyDraft .sibling small {grid-column:1/-1}
+      #list .familyDraft [role=status] {color:#20463b;font-weight:500}
+      #list .familyDraft button {margin:4px 6px 4px 0}
+      #list .familyDraft button:not(.saveDraft) {background:white;color:#20463b}
+      @media(max-width:720px){
+        #list .familyDraft .sibling {grid-template-columns:minmax(0,1fr)}
+        #list .familyDraft button {width:100%}
+        #list .familyDraft .saveDraft {z-index:1;opacity:1}
+        #list .familyDraft .saveDraft:disabled {background:#e6ebea;color:#485c54}
+        #list .familyDraft :is(input,button) {scroll-margin-bottom:72px}
+      }
+      #list .channelReview {background:#fff4df;padding:12px;border-radius:8px;margin:8px 0}
+      #list .channelReview p {margin:5px 0}
+      #list .campaign label:has([type=checkbox]) {display:flex;align-items:center;gap:8px;margin:12px 0}
+      #list .campaign input[type=checkbox] {flex-shrink:0}
+      #catalogResult {font-size:13px;color:#46534d}
+      @media(max-width:720px){#catalogTools select,#catalogTools input {font-size:16px}#list .saveDraft{position:sticky;bottom:5px}}
+      #progress h2 {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:17px;margin:0 0 12px}
+      #progress h2 span, h1 small {font-size:13px;color:#53625f;font-weight:500}
+      #progress div:not(#psChecks),.checkRow {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+      #progress a {display:inline-block;background:#f4f5f5;color:#434b4a;padding:10px 13px;border-radius:12px;text-decoration:none}
+      #progress a.done {background:#e0f4ea;color:#00543c}
+      #progress a:hover {text-decoration:underline}
+      .campaign {width:100%;overflow-wrap:anywhere}
+      .campaign .editor {display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:12px 0}
+      .campaign .editor label {display:grid;font-weight:500;gap:4px;margin-bottom:10px}
+      .campaign .editor>* {min-width:0}
+      .campaign .preview {align-self:start;border-radius:12px;border:1px solid #d5dfdc;background:#f7faf9;padding:16px;box-sizing:border-box;max-width:100%}
+      .draftHistory>div>div {border-top:1px solid #d5dfdc;padding:12px 0}
+      .draftActions fieldset,.draftHistory fieldset {min-width:0;margin:10px 0;padding:12px;border:1px solid #c0cdca;border-radius:10px}
+      .draftActions button,.draftHistory button {margin:4px 8px 4px 0}
+      .draftActions input[type=search] {display:block;width:100%;margin:6px 0}
+      .copyChoices {max-height:260px;overflow:auto}
+      .campaign .preview.phone {max-width:300px;min-height:220px;margin:auto}
+      .campaign .preview h3 {margin:10px 0}
+      .livePlacement {width:100%;min-width:0}
+      .livePlacement summary {cursor:pointer;min-height:44px;font-weight:550}
+      .livePlacement input {box-sizing:border-box;max-width:100%}
+      .campaign .secondary {background:white;color:#20463b}
+      .campaign button,#progress button {min-height:44px}
+      .campaign input:not([type=checkbox]) {min-width:0;max-width:100%;box-sizing:border-box}
+      .campaign [role=status] {color:#22493b;font-weight:500}
+      .campaign summary {cursor:pointer;color:#065641;padding:12px 0;font-weight:600}
+      @media(max-width:720px){.campaign .editor{grid-template-columns:1fr}.campaign button{width:100%}}
+    </style>
+  </head>
+  <body>
+    <main>
+      <section id="accessRecovery" aria-labelledby="accessTitle" hidden>
+        <h1 id="accessTitle" tabindex="-1" aria-describedby="accessMessage">Check your Shopify access</h1>
+        <p id="accessMessage" role="alert" aria-atomic="true"></p>
+        <p>Reopen PreStockIt in Shopify admin or check access here. Checking access won’t repeat any changes.</p>
+        <button id="recheckAccess" type="button">Check access again</button>
+        <p role="status" id="accessProgress"></p>
+      </section>
+      <section id="agreement" aria-labelledby="agreementTitle" hidden>
+        <small id="agreementShop"></small>
+        <h1 id="agreementTitle" tabindex="-1">Review your data processing agreement</h1>
+        <p>PreStockIt uses order information to count preorders and email addresses to send requested restock alerts. <a href="https://prestockit.com/privacy" target="_blank" rel="noopener noreferrer">Read the privacy policy</a></p>
+        <ol id="signSteps">
+          <li>The Shopify store owner opens the agreement sent to their verified email and signs in SignuDoc.</li>
+          <li>UGCMediakits countersigns. Both parties receive the completed document by email.</li>
+          <li>Return here to check both signatures and continue setup.</li>
+        </ol>
+        <div id="documents" class="agreements"></div>
+        <button id="agreementPDF" type="button">Download agreement for review</button>
+        <p id="agreementStatus" role="status"></p>
+        <label id="authority"><input id="authorized" type="checkbox"><span id="statement">I am authorized to represent this merchant and request the agreement. This does not sign it.</span></label>
+        <button id="invite" type="button" disabled>Send agreement to my email</button>
+        <button id="refreshAgreement" type="button">Check signature status</button>
+        <p id="agreementError" role="alert"></p>
+        <small>Need help? <a href="mailto:support@example.test">Contact support</a></small>
+      </section>
+      <div id="dashboard" hidden>
+      <header>
+        <h1 tabindex="-1">PreStockIt <small>Preorders &amp; stock alerts</small></h1>
+        <s-button id="sync" variant="primary">Sync products</s-button>
+      </header>
+      <section id="deliveryPanel" hidden>
+        <h2>ThemeLizard · SignuDoc delivery test</h2>
+        <p>This sends a nonbinding test to the approved QA inbox, then to the operator after the first test signature. Use the test names in the document. This cannot activate merchant access.</p>
+        <p id="deliveryMessage" role="status"></p>
+        <button id="deliveryPDF" hidden>Review test PDF</button>
+        <button id="deliverySend" hidden>Send test invitation</button>
+        <button id="deliveryStatus">Check invitation status</button>
+      </section>
+      <p id="billing" role="status"></p>
+      <details id="receipt" class="agreements" hidden></details>
+      <section id="progress" aria-label="Store setup"></section>
+      <div id="stats"></div>
+      <p id="report"></p>
+      <!-- OPERATIONS -->
+      <details id="alertPanel" hidden>
+        <summary>Restock requests · Store owner only</summary>
+        <p>Use these addresses only for the requested alerts. Email search finds pending requests only. Close this section to clear personal details.</p>
+        <form id="alertFilters" method="post" autocomplete="off">
+          <label>Exact email<input id="alertEmail" type="email" autocomplete="off" maxlength="254" autocapitalize="off" spellcheck="false" /></label>
+          <label>Variant ID<input id="alertVariant" inputmode="numeric" maxlength="24" pattern="[1-9][0-9]{0,23}" /></label>
+          <label>Status<select id="alertState">
+            <option value="">All requests</option>
+            <option value="pending">Pending</option>
+            <option value="accepted">Accepted or delivered</option>
+            <option value="attention">Sending or unconfirmed</option>
+            <option value="failed">Failed or suppressed</option>
+          </select></label>
+          <button type="submit">Search requests</button>
+          <button type="button" class="light" id="alertClear">Clear search</button>
+        </form>
+        <p role="status" tabindex="-1" id="alertStatus"></p>
+        <ol id="alertRows"></ol>
+        <button id="alertNext" hidden>Older requests</button>
+        <button id="alertReset" hidden>Latest requests</button>
+      </details>
+      <section>
+        <details id="setup">
+          <summary>Set up preorders and stock alerts in your theme</summary>
+          <p>Both features use one <strong>Preorder</strong> app block. No app embed or code edit is needed. You need permission to edit themes and an Online Store 2.0 product section that accepts app blocks.</p>
+          <h3>Install on a product template</h3>
+          <ol>
+            <li>Choose <strong>Sync products</strong> above. Check which product template your test product uses in Shopify Products.</li>
+            <li>For a safe preview, go to Online Store → Themes, duplicate the theme and choose Edit theme or Customize on the unpublished copy. Open Products in the template selector and choose the assigned template.</li>
+            <li>Under Product information, choose Add block → Apps → Preorder by PreStockIt. If Preorder is already there, select it instead. Keep one block per template. Drag it next to Buy buttons.</li>
+            <li>Leave App proxy path at <code>/apps/stock-options</code> unless you changed the proxy in Shopify. If you did, enter the matching path. Save the copy, then preview a product using this template.</li>
+          </ol>
+          <h3>Check the storefront</h3>
+          <ul>
+            <li><strong>Restock alerts.</strong> Select a tracked, sold-out variant published to the Online Store. Look for the email field and Notify me. The form stays hidden on in-stock variants. If it is missing, check email setup, the proxy path and the assigned template, then sync again.</li>
+            <li><strong>Preorders.</strong> Use a dedicated sold-out product. Require selling plan affects all variants and removes other sales channels, even when testing an unpublished theme. Enable Continue selling when out of stock only for intended variants, sync, then save a fresh draft and Publish preorder for each. A draft requires a future dispatch date. Confirm that you can supply every preorder and have reviewed channel effects before applying protection. After changing stock policies, sync and save the draft again.</li>
+            <li>Switch variants on desktop and mobile. Check the date and full payment terms. Verify Preorder now carries the correct plan into checkout. Check that quick-add and Buy it now cannot bypass the plan. If they can, pause the offer before going live.</li>
+          </ul>
+          <h3>Go live or remove the block</h3>
+          <p>Repeat for every assigned template in the theme you will publish. Saving changes on the current published theme makes them live. If Apps is missing, check your theme permissions and use a compatible product section. Contact your theme developer if needed.</p>
+          <p>To remove it, choose Pause preorder for each active variant, turn off Continue selling when out of stock on all variants, sync and choose Allow ordinary purchases. Review sales channels separately. Select Preorder → Remove block and save each template. Removing the block stops new signups there. It does not cancel existing orders or pending alerts.</p>
+        </details>
+        <div id="theme"></div>
+        <details id="buyerHelp">
+          <summary>Set up buyer cancellation requests</summary>
+          <h3>Give buyers a way to reach you</h3>
+          <p>In Settings → Customer accounts, check that buyers can reach the current account experience. If your store uses legacy accounts, add Shopify’s customer accounts URL to the footer or policy page.</p>
+          <p>In Order actions → Manage, review Store default and any market overrides. To accept requests, enable Cancel and check the eligibility rules. If Order actions is absent, review Self-serve returns and cancellations. This affects the whole store by default, including ordinary orders.</p>
+          <p>In the Preorder block, choose a published contact page your team monitors. If Cancel items is unavailable, ask buyers to use your contact details and include their order number. Test the page and the help in your order confirmation before publishing. <a href="https://help.shopify.com/en/manual/fulfillment/managing-orders/returns/self-serve-returns/setup" target="_blank" rel="noopener noreferrer">Shopify setup guide</a></p>
+          <h3>Review a request in Shopify</h3>
+          <p>Buyers sign in to request cancellation of eligible unshipped items. A request alone does not cancel or refund an order. In Shopify Orders, filter by Customer request and open the order banner.</p>
+          <ul>
+            <li>Choose Remove items to approve. Select only the requested items and quantities. Leave unrelated items in mixed orders unchanged.</li>
+            <li>For paid orders, check the amount, payment method, restock choice and notification before confirming. If you refund later, follow up on the outstanding refund. For unpaid orders, check the restock screen instead.</li>
+            <li>Use Manage request → Decline request to send a reason. Mark as resolved closes the request without changing the order or notifying the buyer. Use it only after resolving the issue another way.</li>
+          </ul>
+          <p>Check the decision and payment transactions in Shopify. In Orders and outstanding units, expand a preorder line’s cancellation review to refresh quantities and check remaining schedules. <a href="https://help.shopify.com/en/manual/fulfillment/managing-orders/returns/self-serve-returns/management" target="_blank" rel="noopener noreferrer">Shopify decision guide</a></p>
+        </details>
+        <h2>Online store variants</h2>
+        <p>
+          Add the Preorder block to your product template. Preorders charge 100%
+          now. Require a selling plan first, then enable “Continue selling when
+          out of stock” in Shopify and sync. The app removes the plan when
+          paused or at noon UTC on the ship date. Before returning to ordinary
+          sales, disable overselling and review purchase options and sales
+          channels in Shopify.
+        </p>
+        <p role="status" id="notice"></p>
+        <div id="catalogTools">
+        <label>Find a product, variant or SKU
+          <input type="search" id="search" placeholder="Search titles, SKUs or IDs" maxlength="160" aria-label="Find a product, variant or SKU"/>
+        </label>
+        <label>Match
+          <select id="catalogField">
+            <option value="all">All fields</option>
+            <option value="sku">Exact SKU</option>
+            <option value="title">Title</option>
+          </select>
+        </label>
+        <label>Campaign
+        <select id="campaignState">
+          <option value="all">All variants</option>
+          <option value="draft">Drafts</option>
+          <option value="active">Active preorders</option>
+          <option value="paused">Paused</option>
+          <option value="expired">Expired</option>
+          <option value="repair">Needs review</option>
+          <option value="protected">Protected without a draft</option>
+          <option value="ordinary">Ordinary</option>
+        </select></label>
+        <label>Inventory &amp; eligibility
+          <select id="catalogEligibility">
+            <option value="all">All variants</option>
+            <option value="draft">Draft candidates</option>
+            <option value="sold">Sold out</option>
+            <option value="stock">In stock</option>
+            <option value="alerts">Alerts enabled</option>
+            <option value="unknown">Check tracking or quantity</option>
+            <option value="channels">Channel review required</option>
+            <option value="conflict">Check purchase options</option>
+          </select>
+        </label>
+        <button id="clearCatalog">Clear filters</button>
+        </div>
+        <p id="catalogResult" role="status"></p>
+        <nav id="pages" aria-label="Variant pages" hidden>
+          <button id="previous">Previous</button>
+          <span id="range" aria-live="polite"></span>
+          <button id="next">Next</button>
+        </nav>
+        <div id="list"></div>
+      </section>
+      </div>
+    </main>
+    <script type="module">
+      const el = (id) => document.getElementById(id);
+      let data,
+        busy = false;
+      function add(parent, tag, text) {
+        const n = document.createElement(tag);
+        n.textContent = text;
+        parent.append(n);
+        return n;
+      }
+      const messages = {
+        unsupported_terms:"Only uncapped, pay-in-full preorders are available.",
+        launch_time:"Choose a start at least one minute ahead, within 30 days and more than two minutes before dispatch.",
+        launch_blocked:"Check your current plan, agreement and scheduling settings.",
+        launch_conflict:"Check timed launches. Allow two minutes between starts and one pending launch per product. Cancel a conflicting start or save a new revision after a completed run. A store can queue up to ten starts.",
+        dry_run_stale:"Your preview is out of date. Preview the rule again.",
+        order_unavailable:"Shopify could not verify this order. Check the order ID and refresh.",
+        plan_required:"Verify the app plan before continuing.",
+        targeting_limit:"Narrow the selection to at most 25 products and 25 variants. Tag, vendor and type searches support stores with up to 250 products.",
+        targeting_exclusion:"An excluded product is outside this selection. Check the product IDs and preview again.",
+        targeting_unavailable:"Could not verify the selected source. Sync and preview again.",
+        inbound_conflict:"Incoming inventory changed. Reload before trying again.",
+        inbound_reference:"That reference is already used for this variant.",
+        inbound_quantity:"Check received and outstanding quantities.",
+        inbound_day:"Choose today or a later date in UTC.",
+        inbound_catalog:"Sync products before recording incoming stock.",
+        workspace_conflict:"Your preferences changed in another tab. Reload before saving.",
+        preview_changed:"The selection or product details changed. Review a fresh preview.",
+        duplicate_variant:"Include each variant only once.",
+        invalid_end:"Choose a future cutoff before dispatch at noon UTC.",
+        placement_required:"Placement check failed. Verify one visible block on the assigned live template.",
+        placement_unavailable:"The independent theme check is unavailable. No publication allowed. Contact support.",
+        draft_locked:"This variant has a purchase option, earlier activity or a pending change. Check its history and sync products.",
+        draft_conflict:"Product details or your draft changed. Keep a copy of your edits, sync products, then save a fresh revision.",
+        unowned_protection:"Shopify checkout protection has no matching PreStockIt record. Check the product in Shopify before proceeding.",
+        ineligible:"Review availability, tracking, overselling and existing purchase options for every size.",
+        structure_unverified:"Shopify could not confirm this product’s bundle or Combined Listings status. Check the product before retrying.",
+        structure_conflict:"Keep Shopify bundles, their components and Combined Listings out of the pilot. Review the product in Shopify.",
+        channel_review_required:"Preorders are on hold for this product. Ask support to verify the sales channels and checkout paths for your current theme. You can still collect stock alerts.",
+        capacity_required:"Confirm both capacity and channel changes.",
+        repair_required:"An earlier write needs reconciliation. Sync and inspect the existing Shopify purchase option before making another change.",
+        elapsed_date:"Choose a dispatch date that has not passed noon UTC.",
+      };
+      // A staff device can be ahead of or behind the inspector. Use the
+      // authenticated response time for setup evidence, and advance it by
+      // elapsed time even if the wall clock moves backwards or the tab sleeps.
+      let evidenceClock;
+      function evidenceTime(){
+        if(!evidenceClock)return Date.now();
+        const {server,local,elapsed}=evidenceClock;
+        return server+Math.max(0,Date.now()-local,Math.floor(performance.now()-elapsed));
+      }
+      window.psEvidenceTime=evidenceTime;
+      let accessVersion=0, accessLocked=false;
+      function closePrivatePanels(){
+        accessVersion++;
+        evidenceClock=undefined;
+        delivery=undefined;
+        el("deliveryMessage").textContent="";
+        el("deliveryPDF").hidden=el("deliverySend").hidden=true;
+        clearSelection();
+        clearTimeout(refreshChecks);
+        clearTimeout(planRecheck);
+        data=undefined;
+        el("deliveryPanel").hidden=el("alertPanel").hidden=el("receipt").hidden=true;
+        el("receipt").open=false;
+        for(const id of ["list","stats","report","billing","theme","receipt","range","notice"])el(id).replaceChildren();
+        commitment=undefined;
+        window.renderOrders?.({});
+        window.renderMail?.({});
+        window.renderHelp?.(null);
+        el("progress").replaceChildren();
+        hideRequests();
+      }
+      function endAccess(status,reason,action){
+        accessLocked=true;
+        busy=false;
+        returningFromPricing=false;
+        el("dashboard").hidden=true;
+        clearAgreement();
+        closePrivatePanels();
+        let message="Access changed. Ask the store owner to review your permissions.";
+        if(status===401)message="Session expired.";
+        else if(reason==="staff_access")message="Access denied. Ask the store owner to review your product, inventory and purchase option permissions.";
+        else if(!status)message=reason==="token"?"We couldn’t verify your Shopify session.":"We couldn’t verify your access. Check your connection.";
+        el("notice").textContent=status===401?"Session expired. Reopen the app to continue.":message;
+        el("accessRecovery").hidden=false;
+        el("accessMessage").textContent=message+(action==="verifyPlacement"
+          ?" After access is restored, return to the variant and check placement again."
+          :" Review the current status before retrying any changes.");
+        el("accessProgress").textContent="";
+        el("recheckAccess").disabled=false;
+        el("accessTitle").focus();
+      }
+      function resumeAccess(){
+        accessLocked=false;
+        el("accessRecovery").hidden=true;
+        el("accessMessage").textContent=el("accessProgress").textContent="";
+      }
+      // Bind token acquisition, transport and decoding to the same dashboard.
+      // A late response cannot repopulate a revoked or replaced staff session.
+      async function adminRequest(body,{primary=false,pdf=false,active}={}){
+        if(accessLocked&&!(primary&&body.action==="load"))throw Error("Access changed. Reopen PreStockIt.");
+        const version=accessVersion;
+        const current=()=>{
+          if(version!==accessVersion)throw Error("Access changed. Reopen PreStockIt.");
+        };
+        let token;
+        try{
+          token=await shopify.idToken();
+          if(typeof token!=="string"||!token.trim())throw Error();
+        }catch{
+          current();
+          endAccess(0,"token",body.action);
+          throw Error("Access changed. Reopen PreStockIt.");
+        }
+        current();
+        if(active&&!active())return;
+        const local=Date.now(),elapsed=performance.now();
+        let response;
+        try{
+          response=await fetch("/admin",{
+            method:"POST",cache:"no-store",
+            headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+            body:JSON.stringify(body)
+          });
+        }catch{
+          current();
+          throw Error("Unable to verify this change. Sync to check its status.");
+        }
+        current();
+        const {ok,status}=response;
+        const denied=()=>{endAccess(status,null,body.action);throw Error("Access changed. Reopen PreStockIt.");};
+        if(status===401||(status===403&&!primary))denied();
+        if(pdf&&ok){
+          if(response.headers.get("content-type")!=="application/pdf")throw Error();
+          const file=await response.blob();
+          current();
+          return {ok,status,file};
+        }
+        const result=await response.json().catch(()=>null);
+        current();
+        if(status===403&&!(result?.error==="agreement_required"||
+          (result?.error==="billing_access"&&data&&result.billing))){
+          endAccess(status,result?.error,body.action);
+          throw Error("Access changed. Reopen PreStockIt.");
+        }
+        if(ok&&Number.isSafeInteger(result?.serverNow)&&result.serverNow>0&&
+          (primary||body.action==="verifyPlacement")){
+          // Include transit in the age budget. A delayed response must never
+          // extend the ten-minute window. The backend always checks again.
+          if(!evidenceClock||result.serverNow>=evidenceClock.server)
+            evidenceClock={server:result.serverNow,local,elapsed};
+        }
+        return {ok,status,result};
+      }
+      async function requestAction(body){
+        const {ok,result}=await adminRequest(body);
+        if(!ok||!result)throw Error(messages[result?.error]||"Unable to verify this change. Sync to check its status.");
+        return result;
+      }
+      window.orderAction=filters=>requestAction({action:"orders",filters});
+      window.mailAction=requestAction;
+
+      function filterCatalog(text,eligibility="all"){
+        el("search").value=text;
+        el("campaignState").value=el("catalogField").value="all";
+        el("catalogEligibility").value=eligibility;
+        offset=0;
+        draw();
+        el("search").focus();
+      }
+      function findVariant(id){filterCatalog("gid://shopify/ProductVariant/"+id)}
+      // Commitments are read on demand. Preserve an unresolved warning through
+      // partial results or a failed refresh, never across a store/role change.
+      let commitment;
+      function showCommitmentWarning(box){
+        if(!box)return;
+        box.replaceChildren();
+        if(!data?.ordersEnabled&&!data?.reportFailed)return;
+        const overdue=commitment?.overdue;
+        if(!overdue&&!commitment?.partial)return;
+        const issue=add(box,"p",overdue?overdue+" order"+(overdue===1?" is":"s are")+" past planned release. ":"");
+        issue.className="warning";
+        if(commitment.partial)issue.append("The last check was incomplete. Confirm open commitments in Shopify. ");
+        const review=add(issue,"button","Review overdue orders");
+        review.onclick=()=>window.reviewOverdue();
+      }
+      window.updateCommitmentWarning=(totals,coverage)=>{
+        const previous=commitment?.overdue||0;
+        const value=totals?.overdue||0;
+        commitment={overdue:coverage?.complete?value:value||previous,partial:!coverage?.complete};
+        showCommitmentWarning(el("psDueWarning"));
+      };
+      const placementViews=new Map();
+      const validPlacement=(p,template,preview,now)=>{
+        if(!p||typeof p.theme!=="string"||!(/^[1-9][0-9]{0,19}$/).test(p.theme)||
+          p.template!==template||!/^product(?:\.[a-zA-Z0-9_-]{1,100})?$/.test(template)||
+          p.surface!==(preview?"preview":"live")||(preview&&p.theme!==preview)||
+          !Number.isSafeInteger(p.checked)||p.checked>now||now-p.checked>=600000||
+          (p.expires!==undefined&&p.expires!==p.checked+600000))return false;
+        if(!["verified","duplicate","missing","wrong_target","hidden","disconnected"].includes(p.outcome))return false;
+        if(p.total===undefined&&p.visible===undefined)return true;
+        if(!Number.isSafeInteger(p.visible)||!Number.isSafeInteger(p.total)||
+           p.visible<0||p.visible>p.total||p.total>1000)return false;
+        return p.outcome==="wrong_target"||p.outcome===(p.total>1?"duplicate":
+          p.total===0?"missing":p.visible!==1?"hidden":p.outcome==="disconnected"?"disconnected":"verified");
+      };
+      function requiresReview(i,now){
+        if(data?.channelWindows===undefined)return false;
+        const expiry=data.channelWindows?.[i.product_gid];
+        return !Number.isSafeInteger(expiry)||now>=expiry;
+      }
+      let refreshChecks;
+      function progress(healthOnly=false){
+        const root=el("progress");
+        if(!healthOnly)root.replaceChildren();
+        clearTimeout(refreshChecks);
+        if(!data)return;
+        for(const update of editors.values())update();
+        const variants=data.items, health=data.catalogHealth;
+        const header=document.createElement("div");
+        header.id="psChecks";
+        if(healthOnly){
+          const existing=el("psChecks");
+          if(!existing)return;
+          existing.replaceWith(header);
+        }else root.append(header);
+        let wrap=header;
+        const active=variants.filter(i=>i.plan&&(!i.ends||i.ends>Date.now())&&Date.parse(i.eta+"T12:00Z")>Date.now());
+        const now=evidenceTime();
+        const fresh=stamp=>Number.isSafeInteger(stamp)&&stamp<=now&&now-stamp<600000;
+        const inspected=i=>{
+          const p=i.placement;
+          // The stored projection contains only matched live rows. A fresh
+          // direct response also has to match its requested template/surface.
+          if(!i.url||p?.outcome!=="verified"||!fresh(p.checked))return false;
+          const template=i.template??"product";
+          const evidence=p.surface===undefined&&p.template===undefined
+            ? {...p,surface:"live",template} : p;
+          return validPlacement(evidence,template,"",now);
+        };
+        const incomplete=active.filter(i=>!inspected(i));
+        let deadline=Infinity;
+        for(const [box,view] of placementViews){
+          if(!box.isConnected){placementViews.delete(box);continue;}
+          if(!fresh(view.checked))view.expire();
+          else deadline=Math.min(deadline,view.checked+600000);
+        }
+        for(const stamp of [health?.completed,...variants.map(i=>i.placement?.checked)]){
+          if(fresh(stamp))deadline=Math.min(deadline,stamp+600000);
+        }
+        for(const expiry of Object.values(data.channelWindows||{})){
+          if(Number.isSafeInteger(expiry)&&expiry>now)deadline=Math.min(deadline,expiry);
+        }
+        for(const i of active)deadline=Math.min(deadline,i.ends||Infinity,Date.parse(i.eta+"T12:00Z"));
+        if(Number.isFinite(deadline)&&deadline-now<2147483646)refreshChecks=setTimeout(()=>{if(data)progress(true);},Math.max(1,deadline-now+1));
+        const currentCatalog=freshCatalog();
+        const liveReady=currentCatalog&&(active.length?incomplete.length===0:variants.some(i=>i.draft&&inspected(i)));
+        const unverified=new Set(variants.filter(i=>i.url&&!i.owned).map(i=>i.product_gid));
+        const inconsistent=active.filter(i=>!i.url||!i.owned||unverified.has(i.product_gid)||!i.planonly||i.has_group!==1||i.groupMismatch);
+        const repaired=new Set(data.operations?.needsReview?.map(o=>o.id)||[]);
+        const families=new Map();
+        for(const v of variants){
+          if(!v.product_gid||!v.url)continue;
+          const family=families.get(v.product_gid)||{size:0,safe:true};
+          family.size++;
+          if(!v.owned||!v.planonly||v.pending||v.stock==null||v.stock>0||v.groupMismatch||
+            repaired.has(v.id)||v.has_group!==(v.plan?1:0))family.safe=false;
+          families.set(v.product_gid,family);
+        }
+        const confirmed=active.filter(v=>{
+          const family=families.get(v.product_gid);
+          return v.url&&family?.safe&&family.size===v.variant_count&&v.policy==="CONTINUE"&&inspected(v);
+        });
+        const published=currentCatalog&&active.length>0&&confirmed.length===active.length;
+        const steps=[
+          [Boolean(data.billing?.allowed),"Plan","billing"],
+          [currentCatalog,"Catalog","sync"],
+          [variants.some(i=>i.draft),"Draft","search"],
+          [liveReady,"Live block","setup"],
+          [published,"Published","list"]
+        ];
+        const title=add(wrap,"h2","Store setup");
+        const total=steps.filter(s=>s[0]).length;
+        add(title,"span",total+" of "+steps.length+" store checks");
+        const track=add(wrap,"div","");
+        for(const [ok,label,anchor] of steps){
+          const link=add(track,"a",(ok?"✓ ":"○ ")+label);
+          link.href="#"+anchor;
+          if(ok)link.className="done";
+          if(anchor==="setup")link.onclick=()=>el("setup").open=true;
+        }
+        add(wrap,"p",active.length+" active variants · "+variants.filter(i=>i.draft&&!i.plan).length+" saved drafts · "+
+          (health?.completed?"Last sync "+new Date(health.completed).toLocaleString():"No completed sync"));
+        if(health?.attempted)add(wrap,"small","Last sync attempt "+new Date(health.attempted).toLocaleString());
+        if(variants.some(i=>i.pending))add(wrap,"p","Some publication results are uncertain. Sync to reconcile before retrying.");
+        const products=new Set(confirmed.map(v=>v.product_gid));
+        if(currentCatalog&&active.length&&!published){
+          add(wrap,"p","An active plan needs review. Check stock, protection and placement for every size before testing checkout.").className="warning";
+        }else if(published){
+          add(wrap,"p","Check each size in the storefront cart. Confirm the variant, selling plan, price and dispatch date. A placement check cannot confirm payment or shipping.");
+        }
+        if(health?.state==="ready"&&fresh(health.completed)){
+          const count=confirmed.length+" verified offer"+(confirmed.length===1?"":"s")+" across "+products.size+" product"+(products.size===1?"":"s")+".";
+          add(wrap,"p",currentCatalog?count+" Each offer has a recent live block check.":"At the last completed sync, "+count+" Sync again to confirm.");
+        }
+        else add(wrap,"p","Verified offer counts unavailable until a fresh sync.");
+        if(inconsistent.length){
+          const note=add(wrap,"p","Checkout protection or the Shopify selling plan changed. Check the affected variants in Shopify immediately. Ordinary purchases may be possible outside PreStockIt.");
+          note.className="warning";
+          for(const i of inconsistent)add(wrap,"button","Check "+i.title).onclick=()=>findVariant(i.id);
+        }
+        if(incomplete.length){
+          const n=incomplete.length;
+          const text=add(wrap,"p",n+" active variant"+(n===1?" needs":"s need")+" a live block check. Checks expire after ten minutes. Draft previews don’t count.");
+          text.className="warning";
+          if(data.canEdit&&incomplete[0].url&&!incomplete[0].pending){
+            const next=add(wrap,"button","Check placement for "+incomplete[0].title);
+            next.onclick=()=>{findVariant(incomplete[0].id);
+              const panel=[...document.querySelectorAll("#list details.livePlacement")].find(e=>e.dataset.variant===incomplete[0].id);
+              if(panel){panel.open=true;panel.querySelector("input").focus()}
+            }
+          }
+        }
+        if(data.canEdit&&data.channelWindows!==undefined){
+          const blocked=new Set();
+          for(const v of variants){
+            if(v.url&&(v.draft||v.plan)&&requiresReview(v,now))blocked.add(v.product_gid);
+          }
+          if(blocked.size){
+            const note=add(wrap,"p","Channel review required for "+blocked.size+" product"+(blocked.size===1?"":"s")+" with a draft or plan. New checkout changes are on hold. Existing plans remain in place. You can still edit drafts or pause a plan.");
+            note.className="warning";
+            add(wrap,"button","Show products needing channel review").onclick=()=>filterCatalog("","channels");
+          }
+        }
+        const waiting=data.canViewAlerts&&data.operations?.waiting;
+        if(waiting)add(wrap,"p",waiting.requests+" pending alert request"+(waiting.requests===1?"":"s")+" across "+waiting.addresses+" distinct email address"+(waiting.addresses===1?"":"es")+". One address can request several sizes.");
+        if(active.some(i=>i.stock>0))add(wrap,"p","Stock has returned. Review active offers and restore ordinary purchasing when ready.");
+        if(data.operations?.needsReview?.length){
+          const fault=add(wrap,"p","Review uncertain publication attempts before making another change.");
+          fault.className="warning";
+          for(const {id} of data.operations.needsReview){
+            const target=variants.find(i=>i.id===id);
+            if(!target)continue;
+            const link=add(wrap,"button","Review "+target.title);
+            link.onclick=()=>findVariant(target.id);
+          }
+        }
+        const dueBox=add(wrap,"div","");
+        dueBox.id="psDueWarning";
+        showCommitmentWarning(dueBox);
+        if(data.canViewAlerts&&data.notifications){
+          const {states,pending}=data.notifications;
+          const warnings=["bounced","failed","uncertain","complained","suppressed","expired"].reduce((count,key)=>count+(states?.[key]||0),0);
+          if(warnings||pending?.held||!data.webhookConfigured){
+            const text=add(wrap,"p",warnings+" messages need review · "+(pending?.held||0)+" held requests. ");
+            text.className="warning";
+            if(warnings)text.append((states?.failed||0)+" failed · "+(states?.bounced||0)+" bounced · "+(states?.uncertain||0)+" quarantined. ");
+            if(!data.webhookConfigured)text.append("Delivery confirmation is not configured. ");
+            const link=add(text,"a","Review notifications");link.href="#mailCenter";
+            if(warnings)link.addEventListener("click",()=>window.reviewMail?.());
+          }
+        }
+        if(health?.state==="unconfirmed")add(wrap,"p","Refresh unconfirmed. Previous catalog shown. Sync again before changing checkout.").className="warning";
+        if(health?.state==="syncing"||(health?.state==="ready"&&health.attempted>health.completed))add(wrap,"p","A newer sync attempt has no completed snapshot. Sync again before changing checkout.").className="warning";
+        if(health?.state==="failed")add(wrap,"p","Refresh failed. Previous catalog shown. Sync again before publishing.").className="warning";
+        if(!currentCatalog&&active.length)add(wrap,"p","Catalog verification is out of date. Sync before reviewing active preorders.").className="warning";
+        if(healthOnly)return;
+        wrap=root;
+        if(data.canViewAlerts&&data.operations?.demand?.length){
+          const panel=add(wrap,"details","");
+          panel.dataset.workspaceCard="demand";
+          add(panel,"summary","Products with the most waiting requests");
+          add(panel,"p","Up to five products with unexpired alerts on enabled variants. One buyer can request multiple sizes.");
+          const list=add(panel,"ol","");
+          for(const product of data.operations.demand){
+            const li=add(list,"li","");
+            const link=add(li,"button",product.example+" · "+product.total+" requests across "+product.sizes+" variants");
+            link.onclick=()=>filterCatalog(product.product);
+            if(product.specified)add(li,"p",product.requestedUnits+" units requested across "+product.specified+" of "+product.total+" requests. Optional estimates only. No stock is reserved.");
+          }
+        }
+        const timeline=data.operations?.recent;
+        if(timeline?.length){
+          const log=add(wrap,"details","");
+          log.dataset.workspaceCard="activity";
+          add(log,"summary","Recent activity");
+          const list=add(log,"ol","");
+          for(const entry of timeline){
+            const item=variants.find(i=>i.id===entry.id);
+            add(list,"li",new Date(entry.at).toLocaleString()+" · "+
+              ({draft:"Draft saved",draft_deleted:"Draft deleted",draft_duplicated:"Draft copied",draft_restored:"Draft restored",protect:"Protection applied",publish:"Offer published",sync:"Products synchronized",placement:"Block verified",paused:"Preorder paused",expired:"Preorder expired",restore:"Protection released",changeDate:"Future date changed",rescheduled:"Fulfillment rescheduled",mail_accepted:"Email accepted by provider",mail_delayed:"Email delivery delayed",mail_delivered:"Email delivered",mail_failed:"Email failed",mail_bounced:"Email bounced",mail_suppressed:"Email suppressed",mail_complained:"Email complaint received",mail_uncertain:"Email outcome unknown"}[entry.kind]||"Catalog updated")+
+              (item?" · "+item.title:""));
+          }
+        }
+        const guide=add(wrap,"details","");
+        guide.dataset.workspaceCard="guide";
+        add(guide,"summary","Launch your first preorder");
+        const instructions=add(guide,"ol","");
+        for(const step of [
+          "Select a fully sold-out product with tracked inventory. Use alerts instead if production has a hard limit.",
+          "Open Create a draft for the size you want, choose a dispatch date and save. No store settings change.",
+          "Install the block on the assigned template. Check a draft theme with its preview ID, then verify the live placement.",
+          "Review all channels. Apply protection first. Enable continued selling in Shopify only for selected variants, sync and save each draft again.",
+          "Publish one size at a time. Confirm price, full charge, date and variant after adding it to the cart.",
+          "Use test payments only on a development store. Compare the paid order, plan and scheduled dispatch in the order report. A schedule does not confirm shipment."
+        ])add(instructions,"li",step);
+        const toSetup=add(guide,"a","Read theme installation instructions");
+        toSetup.href="#setup";toSetup.onclick=()=>el("setup").open=true;
+        if(data.preferences)window.renderWorkspace(wrap,data,requestAction);
+        if(data.preferences&&data.canManagePlan&&data.themeEditorAccess==="owner")
+          window.renderDiagnostics?.(wrap,data,completeTerms,requestAction);
+        window.renderDocuments?.(wrap,data);
+        window.renderMigration?.(wrap,data);
+        if(data.launches)window.renderLaunches(wrap,data,requestAction,()=>call("load"));
+        if(data.orderTags)window.renderOrderTags(wrap,data,requestAction);
+        if(data.inboundPlanning)window.renderInbound(wrap,data,requestAction);
+        if(data.stockRules)window.renderStockRules(wrap,data,requestAction,()=>call("load"));
+        if(data.campaignTools)window.renderTargeting(wrap,data,requestAction,()=>call("load"));
+        if(data.campaignTools)window.renderBatch(wrap,data,requestAction,()=>call("load"),{
+          choose,findVariant,
+          editable:()=>new Set(catalogIndex().records.filter(({i,family})=>canDraft(i,family)).map(({i})=>i.id))
+        });
+        if(data.canEdit&&data.billing?.allowed){
+          const candidates=catalogIndex().records.some(({i,family})=>canDraft(i,family));
+          if(candidates){
+            const start=add(wrap,"button",variants.some(i=>i.draft||i.plan)?"Choose a draft candidate":"Create first draft");
+            start.onclick=()=>filterCatalog("","draft");
+          }else if(!variants.some(i=>i.plan)){
+            add(wrap,"p",currentCatalog?
+              "No draft candidates. Choose a fully sold-out product with tracked stock and no conflicting purchase options, then sync. Use alerts for limited runs.":
+              "Sync products to check which variants can accept preorders.");
+          }
+        }
+        const next=add(wrap,"button","Find a variant");
+        next.onclick=()=>filterCatalog("");
+      }
+      function themeEditorTarget(parent,template){
+        if(data.themeEditorAccess==="owner")return parent;
+        add(parent,"p","If you can’t edit themes, ask the store owner to check the Preorder block on "+template+" in Online Store → Themes. After the owner saves, return to the product and choose Check placement.");
+        if(data.themeEditorAccess==="denied")return null;
+        const details=add(parent,"details","");
+        add(details,"summary","I can edit themes in Shopify");
+        return details;
+      }
+      function placementPanel(box,i,status){
+        const checkRow=add(box,"div","");
+        checkRow.className="checkRow";
+        const template=i.template||"product";
+        add(checkRow,"span","Template · "+template);
+        const themeId=add(checkRow,"input","");
+        themeId.placeholder="Preview theme ID (optional)";
+        themeId.setAttribute("aria-label","Preview theme ID (blank checks live theme)");
+        themeId.inputMode="numeric";themeId.pattern="[1-9][0-9]{0,19}";
+        const check=add(checkRow,"button","Check placement");
+        check.className="secondary";
+        const followup=add(box,"div","");
+        followup.hidden=true;
+        followup.className="editorHelp";
+        const source=data;
+        const current=()=>source===data&&box.isConnected;
+        const resetLink=()=>{
+          placementViews.delete(box);
+          followup.replaceChildren();
+          followup.hidden=true;
+        };
+        const change=()=>{
+          progress(true);
+          document.dispatchEvent(new Event("ps:placement-change"));
+        };
+        let inspecting=false, previous="";
+        themeId.oninput=()=>{
+          resetLink();
+          if(previous&&status.textContent===previous)status.textContent="";
+        };
+        check.onclick=async()=>{
+          if(inspecting||!current())return;
+          resetLink();
+          if(!themeId.reportValidity())return;
+          const preview=themeId.value,checkingLive=!preview;
+          themeId.disabled=true;
+          inspecting=true;
+          check.setAttribute("aria-disabled","true");
+          check.setAttribute("aria-busy","true");
+          status.textContent="Inspecting the product page…";
+          if(checkingLive){i.placement=null;change();}
+          try{
+            const {placement:p}=await requestAction({action:"verifyPlacement",id:i.id,preview:preview||undefined});
+            if(!current())return;
+            if((evidenceClock&&p?.checked>evidenceClock.server)||preview!==themeId.value||!validPlacement(p,template,preview,evidenceTime())){
+              status.textContent="This result is stale or belongs to another target. Check placement again.";
+              return;
+            }
+            if(checkingLive)i.placement=p;
+            status.textContent=p.surface+" theme "+p.theme+" · "+p.template+" · "+({
+              verified:"One visible connected block.",hidden:"Block hidden. Move it into visible product information.",
+              duplicate:"Remove duplicate blocks.",missing:"Add the Preorder block and save.",
+              wrong_target:"Check the assigned product template.",disconnected:"Check app proxy settings and reload."
+            }[p.outcome]||"Unable to verify.")+(p.surface==="preview"?" Preview checks never authorize publication.":"");
+            if(Number.isSafeInteger(p.total)&&Number.isSafeInteger(p.visible)&&Number.isSafeInteger(p.checked)){
+              status.textContent+=" "+p.visible+" visible of "+p.total+" · Checked "+new Date(p.checked).toLocaleString()+".";
+            }
+            const repair={
+              missing:"In Product information, add one Preorder block next to the buy buttons.",
+              duplicate:"Keep one Preorder block. Remove the duplicate from this template.",
+              disconnected:"Check that App proxy path matches the published Shopify proxy path. Save and reload the product page.",
+              hidden:"Move the block into visible product information and check both mobile and desktop.",
+              wrong_target:"Check the assigned template in Shopify Products. Sync if it changed."
+            }[p.outcome];
+            if(repair){
+              followup.hidden=false;
+              add(followup,"p",repair);
+            }
+            if(data.themeEditorAccess!=="denied"&&p.editor&&p.outcome!=="wrong_target"&&p.template===template&&
+               (checkingLive?p.surface==="live":p.surface==="preview"&&p.theme===themeId.value)){
+              let target;
+              try{target=new URL(p.editor);}catch{}
+              if(target?.origin==="https://admin.shopify.com"&&!target.username&&!target.password&&
+                 target.pathname==="/store/"+data.shop.split(".")[0]+"/themes/"+p.theme+"/editor"&&
+                 target.searchParams.get("template")===template){
+                followup.hidden=false;
+                const title=p.outcome==="missing"?"Preview adding the missing block":"Open the checked template";
+                const container=themeEditorTarget(followup,template);
+                if(container){
+                  const edit=add(container,"a",title+" · "+(checkingLive?"published theme":"draft theme")+" "+p.theme);
+                  edit.href=target.href; edit.target="_blank"; edit.rel="noopener noreferrer";
+                  // Inactive tabs can delay expiry timers. Recheck on activation.
+                  const protect=event=>{
+                    if(current()&&preview===themeId.value&&followup.contains(edit)&&
+                      validPlacement(p,template,preview,evidenceTime()))return;
+                    event.preventDefault();
+                    if(followup.contains(edit))placementViews.get(box)?.expire();
+                    if(current())change();
+                  };
+                  edit.addEventListener("click",protect);
+                  edit.addEventListener("auxclick",protect);
+                  add(container,"p","Check the selected product and template in Shopify. Save any changes there, then return and check placement again. Opening the editor does not change the store.");
+                }
+              }
+            }
+            if(repair&&!followup.querySelector("a")){
+              const who=data.themeEditorAccess==="owner"?"Open":"Ask the store owner to open";
+              add(followup,"p",who+" "+template+" in Online Store → Themes. After saving, return here and choose Check placement.");
+              const guide=add(followup,"button","Review theme setup");
+              guide.onclick=()=>{el("setup").open=true;el("setup").querySelector("summary").focus()};
+            }
+            const description=status.textContent;
+            placementViews.set(box,{checked:p.checked,expire(){
+              const focused=followup.contains(document.activeElement);
+              resetLink();
+              if(status.textContent===description)status.textContent="Placement check expired. Check placement again.";
+              if(focused)check.focus();
+            }});
+            change();
+            if(repair&&document.activeElement===check){
+              followup.querySelector("summary, a, button")?.focus();
+            }
+          }catch(error){
+            if(!current())return;
+            resetLink();
+            if(checkingLive)i.placement=null;
+            status.textContent=Object.values(messages).includes(error?.message)?error.message
+              :"Could not verify placement. Check your connection and choose Check placement again.";
+            change();
+          }finally{
+            previous=status.textContent;
+            inspecting=false;
+            themeId.disabled=false;
+            check.removeAttribute("aria-disabled");
+            check.removeAttribute("aria-busy");
+          }
+        };
+      }
+      const draftRevision=item=>item.draft?.revision??item.deletedRevision??0;
+      // Deletion never removes history. Duplicate copies the current saved
+      // terms only, to new variants belonging to one selected product.
+      function draftActions(box,item,status){
+        const source=data, panel=add(box,"div","");
+        panel.className="draftActions";
+        const duplicate=add(panel,"button","Duplicate draft");
+        const remove=add(panel,"button","Delete draft");
+        duplicate.className=remove.className="secondary";
+        const why=add(panel,"small","");
+        const review=add(panel,"div","");
+        const current=()=>box.isConnected&&source===data;
+        const inFamily=v=>{
+          const edit=familyEdits.get(v.product_gid);
+          return edit?.dirty&&edit.lines.get(v.id)?.selected;
+        };
+        const editable=v=>!localEdits.has(v.id)&&!uncertain.has(v.id)&&!saves.has(v.id)&&
+          !inFamily(v);
+        const available=v=>editable(v)&&!v.draft&&!v.deletedRevision&&!v.plan&&!v.pending;
+        let reviewed=null,pending=false;
+        function close(){
+          reviewed=null;
+          review.replaceChildren();
+        }
+        function render(){
+          if(!current())return;
+          const draft=item.draft;
+          if(reviewed&&(!box.open||draft!==reviewed||!editable(item))&&!pending)close();
+          const canCopy=source.campaignTools&&draft&&Date.parse(draft.date+"T12:00Z")>Date.now();
+          const canDelete=item.canDeleteDraft&&draft;
+          panel.hidden=!source.canEdit||!(canCopy||canDelete);
+          duplicate.hidden=!canCopy;
+          remove.hidden=!canDelete;
+          remove.disabled=duplicate.disabled=pending||!editable(item)||!!reviewed;
+          if(!freshCatalog())duplicate.disabled=true;
+          why.textContent=uncertain.has(item.id)?"Sync products to verify the last change.":
+            inFamily(item)||localEdits.has(item.id)?"Save or discard your pending edits first.":
+            canCopy&&!freshCatalog()?"Sync products before duplicating.":"";
+        }
+        function open(copy){
+          render();
+          const trigger=copy?duplicate:remove;
+          if(!current()||busy||panel.hidden||trigger.hidden||trigger.disabled||!box.open)return;
+          const draft=reviewed=item.draft;
+          render();
+          const chosen=new Map();
+          const form=add(review,"fieldset","");
+          add(form,"legend",(copy?"Duplicate ":"Delete ")+draft.name+" · revision "+draft.revision);
+          add(form,"p",copy?
+            "Copy the name and "+draft.date+" dispatch date to new variants of one product. They keep their own prices. Nothing will be published.":
+            "Remove the draft for "+item.title+" (variant "+item.id+") from the editor? Saved history stays on file. No Shopify settings change.");
+          const options=add(form,"div","");
+          const confirm=add(form,"button",copy?"Save copies":"Confirm deletion");
+          const cancel=add(form,"button","Cancel");
+          cancel.className="secondary";
+          cancel.onclick=()=>{if(!pending){close();render();trigger.focus();}};
+          if(copy){
+            const label=add(options,"label","Find eligible variants by name, SKU or ID");
+            const search=add(label,"input","");
+            search.type="search";
+            const result=add(options,"small","");
+            const list=add(options,"div","");
+            list.className="copyChoices";
+            const refresh=()=>{
+              for(const node of list.querySelectorAll("input")){
+                node.disabled=!node.checked&&(chosen.size>=50||chosen.size>0&&
+                  node.dataset.product!==chosen.values().next().value.product_gid);
+              }
+              confirm.disabled=!chosen.size;
+              confirm.textContent="Save "+chosen.size+(chosen.size===1?" copy":" copies");
+              search.disabled=chosen.size>0;
+            };
+            search.oninput=()=>{
+              const query=normalized(search.value);
+              list.replaceChildren();chosen.clear();
+              let count=0;
+              for(const {i:v,family:f,text} of catalogIndex().records){
+                if(!available(v)||!canDraft(v,f)||!v.price||!v.currency||!productNumber(v)||!text.includes(query))continue;
+                if(++count>50)break;
+                const row=add(list,"label","");
+                const pick=add(row,"input","");
+                pick.type="checkbox";pick.value=v.id;pick.dataset.product=v.product_gid;
+                row.append(v.title+" · "+(v.sku?v.sku+" · ":"")+"Variant "+v.id+" · "+v.price+" "+v.currency);
+                pick.onchange=()=>{if(pick.checked)chosen.set(v.id,v);else chosen.delete(v.id);refresh();};
+              }
+              result.textContent=count>50?"First 50 matches. Narrow your search to find others.":
+                count?"Select variants from one product. Clear your selections to change the search.":
+                  "No new eligible variants. Only sold-out variants without draft history can receive a copy.";
+              refresh();
+            };
+            search.oninput();search.focus();
+          }else cancel.focus();
+          confirm.onclick=async()=>{
+            if(!current()||pending||busy||!box.open||!form.isConnected||reviewed!==draft||draft!==item.draft||!editable(item))return;
+            const targets=[...chosen.values()];
+            if(copy&&(!targets.length||!targets.every(available)||!freshCatalog())){
+              status.textContent="The selection changed. Sync and review the destination variants again.";
+              close();render();return;
+            }
+            const affected=[item,...targets];
+            const update=()=>{
+              for(const v of affected){editors.get(v.id)?.();editors.get(v.product_gid)?.();}
+            };
+            form.disabled=pending=true;
+            for(const v of affected)saves.add(v.id);
+            update();
+            status.textContent=copy?"Saving copies…":"Deleting draft…";
+            try{
+              const request={id:item.id,revision:draft.revision};
+              const response=await requestAction(copy?
+                {...request,action:"duplicateDraft",product:targets[0].product_gid,targets:targets.map(v=>v.id)}:
+                {...request,action:"deleteDraft"});
+              if(source!==data)return;
+              if(copy){
+                const rows=response.savedDrafts;
+                if(!Array.isArray(rows)||rows.length!==targets.length||!targets.every((v,k)=>{
+                  const r=rows[k];
+                  return r?.id===v.id&&r.name===draft.name&&r.date===draft.date&&r.revision===1&&Number.isSafeInteger(r.saved)&&r.saved>0;
+                }))throw Error();
+                targets.forEach((v,k)=>{v.draft={name:draft.name,date:draft.date,revision:1,saved:rows[k].saved};});
+                status.textContent=targets.length+(targets.length===1?" draft copied.":" drafts copied.")+" Storefront unchanged.";
+              }else{
+                if(response.id!==item.id||response.deletedRevision!==draft.revision+1)throw Error();
+                item.draft=null;item.deletedRevision=response.deletedRevision;
+                status.textContent="Draft deleted. Storefront unchanged.";
+              }
+              for(const v of affected){
+                const badge=el("list").querySelector('[data-variant="'+v.id+'"] .phase');
+                if(badge){badge.textContent=variantState(v);badge.className="phase "+variantState(v);}
+              }
+              progress(true);
+            }catch{
+              if(source!==data)return;
+              for(const v of affected)uncertain.add(v.id);
+              status.textContent="Could not confirm the change. Sync products and check the saved drafts before retrying.";
+            }finally{
+              if(source===data){
+                for(const v of affected)saves.delete(v.id);
+                pending=false;close();update();
+                if(current()&&box.open)box.querySelector("summary").focus();
+              }
+            }
+          };
+        }
+        duplicate.onclick=()=>open(true);
+        remove.onclick=()=>open(false);
+        return render;
+      }
+      function draftHistoryPanel(box,item,feedback){
+        const source=data;
+        const panel=add(box,"div","");
+        panel.className="draftHistory";
+        const view=add(panel,"button","Draft history");
+        view.className="secondary";
+        const status=add(panel,"p","");
+        status.setAttribute("role","status");
+        const content=add(panel,"div","");
+        let version=draftRevision(item),sequence=0,loading=false,writing=false,restore;
+        const current=()=>source===data&&box.isConnected;
+        const blocked=()=>{
+          const family=familyEdits.get(item.product_gid);
+          return localEdits.has(item.id)||uncertain.has(item.id)||saves.has(item.id)||
+            !freshCatalog()||family?.dirty&&family.lines.get(item.id)?.selected;
+        };
+        const clear=()=>{
+          sequence++;loading=false;restore=null;
+          status.textContent="";content.replaceChildren();
+        };
+        const render=()=>{
+          if(!current())return;
+          const base=draftRevision(item);
+          if(version!==base||!box.open){clear();version=base;}
+          panel.hidden=!source.canEdit||!source.campaignTools||!item.canDeleteDraft||!version;
+          view.disabled=loading||writing||saves.has(item.id)||uncertain.has(item.id);
+          if(restore){
+            restore.disabled=writing||!!blocked();
+            if(!writing)status.textContent=restore.disabled?"Save or discard pending edits and sync the catalog before restoring.":"";
+          }
+        };
+        const refresh=()=>{editors.get(item.id)?.();editors.get(item.product_gid)?.();};
+        function compare(entry,price,selected){
+          const preview=add(selected,"fieldset","");
+          add(preview,"legend","Compare revision "+entry.revision);
+          add(preview,"b","Current · revision "+version);
+          add(preview,"p",item.draft?item.draft.name+" · "+item.draft.date:"No saved draft");
+          add(preview,"b","Selected · revision "+entry.revision);
+          add(preview,"p",entry.name+" · "+entry.date);
+          add(preview,"p",item.title+" · "+price+" per item before discounts. Pay in full. Expected dispatch at noon UTC.");
+          add(preview,"p","Only the name and dispatch date are copied. Current prices apply. No purchase option or order will change.");
+          if(!entry.proof){
+            add(preview,"p","This revision matches the current terms, has a past dispatch date or needs a fresh catalog check.");
+          }else{
+            const confirm=restore=add(preview,"button","Restore as revision "+(version+1));
+            render();
+            confirm.onclick=async()=>{
+              if(!current()||busy||writing||!box.open||!preview.isConnected||confirm!==restore||
+                blocked()||version!==draftRevision(item))return;
+              const base=version;
+              writing=true;saves.add(item.id);refresh();
+              content.inert=true;
+              status.textContent="Restoring a new draft…";
+              try{
+                const r=await requestAction({action:"restoreDraft",id:item.id,revision:base,
+                  from:entry.revision,confirmed:true,proof:entry.proof});
+                if(source!==data)return;
+                const draft=r.draft;
+                if(r.id!==item.id||r.from!==entry.revision||draft?.revision!==base+1||
+                  draft.name!==entry.name||draft.date!==entry.date||!Number.isSafeInteger(draft.saved)||draft.saved<1)
+                  throw Error();
+                item.draft=draft;delete item.deletedRevision;
+                const badge=el("list").querySelector('[data-variant="'+item.id+'"] .phase');
+                if(badge){badge.textContent=variantState(item);badge.className="phase "+variantState(item);}
+                feedback.textContent="Saved revision "+draft.revision+" from revision "+entry.revision+". Storefront unchanged.";
+                progress(true);
+              }catch{
+                if(source!==data)return;
+                uncertain.add(item.id);
+                feedback.textContent="Could not confirm the restore. Sync products and check the saved draft before retrying.";
+              }finally{
+                if(source===data){
+                  writing=false;saves.delete(item.id);
+                  clear();content.inert=false;refresh();
+                  if(current()&&box.open)box.querySelector("summary").focus();
+                }
+              }
+            };
+          }
+          const cancel=add(preview,"button","Cancel");
+          cancel.className="secondary";
+          cancel.onclick=()=>{
+            if(writing)return;
+            preview.remove();restore=null;status.textContent="";
+            selected.querySelector("button")?.focus();
+          };
+          cancel.focus();
+        }
+        async function load(before){
+          if(!current()||!box.open||busy||panel.hidden||view.disabled)return;
+          const ticket=++sequence,base=version;
+          restore=null;loading=true;render();content.replaceChildren();
+          status.textContent="Loading saved revisions…";
+          try{
+            const page=await requestAction({action:"draftHistory",id:item.id,revision:base,before});
+            if(!current()||ticket!==sequence)return;
+            if(page.id!==item.id||page.revision!==base||!Array.isArray(page.rows)||!page.rows.length)
+              throw Error();
+            status.textContent="";
+            const price=page.price+" "+page.currency;
+            add(content,"small","Variant "+item.id+" · current price "+price+" · newest first");
+            for(const entry of page.rows){
+              const row=add(content,"div","");
+              const label=entry.kind==="draft_deleted"?"Draft deleted":
+                entry.kind==="draft_duplicated"?"Draft copied":
+                entry.kind==="draft_restored"?"Restored from revision "+entry.from:"Draft saved";
+              add(row,"small","Revision "+entry.revision+" · "+label+" · "+new Date(entry.saved).toLocaleString());
+              if(!entry.name)continue;
+              add(row,"p",entry.name+" · "+entry.date);
+              if(entry.revision===version)continue;
+              const choose=add(row,"button","Compare revision "+entry.revision);
+              choose.className="secondary";
+              choose.onclick=()=>{
+                if(!current()||writing||!row.isConnected)return;
+                content.querySelector("fieldset")?.remove();
+                status.textContent="";restore=null;compare(entry,price,row);
+              };
+            }
+            if(page.before)add(content,"button","Older revisions").onclick=()=>load(page.before);
+            if(before)add(content,"button","Latest revisions").onclick=()=>load();
+            add(content,"button","Close history").onclick=()=>{if(!writing){clear();view.focus();}};
+          }catch{
+            if(current()&&ticket===sequence)status.textContent="Could not verify the saved history. Sync products and try again.";
+          }finally{
+            if(ticket===sequence){loading=false;render();}
+          }
+        }
+        view.onclick=()=>load();
+        return render;
+      }
+      function draftPanel(row,i,eligible){
+        const box=add(row,"details","");
+        box.className="campaign";
+        const label=add(box,"summary",i.draft?"Review draft · "+i.draft.name:"Create a draft");
+        const panel=add(box,"div","");
+        panel.className="editor";
+        const fields=add(panel,"div","");
+        const preview=add(panel,"div","");
+        preview.className="preview";
+        function field(text,type,value){
+          const line=add(fields,"label",text);
+          const input=add(line,"input","");
+          input.type=type;input.value=value;input.required=true;
+          return input;
+        }
+        const source=data;
+        const initialName=()=>i.draft?.name||i.title.slice(0,120);
+        const local=localEdits.get(i.id);
+        const name=field("Campaign name","text",local?.name??initialName());
+        name.maxLength=120;
+        const date=field("Estimated dispatch (noon UTC)","date",local?.date??i.draft?.date??"");
+        date.min=new Date(Date.now()+43200000).toISOString().slice(0,10);
+        const save=add(fields,"button","Save draft");
+        save.className="saveDraft";
+        const compare=add(fields,"p","");
+        const discard=add(fields,"button","Discard local changes");
+        const keep=add(fields,"button","Keep my edits for the next revision");
+        add(preview,"small","Shopper preview · "+(i.sku||"Variant "+i.id));
+        add(preview,"h3",i.title);
+        const terms=add(preview,"p","");
+        const width=add(preview,"button","Phone preview");
+        width.className="secondary";
+        width.onclick=()=>{
+          width.textContent=preview.classList.toggle("phone")?"Desktop preview":"Phone preview";
+        };
+        const saved=add(box,"small","");
+        const status=add(box,"p","");
+        status.setAttribute("role","status");
+        const manage=draftActions(box,i,status);
+        const history=draftHistoryPanel(box,i,status);
+        placementPanel(box,i,status);
+        const risk=add(box,"div","");
+        risk.className="channelReview";
+        add(risk,"b","Review this product before changing checkout");
+        add(risk,"p","Online Store · Requiring a selling plan blocks ordinary purchases for every variant. Check every size, including sizes without a preorder.");
+        add(risk,"p","Shopify unpublishes the product from other channels. Check Shopify POS, Shop, marketplaces and custom storefronts. We cannot verify which channels you use. Record them now and manually republish after restoring ordinary purchases.");
+        add(risk,"p","Continue selling allows purchases at zero stock. Turn it on in Shopify only for protected preorder sizes, sync and save again. Leave it off if you have a fixed limit. Use stock alerts instead.");
+        const hold=add(risk,"p","");
+        hold.textContent="Channel review required. Ask support to check every sales channel and checkout path for this product. Sync after review. Draft changes remain available.";
+        hold.setAttribute("role","status");
+        const product=productNumber(i);
+        if(product){
+          const link=add(risk,"a","Check publishing and inventory in Shopify");
+          link.href="shopify://admin/products/"+product;link.target="_top";
+        }
+        const checks=add(box,"div","");
+        function confirm(text){
+          const l=add(checks,"label","");
+          const field=add(l,"input","");
+          field.type="checkbox";l.append(text);return field;
+        }
+        const capacity=confirm("I can fulfill every accepted preorder. There is no quantity cap.");
+        const channels=confirm("I checked all variants and sales channels, resolved any conflicts and accept removal from other channels. I will republish them manually.");
+        const action=i.planonly?"publish":"protect";
+        const commit=add(checks,"button",i.planonly?"Publish preorder":"Require selling plan");
+        commit.setAttribute("aria-label",commit.textContent+" for "+i.title);
+        checks.hidden=!eligible;
+        if(!eligible)add(box,"p",i.planonly?"Enable continued selling only for the intended protected size, then sync and save again.":"Disable continued selling for all variants, check stock and sync before protection.");
+        const checkStatus=add(box,"button","Check status");
+        checkStatus.onclick=()=>call("sync");
+        const stale=add(box,"p","Sync products before changing checkout. Your last catalog check is out of date.");
+        let displayedDraft=i.draft;
+        const controls=()=>{
+          const edit=localEdits.get(i.id);
+          // A family save may advance this revision while other single drafts
+          // remain open. Reflect only this line and reset its checkout consents.
+          if(!edit&&displayedDraft!==i.draft){
+            displayedDraft=i.draft;
+            name.value=initialName();date.value=i.draft?.date||"";
+            capacity.checked=channels.checked=false;
+          }
+          manage();history();
+          const conflict=edit&&edit.base!==draftRevision(i);
+          const clean=i.draft&&date.value===i.draft.date&&name.value.trim()===i.draft.name;
+          const valid=Date.parse(date.value+"T12:00Z")>Date.now()&&name.value.trim().length>0;
+          const saving=saves.has(i.id);
+          name.disabled=date.disabled=saving;
+          discard.hidden=!edit||saving;
+          keep.hidden=!conflict||saving;
+          compare.hidden=!conflict;
+          compare.textContent=conflict&&!i.draft?"The saved draft was deleted. Review your edits before creating a new revision.":conflict?"Saved draft changed. Compare with revision "+i.draft?.revision+" · "+i.draft?.name+" · "+i.draft?.date:"";
+          save.disabled=saving||!valid||!!conflict||uncertain.has(i.id);
+          const outdated=data?.catalogHealth!==undefined&&!freshCatalog();
+          stale.hidden=!outdated;
+          commit.hidden=uncertain.has(i.id);
+          checkStatus.hidden=!commit.hidden;
+          const blocked=requiresReview(i,evidenceTime());
+          hold.hidden=!blocked;
+          capacity.disabled=channels.disabled=blocked;
+          if(blocked)capacity.checked=channels.checked=false;
+          commit.disabled=blocked||save.disabled||!clean||!capacity.checked||!channels.checked||!eligible||outdated;
+          label.textContent=(i.draft?"Review draft · "+i.draft.name:"Create a draft")+(edit?" · unsaved":"");
+          saved.textContent=i.draft?"Revision "+i.draft.revision+" · saved "+new Date(i.draft.saved).toLocaleString()+(clean?"":" · unsaved changes"):
+            "Local preview only. Save this draft to share it with authorized store staff.";
+          terms.textContent=(i.price&&i.currency?i.price+" "+i.currency+" per item before discounts. ":"Shopify price unavailable. ")+
+            "Pay in full today. "+(date.value?"Expected ship date "+date.value+".":"Choose an estimated dispatch date.");
+        };
+        editors.set(i.id,controls);
+        const reset=()=>{capacity.checked=channels.checked=false;controls();editors.get(i.product_gid)?.()};
+        box.ontoggle=()=>{
+          if(!box.isConnected)return;
+          if(!box.open){reset();return}
+          for(const other of el("list").querySelectorAll(".campaign[open]"))if(other!==box)other.open=false;
+          const family=row.querySelector(".catalogFamily");
+          if(family)family.open=true;
+        };
+        date.oninput=name.oninput=()=>{
+          if(!box.isConnected||source!==data)return;
+          if(name.value===initialName()&&date.value===(i.draft?.date||""))localEdits.delete(i.id);
+          else localEdits.set(i.id,{name:name.value,date:date.value,base:localEdits.get(i.id)?.base??draftRevision(i)});
+          reset();
+        };
+        discard.onclick=()=>{
+          localEdits.delete(i.id);
+          name.value=initialName();date.value=i.draft?.date||"";
+          status.textContent="Local changes discarded.";reset();
+        };
+        keep.onclick=()=>{
+          const edit=localEdits.get(i.id);
+          if(!edit)return;
+          edit.base=draftRevision(i);
+          status.textContent="Review your edits and save to create a revision.";reset();
+        };
+        capacity.onchange=channels.onchange=controls;
+        save.onclick=async()=>{
+          controls();
+          if(save.disabled||busy||!box.isConnected||source!==data||!date.reportValidity()||!name.reportValidity())return;
+          saves.add(i.id);reset();
+          try{
+            const r=await requestAction({action:"saveDraft",id:i.id,date:date.value,revision:draftRevision(i),name:name.value.trim()});
+            if(source!==data)return;
+            i.draft=r.draft;localEdits.delete(i.id);
+            status.textContent="Draft saved. Storefront unchanged.";
+            row.querySelector(".phase").textContent="draft";
+            row.querySelector(".phase").className="phase draft";
+            progress();
+          }catch(error){status.textContent=error.message;}
+          finally{if(source===data){saves.delete(i.id);editors.get(i.id)?.();editors.get(i.product_gid)?.();}}
+        };
+        commit.onclick=async()=>{
+          controls();
+          if(commit.disabled||busy||!box.isConnected||source!==data)return;
+          status.textContent="Checking the live template and inventory…";
+          uncertain.add(i.id);
+          reset();
+          await call(action,i.id,date.value,{capacity:true,channels:true,revision:i.draft.revision},status);
+          if(source===data)editors.get(i.id)?.();
+        };
+        controls();
+      }
+
+      let offset=0,index,searchTimer;
+      const pageSize=50;
+      const localEdits=new Map(), saves=new Set(), uncertain=new Set(), editors=new Map();
+      const familyEdits=new Map();
+      function clearSelection(){
+        placementViews.clear();
+        clearTimeout(searchTimer);
+        index=null;
+        offset=0;
+        localEdits.clear();saves.clear();uncertain.clear();editors.clear();familyEdits.clear();
+        el("catalogResult").textContent=el("search").value="";
+        el("campaignState").value=el("catalogField").value=el("catalogEligibility").value="all";
+        el("pages").hidden=true;
+      }
+      window.addEventListener("beforeunload",event=>{
+        if(localEdits.size||[...familyEdits.values()].some(edit=>edit.dirty)){
+          event.preventDefault();event.returnValue=true;
+        }
+      });
+      function normalized(value){
+        return String(value??"").normalize("NFKC").trim().toLowerCase();
+      }
+      function freshCatalog(){
+        const h=data?.catalogHealth;
+        return h?.state==="ready"&&Number.isSafeInteger(h.completed)&&h.completed<=evidenceTime()&&
+          (!h.attempted||h.completed>=h.attempted)&&evidenceTime()-h.completed<600000;
+      }
+      const productNumber=i=>/^gid:\/\/shopify\/Product\/([1-9]\d*)$/.exec(i.product_gid)?.[1];
+      function options(i){
+        return Array.isArray(i.options)?i.options.map(o=>o.name+" · "+o.value).join(" / "):"";
+      }
+      // One pass per complete server response. Every eligibility check sees
+      // the entire product, including siblings hidden by filters or pagination.
+      function catalogIndex(){
+        if(index?.source===data)return index;
+        const families=new Map(), skus=new Map(), records=[];
+        const pending=new Set((data.operations?.needsReview||[]).map(o=>o.id));
+        const scheduled=new Set((data.launches||[]).filter(o=>["queued","checking"].includes(o.state)).map(o=>o.id));
+        for(const i of data.items){
+          const key=i.product_gid||i.id;
+          if(!families.has(key))families.set(key,{members:[]});
+          const family=families.get(key);
+          family.members.push(i);
+          const sku=normalized(i.sku);
+          if(sku)skus.set(sku,(skus.get(sku)||0)+1);
+          records.push({i,sku,family,title:normalized(i.title),
+            text:normalized([i.title,sku,i.product_gid,i.id,options(i)].join(" "))});
+        }
+        for(const f of families.values()){
+          const members=f.members;
+          f.tracked=members.filter(i=>i.url).length;
+          f.complete=members.every(i=>i.url&&i.variant_count===members.length);
+          f.unknown=!f.complete||members.some(i=>!Number.isSafeInteger(i.stock));
+          f.inStock=members.some(i=>i.stock>0);
+          f.pending=members.some(i=>i.pending||pending.has(i.id));
+          f.external=members.some(i=>i.planonly&&!i.owned);
+          f.protected=members.every(i=>i.planonly&&i.owned);
+          f.foreign=members.some(i=>i.groupMismatch||i.has_group!==(i.plan?1:0)||
+            (i.plan&&!i.planonly)||Boolean(i.planonly)!==Boolean(members[0].planonly));
+          f.policyUnknown=members.some(i=>!["CONTINUE","DENY"].includes(i.policy));
+          f.conflict=f.external||f.foreign||f.pending||f.policyUnknown;
+          f.clear=f.complete&&!f.conflict&&members.every(i=>!i.plan&&i.policy==="DENY");
+          f.candidate=!f.unknown&&!f.inStock&&!f.conflict;
+          f.groupDraft=f.candidate&&members.length>1&&productNumber(members[0])?.length<=24&&
+            new Set(members.map(i=>i.id)).size===members.length&&
+            members.every(i=>typeof i.id==="string"&&/^[1-9]\d{0,23}$/.test(i.id)&&!scheduled.has(i.id)&&
+              i.price&&i.currency&&[0,1].includes(i.planonly)&&i.planonly===i.owned&&
+              (i.plan?i.groupid&&i.policy==="CONTINUE"&&Date.parse(i.eta+"T12:00Z")>Date.now():!i.groupid&&!i.eta)&&
+              (!i.draft||Number.isSafeInteger(i.draft.revision)&&i.draft.revision>0));
+        }
+        records.sort((a,b)=>a.title.localeCompare(b.title)||a.i.id.length-b.i.id.length||a.i.id.localeCompare(b.i.id));
+        return index={source:data,records,skus};
+      }
+      function canDraft(i,f){
+        return f.candidate&&!i.plan&&data.canEdit!==false&&data.billing?.allowed;
+      }
+      function alertEligible(i){
+        return i.url&&Number.isSafeInteger(i.stock)&&i.stock<=0&&!i.pending&&!i.planonly&&!i.plan&&
+          i.has_group===0&&data.mail&&data.canViewAlerts&&Boolean(i.waitlistEnabled);
+      }
+      function alertReason(i){
+        if(!i.url||!Number.isSafeInteger(i.stock))return "Verify tracking and availability before collecting requests.";
+        if(i.stock>0)return "Alerts are for sold-out sizes.";
+        if(i.planonly||i.plan||i.pending||i.has_group!==0)return "Review purchase options before using alerts.";
+        if(!data.mail)return "Email service unavailable.";
+        if(alertEligible(i))return "Alerts enabled. Verify the theme block before launch.";
+        if(data.canViewAlerts&&i.waitlistEnabled!=null)return "Alerts paused for this variant.";
+        return "Ask the store owner to verify alert settings.";
+      }
+      function reason(i,f){
+        if(!f.complete)return f.tracked+" of "+(i.variant_count||"unknown")+" tracked online variants found. Check tracking and sync all sizes.";
+        if(f.unknown)return "Quantity unknown. Sync every size before offering preorders.";
+        if(f.pending)return "Publication needs review. Sync and reconcile this product first.";
+        if(f.external)return "Checkout protection is managed outside PreStockIt or has not been verified. Check purchase options in Shopify.";
+        if(f.foreign)return "Review the existing selling plan or changed purchase options in Shopify for every size.";
+        if(f.policyUnknown)return "Sync to verify inventory policies on every size.";
+        if(f.inStock)return "One or more sizes are in stock. Use alerts for sold-out sizes.";
+        if(i.plan)return "Preorder dispatch · "+i.eta;
+        if(i.planonly)return i.policy==="CONTINUE"?"Review the draft before publishing this size.":"Enable continued selling for this size only after protection, then sync.";
+        if(!f.clear)return "Turn off continued selling on all sizes before requiring a plan.";
+        return "Sold out across all sizes. Use alerts if production has a hard limit.";
+      }
+      function facts(i){
+        const count=Number.isSafeInteger(i.stock)?i.stock+" online":"Quantity unknown";
+        const policy=i.policy==="CONTINUE"?"Continued selling on":i.policy==="DENY"?"Continued selling off":"Policy unknown";
+        return [i.url?"Tracked":"Check tracking",count,policy].join(" · ");
+      }
+      function choose(i){
+        const visible=()=>[...el("list").querySelectorAll("article")].find(r=>r.dataset.variant===i.id);
+        if(!visible())findVariant(i.id);
+        const panel=visible()?.querySelector(".campaign");
+        if(!panel)return;
+        for(const previous of el("list").querySelectorAll(".campaign[open]"))if(previous!==panel)previous.open=false;
+        panel.open=true;
+        panel.querySelector('input[type="text"]').focus();
+      }
+      function reviewFamily(row,f){
+        if(f.members.length<2)return;
+        const details=add(row,"details","");
+        details.className="catalogFamily";
+        add(details,"summary","Review "+f.members.length+" variants");
+        const list=add(details,"ul","");
+        details.ontoggle=()=>{
+          if(!details.open||list.childElementCount||!details.isConnected)return;
+          for(const item of f.members){
+            const li=add(list,"li",item.title+" · Variant "+item.id);
+            add(li,"small",[item.sku,options(item),facts(item)].filter(Boolean).join(" · "));
+            add(li,"small",reason(item,f)+" "+alertReason(item));
+            if(canDraft(item,f)){
+              const action=add(li,"button","Choose "+item.title);
+              action.setAttribute("aria-label",action.textContent+" · Variant "+item.id);
+              action.onclick=()=>choose(item);
+            }
+          }
+        };
+      }
+      // One optional editor per product on this page. Filtered siblings are
+      // resolved from the full catalog. Only checked draft lines go on the wire.
+      function familyPanel(row,anchor,f){
+        const product=anchor.product_gid, source=data;
+        const box=add(row,"details","");
+        box.className="familyDraft";
+        const summary=add(box,"summary","");
+        const title="Draft participating variants · Product "+productNumber(anchor);
+        summary.textContent=title;
+        const edit=familyEdits.get(product)||{name:"",lines:new Map()};
+        const current=()=>box.isConnected&&source===data&&familyEdits.get(product)===edit;
+        const body=add(box,"div","");
+        box.ontoggle=()=>{
+          if(!box.isConnected||source!==data)return;
+          edit.open=box.open;
+          if(!box.open||body.childElementCount)return;
+          familyEdits.set(product,edit);
+          render();
+        };
+        if(edit.open){box.open=true;box.ontoggle();}
+        else if(edit.dirty)summary.textContent=title+" · unsaved";
+
+        function render(){
+          body.replaceChildren();
+          add(body,"p","Save dates together for this product. Checkout, sales channels and unselected drafts stay unchanged.");
+          const name=add(add(body,"label","Campaign name"),"input","");
+          name.type="text";name.maxLength=120;name.required=true;name.value=edit.name;
+          const group=add(body,"fieldset","");
+          add(group,"legend","Choose up to 50 variants");
+          const fields=[];
+          for(const item of f.members){
+            const id=item.id;
+            const line=add(group,"div","");
+            line.className="sibling";
+            const label=item.title+" · Variant "+id;
+            if(item.plan){
+              add(line,"small",label+" · Already active. Its plan will stay unchanged.");
+              continue;
+            }
+            const choice=add(line,"label","");
+            const pick=add(choice,"input","");
+            pick.type="checkbox";pick.value=id;
+            choice.append(label);
+            const dateLabel=add(line,"label","Estimated dispatch (noon UTC)");
+            const date=add(dateLabel,"input","");
+            date.type="date";date.dataset.id=id;
+            date.setAttribute("aria-label","Estimated dispatch (noon UTC) for "+label);
+            date.min=new Date(Date.now()+43200000).toISOString().slice(0,10);
+            const detail=add(line,"small","");
+            fields.push({item,pick,date,dateLabel,detail});
+            pick.onchange=date.oninput=()=>{
+              if(!current()||edit.pending)return;
+              const prior=edit.lines.get(id);
+              edit.lines.set(id,{selected:pick.checked,date:date.value,
+                revision:prior?.revision??draftRevision(item)});
+              changed();
+            };
+          }
+          const payment=add(body,"p","");
+          const status=add(body,"p","");
+          status.setAttribute("role","status");
+          const keep=add(body,"button","Keep my edits against these revisions");
+          const discard=add(body,"button","Discard family edits");
+          const confirm=add(body,"button","Confirm discard");
+          const cancel=add(body,"button","Keep editing");
+          const save=add(body,"button","Save selected drafts");
+          save.className="saveDraft";
+          let discarding=false;
+          const changed=()=>{
+            edit.dirty=true;discarding=false;
+            if(!edit.recheck)edit.message="";
+            for(const {item} of fields)editors.get(item.id)?.();
+            controls();
+          };
+          name.oninput=()=>{
+            if(!current()||edit.pending)return;
+            edit.name=name.value;changed();
+          };
+          function controls(){
+            if(!current())return;
+            const count=[...edit.lines.values()].filter(line=>line.selected).length;
+            let conflict=false,overlap=false,invalid=false;
+            const selected=[];
+            const missing=new Set([...edit.lines].filter(([,line])=>line.selected).map(([id])=>id));
+            for(const {item,pick,date,dateLabel,detail} of fields){
+              const {id,draft}=item;
+              const line=edit.lines.get(id);
+              const checked=!!line?.selected;
+              const taken=localEdits.has(id)||saves.has(id)&&!edit.pending;
+              pick.checked=checked;
+              pick.disabled=!!edit.pending||!checked&&(count>=50||taken);
+              date.disabled=dateLabel.hidden=!checked;
+              if(edit.pending)date.disabled=true;
+              date.required=checked;
+              const value=line?.date??draft?.date??"";
+              if(date.value!==value)date.value=value;
+              const mismatch=checked&&line.revision!==draftRevision(item);
+              const saved=draft?"Revision "+draft.revision+" · "+draft.name+" · "+draft.date+
+                (draft.saved?" · saved "+new Date(draft.saved).toLocaleString():""):"No saved draft";
+              detail.textContent=[item.sku,item.price+" "+item.currency+" per item before discounts.",
+                mismatch?"Compare with "+saved:saved,taken?"Finish or discard the individual draft edits first.":""].filter(Boolean).join(" · ");
+              if(!checked)continue;
+              missing.delete(id);
+              conflict ||= mismatch;
+              overlap ||= taken;
+              invalid ||= !(Date.parse(value+"T12:00Z")>Date.now());
+              selected.push({id,date:value,revision:line.revision});
+            }
+            summary.textContent=title+(edit.dirty?" · unsaved":"");
+            name.disabled=!!edit.pending;
+            keep.hidden=!conflict||!!edit.pending||!!edit.recheck;
+            discard.hidden=!edit.dirty||discarding||!!edit.pending;
+            confirm.hidden=cancel.hidden=!discarding;
+            const ready=freshCatalog()&&!f.members.some(i=>uncertain.has(i.id));
+            save.disabled=!edit.dirty||!!edit.pending||!!edit.recheck||!ready||!checkedName()||
+              !count||count>50||!!missing.size||overlap||conflict||invalid||discarding;
+            payment.textContent=count+" selected. Pay in full at checkout. Shopify applies applicable discounts.";
+            status.textContent=edit.pending?"Saving selected drafts…":
+              discarding?"Discard all local edits for this product?":
+              missing.size?"Some selected variants are unavailable. Copy your dates before discarding these edits. "+
+                [...missing].map(id=>"Variant "+id+" · "+edit.lines.get(id).date).join(", "):
+              !ready?"Sync products to verify all variants before saving.":
+              edit.message|| (overlap?"Finish the individual edits or uncheck the affected variants.":
+              conflict?"Saved drafts changed. Compare the latest revisions with your dates.":
+              invalid?"Choose a future dispatch date for every selected variant.":"");
+            return selected;
+          }
+          function checkedName(){
+            const text=edit.name.trim();
+            return text.length&&text.length<=120?text:"";
+          }
+          keep.onclick=()=>{
+            if(!current()||keep.hidden)return;
+            for(const {item} of fields){
+              const line=edit.lines.get(item.id);
+              if(line?.selected)line.revision=draftRevision(item);
+            }
+            changed();name.focus();
+          };
+          discard.onclick=()=>{if(!discard.hidden){discarding=true;controls();cancel.focus();}};
+          cancel.onclick=()=>{discarding=false;controls();discard.focus();};
+          confirm.onclick=()=>{
+            if(!current()||!discarding||edit.pending)return;
+            Object.assign(edit,{name:"",dirty:false,recheck:false,message:"Local family edits discarded."});
+            edit.lines.clear();render();summary.focus();
+            for(const {item} of fields)editors.get(item.id)?.();
+          };
+          save.onclick=async()=>{
+            const lines=controls();
+            if(!lines||save.disabled||busy)return;
+            const campaign=checkedName();
+            edit.pending=true;
+            for(const {id} of lines){saves.add(id);editors.get(id)?.();}
+            controls();
+            try{
+              const result=await requestAction({action:"saveFamilyDraft",id:anchor.id,product,name:campaign,lines});
+              const saved=result.savedDrafts;
+              if(source!==data||!Array.isArray(saved)||saved.length!==lines.length||
+                !lines.every(({id,date,revision},k)=>{
+                  const row=saved[k];
+                  return row?.id===id&&row.name===campaign&&row.date===date&&
+                    row.revision===revision+1&&Number.isSafeInteger(row.saved)&&row.saved>0;
+                }))throw Error("The saved revisions could not be confirmed.");
+              const members=new Map(f.members.map(i=>[i.id,i]));
+              for(const {id,name,date,revision,saved:stamp} of saved){
+                const item=members.get(id);
+                item.draft={name,date,revision,saved:stamp};
+                edit.lines.set(id,{selected:true,date,revision});
+                const phase=el("list").querySelector('[data-variant="'+id+'"] .phase');
+                if(phase){phase.textContent=variantState(item);phase.className="phase "+variantState(item);}
+              }
+              edit.name=campaign;edit.dirty=false;
+              edit.message=saved.length+" saved. Storefront unchanged.";
+              progress(true);
+            }catch(error){
+              edit.recheck=true;
+              edit.message=error.message+" Sync products to compare before retrying.";
+            }finally{
+              edit.pending=false;
+              if(familyEdits.get(product)===edit){
+                if(source===data)for(const {id} of lines){saves.delete(id);editors.get(id)?.();}
+                editors.get(product)?.();
+              }
+            }
+          };
+          editors.set(product,controls);
+          controls();
+        }
+      }
+      function variantState(i){
+        if(i.pending||data.operations?.needsReview?.some(change=>change.id===i.id))return "repair";
+        if(i.plan)return (i.ends&&i.ends<=Date.now()||Date.parse(i.eta+"T12:00Z")<=Date.now())?"expired":"active";
+        if(i.lastPhase==="paused")return "paused";
+        if(i.lastPhase==="expired")return "expired";
+        return i.draft?"draft":i.planonly?"protected":"ordinary";
+      }
+      function draw() {
+        clearTimeout(searchTimer);
+        el("list").inert=false;
+        placementViews.clear();
+        editors.clear();
+        el("list").replaceChildren();
+        if(!data)return;
+        const eligibility=el("catalogEligibility");
+        for(const [type,allowed] of [["channels",data.canEdit&&data.channelWindows!==undefined],["alerts",data.canViewAlerts&&data.mail],["draft",data.canEdit!==false&&data.billing?.allowed]]){
+          const choice=eligibility.querySelector('option[value="'+type+'"]');
+          choice.hidden=choice.disabled=!allowed;
+          if(!allowed&&eligibility.value===type)eligibility.value="all";
+        }
+        const {records,skus}=catalogIndex();
+        const term=el("search").value.trim(),query=normalized(term),tokens=query.split(/\s+/);
+        const field=el("catalogField").value,phase=el("campaignState").value,filter=el("catalogEligibility").value;
+        const productQuery=/^gid:\/\/shopify\/product\/\d+$/.test(query);
+        const variantQuery=/^gid:\/\/shopify\/productvariant\/(\d+)$/.exec(query);
+        const channelFamilies=new Set();
+        if(filter==="channels"){
+          const now=evidenceTime();
+          for(const v of data.items){
+            if(v.url&&(v.draft||v.plan)&&requiresReview(v,now))channelFamilies.add(v.product_gid);
+          }
+        }
+        const matches=records.filter(({i,sku,family:f,title,text})=>{
+          if(filter==="channels"&&!channelFamilies.has(i.product_gid))return false;
+          if(phase!=="all"&&variantState(i)!==phase)return false;
+          if(filter==="draft"&&!canDraft(i,f))return false;
+          if(filter==="unknown"&&!f.unknown)return false;
+          if(filter==="conflict"&&!f.conflict)return false;
+          if(filter==="alerts"&&!alertEligible(i))return false;
+          if(filter==="sold"&&(!Number.isSafeInteger(i.stock)||i.stock>0))return false;
+          if(filter==="stock"&&!(i.stock>0))return false;
+          if(!query)return true;
+          if(field==="sku")return sku===query;
+          if(field==="title")return tokens.every(token=>title.includes(token));
+          if(productQuery)return normalized(i.product_gid)===query;
+          if(variantQuery)return i.id===variantQuery[1];
+          const haystack=text+" "+normalized(i.draft?.name);
+          return tokens.every(token=>haystack.includes(token));
+        });
+        el("catalogResult").textContent=matches.length+" variant"+(matches.length===1?"":"s")+
+          (field!=="title"&&skus.get(query)>1?" · Duplicate SKU. Choose a product and variant by ID.":"");
+        offset=Math.min(offset,Math.max(0,Math.floor((matches.length-1)/pageSize)*pageSize));
+        el("pages").hidden=matches.length<=pageSize;
+        el("previous").disabled=offset===0;
+        el("next").disabled=offset+pageSize>=matches.length;
+        el("range").textContent=matches.length?(offset+1)+"–"+Math.min(matches.length,offset+pageSize)+" of "+matches.length:"";
+        const shownFamilies=new Set();
+        for(const {i,sku,family:f} of matches.slice(offset,offset+pageSize)){
+          const row=add(el("list"),"article","");
+          row.dataset.variant=i.id;
+          row.setAttribute("aria-label",i.title);
+          const info=add(row,"div",i.title);
+          const badge=add(info,"span",variantState(i));
+          badge.className="phase "+variantState(i);
+          add(info,"small","Product "+(productNumber(i)||"unverified")+" · Variant "+i.id);
+          if(i.sku)add(info,"small","SKU · "+i.sku+(skus.get(sku)>1?" · Duplicate SKU":""));
+          if(options(i))add(info,"small",options(i));
+          add(info,"small",facts(i));
+          add(info,"small",reason(i,f));
+          if(filter==="channels")add(info,"small","Ask support to verify all purchase paths for this product. Check every size, including those without a plan.");
+          add(info,"small",alertReason(i));
+          if(data.canViewAlerts){
+            const count=data.operations?.demand?.find(product=>product.product===i.product_gid)?.breakdown?.[i.id];
+            if(Number.isSafeInteger(count))add(info,"small",count+" active request"+(count===1?"":"s")+" waiting");
+          }
+          reviewFamily(row,f);
+          if(data.canEdit&&freshCatalog()&&f.groupDraft&&canDraft(i,f)&&!shownFamilies.has(f)){
+            shownFamilies.add(f);
+            familyPanel(row,i,f);
+          }
+          if(data.canEdit===false){
+            add(info,"small","Read only. Product and purchase option permissions are required to edit.");
+            continue;
+          }
+          if(i.pending)continue;
+          if(canDraft(i,f))draftPanel(row,i,i.planonly?f.protected&&i.policy==="CONTINUE":f.clear);
+          if(i.planonly)add(info,"small","Selling plan required. Pause all plans and turn off continued selling for every size before restoring ordinary sales.");
+          if(f.clear&&f.protected){
+            const resume=add(row,"button","Allow ordinary purchases");
+            resume.setAttribute("aria-label","Allow ordinary purchases for "+i.title);
+            resume.onclick=()=>call("restore",i.id);
+            add(info,"small","Review and manually republish other sales channels in Shopify after restoring ordinary sales.");
+          }
+          if (i.plan) {
+            if(i.url){
+              const box=add(row,"details","");
+              box.className="livePlacement";
+              box.dataset.variant=i.id;
+              add(box,"summary","Check theme placement");
+              const status=add(box,"p","");
+              status.setAttribute("role","status");
+              placementPanel(box,i,status);
+            }
+            if(data.campaignTools)window.renderSchedule(row,i,requestAction,()=>call("load"));
+            const pause = add(row, "button", "Pause preorder");
+            pause.setAttribute("aria-label", "Pause preorder for " + i.title);
+            pause.onclick = () => call("pause", i.id,undefined,{plan:i.plan,previous:i.eta});
+          }
+        }
+        if (!el("list").childElementCount){
+          add(
+            el("list"),
+            "p",
+            data.items.length
+              ? "No matches"+(term?" for “"+term+"”":"")+". Try another search or clear the filters."
+              : "Sync products to load tracked variants published online.",
+          );
+          if(data.items.length)add(el("list"),"button","Clear filters").onclick=()=>filterCatalog("");
+        }
+      }
+      let planRecheck,returningFromPricing=new URLSearchParams(location.search).has("plan_handle");
+      const utc=ms=>new Date(ms).toISOString().slice(0,16).replace("T"," ")+" UTC";
+      function showBilling() {
+        const billing=data.billing;
+        const box=el("billing");
+        box.textContent=billing.mode;
+        // Shopify passes plan_handle on return. It can trigger one fresh read,
+        // never a local entitlement. Avoid redrawing after the merchant starts editing.
+        const returned=returningFromPricing;
+        returningFromPricing=false;
+        clearTimeout(planRecheck);
+        const canChoose=data.canManagePlan??(data.themeEditorAccess?data.themeEditorAccess==="owner":Boolean(billing.url));
+        if(Number.isSafeInteger(billing.ends))add(box,"span","Access ends "+utc(billing.ends));
+        else if(Number.isSafeInteger(billing.started))add(box,"span","Current cycle began "+utc(billing.started));
+        if(!billing.allowed||billing.ending){
+          add(box,"small","The free plan includes pay-in-full preorders and restock alerts. You can still review existing orders and pause offers with the required permissions.");
+          if(!canChoose)add(box,"small","Ask the Shopify store owner to check the plan.");
+        }
+        const picker=/^https:\/\/admin\.shopify\.com\/store\/([a-z0-9-]+)\/charges\/[a-z0-9][a-z0-9-]*\/pricing_plans$/.exec(billing.url);
+        if(canChoose&&picker&&picker[1]===data.shop?.split(".")[0]){
+          const link=add(box,"a",billing.ending?"Reselect free plan":billing.allowed?"Manage plan":returned?"Choose again":"Select free plan");
+          link.href=billing.url;
+          link.target="_top";
+        }
+        if(!billing.allowed||billing.ending){
+          const retry=add(box,"button","Retry verification");
+          retry.onclick=()=>{retry.disabled=true;call("load").finally(()=>{retry.disabled=false;})};
+          if(returned&&canChoose&&!billing.allowed){
+            const current=data;
+            planRecheck=setTimeout(()=>{
+              if(!busy&&data===current&&!localEdits.size&&![...familyEdits.values()].some(e=>e.dirty))
+                return call("load");
+            },2500);
+          }
+        }
+      }
+      for(const event of ["input","change"])el("dashboard").addEventListener(event,()=>clearTimeout(planRecheck));
+      let alertGeneration=0;
+      const alertFilters=el("alertFilters"),alertStatus=el("alertStatus");
+      function clearRequests(){
+        alertGeneration++;
+        el("alertRows").replaceChildren();
+        alertStatus.textContent="";
+        el("alertNext").hidden=el("alertReset").hidden=true;
+        el("alertNext").onclick=null;
+      }
+      function hideRequests(){
+        clearRequests();
+        alertFilters.reset();
+        el("alertPanel").open=false;
+      }
+      function viewingRequests(generation){
+        return generation===alertGeneration && el("alertPanel").open && data?.canViewAlerts;
+      }
+      function requestsPost(action,values,generation){
+        return adminRequest({...values,action},{active:()=>viewingRequests(generation)});
+      }
+      function removalControls(parent,row,generation){
+        const box=add(parent,"div","");
+        box.className="actions";
+        const button=(label,fn,style="light")=>{
+          const btn=add(box,"button",label);
+          btn.type="button";btn.className=style;btn.onclick=fn;
+          return btn;
+        };
+        function initial(){
+          box.replaceChildren();
+          return button("Remove alert",()=>{
+            box.replaceChildren();
+            add(box,"span","Permanently remove this request? This address will stop waiting for this variant. Other requests stay unchanged.");
+            button("Keep alert",()=>initial().focus()).focus();
+            button("Confirm removal",async()=>{
+              if(!viewingRequests(generation))return;
+              clearRequests();
+              const op=alertGeneration;
+              alertStatus.textContent="Removing request…";
+              alertStatus.focus();
+              try{
+                const response=await requestsPost("stopAlert",{...row.removal,confirm:true},op);
+                if(!viewingRequests(op))return;
+                if(response.status===409){
+                  alertStatus.textContent="The request changed or this confirmation expired. Search again for the latest status.";
+                  el("alertReset").hidden=false;
+                  return;
+                }
+                if(!response.ok || response.result?.removed!==true)throw Error();
+                if(!viewingRequests(op))return;
+                el("mailReload")?.click();
+                await loadRequests(undefined,"Request removed. ");
+              }catch{
+                if(!viewingRequests(op))return;
+                alertStatus.textContent="Could not confirm removal. Reload requests to check before trying again.";
+                el("alertReset").hidden=false;
+              }
+            },"stop");
+          });
+        }
+        initial();
+      }
+      async function loadRequests(before,notice=""){
+        clearRequests();
+        const generation=alertGeneration;
+        if(!viewingRequests(generation))return;
+        const filter={before,email:el("alertEmail").value.trim()||undefined,
+          variant:el("alertVariant").value.trim()||undefined,state:el("alertState").value||undefined};
+        alertStatus.textContent=notice+"Loading requests…";
+        try {
+          const response=await requestsPost("alertRecords",filter,generation);
+          if(!response?.ok)throw Error();
+          const {records,next}=response.result;
+          if(!viewingRequests(generation))return;
+          for(const row of records){
+            const item=add(el("alertRows"),"li","");
+            const info=add(item,"div","");
+            add(info,"strong",row.title+" · "+row.id);
+            add(info,"div",row.email || "Address unavailable");
+            add(info,"small",new Date(row.created).toLocaleString()+" · "+row.status);
+            if(row.removal)removalControls(item,row,generation);
+          }
+          alertStatus.textContent=notice+(records.length?"Showing "+records.length+(records.length===1?" request.":" requests."):"No matching retained requests.");
+          el("alertNext").hidden=!next;
+          el("alertNext").onclick=()=>loadRequests(next);
+          el("alertReset").hidden=!before;
+        }catch{
+          if(!viewingRequests(generation))return;
+          clearRequests();
+          alertStatus.textContent=notice+"Could not load requests. Confirm store owner access and retry.";
+          el("alertReset").hidden=false;
+        }
+      }
+      alertFilters.onsubmit=event=>{event.preventDefault();loadRequests()};
+      alertFilters.oninput=()=>{clearRequests();alertStatus.textContent="Search requests to apply these filters."};
+      el("alertClear").onclick=()=>{alertFilters.reset();loadRequests()};
+      el("alertReset").onclick=()=>loadRequests();
+      el("alertPanel").ontoggle=()=>el("alertPanel").open?loadRequests():hideRequests();
+      document.addEventListener("visibilitychange",()=>{if(document.hidden)hideRequests()});
+      window.addEventListener("pagehide",hideRequests);
+      let agreement;
+      const legacyTitle=el("agreementTitle").textContent,legacyStatement=el("statement").textContent;
+      function completeTerms(info){
+        const text=value=>typeof value==="string"&&value.trim().length>0;
+        return text(info.shop)&&text(info.version)&&text(info.statement)&&typeof info.qa==="boolean"&&
+          /^[a-f0-9]{64}$/.test(info.revision)&&Array.isArray(info.documents)&&info.documents.length===3&&
+          ["Terms of Service","Privacy Policy","Data Processing Agreement"].every((title,i)=>{
+            const doc=info.documents[i];
+            return Array.isArray(doc)&&doc[0]===title&&Array.isArray(doc[1])&&doc[1].length>0&&
+              doc[1].every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(text));
+          });
+      }
+      function addTerms(parent,info){
+        for(const [title,sections] of info.documents){
+          const panel=add(parent,"details","");
+          add(panel,"summary",title);
+          for(const [heading,text] of sections){
+            add(panel,"h2",heading);
+            add(panel,"p",text);
+          }
+        }
+      }
+      function showReceipt(){
+        const info=data.acceptance,box=el("receipt");
+        box.replaceChildren();
+        box.hidden=true;
+        box.open=false;
+        if(!info||info.shop!==data.shop||!completeTerms(info)||!Number.isSafeInteger(info.completed))return;
+        box.hidden=false;
+        add(box,"summary",info.qa?"Nonbinding test acceptance":"Merchant agreements");
+        add(box,"p",info.shop+" · "+info.version+" · "+utc(info.completed));
+        add(box,"p",info.statement);
+        addTerms(box,info);
+      }
+      function clearAgreement(){
+        agreement=undefined;
+        el("agreement").hidden=true;
+        el("authorized").checked=false;
+        el("statement").textContent=legacyStatement;
+        for(const id of ["agreementShop","agreementStatus","agreementError","documents"])el(id).replaceChildren();
+      }
+      function checkBeforeRetry(message){
+        el("authorized").checked=false;
+        el("authority").hidden=el("invite").hidden=el("agreementPDF").hidden=true;
+        el("refreshAgreement").hidden=false;
+        el("refreshAgreement").textContent="Reload";
+        el("agreementError").textContent=message;
+      }
+      function onboarding(info) {
+        resumeAccess();
+        closePrivatePanels();
+        agreement=info;
+        el("dashboard").hidden=true;
+        el("agreement").hidden=false;
+        const electronic="documents" in info||"statement" in info;
+        const valid=!electronic||completeTerms(info);
+        el("documents").replaceChildren();
+        el("signSteps").hidden=electronic;
+        el("agreementPDF").hidden=electronic||!info.canSign;
+        el("agreementTitle").textContent=electronic?"Review your merchant agreements":legacyTitle;
+        el("statement").textContent=electronic?info.statement:legacyStatement;
+        el("invite").textContent=electronic?"Agree & Continue":"Send agreement to my email";
+        el("refreshAgreement").textContent=electronic?"Check acceptance status":"Check signature status";
+        if(electronic&&valid)addTerms(el("documents"),info);
+        el("agreementShop").textContent=(info.qa?"Synthetic test · ":"")+"PreStockIt · "+info.shop+" · "+info.version;
+        const start=info.canSign && ["ready","creating","expired","voided","declined"].includes(info.state);
+        el("authority").hidden=el("invite").hidden=!start;
+        el("authorized").checked=false;
+        el("invite").disabled=true;
+        el("refreshAgreement").hidden=start;
+        el("agreementError").textContent="";
+        el("agreementStatus").textContent=!info.canSign?
+          "Ask the store owner to sign in with a verified email. You can check again once both signatures are complete.":
+          ({ready:"Ready to request your copy.",creating:"Delivery could not be confirmed. Retry the same request or contact support.",
+            merchant:"Check your email for the SignuDoc invitation. It expires in 14 days.",
+            operator:"Your signature is recorded. Waiting for UGCMediakits to countersign.",
+            expired:"This invitation expired. Request a new agreement.",
+            declined:"The agreement was declined. Contact support or start again.",
+            voided:"The agreement was voided. You can request a replacement."})[info.state];
+        if(electronic) el("agreementStatus").textContent=!info.canSign?
+          "Ask the Shopify store owner to review and accept before continuing.":info.stale?
+          "Please review the latest version and confirm again.":info.qa?
+          "Nonbinding test. No email or signature is required.":
+          "Your store, Shopify owner ID, agreement version and time of acceptance will be recorded.";
+        if(!valid){
+          el("agreementStatus").textContent="Setup remains locked.";
+          checkBeforeRetry("The agreement is incomplete. Reload to review the current documents.");
+        }
+        el("agreementTitle").focus();
+      }
+      let delivery;
+      let checking=false;
+      async function checkDelivery(send=false){
+        if(checking)return;
+        checking=true;
+        const label=el("deliveryMessage");
+        label.textContent=send?"Sending invitation…":"Checking SignuDoc…";
+        el("deliverySend").hidden=true;
+        el("deliveryStatus").disabled=true;
+        try{
+          const version=accessVersion;
+          const res=await adminRequest(send?{action:"deliveryStart",revision:delivery.revision,authorized:true}:{action:"deliveryStatus"});
+          if(version!==accessVersion)return;
+          if(!res.ok)throw Error();
+          delivery=res.result.delivery;
+          el("deliveryPDF").hidden=false;
+          el("deliverySend").hidden=!["ready","creating"].includes(delivery.state);
+          label.textContent=({ready:"Ready for a single test invitation.",creating:"Retry to check the existing request.",merchant:"Waiting for the QA inbox recipient.",operator:"First test signature recorded. Waiting for the operator.",test_complete:"Both test signatures verified. No contract created.",expired:"Test expired.",voided:"Test voided.",declined:"Test declined."})[delivery.state];
+        }catch{label.textContent="Could not confirm delivery. Check status before retrying."}
+        finally{checking=false;el("deliveryStatus").disabled=false}
+      }
+      el("deliveryStatus").onclick=()=>checkDelivery();
+      el("deliverySend").onclick=()=>checkDelivery(true);
+      el("deliveryPDF").onclick=()=>downloadAgreement(delivery,"deliveryPDF");
+      el("agreementPDF").onclick=()=>downloadAgreement(agreement,"agreementPDF");
+      async function downloadAgreement(info,button){
+        if(!info?.canSign)return;
+        el(button).disabled=true;
+        try{
+          const version=accessVersion;
+          const res=await adminRequest({action:"agreementPDF",revision:info.revision},{pdf:true});
+          if(!res.ok||version!==accessVersion)throw Error();
+          const link=document.createElement("a");
+          link.href=URL.createObjectURL(res.file);
+          link.download="PreStockIt-agreement.pdf";
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+        }catch{el(button==="deliveryPDF"?"deliveryMessage":"agreementError").textContent="Could not download the agreement. Reload and try again."}
+        finally{el(button).disabled=false}
+      };
+      el("authorized").onchange=()=>{el("invite").disabled=!el("authorized").checked || busy};
+      el("invite").onclick=()=>{if(agreement&&!el("authority").hidden&&el("authorized").checked)call("agreementStart")};
+      el("refreshAgreement").onclick=()=>call("load");
+      el("recheckAccess").onclick=()=>{if(accessLocked)return call("load",undefined,undefined,{},null,true)};
+      async function call(action, id, date, extra={},feedback=null,recover=false) {
+        if (busy||accessLocked&&!recover) return;
+        if(recover){
+          el("recheckAccess").disabled=true;
+          el("accessProgress").textContent="Checking your access…";
+        }
+        hideRequests();
+        el("alertPanel").hidden=true;
+        // A revoked request may settle after a new access check has started.
+        const turn={};
+        busy=turn;
+        el("invite").disabled=el("refreshAgreement").disabled=true;
+        el("notice").textContent = "Connecting to Shopify…";
+        const version=accessVersion;
+        try {
+          const r = await adminRequest({ action, id, date, ...extra, ...(action==="agreementStart"?{revision:agreement.revision,authorized:el("authorized").checked,...(agreement.documents?{reviewedShop:agreement.shop}:{})}:{}) },{primary:true});
+          if(version!==accessVersion)return;
+          if((r.status===503 && r.result?.error==="agreement_unavailable")||
+             (r.status===403 && r.result?.error==="agreement_required" && action==="load")) {
+            onboarding({shop:"Verification unavailable",version:"",canSign:false,documents:null});
+            el("agreementStatus").textContent="We couldn’t verify the agreement. Try again or contact support.";
+            checkBeforeRetry("Setup remains locked.");
+            return;
+          }
+          const denial = r.status===403 ? r.result : null;
+          if (denial?.error === "billing_access" && data) {
+            data.billing = denial.billing;
+            showBilling();
+            progress();
+            draw();
+            el("notice").textContent =
+              "No changes made. " + denial.billing.mode;
+            return;
+          }
+          if (denial?.error === "agreement_required") {
+            closePrivatePanels();
+            busy=false; return await call("load");
+          }
+          if(!r.ok){
+            if(recover)throw Error();
+            const message=messages[r.result?.error];
+            if(message){el("notice").textContent=message;if(feedback)feedback.textContent=message;return;}
+            throw Error();
+          }
+          const result = r.result;
+          if(data&&["shop","canEdit","canViewAlerts","ordersEnabled","canManagePlan","themeEditorAccess"].some(k=>data[k]!==result[k])){
+            accessVersion++;
+            delivery=undefined;
+          }
+          if(result.agreement)return onboarding(result.agreement);
+          if(recover&&(!result.shop||!Array.isArray(result.items)||!result.stats))throw Error();
+          clearAgreement();
+          el("dashboard").hidden=false;
+          if(!result.billing){
+            const same=data&&result.shop===data.shop&&result.canManagePlan===data.canManagePlan;
+            result.billing=(same&&data.billing)||{allowed:false,mode:"Reload to verify your plan."};
+          }
+          el("deliveryPanel").hidden=!result.deliveryTest;
+          if(result.deliveryTest && !delivery&&!recover)checkDelivery();
+          if(data?.shop!==result.shop||!(result.ordersEnabled||result.reportFailed))commitment=undefined;
+          else if(commitment?.overdue)commitment.partial=true;
+          if(data?.shop!==result.shop||data?.canEdit!==result.canEdit||data?.canViewAlerts!==result.canViewAlerts)clearSelection();
+          if(data?.catalogHealth?.completed!==result.catalogHealth?.completed)offset=0;
+          if(action==="sync"&&result.catalogHealth?.state==="ready"){
+            uncertain.clear();
+            for(const edit of familyEdits.values())if(edit.recheck){
+              edit.recheck=false;edit.message="";
+            }
+          }
+          if(action==="protect"||action==="publish")uncertain.delete(id);
+          saves.clear();
+          editors.clear();
+          data = result;
+          progress();
+          window.renderOrders?.(data);
+          window.renderMail?.(data);
+          window.renderHelp?.(data);
+          el("alertPanel").hidden=!data.canViewAlerts;
+          showBilling();
+          showReceipt();
+          el("stats").replaceChildren();
+          el("report").textContent = data.ordersEnabled
+            ? "Last 30 days. Preorders and units include cancellations. Tests are counted separately. Emails count provider acceptances."
+            : data.reportFailed
+              ? "Shopify order data is temporarily unavailable. Open Orders and try a shorter period."
+              : "Order reporting is unavailable without Shopify order access. Emails count provider acceptances.";
+          if(data.stats?.unattributed)el("report").textContent+=" Partial order history. Shopify omitted selling plan IDs for some items. Those items are excluded.";
+          if(!data.canViewAlerts)el("report").textContent=el("report").textContent.replace(" Emails count provider acceptances.","");
+          el("theme").replaceChildren();
+          const themeTarget=themeEditorTarget(el("theme"),"the default product template");
+          if(themeTarget && data.theme){
+            const editor = add(themeTarget, "a", "Preview Preorder on the published theme’s default product template");
+            editor.href = data.theme;
+            editor.target = "_top";
+            add(themeTarget, "small", "This adds a block in the editor. Check for duplicates before saving. For other templates or theme copies, follow the setup steps above.");
+          }
+          for (const [key, name] of Object.entries({
+            ...(data.ordersEnabled
+              ? { orders: "Preorders", units: "Units", tests: "Test orders" }
+              : {}),
+            ...(data.canViewAlerts ? {waiting:"Pending alerts",sent:"Emails accepted",failed:"Failed alerts"} : {}),
+          }))
+            add(add(el("stats"), "div", name), "strong", data.stats[key]);
+          el("notice").textContent =
+            data.shop +
+            " · " +
+            (data.mail
+              ? data.localInbox
+                ? "QA inbox only"
+                : "Email configured"
+              : "Alerts disabled until email is configured");
+          draw();
+          if(recover){
+            resumeAccess();
+            el("dashboard").querySelector("h1").focus();
+          }
+        } catch {
+          if(version!==accessVersion)return;
+          if(recover||(!data&&!agreement&&action==="load"))return endAccess(0,"load",action);
+          if(agreement) {
+            checkBeforeRetry("Could not confirm status. Reload to check before trying again.");
+          }
+          else el("dashboard").hidden=false;
+          if(action==="sync"&&data){
+            data.catalogHealth={...data.catalogHealth,state:"unconfirmed",attempted:Date.now()};
+            progress(true);
+          }
+          if(feedback)feedback.textContent="Could not verify. Sync before trying again.";
+          el("notice").textContent =
+            "Could not confirm this action. Check Shopify permissions and current plans before retrying.";
+        } finally {
+          if(busy===turn){
+            busy = false;
+            el("invite").disabled=!el("authorized").checked;
+            el("refreshAgreement").disabled=false;
+          }
+        }
+      }
+      el("sync").onclick = () => call("sync");
+      el("clearCatalog").onclick=()=>filterCatalog("");
+      for(const id of ["campaignState","catalogField","catalogEligibility"])el(id).onchange=()=>{offset=0;draw()};
+      el("search").oninput=()=>{
+        offset=0;
+        clearTimeout(searchTimer);
+        if(data?.items.length>250){
+          el("list").inert=true;
+          el("catalogResult").textContent="Filtering…";
+          searchTimer=setTimeout(draw,120);
+        }else draw();
+      };
+      el("next").onclick = () => {
+        offset += pageSize;
+        draw();
+      };
+      el("previous").onclick = () => {
+        offset = Math.max(0, offset - pageSize);
+        draw();
+      };
+      call("load");
+    </script>
+  </body>
+</html>

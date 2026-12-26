@@ -1,0 +1,1486 @@
+<style>
+  .ps-migration small,
+  .ps-migration code {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .ps-migration [aria-label="CSV check results"] li,
+  .ps-migration .ps-corrections li {
+    padding-block: 10px;
+  }
+  .ps-migration select {
+    height: max(44px, 2.75em);
+  }
+  .ps-migration fieldset {
+    margin-block: 14px;
+  }
+  .ps-migration .ps-file-zone {
+    border: 1px dashed #72847e;
+    border-radius: 10px;
+    padding: 12px;
+    margin-block: 12px;
+  }
+  .ps-migration .ps-file-zone[data-drop="ready"] {
+    background: #e1f4e8;
+    outline: 2px solid #175947;
+  }
+</style>
+<script>
+  (() => {
+    const maxBytes = 1024 * 1024,
+      maxRows = 5000;
+    const required = {
+      email: ["email", "email address", "profile email", "customer email"],
+      variant_id: [
+        "variant id",
+        "variantid",
+        "shopify variant id",
+        "product variant id",
+        "shopify product variant id",
+      ],
+      restock_opt_in: [
+        "restock opt in",
+        "restock consent",
+        "back in stock opt in",
+        "back in stock consent",
+        "notify me opt in",
+      ],
+      restock_opt_in_at: [
+        "restock opt in at",
+        "restock requested at",
+        "restock consent at",
+        "back in stock opt in at",
+        "back in stock requested at",
+        "back in stock consent at",
+      ],
+      restock_source: [
+        "restock source",
+        "restock consent source",
+        "back in stock source",
+        "back in stock consent source",
+      ],
+      restock_status: [
+        "restock status",
+        "back in stock status",
+        "waitlist status",
+        "restock request status",
+      ],
+    };
+    const columns = {
+      ...required,
+      shop: [
+        "shop domain",
+        "shopify domain",
+        "myshopify domain",
+        "shop",
+        "store domain",
+      ],
+      sku: ["sku", "variant sku", "product sku", "shopify variant sku"],
+    };
+    const reasons = {
+      width: "Unexpected field count. Match the CSV header.",
+      unsafe: "Remove formula-like values and control characters.",
+      email: "Check email format in the source file.",
+      store: "Confirm this request belongs to the current store.",
+      variant_id: "Use the exact Shopify variant ID from this catalog.",
+      sku: "Check the SKU against the selected variant.",
+      skuMatch:
+        "Use a unique, exact SKU or add the verified Shopify variant ID. Correct ambiguous matches in the original export.",
+      sync: "Sync products before relying on catalog matches.",
+      eligibility:
+        "Review availability, enrollment and purchase options in the catalog.",
+      consent: "Find a specific affirmative restock email opt-in.",
+      date: "Check the opt-in timestamp, timezone and future dates.",
+      expired:
+        "The original request is at least 90 days old. Require a new request.",
+      source: "Check the original request source against the supported forms.",
+      status: "Only waiting or pending requests are in scope.",
+      blocked:
+        "Review suppression, withdrawal or conflicting permission fields.",
+      duplicate:
+        "Duplicate email and variant. Review every occurrence with the previous provider.",
+    };
+    class FileIssue extends Error {}
+    function fail(message) {
+      throw new FileIssue(message);
+    }
+    const unsafe = (s) =>
+      /^[\s\p{Cf}]*[=+@−-]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(
+        s.normalize("NFKC"),
+      );
+    // Parse one record at a time. Keep physical start lines even for quoted
+    // newlines. An ambiguous quote invalidates the whole check.
+    function* records(text) {
+      let fields = [],
+        value = "",
+        quoted = false,
+        closed = false,
+        line = 1,
+        start = 1;
+      for (let i = 0; i <= text.length; i++) {
+        const c = text[i],
+          end = i === text.length;
+        if (c === "\n" || c === "\r" || end) {
+          if (c === "\r" && text[i + 1] === "\n") i++;
+          if (quoted) {
+            if (end) fail("Line " + start + " has an unclosed quote.");
+            value += "\n";
+          } else {
+            if (fields.length || value || closed)
+              yield { line: start, fields: [...fields, value] };
+            fields = [];
+            value = "";
+            closed = false;
+            start = line + 1;
+          }
+          line++;
+        } else if (quoted) {
+          if (c !== '"') value += c;
+          else if (text[i + 1] === '"') {
+            value += '"';
+            i++;
+          } else {
+            quoted = false;
+            closed = true;
+          }
+        } else if (c === ",") {
+          fields.push(value);
+          if (fields.length >= 96) fail("Use no more than 96 columns.");
+          value = "";
+          closed = false;
+        } else if (closed || (c === '"' && value))
+          fail("Line " + start + " has misplaced quotes.");
+        else if (c === '"') quoted = true;
+        else value += c;
+        if (value.length > 4096)
+          fail(
+            "Line " + start + " contains a field longer than 4,096 characters.",
+          );
+      }
+    }
+    const key = (s) =>
+      s.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+    function mapping(fields) {
+      const normalized = fields.map((s) => key(s).replace(/^\$/, ""));
+      if (
+        fields.some((s) => unsafe(s) || s.length > 128) ||
+        normalized.some((s) => !s)
+      )
+        fail("Use a single CSV header with plain, nonempty column names.");
+      if (new Set(normalized).size !== fields.length)
+        fail("Ambiguous CSV header. Remove duplicate columns.");
+      const mapped = {},
+        checks = [];
+      for (const [index, name] of normalized.entries()) {
+        const field = Object.keys(columns).find((k) =>
+          columns[k].includes(name),
+        );
+        if (field) {
+          if (Object.hasOwn(mapped, field))
+            fail("Ambiguous CSV header. Keep one column per field.");
+          mapped[field] = index;
+        } else if (
+          // Recognize both joined and separated provider field names.
+          // Negative flags must be evaluated before generic consent fields.
+          /suppress|(?:un|not) ?subscri|opt(?:ed)? ?out|not ?opt(?:ed)? ?in|with ?draw|bounc|complain|denied|revok|revocation|excluded|do ?not|blocked|notified|sent at|spam|cancell?ed/.test(
+            name,
+          )
+        ) {
+          checks.push([index, "negative"]);
+        } else if (
+          /consent|permission|subscrib|opt(?:ed)? ?in|status|marketing|channel|(^| )sms($| )/.test(
+            name,
+          )
+        ) {
+          checks.push([index, "other"]);
+        }
+      }
+      return {
+        mapped,
+        checks,
+        missing: Object.keys(required).filter(
+          (name) => !Object.hasOwn(mapped, name),
+        ),
+      };
+    }
+    const emailPattern =
+      /^(?!\.)(?!.*\.\.)[a-z0-9_'+.\-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*[a-z0-9]\.|[a-z0-9]\.)+[a-z]{2,}$/;
+    function timestamp(s) {
+      const m =
+        /^(\d{4}-\d\d-\d\d)[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/.exec(
+          s,
+        );
+      if (!m) return NaN;
+      const day = Date.parse(m[1] + "T00:00Z");
+      return Number.isFinite(day) &&
+        new Date(day).toISOString().startsWith(m[1])
+        ? Date.parse(s.replace(" ", "T"))
+        : NaN;
+    }
+    const affirmative = new Set(["yes", "true", "1", "opted in", "subscribed"]);
+    const sources = new Set([
+      "restock form",
+      "product page",
+      "back in stock form",
+      "notify me form",
+      "klaviyo back in stock",
+    ]);
+    // Klaviyo files may mix marketing profile and restock properties. Never
+    // offer the former, notification history or negative flags as evidence.
+    // The preview keeps category codes only, even for custom column names.
+    const labels = {
+      email: "Email address",
+      variant_id: "Shopify variant ID",
+      sku: "Variant SKU",
+      shop: "Shop domain",
+      restock_opt_in: "Restock opt-in",
+      restock_opt_in_at: "Restock opt-in time",
+      restock_source: "Restock source",
+      restock_status: "Restock status",
+    };
+    function describe(name, known, check) {
+      if (known) return { fixed: known };
+      const joined = name.replace(/[^a-z0-9]/g, "");
+      if (
+        check === "negative" ||
+        /declined|removed|delet|optedaway|unsub|unconfirm|already(?:sent|notified)|notification(?:date|time)|sent|invalid|disabled|denial/.test(
+          joined.replaceAll("consent", ""),
+        )
+      )
+        return { check: "negative" };
+      if (
+        /^(?:klaviyo)?(?:profileid|personid|listid|phone|phonenumber|firstname|lastname|memberid)$/.test(
+          joined,
+        )
+      )
+        return { skip: true };
+      if (
+        /market|newsletter|profile|member|audience|segment|promot|sms|phone|channel|subscri|campaign|loyalty|generalconsent|advertis|listid/.test(
+          joined,
+        )
+      )
+        return { check: check || "other" };
+      const inventory = /sku|variant|store|shopdomain/.test(joined);
+      if (inventory) {
+        if (/productid/.test(joined) && !/variant/.test(joined))
+          return { skip: true };
+        return {
+          allow: [
+            /sku/.test(joined)
+              ? "sku"
+              : /variant/.test(joined)
+                ? "variant_id"
+                : "shop",
+          ],
+          needs: true,
+        };
+      }
+      if (
+        /restock|backinstock|notifyme|stockalert/.test(joined) ||
+        /\bbis\b|^bis(?:permission|consent|opt|request|source|stat|time|date|origin|recorded|stamp|widget)/.test(
+          name,
+        )
+      ) {
+        // Require a restock-specific property for each of the four proofs.
+        // A generic timestamp, status or positive subscriber flag is insufficient.
+        const match =
+          /time|date|(?:optin|consent|requested)at|recorded|stamp/.test(joined)
+            ? "restock_opt_in_at"
+            : /source|origin|widget|form/.test(joined)
+              ? "restock_source"
+              : /status|state|stage/.test(joined)
+                ? "restock_status"
+                : /permission|optin|optedin|consent|request|agreed|approved/.test(
+                      joined,
+                    )
+                  ? "restock_opt_in"
+                  : null;
+        if (match) return { allow: [match], needs: true };
+      }
+      if (check) return { check };
+      if (
+        /productid|timestamp|profileid|date|amount|address|name|country|language|postal|birthday|ipaddress/.test(
+          joined,
+        )
+      )
+        return { skip: true };
+      return { allow: ["email", "variant_id", "sku", "shop"] };
+    }
+    function schema(fields) {
+      const { mapped, checks } = mapping(fields);
+      const at = new Map(Object.entries(mapped).map(([name, i]) => [i, name]));
+      const extra = new Map(checks);
+      return fields.map((name, i) =>
+        describe(key(name).replace(/^\$/, ""), at.get(i), extra.get(i)),
+      );
+    }
+    function previewFile(text) {
+      const iterator = records(text);
+      const head = iterator.next().value;
+      if (!head) fail("Choose a CSV with a header and at least one data row.");
+      const layout = schema(head.fields);
+      const filled = layout.map(() => 0),
+        sample = [];
+      let count = 0;
+      for (const { line, fields } of iterator) {
+        if (++count > maxRows) fail("Check up to 5,000 data rows at a time.");
+        let present = 0;
+        for (let i = 0; i < filled.length; i++)
+          if (fields[i]?.trim()) {
+            filled[i]++;
+            present++;
+          }
+        if (sample.length < 3)
+          sample.push({ line, present, width: fields.length });
+      }
+      if (!count) fail("Choose a CSV with a header and at least one data row.");
+      return { layout, filled, sample, count };
+    }
+    const column = (i) =>
+      (i < 26 ? "" : String.fromCharCode(64 + Math.floor(i / 26))) +
+      String.fromCharCode(65 + (i % 26));
+    function assign(layout, roles) {
+      const mapped = {},
+        checks = [];
+      for (const [i, spec] of layout.entries()) {
+        const role = roles[i];
+        if (spec.check) checks.push([i, spec.check]);
+        if (
+          spec.fixed
+            ? role !== spec.fixed
+            : role
+              ? !spec.allow?.includes(role)
+              : spec.needs
+        )
+          fail(
+            "Check column " +
+              column(i) +
+              ". Every request field needs its own matching column.",
+          );
+        if (!role) continue;
+        if (Object.hasOwn(mapped, role))
+          fail(
+            "Columns " +
+              column(mapped[role]) +
+              " and " +
+              column(i) +
+              " both map to " +
+              labels[role] +
+              ". Use one column per field. Correct duplicates in the original export.",
+          );
+        mapped[role] = i;
+      }
+      const absent = Object.keys(required).filter(
+        (k) =>
+          !Object.hasOwn(mapped, k) &&
+          !(k === "variant_id" && Object.hasOwn(mapped, "sku")),
+      );
+      if (absent.length)
+        fail(
+          "Missing evidence · " +
+            absent
+              .map((k) =>
+                k === "variant_id"
+                  ? "Shopify variant ID or exact SKU"
+                  : labels[k],
+              )
+              .join(", ") +
+            ". Check the original export. Do not invent missing fields.",
+        );
+      return { mapped, checks, missing: [] };
+    }
+    const nowAt = () => window.psEvidenceTime?.() ?? Date.now();
+    const variantNumber =
+      /^(?:gid:\/\/shopify\/ProductVariant\/)?([1-9]\d{0,23})$/;
+    function skuLookup(items, catalog) {
+      // Refuse visually similar catalog duplicates as well as exact repeats.
+      // Normalization can disqualify a key but can never create a match.
+      const shadow = (sku) =>
+        sku
+          .normalize("NFKC")
+          .trim()
+          .toLowerCase()
+          .replace(/[\p{Cc}\p{Cf}]/gu, "");
+      const seen = new Map();
+      for (const item of items) {
+        if (typeof item.sku !== "string" || !item.sku) continue;
+        const k = shadow(item.sku);
+        seen.set(k, seen.has(k) ? null : item);
+      }
+      return (sku) => {
+        if (
+          !sku ||
+          sku !== sku.trim() ||
+          unsafe(sku) ||
+          /[\p{Cc}\p{Cf}]/u.test(sku)
+        )
+          return;
+        const match = seen.get(shadow(sku));
+        if (
+          match?.sku === sku &&
+          catalog.get(match.id) === match &&
+          typeof match.id === "string" &&
+          /^[1-9]\d{0,23}$/.test(match.id)
+        )
+          return match.id;
+      };
+    }
+    function inspect(text, data, plan) {
+      const iterator = records(text);
+      const header = iterator.next().value;
+      if (!header)
+        fail("Choose a CSV with a header and at least one data row.");
+      if (
+        plan &&
+        JSON.stringify(schema(header.fields)) !== JSON.stringify(plan.layout)
+      )
+        fail("The file changed. Preview the source again.");
+      const { mapped, checks, missing } = plan
+        ? assign(plan.layout, plan.roles)
+        : mapping(header.fields);
+      const catalog = new Map();
+      for (const item of data.items || [])
+        catalog.set(item.id, catalog.has(item.id) ? null : item);
+      const now = nowAt(),
+        health = data.catalogHealth;
+      const fresh =
+        health?.state === "ready" &&
+        Number.isSafeInteger(health.completed) &&
+        Number.isSafeInteger(health.attempted) &&
+        health.attempted > 0 &&
+        health.attempted <= health.completed &&
+        health.completed <= now &&
+        now - health.completed < 600000;
+      const bySku =
+        plan && fresh && mapped.sku !== undefined
+          ? skuLookup(data.items || [], catalog)
+          : null;
+      let validUntil = fresh
+        ? Math.min(now + 300000, health.completed + 600000)
+        : 0;
+      let skuRows = 0;
+      const pairs = new Map(),
+        lines = [],
+        excluded = new Set(),
+        issues = new Map();
+      let count = 0,
+        matches = 0;
+      function issue(code, line) {
+        if (!issues.has(code)) issues.set(code, new Set());
+        issues.get(code).add(line);
+        excluded.add(line);
+      }
+      for (const { line, fields } of iterator) {
+        if (++count > maxRows) fail("Check up to 5,000 data rows at a time.");
+        lines.push(line);
+        const flag = (code) => issue(code, line);
+        const value = (field) => (fields[mapped[field]] || "").trim();
+        if (fields.length !== header.fields.length) flag("width");
+        if (fields.some(unsafe)) flag("unsafe");
+        const address = value("email").toLowerCase();
+        const valid = address.length <= 254 && emailPattern.test(address);
+        if (!valid) flag("email");
+        if (
+          mapped.shop !== undefined &&
+          (!data.shop || value("shop").toLowerCase() !== data.shop)
+        )
+          flag("store");
+        const rawId = plan
+          ? fields[mapped.variant_id] || ""
+          : value("variant_id");
+        const sku = fields[mapped.sku];
+        const skuId = bySku?.(sku);
+        const fallback = plan && !rawId && mapped.sku !== undefined;
+        const variant = fallback ? skuId : variantNumber.exec(rawId)?.[1];
+        // A mismatched ID and SKU implicate both possible requests. Never
+        // treat a conflicting withdrawal as a different, unrelated buyer.
+        const candidates = plan ? new Set([variant, skuId]) : [variant];
+        for (const candidate of candidates) {
+          if (!valid || !candidate) continue;
+          const pair = candidate + "|" + address;
+          if (pairs.has(pair)) {
+            issue("duplicate", pairs.get(pair));
+            flag("duplicate");
+          } else pairs.set(pair, line);
+        }
+        const item = variant && catalog.get(variant);
+        if (!item) flag(fallback ? "skuMatch" : "variant_id");
+        else {
+          matches++;
+          if (fallback) skuRows++;
+          if (mapped.sku !== undefined && (!plan || sku) && sku !== item.sku)
+            flag("sku");
+          if (
+            (plan && !data.mail) ||
+            !item.url ||
+            !Number.isSafeInteger(item.stock) ||
+            item.stock > 0 ||
+            item.planonly !== 0 ||
+            item.plan !== null ||
+            item.pending !== 0 ||
+            item.has_group !== 0 ||
+            item.waitlistEnabled !== true
+          )
+            flag("eligibility");
+        }
+        if (!fresh) flag("sync");
+        if (!affirmative.has(key(value("restock_opt_in")))) flag("consent");
+        const at = timestamp(value("restock_opt_in_at"));
+        if (!Number.isFinite(at) || at > now) flag("date");
+        else if (now - at >= 90 * 86400000) flag("expired");
+        else validUntil = Math.min(validUntil, at + 90 * 86400000);
+        if (!sources.has(key(value("restock_source")))) flag("source");
+        if (!["waiting", "pending"].includes(key(value("restock_status"))))
+          flag("status");
+        for (const [index, kind] of checks) {
+          const v = key(fields[index] || "");
+          if (
+            kind === "negative"
+              ? !["", "false", "no", "0"].includes(v)
+              : v &&
+                !affirmative.has(v) &&
+                !["email", "active", "pending", "waiting"].includes(v)
+          )
+            flag("blocked");
+        }
+      }
+      if (!count) fail("Choose a CSV with a header and at least one data row.");
+      if (plan && count !== plan.count)
+        fail("The file changed. Preview the source again.");
+      // Return only static issue codes, aggregate counts and physical line
+      // numbers. Raw cells and per-address duplicate keys stay in this call.
+      return {
+        count,
+        matches,
+        skuRows,
+        excluded: excluded.size,
+        validUntil,
+        missing,
+        issues,
+        complete: lines.filter((line) => !excluded.has(line)),
+      };
+    }
+
+    function add(parent, tag, text, style) {
+      const el = document.createElement(tag);
+      if (text != null) el.textContent = text;
+      if (style) el.className = style;
+      parent.append(el);
+      return el;
+    }
+    // The correction list receives only line numbers and known issue keys.
+    // Keep these instructions literal. Never interpolate cells or field names.
+    const corrections = {
+      blocked: [
+        "Suppression or withdrawal",
+        "Keep excluded. Honor every withdrawal and suppression at the original provider.",
+      ],
+      duplicate: [
+        "Duplicate request",
+        "Keep duplicate rows excluded. Check all copies for prior delivery and withdrawal.",
+      ],
+      expired: [
+        "Expired request",
+        "Keep the original date. Wait for a new request.",
+      ],
+      consent: [
+        "Restock permission",
+        "Require original one-time restock opt-in evidence. Never substitute marketing permission.",
+      ],
+      status: [
+        "Request status",
+        "Confirm the original request is still waiting and has never been fulfilled or cancelled.",
+      ],
+      source: [
+        "Request source",
+        "Check the original restock form or event. Never invent a source.",
+      ],
+      date: [
+        "Request timestamp",
+        "Verify the original timestamp and time zone. Do not renew old dates.",
+      ],
+      store: [
+        "Store mismatch",
+        "Verify the original store. Keep other stores out of this file.",
+      ],
+      width: [
+        "Column count",
+        "Check quotes, separators and missing columns against the header.",
+      ],
+      unsafe: [
+        "Unsafe spreadsheet content",
+        "Use a plain-text editor to check for formulas and unsafe characters before opening a spreadsheet.",
+      ],
+      email: [
+        "Address format",
+        "Verify the original address with the provider. Never guess a replacement.",
+      ],
+      variant_id: [
+        "Shopify variant",
+        "Check the exact Shopify variant ID as text against the current catalog.",
+      ],
+      sku: [
+        "SKU mismatch",
+        "Resolve conflicting SKU and variant ID values in the original export.",
+      ],
+      skuMatch: [
+        "Unmatched SKU",
+        "Verify the original SKU and add its exact Shopify variant ID only if confirmed.",
+      ],
+      eligibility: [
+        "Variant availability",
+        "Check current stock, purchase options and alert enrollment. Keep ineligible variants excluded.",
+      ],
+    };
+    function lineCorrections({ issues, excluded }) {
+      const grouped = new Map();
+      for (const code of issues.keys())
+        if (!Object.hasOwn(corrections, code))
+          fail("Check the source file again before reviewing corrections.");
+      // Priority order is intentional. A format problem must never obscure
+      // a withdrawal, even in a filtered view.
+      for (const code of Object.keys(corrections)) {
+        for (const line of issues.get(code) || []) {
+          if (!Number.isSafeInteger(line) || line < 2 || line > maxBytes + 1)
+            fail("Check the original line numbers and retry.");
+          if (!grouped.has(line)) grouped.set(line, []);
+          grouped.get(line).push(code);
+        }
+      }
+      if (grouped.size !== excluded || grouped.size > maxRows)
+        fail("Check the source file again before reviewing corrections.");
+      return [...grouped].sort(([a], [b]) => a - b);
+    }
+    const steps = (codes) =>
+      codes.map((code) => corrections[code][1]).join(" ");
+    function saveCorrections(panel, rows) {
+      if (!rows.length || rows.length > maxRows)
+        fail("Check the source again.");
+      const lines = ["source_line,next_steps"];
+      for (const [line, codes] of rows) {
+        const text = steps(codes);
+        if (!/^[A-Za-z]/.test(text) || unsafe(text) || /[\r\n"]/.test(text))
+          fail("Check the source again.");
+        lines.push(line + ',"' + text + '"');
+      }
+      const file = new Blob([lines.join("\r\n") + "\r\n"], {
+        type: "text/csv;charset=utf-8",
+      });
+      if (file.size > 8 * maxBytes) fail("Use smaller files.");
+      const link = add(panel, "a");
+      let url;
+      try {
+        link.hidden = true;
+        url = URL.createObjectURL(file);
+        link.href = url;
+        link.download = "prestockit-waitlist-corrections.csv";
+        link.click();
+      } finally {
+        link.remove();
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }
+    function renderCorrections(parent, report, valid) {
+      const rows = lineCorrections(report);
+      const panel = add(parent, "details", null, "ps-corrections");
+      add(
+        panel,
+        "summary",
+        "Review corrections by line · " +
+          rows.length +
+          " excluded " +
+          (rows.length === 1 ? "line" : "lines"),
+      );
+      add(
+        panel,
+        "p",
+        "Use physical line numbers in the original plain-text file, including the header, blank lines and quoted newlines. Each record starts on the line shown. Keep exclusions in place and recheck the source after review.",
+      );
+      add(
+        panel,
+        "small",
+        "Only line numbers and fixed instructions appear here. Keep the list private with the original file. This review expires within five minutes. Leaving the tab clears it.",
+      );
+      const filter = add(add(panel, "label", "Filter corrections"), "select");
+      filter.setAttribute("aria-label", "Filter corrections");
+      add(filter, "option", "All excluded lines").value = "";
+      for (const [code, [label]] of Object.entries(corrections))
+        if (report.issues.has(code))
+          add(
+            filter,
+            "option",
+            label + " (" + report.issues.get(code).size + ")",
+          ).value = code;
+      const count = add(panel, "p");
+      count.setAttribute("aria-live", "polite");
+      count.tabIndex = -1;
+      const list = add(panel, "ul");
+      list.setAttribute("aria-label", "Lines needing review");
+      const button = (label, css) => {
+        const control = add(panel, "button", label, css);
+        control.type = "button";
+        return control;
+      };
+      const prev = button("Previous corrections", "ps-alt");
+      const next = button("Next corrections", "ps-alt");
+      const page = add(add(panel, "label", "Correction page"), "select");
+      page.setAttribute("aria-label", "Correction page");
+      const scope = add(panel, "p");
+      const label = add(
+        panel,
+        "label",
+        "I will keep this list private and check it against the original source.",
+        "ps-tick",
+      );
+      const approve = add(label, "input");
+      approve.type = "checkbox";
+      approve.autocomplete = "off";
+      label.prepend(approve);
+      const download = button("Download corrections CSV");
+      const status = add(panel, "p");
+      status.setAttribute("role", "status");
+      let shown = [],
+        selected,
+        start;
+      const current = () =>
+        panel.isConnected && panel.open && !panel.hidden && valid();
+      function release() {
+        approve.checked = false;
+        download.disabled = true;
+        status.textContent = "";
+        status.dataset.problem = "no";
+      }
+      function draw(offset) {
+        release();
+        start = offset;
+        const slice = shown.slice(start, start + 25);
+        list.replaceChildren();
+        for (const [line, codes] of slice) {
+          const item = add(list, "li");
+          add(item, "strong", "Line " + line);
+          add(item, "small", steps(codes));
+        }
+        count.textContent =
+          offset +
+          1 +
+          "–" +
+          (offset + slice.length) +
+          " of " +
+          shown.length +
+          " matching lines. Each line shows all issues.";
+        prev.disabled = offset === 0;
+        next.disabled = offset + slice.length >= shown.length;
+        prev.hidden =
+          next.hidden =
+          page.parentElement.hidden =
+            shown.length <= 25;
+        page.value = String(offset);
+        scope.textContent =
+          "The CSV includes " +
+          shown.length +
+          " matching " +
+          (shown.length === 1 ? "line" : "lines") +
+          " across all pages. It contains no original values and cannot register subscribers.";
+      }
+      function apply() {
+        if (!current()) return;
+        selected = filter.value;
+        shown = selected
+          ? rows.filter(([, codes]) => codes.includes(selected))
+          : rows;
+        page.replaceChildren();
+        for (let i = 0; i < shown.length; i += 25)
+          add(
+            page,
+            "option",
+            "Page " + (i / 25 + 1) + " · Line " + shown[i][0],
+          ).value = String(i);
+        draw(0);
+      }
+      function move(offset) {
+        if (
+          !current() ||
+          filter.value !== selected ||
+          !Number.isSafeInteger(offset) ||
+          offset % 25 ||
+          offset < 0 ||
+          offset >= shown.length
+        )
+          return;
+        draw(offset);
+        count.focus();
+      }
+      filter.onchange = apply;
+      page.onchange = () => move(Number(page.value));
+      prev.onclick = () => move(start - 25);
+      next.onclick = () => move(start + 25);
+      panel.ontoggle = () => (panel.open ? apply() : release());
+      approve.onchange = () => {
+        download.disabled = !current() || !approve.checked || !shown.length;
+      };
+      download.disabled = true;
+      download.onclick = () => {
+        if (
+          !current() ||
+          download.disabled ||
+          !approve.checked ||
+          !shown.length
+        )
+          return;
+        release();
+        if (filter.value !== selected || page.value !== String(start))
+          return apply();
+        try {
+          saveCorrections(panel, shown);
+          status.textContent =
+            "Download requested. Check the source again after making corrections.";
+        } catch {
+          status.dataset.problem = "yes";
+          status.textContent =
+            "Could not download the list. Review the filter and confirm again to retry.";
+        }
+      };
+    }
+
+    window.renderMigration = (parent, data) => {
+      const shop = data?.shop;
+      const owner = () =>
+        !!data?.preferences &&
+        data.shop === shop &&
+        data.canManagePlan === true &&
+        data.canViewAlerts === true &&
+        data.themeEditorAccess === "owner";
+      if (!owner()) return;
+      const pane = add(parent, "details", null, "ps-tools ps-migration");
+      add(pane, "summary", "Check a waitlist CSV before switching");
+      const box = add(pane, "section", null, "ps-box");
+      box.setAttribute("aria-label", "Waitlist file check");
+      add(
+        box,
+        "p",
+        "This browser-only check does not verify consent. It creates no registrations, sends no messages and uploads no files. Use only files you are authorized to review. Remove unrelated personal information first.",
+      );
+      const guide = add(box, "details");
+      add(guide, "summary", "Supported columns and values");
+      add(guide, "code", Object.keys(required).join(","));
+      add(
+        guide,
+        "p",
+        "Use a UTF-8 comma-separated file with up to 5,000 data rows, 96 columns and 1 MiB. Preserve numeric Shopify variant IDs as text. ProductVariant GIDs also work. If included, shop_domain and sku must match this store.",
+      );
+      add(
+        guide,
+        "p",
+        "Use yes for the original one-time restock email opt-in, an ISO timestamp within 90 days including timezone, and status pending or waiting. Supported sources are restock_form, product_page, back_in_stock_form, notify_me_form and klaviyo_back_in_stock.",
+      );
+      add(
+        guide,
+        "p",
+        "Profile exports can use Email, $email or Email Address, Shopify Variant ID, Back In Stock Opt In, Back In Stock Requested At, Back In Stock Source and Back In Stock Status. Klaviyo profile membership and marketing consent alone cannot establish a restock request. Keep suppression and withdrawal fields. Never invent missing evidence.",
+      );
+      add(
+        guide,
+        "p",
+        "Use a fresh catalog sync. This check cannot verify provider records, existing registrations, suppressions outside this file or duplicate rows in other files. Keep consent evidence with the original provider.",
+      );
+      const source = add(add(box, "label", "CSV source"), "select");
+      source.setAttribute("aria-label", "CSV source");
+      source.autocomplete = "off";
+      add(source, "option", "Standard CSV · Check now").value = "standard";
+      add(source, "option", "Klaviyo · Preview and map columns").value =
+        "klaviyo";
+      const hints = add(
+        box,
+        "p",
+        "Use one row per original request. Keep the original email, separate restock permission, time, source and status. For custom evidence columns use explicit restock or BIS field names. Profile membership and marketing permissions never count. Only a missing ID can use a unique, exact SKU in this synced catalog. Resolve conflicts in the source and check again.",
+      );
+      hints.hidden = true;
+      const zone = add(box, "section", null, "ps-file-zone");
+      zone.setAttribute("aria-label", "Local CSV file");
+      const choose = add(zone, "button", "Choose CSV to check");
+      const clear = add(zone, "button", "Clear results", "ps-alt");
+      add(
+        zone,
+        "small",
+        "Or drop one local CSV here. Maximum 1 MiB and 5,000 rows. If your browser cannot verify the drop, use the file picker.",
+      ).id = "ps-file-help";
+      choose.setAttribute("aria-describedby", "ps-file-help");
+      clear.type = choose.type = "button";
+      clear.disabled = true;
+      const note = add(box, "p");
+      note.setAttribute("role", "status");
+      note.tabIndex = -1;
+      const preview = add(box, "section");
+      preview.setAttribute("aria-label", "CSV column preview");
+      const output = add(box, "section");
+      output.setAttribute("aria-label", "CSV check results");
+      let ticket = 0,
+        picker = null,
+        pickTimeout,
+        pending = null,
+        timer,
+        correctionTimer,
+        validCorrections;
+      function reset() {
+        ticket++;
+        clearPicker();
+        delete zone.dataset.drop;
+        clearTimeout(correctionTimer);
+        validCorrections = null;
+        pending = null;
+        clearTimeout(timer);
+        preview.replaceChildren();
+        output.replaceChildren();
+        note.textContent = "";
+        note.dataset.problem = "no";
+        choose.disabled = false;
+        clear.disabled = true;
+        box.setAttribute("aria-busy", "false");
+      }
+      clear.onclick = () => {
+        reset();
+        choose.focus();
+      };
+      pane.ontoggle = () => {
+        if (!pane.open) reset();
+      };
+      function draw({
+        count,
+        matches,
+        excluded,
+        missing,
+        issues,
+        complete,
+        skuRows,
+      }) {
+        const words = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+        add(
+          output,
+          "strong",
+          words(count, "row") +
+            " checked · " +
+            matches +
+            " variant " +
+            (matches === 1 ? "match" : "matches") +
+            " · " +
+            words(count - excluded, "row") +
+            " with complete fields · " +
+            excluded +
+            " excluded",
+        );
+        if (skuRows)
+          add(
+            output,
+            "p",
+            words(skuRows, "row") +
+              " matched by exact SKU. Confirm the original variant and check for reused SKUs with the previous provider.",
+          );
+        if (missing.length)
+          add(output, "p", "Missing columns · " + missing.join(", "));
+        if (complete.length) {
+          const review = add(output, "details");
+          add(review, "summary", "Lines for manual review");
+          add(review, "small", complete.join(", "));
+        }
+        if (issues.size) {
+          add(
+            output,
+            "small",
+            "Lines start at the file header. An excluded row may have more than one issue. All occurrences of a duplicate are excluded.",
+          );
+          const list = add(output, "ul");
+          for (const [code, lines] of issues) {
+            const li = add(list, "li");
+            add(li, "strong", reasons[code]);
+            const numbers = [...lines].sort((a, b) => a - b);
+            const group = lines.size > 20 ? add(li, "details") : li;
+            if (group !== li)
+              add(group, "summary", words(lines.size, "affected line"));
+            add(
+              group,
+              "small",
+              (lines.size === 1 ? "Line " : "Lines ") + numbers.join(", "),
+            );
+          }
+        }
+        add(
+          output,
+          "p",
+          "Complete fields are a prompt for manual review only. Confirm each original request, withdrawal and notification history with the previous provider.",
+        );
+      }
+      function problem(error) {
+        note.dataset.problem = "yes";
+        note.textContent =
+          error instanceof FileIssue
+            ? error.message
+            : "Could not read this file. Choose a UTF-8 CSV and retry.";
+      }
+      function current(scope, mode) {
+        return (
+          scope === ticket &&
+          mode === source.value &&
+          owner() &&
+          pane.open &&
+          pane.isConnected &&
+          !pane.closest("[hidden]") &&
+          !document.hidden
+        );
+      }
+      function reviewIssues(report, scope, mode) {
+        if (
+          !report.excluded ||
+          !report.validUntil ||
+          typeof shop !== "string" ||
+          !shop
+        )
+          return;
+        // Capture only catalog evidence from the owner dashboard. No File,
+        // column values or addresses are retained by these event handlers.
+        const stamp = () =>
+          JSON.stringify([
+            data.catalogHealth,
+            data.mail,
+            data.items?.map((i) => [
+              i.id,
+              i.sku,
+              !!i.url,
+              i.stock,
+              i.planonly,
+              i.plan !== null,
+              i.pending,
+              i.has_group,
+              i.waitlistEnabled,
+            ]),
+          ]);
+        const initial = stamp();
+        const expireReview = () => {
+          if (ticket !== scope) return;
+          reset();
+          if (owner() && pane.open && pane.isConnected)
+            note.textContent =
+              "This review expired or the catalog changed. Sync products and check the file again.";
+        };
+        validCorrections = () => {
+          if (ticket !== scope) return false;
+          if (!current(scope, mode)) {
+            reset();
+            return false;
+          }
+          if (nowAt() >= report.validUntil || stamp() !== initial) {
+            expireReview();
+            return false;
+          }
+          return true;
+        };
+        renderCorrections(output, report, validCorrections);
+        correctionTimer = setTimeout(
+          expireReview,
+          Math.max(1, report.validUntil - nowAt()),
+        );
+      }
+      function expire(scope) {
+        if (scope !== ticket) return;
+        reset();
+        note.textContent = "Preview expired. Choose the file again.";
+      }
+      function showMap(
+        { layout, count, filled, sample },
+        scope,
+        deadline,
+        digest,
+      ) {
+        const synced = data.catalogHealth?.completed;
+        add(
+          preview,
+          "strong",
+          count +
+            (count === 1 ? " row" : " rows") +
+            " · " +
+            layout.length +
+            " columns",
+        );
+        add(
+          preview,
+          "p",
+          "Compare column letters with the original export. Names and values are hidden. Recognized fields are locked. Keep all columns that identify variants, the store and requests.",
+        );
+        for (const { line, present, width } of sample)
+          add(
+            preview,
+            "small",
+            "Line " +
+              line +
+              " · " +
+              present +
+              " populated fields" +
+              (width !== layout.length ? " · Check column count" : ""),
+          );
+        const group = add(preview, "fieldset");
+        add(group, "legend", "Map the original columns");
+        const controls = layout.map(({ fixed, allow, check, needs }, i) => {
+          const letter = column(i);
+          const text =
+            "Column " + letter + " · " + filled[i] + " of " + count + " filled";
+          if (!fixed && !allow) {
+            add(
+              group,
+              "p",
+              text +
+                " · " +
+                (check
+                  ? "Permission or suppression check only"
+                  : "Unrelated field"),
+            );
+            return null;
+          }
+          const label = add(group, "label", text);
+          const select = add(label, "select");
+          select.setAttribute("aria-label", "Map column " + letter);
+          select.autocomplete = "off";
+          if (!fixed)
+            add(
+              select,
+              "option",
+              needs ? "Choose a field" : "Skip unrelated field",
+            ).value = "";
+          for (const key of fixed ? [fixed] : allow)
+            add(select, "option", labels[key]).value = key;
+          select.disabled = !!fixed;
+          return select;
+        });
+        const label = add(
+          preview,
+          "label",
+          "I checked the columns against the original restock requests for this store and kept all suppression and withdrawal fields.",
+          "ps-tick",
+        );
+        const agree = add(label, "input");
+        agree.type = "checkbox";
+        agree.autocomplete = "off";
+        label.prepend(agree);
+        const check = add(preview, "button", "Check mapped rows");
+        check.type = "button";
+        group.onchange = () => {
+          agree.checked = false;
+          note.textContent = "";
+        };
+        check.onclick = () => {
+          if (
+            !check.isConnected ||
+            scope !== ticket ||
+            !pending ||
+            choose.disabled
+          )
+            return;
+          if (!current(scope, "klaviyo")) return reset();
+          if (nowAt() >= deadline) return expire(scope);
+          const roles = controls.map((row) => row?.value || "");
+          try {
+            assign(layout, roles);
+            if (!agree.checked)
+              fail(
+                "Check the mapping and confirm the source before continuing.",
+              );
+          } catch (e) {
+            problem(e);
+            note.focus();
+            return;
+          }
+          // Release the browser File reference as the second read begins.
+          // Subsequent attempts, even on the same file, require a fresh preview.
+          const file = pending;
+          pending = null;
+          return read(file, scope, "klaviyo", {
+            layout,
+            count,
+            roles,
+            deadline,
+            digest,
+            synced,
+          });
+        };
+      }
+      async function read(file, scope, mode, plan) {
+        const origin = document.activeElement;
+        choose.disabled = true;
+        clear.disabled = false;
+        if (plan) preview.replaceChildren();
+        const focus = document.activeElement;
+        const reportFocus =
+          origin === choose || origin === document.body || !!plan;
+        box.setAttribute("aria-busy", "true");
+        note.textContent = "Checking this file locally…";
+        note.dataset.problem = "no";
+        try {
+          if (mode === "klaviyo" && (!shop || typeof shop !== "string"))
+            fail("Reload this store before checking an export.");
+          if (
+            !/\.csv$/i.test(file.name) ||
+            (!csvType(file.type) && file.type !== "text/plain") ||
+            file.webkitRelativePath
+          )
+            fail("Choose a CSV file.");
+          if (
+            !Number.isSafeInteger(file.size) ||
+            file.size < 0 ||
+            file.size > maxBytes
+          )
+            fail("Choose a CSV file of 1 MiB or less.");
+          const raw = await file.arrayBuffer();
+          if (!current(scope, mode)) return;
+          if (plan && nowAt() >= plan.deadline) return expire(scope);
+          if (raw.byteLength > maxBytes)
+            fail("Choose a CSV file of 1 MiB or less.");
+          // Bind the second read to the bytes previewed. Only the checksum
+          // survives the first pass, beside the browser's local File handle.
+          let digest;
+          if (mode === "klaviyo") {
+            if (!window.crypto?.subtle)
+              fail("Use a secure browser to preview the original export.");
+            digest = new Uint8Array(
+              await window.crypto.subtle.digest("SHA-256", raw),
+            );
+            if (!current(scope, mode)) return;
+            if (plan && nowAt() >= plan.deadline) return expire(scope);
+            if (
+              plan &&
+              (data.catalogHealth?.completed !== plan.synced ||
+                digest.some((v, i) => v !== plan.digest[i]))
+            )
+              fail("The catalog or file changed. Preview the source again.");
+          }
+          let text;
+          try {
+            text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+          } catch {
+            fail("Choose a UTF-8 CSV file.");
+          }
+          if (
+            !text.includes(",") ||
+            /^[\s\p{Cf}]*["']?(?:<|\{|\[|\/\/|[a-z][a-z\d+.\-]*:)/iu.test(
+              text.normalize("NFKC"),
+            )
+          )
+            fail("Choose a comma-separated CSV file with a header.");
+          if (mode === "klaviyo" && !plan) {
+            const info = previewFile(text);
+            pending = file;
+            showMap(info, scope, nowAt() + 300000, digest);
+            timer = setTimeout(() => expire(scope), 300000);
+            note.textContent =
+              "Preview ready. Check the mapping within five minutes. Leaving this tab clears the preview.";
+          } else {
+            const report = inspect(text, data, plan);
+            draw(report);
+            reviewIssues(report, scope, mode);
+            note.textContent = "Check complete. No records changed.";
+          }
+        } catch (e) {
+          if (!current(scope, mode)) return;
+          pending = null;
+          preview.replaceChildren();
+          output.replaceChildren();
+          problem(e);
+        } finally {
+          if (scope === ticket) {
+            if (!current(scope, mode)) reset();
+            else {
+              if (!pending) clearTimeout(timer);
+              choose.disabled = false;
+              box.setAttribute("aria-busy", "false");
+              if (reportFocus && document.activeElement === focus) note.focus();
+            }
+          }
+        }
+      }
+      source.onchange = () => {
+        reset();
+        const custom = source.value === "klaviyo";
+        hints.hidden = !custom;
+        choose.textContent = custom
+          ? "Choose CSV to preview"
+          : "Choose CSV to check";
+      };
+      const ready = () =>
+        !choose.disabled &&
+        ["standard", "klaviyo"].includes(source.value) &&
+        current(ticket, source.value);
+      const invalidTransfer =
+        "Choose one local CSV file. Folders, links, text and mixed drops are unsupported.";
+      const csvType = (type) =>
+        typeof type === "string" &&
+        /^(?:text\/(?:csv|comma-separated-values)|application\/(?:csv|vnd\.ms-excel))?$/i.test(
+          type.trim(),
+        );
+      function clearPicker() {
+        clearTimeout(pickTimeout);
+        if (!picker) return;
+        picker.value = "";
+        picker.remove();
+        picker = null;
+        choose.removeAttribute("aria-controls");
+      }
+      function cancelPicker(message) {
+        reset();
+        if (current(ticket, source.value)) note.textContent = message;
+      }
+      choose.onclick = () => {
+        if (!ready()) return;
+        reset();
+        if (navigator.userActivation && !navigator.userActivation.isActive)
+          return problem(
+            new FileIssue(
+              "Activate Choose CSV to open your local file picker.",
+            ),
+          );
+        const mode = source.value,
+          scope = ticket,
+          deadline = nowAt() + 300000;
+        // A connected input is required by some embedded file choosers.
+        // The visible button is the keyboard and screen-reader control.
+        // Keep filenames hidden, clear synchronously, then detach the input.
+        const input = (picker = document.createElement("input"));
+        input.type = "file";
+        input.id = "ps-migration-file";
+        input.hidden = true;
+        input.tabIndex = -1;
+        input.autocomplete = "off";
+        input.accept = ".csv,text/csv";
+        input.setAttribute("aria-label", choose.textContent);
+        choose.setAttribute("aria-controls", input.id);
+        input.oninput = input.onchange = (event) => {
+          event?.stopPropagation();
+          if (input !== picker || scope !== ticket) {
+            input.value = "";
+            return;
+          }
+          const connected = input.isConnected;
+          const count = input.files?.length || 0;
+          const file = count === 1 ? input.files[0] : null;
+          clearPicker();
+          if (!connected || !current(scope, mode)) return reset();
+          if (nowAt() >= deadline)
+            return cancelPicker("File selection expired. Choose a CSV again.");
+          if (!count) return cancelPicker("File selection cancelled.");
+          if (!file || file.webkitRelativePath)
+            return problem(new FileIssue(invalidTransfer));
+          return read(file, scope, mode);
+        };
+        input.addEventListener("cancel", (event) => {
+          event.stopPropagation();
+          if (input === picker) cancelPicker("File selection cancelled.");
+          else input.value = "";
+        });
+        zone.append(input);
+        clear.disabled = false;
+        pickTimeout = setTimeout(() => {
+          if (input === picker)
+            cancelPicker("File selection expired. Choose a CSV again.");
+        }, 300000);
+        try {
+          input.click();
+        } catch {
+          if (input === picker) {
+            reset();
+            problem(
+              new FileIssue(
+                "Could not open the file picker. Choose a CSV again or drop a single file here.",
+              ),
+            );
+          }
+        }
+      };
+      function filesOnly(transfer) {
+        return transfer?.types?.length === 1 && transfer.types[0] === "Files";
+      }
+      zone.ondragover = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const transfer = event.dataTransfer;
+        const allowed = event.isTrusted && ready() && filesOnly(transfer);
+        zone.dataset.drop = allowed ? "ready" : "";
+        if (transfer) transfer.dropEffect = allowed ? "copy" : "none";
+      };
+      zone.ondragleave = () => {
+        delete zone.dataset.drop;
+      };
+      function droppedFile(transfer) {
+        if (
+          !filesOnly(transfer) ||
+          transfer.items?.length !== 1 ||
+          transfer.files?.length !== 1
+        )
+          return;
+        const item = transfer.items[0],
+          file = transfer.files[0];
+        if (
+          item.kind !== "file" ||
+          !csvType(item.type) ||
+          !(file instanceof File) ||
+          !csvType(file.type) ||
+          file.webkitRelativePath
+        )
+          return;
+        // A single apparent file can also represent a directory. Never
+        // enumerate entries, read transfer strings or follow remote URLs.
+        const entry = item.webkitGetAsEntry?.();
+        if (entry?.isFile !== true || entry.isDirectory !== false) return;
+        const match = item.getAsFile();
+        if (
+          match instanceof File &&
+          match.name === file.name &&
+          match.size === file.size
+        )
+          return file;
+      }
+      zone.ondrop = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        delete zone.dataset.drop;
+        if (event.isTrusted !== true || !ready()) return;
+        reset();
+        let file;
+        try {
+          file = droppedFile(event.dataTransfer);
+        } catch {}
+        if (!file) return problem(new FileIssue(invalidTransfer));
+        return read(file, ticket, source.value);
+      };
+      // Prevent the browser from navigating away if the file misses the zone.
+      pane.ondragover = pane.ondrop = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      const visibility = () => {
+        if (document.hidden && !clear.disabled) reset();
+      };
+      document.addEventListener("visibilitychange", visibility);
+      window.addEventListener("pagehide", reset);
+      const cleanup = new MutationObserver((changes) => {
+        if (pane.isConnected) {
+          if (
+            changes.some(
+              (m) =>
+                (m.attributeName === "open" && m.oldValue !== null) ||
+                (m.attributeName === "hidden" && m.oldValue === null) ||
+                Array.from(m.removedNodes).includes(pane),
+            )
+          )
+            reset();
+          else if (validCorrections) validCorrections();
+          return;
+        }
+        reset();
+        cleanup.disconnect();
+        document.removeEventListener("visibilitychange", visibility);
+        window.removeEventListener("pagehide", reset);
+      });
+      cleanup.observe(parent, { childList: true });
+      cleanup.observe(pane, {
+        attributeFilter: ["open", "hidden"],
+        attributeOldValue: true,
+      });
+    };
+  })();
+</script>

@@ -1,0 +1,4432 @@
+<style>
+  #ps-orders {
+    margin: 18px 0;
+    overflow-wrap: anywhere;
+  }
+  #ps-orders summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 12px 0;
+  }
+  #ps-orders h2 {
+    margin: 16px 0 6px;
+    font-size: 16px;
+  }
+  #ps-watch-fields:not([hidden]) {
+    display: grid;
+    grid-column: 1/-1;
+    grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+    gap: 10px;
+    align-items: end;
+    border: 1px solid #dfe4e2;
+    border-radius: 10px;
+    min-width: 0;
+  }
+  #ps-demand-watch .watch-hit {
+    background: #eff8f4;
+  }
+  #ps-demand-watch td strong {
+    display: block;
+    font-size: 0.85em;
+    color: #165844;
+  }
+  #ps-orders input,
+  #ps-orders select,
+  #ps-orders button {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+    font: inherit;
+  }
+  #ps-orders select {
+    border-radius: 8px;
+    padding: 8px;
+    background: white;
+    color: inherit;
+    border: 1px solid #999;
+  }
+  #ps-orders button {
+    padding: 10px 16px;
+  }
+  #ps-orders button.secondary {
+    background: white;
+    color: #244d43;
+    border: 1px solid #849c95;
+  }
+  #ps-orders form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr));
+    gap: 10px;
+    align-items: end;
+    margin: 12px 0;
+  }
+  #ps-orders .ps-pick {
+    display: flex;
+    min-height: 44px;
+    gap: 8px;
+    align-items: center;
+    cursor: pointer;
+    padding: 0 4px;
+    border-radius: 6px;
+  }
+  #ps-orders .ps-pick input {
+    min-height: 0;
+    width: 19px;
+    height: 19px;
+    flex: none;
+    margin: 0;
+    accent-color: #175845;
+  }
+  #ps-orders .ps-pick:has(input:checked) {
+    background: #e2f2eb;
+    color: #174b3f;
+  }
+  #ps-orders .registration-confirm {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0;
+  }
+  #ps-orders .registration-confirm input {
+    width: 20px;
+    flex: none;
+  }
+  #ps-orders label {
+    font-weight: 500;
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+  #ps-orders a {
+    color: #005b46;
+    padding: 10px 0;
+    display: inline-block;
+  }
+  #ps-orders .ps-presets > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+    margin: 10px 0;
+  }
+  #ps-orders .notice {
+    background: #fff4df;
+    border-radius: 8px;
+    padding: 12px;
+    color: #713b06;
+  }
+  #ps-orders .stock-breakdown {
+    border-left: 3px solid #22856e;
+    padding: 2px 12px;
+    margin: 16px 0;
+    overflow-wrap: anywhere;
+  }
+  #ps-orders .stock-breakdown h3 {
+    margin: 0;
+  }
+  #ps-orders .stock-breakdown ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+    gap: 5px 12px;
+    padding-left: 16px;
+    margin: 8px 0;
+  }
+  #ps-orders .stock-breakdown small,
+  #ps-orders .stock-reasons {
+    display: block;
+    margin-top: 6px;
+    line-height: 1.45;
+    font-weight: 400;
+  }
+  #ps-orders .summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  #ps-orders .summary div {
+    background: #f4f6f5;
+    border-radius: 10px;
+    padding: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  #ps-orders .summary b {
+    display: block;
+    font-size: 22px;
+  }
+  #ps-orders .order {
+    border-top: 1px solid #e2e6e5;
+    margin-top: 6px;
+  }
+  #ps-orders .order summary {
+    line-height: 1.8;
+  }
+  #ps-orders .line {
+    background: #f5f7f6;
+    border-radius: 10px;
+    padding: 12px;
+    margin-top: 8px;
+  }
+  #ps-orders .line p,
+  #ps-orders .line ul {
+    margin: 4px 0;
+  }
+  #ps-orders .ps-cancel {
+    margin-top: 8px;
+    border-top: 1px solid #cedad5;
+  }
+  #ps-orders .ps-cancel small {
+    display: block;
+    margin: 6px 0;
+  }
+  #ps-orders .ps-cancel summary:focus-visible {
+    outline: 2px solid #17604a;
+    outline-offset: 2px;
+  }
+  #ps-orders .ps-cancel-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  #ps-orders ul {
+    padding-left: 18px;
+  }
+  #ps-period-products nav[hidden] {
+    display: none;
+  }
+  #ps-orders nav {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  #ps-orders-status {
+    color: #45524e;
+    margin: 8px 0;
+  }
+  @media (max-width: 500px) {
+    #ps-orders form {
+      grid-template-columns: 1fr 1fr;
+    }
+    #ps-orders form > :first-child {
+      grid-column: 1/-1;
+    }
+    #ps-orders input,
+    #ps-orders select,
+    #ps-orders button {
+      font-size: 16px;
+      width: 100%;
+      padding: 6px;
+    }
+  }
+  @media (max-width: 384px) {
+    #ps-orders form {
+      grid-template-columns: 1fr;
+    }
+  }
+  #ps-orders .ps-ranking {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+    gap: 10px;
+    margin: 14px 0;
+  }
+  #ps-orders .ps-ranking ol {
+    padding-left: 22px;
+  }
+  #ps-orders table {
+    table-layout: fixed;
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+  }
+  #ps-orders caption {
+    text-align: left;
+    padding-bottom: 8px;
+    font-weight: 600;
+  }
+  #ps-orders th,
+  #ps-orders td {
+    text-align: right;
+    vertical-align: top;
+    padding: 8px;
+    border-bottom: 1px solid #dfe4e2;
+    font-variant-numeric: tabular-nums;
+  }
+  #ps-orders th:first-child {
+    width: 34%;
+    text-align: left;
+  }
+  #ps-orders th small {
+    font-weight: 400;
+  }
+  @media (max-width: 680px) {
+    #ps-orders table,
+    #ps-orders tbody,
+    #ps-orders tr,
+    #ps-orders tbody th:first-child,
+    #ps-orders tbody td {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    #ps-orders thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    #ps-orders tbody th {
+      background: #eef5f3;
+    }
+    #ps-orders tbody td {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    #ps-orders tbody td::before {
+      content: attr(data-label);
+      font-weight: 500;
+    }
+  }
+  #ps-orders .ps-card-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  #ps-orders .ps-card-head h2 {
+    margin-top: 0;
+  }
+  #ps-home-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+    gap: 8px;
+  }
+  #ps-home-cards button {
+    text-align: left;
+    padding: 10px;
+  }
+  #ps-home-cards button b {
+    display: block;
+    font-size: 20px;
+  }
+  #ps-home-cards small {
+    grid-column: 1/-1;
+  }
+  #ps-home-status {
+    margin: 10px 0;
+  }
+  #ps-checkout ol {
+    padding-left: 20px;
+  }
+  #ps-orders #ps-test-form {
+    grid-template-columns: minmax(0, 2fr) minmax(125px, 1fr) auto;
+  }
+  @media (max-width: 680px) {
+    #ps-orders #ps-test-form {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+<section id="ps-orders" hidden aria-label="Preorder commitments">
+  <div class="ps-card-head">
+    <div>
+      <h2>Preorder commitments</h2>
+      <small
+        >Live orders placed in the last 30 shop days. Scheduled release and
+        shipment are separate events.</small
+      >
+    </div>
+    <button type="button" id="ps-refresh">Load commitments</button>
+  </div>
+  <div id="ps-home-status" role="status"></div>
+  <div id="ps-home-cards"></div>
+  <details id="ps-usage" hidden>
+    <summary id="ps-usage-title">Plan activity</summary>
+    <div id="ps-usage-body"></div>
+  </details>
+  <div
+    id="ps-usage-notice"
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+  ></div>
+  <details id="ps-usage-alerts" hidden>
+    <summary id="ps-usage-toggle">Activity alerts</summary>
+    <p id="ps-usage-description">
+      Show a notice here when activity in the last 30 days reaches either
+      number. Set a whole number of 1 or more. Leave a field blank to switch off
+      that alert.
+    </p>
+    <form
+      id="ps-usage-form"
+      autocomplete="off"
+      aria-describedby="ps-usage-description ps-usage-scope"
+    >
+      <label
+        >Original live units<input
+          name="units"
+          type="number"
+          min="1"
+          max="9007199254740991"
+          step="1"
+          inputmode="numeric"
+          disabled
+      /></label>
+      <label
+        >Email provider receipts<input
+          name="receipts"
+          type="number"
+          min="1"
+          max="9007199254740991"
+          step="1"
+          inputmode="numeric"
+          disabled
+      /></label>
+      <button disabled>Save alerts</button>
+      <button type="button" class="secondary" id="ps-usage-off" disabled>
+        Turn off alerts
+      </button>
+    </form>
+    <div id="ps-usage-status" role="status" aria-atomic="true"></div>
+    <small id="ps-usage-scope">
+      This browser checks saved thresholds for this store when the dashboard
+      loads. Alerts stay in the dashboard and never limit sales or change
+      charges. Original preorder units include unpaid, cancelled and refunded
+      live orders. Receipts count retained restock and delay jobs accepted by
+      the provider, including delays on test orders. They exclude test emails.
+      Deletions can lower this count.
+    </small>
+  </details>
+  <details id="ps-checkout">
+    <summary>Verify a test checkout</summary>
+    <ol>
+      <li>
+        Use a development store and a test payment method. Open the product and
+        check the selected size, full charge today and estimated dispatch date.
+      </li>
+      <li>
+        Confirm the same terms in the cart and Shopify checkout. Complete one
+        authorized test payment and note its order number.
+      </li>
+      <li>
+        Choose the published plan below. Verify the test order without changing
+        any orders or taking a payment.
+      </li>
+    </ol>
+    <form id="ps-test-form">
+      <label>Published plan<select name="expected" required></select></label>
+      <label
+        >Test order number<input
+          name="number"
+          maxlength="80"
+          placeholder="#1001"
+          required
+      /></label>
+      <button>Verify test order</button>
+    </form>
+    <p id="ps-test-result" role="status"></p>
+  </details>
+
+  <details id="ps-order-view">
+    <summary>Orders and outstanding units</summary>
+    <small
+      >Enter a numeric Shopify ID or an exact, case-sensitive SKU. Results
+      include every preorder line in each matching order. Includes orders placed
+      in the past 30 calendar days in your shop’s time zone. Use Shopify to
+      review earlier commitments, cancellations and refunds.</small
+    >
+    <form id="ps-order-filters">
+      <label
+        >Find orders by
+        <select name="searchBy">
+          <option value="number">Order number</option>
+          <option value="id">Shopify order ID</option>
+          <option value="variant">Variant ID</option>
+          <option value="sku">Preorder SKU</option>
+        </select>
+      </label>
+      <label
+        >Exact match<input
+          name="q"
+          type="search"
+          maxlength="80"
+          placeholder="Any order"
+          autocomplete="off"
+      /></label>
+      <label>From<input name="from" type="date" /></label>
+      <label>Through<input name="to" type="date" /></label>
+      <label
+        >Currency code<input
+          name="currency"
+          type="text"
+          placeholder="Any, e.g. EUR"
+          pattern="[A-Za-z]{3}"
+          maxlength="3"
+          autocomplete="off"
+      /></label>
+      <label
+        >Payment<select name="finance">
+          <option value="">Any payment</option>
+          <option value="PAID">Paid</option>
+          <option value="PENDING">Pending</option>
+          <option value="AUTHORIZED">Authorized</option>
+          <option value="PARTIALLY_PAID">Partially paid</option>
+          <option value="PARTIALLY_REFUNDED">Partially refunded</option>
+          <option value="REFUNDED">Refunded</option>
+          <option value="EXPIRED">Expired</option>
+          <option value="VOIDED">Voided</option>
+        </select></label
+      >
+      <label
+        >Commitment<select name="due">
+          <option value="">All orders</option>
+          <option value="outstanding">Units due</option>
+          <option value="overdue">Past planned release</option>
+          <option value="upcoming">Upcoming 7 days</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="unknown">Check in Shopify</option>
+        </select></label
+      >
+      <label
+        >Scope<select name="scope">
+          <option value="live">Live orders</option>
+          <option value="qa">Test orders only</option>
+        </select></label
+      >
+      <button>Apply filters</button
+      ><button type="button" class="secondary" id="ps-order-reset">
+        Reset filters
+      </button>
+    </form>
+    <details class="ps-presets" id="ps-order-presets" hidden></details>
+    <p id="ps-orders-status" role="status" tabindex="-1"></p>
+    <div id="ps-order-list"></div>
+  </details>
+  <details id="ps-batch-report">
+    <summary>Preorder batch worksheet</summary>
+    <small>
+      Plan by variant and Shopify’s scheduled release date in UTC. Check
+      shipping, holds and locations in Shopify before acting. This worksheet
+      never changes an order or releases a fulfillment.
+    </small>
+    <form id="ps-batch-filters">
+      <label>Placed from<input type="date" name="from" /></label>
+      <label>Placed through<input type="date" name="to" /></label>
+      <label
+        >Order type
+        <select name="scope">
+          <option value="live">Live orders</option>
+          <option value="qa">Test orders only</option>
+        </select>
+      </label>
+      <button>Build worksheet</button>
+    </form>
+    <small
+      >Only orders placed in the last 30 shop days are available. Leave the
+      dates blank for the full range. Review older commitments in
+      Shopify.</small
+    >
+    <p id="ps-batch-status" role="status"></p>
+    <div id="ps-batch-results"></div>
+  </details>
+  <details id="ps-period-report">
+    <summary>Weekly and monthly preorders</summary>
+    <small>
+      Compare orders placed in the last completed period with the period before
+      it. Review product trends and checkout subtotals by currency. Dates follow
+      your shop’s time zone.
+    </small>
+    <form id="ps-period-filters">
+      <label
+        >Report period
+        <select name="period">
+          <option value="week">Last full week · Mon–Sun</option>
+          <option value="month">Last calendar month</option>
+        </select>
+      </label>
+      <label
+        >Order type
+        <select name="scope">
+          <option value="live">Live orders</option>
+          <option value="qa">Test orders only</option>
+        </select>
+      </label>
+      <button>Run preorder report</button>
+    </form>
+    <details class="ps-presets" id="ps-period-presets" hidden></details>
+    <p id="ps-period-status" role="status"></p>
+    <div id="ps-period-results"></div>
+  </details>
+  <details id="ps-wait-report" hidden>
+    <summary>Waitlist demand by product and variant</summary>
+    <small>
+      Count requests, including paused alerts. A shopper can request more than
+      one variant. These counts cannot establish purchases or unique customers.
+    </small>
+    <form id="ps-wait-filters" autocomplete="off">
+      <label
+        >Product or SKU
+        <input
+          type="search"
+          name="q"
+          maxlength="80"
+          placeholder="Name, SKU or variant ID"
+          autocomplete="off"
+        />
+      </label>
+      <label
+        >Demand view
+        <select name="period">
+          <option value="active">Waiting now</option>
+          <option value="watch">Demand watchboard</option>
+          <option value="seven">Last 7 days with today</option>
+          <option value="thirty">Last 30 days with today</option>
+          <option value="week">Last full week · Mon–Sun</option>
+          <option value="month">Last calendar month</option>
+        </select>
+      </label>
+      <fieldset id="ps-watch-fields" hidden disabled>
+        <legend>Watchboard filters</legend>
+        <label
+          >Rank by
+          <select name="groupBy">
+            <option value="product">Product</option>
+            <option value="variant">Variant</option>
+          </select>
+        </label>
+        <label
+          >Minimum open requests
+          <input
+            type="number"
+            name="minimum"
+            inputmode="numeric"
+            min="1"
+            max="999999"
+            step="1"
+            required
+            value="5"
+          />
+        </label>
+        <label
+          >Show
+          <select name="matching">
+            <option value="all">All open demand</option>
+            <option value="only">Meets minimum only</option>
+          </select>
+        </label>
+        <button type="button" class="secondary" id="ps-watch-clear">
+          Clear watchboard filters
+        </button>
+      </fieldset>
+      <button>Refresh waitlist</button>
+      <button type="button" class="secondary" id="ps-wait-reset">
+        Reset waitlist
+      </button>
+    </form>
+    <div
+      id="ps-wait-preset"
+      class="ps-presets"
+      role="group"
+      aria-labelledby="ps-wait-preset-title"
+      aria-describedby="ps-wait-preset-help"
+      hidden
+    >
+      <strong id="ps-wait-preset-title">Waitlist preset</strong>
+      <small id="ps-wait-preset-help">
+        Remember one demand view and its watchboard filters until you reload or
+        leave this dashboard. Recall clears the search and results. Choose
+        Refresh waitlist to run the report.
+      </small>
+      <div>
+        <button type="button" class="secondary" id="ps-wait-remember" disabled>
+          Remember filters
+        </button>
+        <button type="button" class="secondary" id="ps-wait-recall" disabled>
+          Recall filters
+        </button>
+        <button type="button" class="secondary" id="ps-wait-forget" disabled>
+          Clear preset
+        </button>
+      </div>
+      <p id="ps-wait-preset-status" role="status" aria-atomic="true"></p>
+    </div>
+    <p id="ps-wait-status" role="status" tabindex="-1"></p>
+    <div id="ps-wait-results"></div>
+  </details>
+  <details id="ps-registration-report" hidden>
+    <summary>Export waitlist registrations</summary>
+    <p>
+      Review one row for each retained registration. The CSV groups requests for
+      the same variant with a label used only in this file. Contact details are
+      omitted. This file cannot be used to send alerts or import a mailing list.
+    </p>
+    <form id="ps-registration-filters">
+      <label
+        >Signup period
+        <select name="period">
+          <option value="retained">All retained registrations</option>
+          <option value="seven">Last 7 days with today</option>
+          <option value="thirty">Last 30 days with today</option>
+          <option value="week">Last full week · Mon–Sun</option>
+          <option value="month">Last calendar month</option>
+        </select>
+      </label>
+      <label
+        >Registration status
+        <select name="state">
+          <option value="all">All statuses</option>
+          <option value="open">Open</option>
+          <option value="accepted">Provider accepted</option>
+          <option value="failed">Final failure</option>
+        </select>
+      </label>
+      <button>Preview registrations</button>
+      <button id="ps-registration-reset" type="button" class="secondary">
+        Clear filters
+      </button>
+    </form>
+    <small
+      >Open requests include paused alerts. Provider acceptance confirms
+      submission for sending. Delivery can still fail. Renewals, withdrawals and
+      deletion can change retained history.</small
+    >
+    <p id="ps-registration-status" role="status" tabindex="-1"></p>
+    <div id="ps-registration-results"></div>
+  </details>
+</section>
+<script>
+  (() => {
+    const elem = (id) => document.getElementById(id);
+    const root = elem("ps-orders"),
+      panel = elem("ps-order-view"),
+      form = elem("ps-order-filters"),
+      status = elem("ps-orders-status"),
+      list = elem("ps-order-list");
+    const field = (name) => form.elements.namedItem(name);
+    let seq = 0,
+      shop = null;
+    const pretty = (s) => s.toLowerCase().replaceAll("_", " ");
+    const date = (ms) =>
+      ms == null ? "Date unavailable" : new Date(ms).toISOString().slice(0, 10);
+    function append(parent, tag, value, css) {
+      const node = document.createElement(tag);
+      if (value != null) node.textContent = value;
+      if (css) node.className = css;
+      parent.append(node);
+      return node;
+    }
+    const home = elem("ps-home-cards"),
+      refresh = elem("ps-refresh"),
+      notice = elem("ps-home-status"),
+      qa = elem("ps-test-form"),
+      verified = elem("ps-test-result"),
+      expected = qa.elements.expected;
+    let homeVersion = 0,
+      qaVersion = 0,
+      offers = [];
+    function renderUsage(data) {
+      const panel = elem("ps-usage"),
+        box = elem("ps-usage-body"),
+        title = elem("ps-usage-title");
+      const usage = data?.planUsage;
+      box.replaceChildren();
+      title.textContent = "Plan activity";
+      panel.hidden =
+        root.hidden ||
+        !data?.canManagePlan ||
+        !data.canViewAlerts ||
+        !data.billing?.allowed ||
+        !usage;
+      if (panel.hidden || shop !== data?.shop) panel.open = false;
+      if (panel.hidden) return;
+      title.textContent =
+        (usage.beta ? "Free beta plan" : "Free plan") +
+        " activity · last 30 days";
+      const stamp = (t) =>
+        validUnits(t) && Number.isFinite(new Date(t).valueOf())
+          ? new Date(t).toISOString().slice(0, 16).replace("T", " ")
+          : "unavailable";
+      append(
+        box,
+        "p",
+        "Notifications from " +
+          stamp(usage.from) +
+          " to " +
+          stamp(usage.checked) +
+          " UTC. These counts can span plan changes and have no effect on charges.",
+      );
+      if (
+        data.ordersEnabled &&
+        ["orders", "units", "tests"].every((k) => validUnits(data.stats?.[k]))
+      ) {
+        const cards = append(box, "div", null, "summary");
+        for (const [key, label] of [
+          ["orders", "Live preorders"],
+          ["units", "Original live units"],
+          ["tests", "Test orders"],
+        ]) {
+          const item = append(cards, "div");
+          append(item, "b", data.stats[key]);
+          append(item, "span", label);
+        }
+        append(
+          box,
+          "small",
+          "Orders placed in the last 30 days count once each, including cancelled and refunded orders. Only PreStockIt lines count toward units.",
+        );
+        if (data.stats.unattributed)
+          append(
+            box,
+            "p",
+            "Partial order history. Shopify omitted some selling plan IDs. Unmatched lines are excluded.",
+            "notice",
+          );
+      } else
+        append(
+          box,
+          "p",
+          "Preorder totals are unavailable. Try a shorter period in Orders.",
+          "notice",
+        );
+      const types = [
+        ["restock", "Back in stock"],
+        ["delay", "Shipment delays"],
+      ];
+      const table = append(box, "table");
+      append(table, "caption", "Notification jobs by recorded start date");
+      const head = append(append(table, "thead"), "tr");
+      for (const label of ["Measure", ...types.map(([, label]) => label)])
+        append(head, "th", label).scope = "col";
+      const body = append(table, "tbody");
+      for (const [key, label] of [
+        ["jobs", "Retained jobs"],
+        ["receipts", "Provider receipts"],
+        ["delivered", "Delivered status"],
+        ["retried", "Jobs retried"],
+        ["unknown", "Retry count unknown"],
+      ]) {
+        if (
+          key === "unknown" &&
+          !usage.restock?.unknown &&
+          !usage.delay?.unknown
+        )
+          continue;
+        const row = append(body, "tr");
+        append(row, "th", label).scope = "row";
+        for (const [kind, type] of types)
+          append(
+            row,
+            "td",
+            validUnits(usage[kind]?.[key]) ? usage[kind][key] : "Unknown",
+          ).setAttribute("data-label", type);
+      }
+      append(
+        box,
+        "p",
+        "Each job counts once, including suppressed requests. Retries and provider receipts can overlap. Delivery status requires a provider confirmation.",
+      );
+      append(
+        box,
+        "small",
+        "Test emails are excluded. Shipment delays can include test orders and use the reschedule date. Retention, privacy deletions and replaced signups can lower recorded totals.",
+      );
+    }
+
+    const alertPanel = elem("ps-usage-alerts"),
+      alertTitle = elem("ps-usage-toggle"),
+      alertForm = elem("ps-usage-form"),
+      alertOff = elem("ps-usage-off"),
+      alertNote = elem("ps-usage-notice"),
+      alertStatus = elem("ps-usage-status");
+    const measures = {
+      units: "original live units",
+      receipts: "email provider receipts",
+    };
+    let watch,
+      watchVersion = 0;
+
+    // Thresholds refer to the two rolling dashboard sources. Do not reuse
+    // test totals, general alert counts or the calendar-day commitments report.
+    function activityCounts(data) {
+      const { from, checked, restock, delay } = data.planUsage;
+      if (
+        !validUnits(checked) ||
+        !validUnits(from) ||
+        checked - from !== 30 * 86400000
+      )
+        return {};
+      const units =
+        data.ordersEnabled && !data.reportFailed && !data.stats?.unattributed
+          ? data.stats?.units
+          : null;
+      const receipts = [restock, delay].every(
+        (row) =>
+          validUnits(row?.receipts) &&
+          validUnits(row.jobs) &&
+          row.receipts <= row.jobs,
+      )
+        ? restock.receipts + delay.receipts
+        : null;
+      return { units, receipts };
+    }
+    function validAlerts(prefs) {
+      return (
+        !!prefs &&
+        typeof prefs === "object" &&
+        !Array.isArray(prefs) &&
+        Object.keys(prefs).length > 0 &&
+        Object.entries(prefs).every(
+          ([name, n]) =>
+            Object.hasOwn(measures, name) && validUnits(n) && n > 0,
+        )
+      );
+    }
+    function showAlerts(prefs, message) {
+      const enabled = !!prefs;
+      alertTitle.textContent = enabled
+        ? "Activity alerts · On"
+        : "Activity alerts";
+      const notes = [];
+      for (const [name, label] of Object.entries(measures)) {
+        const threshold = prefs?.[name];
+        alertForm.elements[name].value = threshold ?? "";
+        if (!threshold) continue;
+        const n = watch.counts[name];
+        if (!validUnits(n))
+          notes.push("Cannot check " + label + ". Data is incomplete.");
+        else if (n >= threshold)
+          notes.push(
+            "Threshold reached · " +
+              n +
+              " " +
+              label +
+              " in the last 30 days (alert at " +
+              threshold +
+              ").",
+          );
+      }
+      alertNote.textContent = notes.join(" ");
+      alertNote.className = notes.length ? "notice" : "";
+      alertStatus.textContent = message;
+      alertOff.disabled = !enabled;
+    }
+    function readAlerts() {
+      let stored;
+      try {
+        stored = watch.store.getItem(watch.key);
+      } catch {
+        unavailable();
+        return;
+      }
+      for (const input of alertForm.elements) input.disabled = false;
+      if (stored === null) {
+        showAlerts(null, "Alerts are off.");
+        return;
+      }
+      let prefs;
+      try {
+        prefs = JSON.parse(stored);
+      } catch {}
+      if (validAlerts(prefs))
+        showAlerts(prefs, "Alerts are on in this browser.");
+      else {
+        showAlerts(
+          null,
+          "Saved thresholds are invalid. Replace them or turn off alerts.",
+        );
+        alertOff.disabled = false;
+      }
+    }
+    function unavailable() {
+      watch = null;
+      showAlerts(
+        null,
+        "Activity alerts are unavailable. Enable local storage in a secure browser and reload.",
+      );
+      for (const input of alertForm.elements) input.disabled = true;
+    }
+    async function renderUsageAlerts(data) {
+      const version = ++watchVersion;
+      watch = null;
+      showAlerts(null, "");
+      for (const input of alertForm.elements) input.disabled = true;
+      alertPanel.hidden =
+        elem("ps-usage").hidden ||
+        !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(data?.shop);
+      if (alertPanel.hidden || shop !== data?.shop) alertPanel.open = false;
+      alertPanel.setAttribute("aria-busy", String(!alertPanel.hidden));
+      if (alertPanel.hidden) return;
+      try {
+        // Persist only thresholds, never the shop domain or observed counts.
+        const bytes = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode("prestockit/usage-alerts/v1/" + data.shop),
+        );
+        if (version !== watchVersion) return;
+        const hash = Array.from(new Uint8Array(bytes), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+        watch = {
+          store: window.localStorage,
+          key: "prestockit:usage-alerts:v1:" + hash,
+          counts: activityCounts(data),
+        };
+        readAlerts();
+      } catch {
+        if (version === watchVersion) unavailable();
+      } finally {
+        if (version === watchVersion)
+          alertPanel.setAttribute("aria-busy", "false");
+      }
+    }
+    alertForm.onsubmit = (e) => {
+      e.preventDefault();
+      if (!watch) return;
+      const prefs = {};
+      for (const name of Object.keys(measures)) {
+        const field = alertForm.elements[name];
+        if (field.value !== "") prefs[name] = field.valueAsNumber;
+      }
+      if (!validAlerts(prefs) || !alertForm.checkValidity()) {
+        alertStatus.textContent =
+          "Enter at least one positive whole number or turn off alerts.";
+        return;
+      }
+      try {
+        watch.store.setItem(watch.key, JSON.stringify(prefs));
+      } catch {
+        alertStatus.textContent =
+          "Could not save alerts. Previous settings still apply.";
+        return;
+      }
+      showAlerts(prefs, "Alerts saved for this store in this browser.");
+    };
+    alertOff.onclick = () => {
+      if (!watch) return;
+      try {
+        watch.store.removeItem(watch.key);
+      } catch {
+        alertStatus.textContent =
+          "Could not turn off alerts. Check browser storage and retry.";
+        return;
+      }
+      showAlerts(null, "Alerts turned off for this store in this browser.");
+      alertForm.elements.units.focus();
+    };
+    window.addEventListener("storage", (e) => {
+      if (
+        watch &&
+        e.storageArea === watch.store &&
+        (e.key === null || e.key === watch.key)
+      )
+        readAlerts();
+    });
+
+    function clearCards(data) {
+      homeVersion++;
+      qaVersion++;
+      refresh.disabled = false;
+      refresh.textContent = "Load commitments";
+      notice.textContent = "";
+      home.replaceChildren();
+      verified.textContent = "";
+      qa.reset();
+      expected.replaceChildren();
+      offers = !root.hidden
+        ? (data.items || []).filter((i) => i.plan && i.eta && !i.pending)
+        : [];
+      for (const [index, item] of offers.entries()) {
+        const option = append(
+          expected,
+          "option",
+          item.title + " · " + item.eta + " · plan " + item.plan,
+        );
+        option.value = String(index);
+      }
+      for (const n of qa.elements) n.disabled = !offers.length;
+      if (!offers.length)
+        verified.textContent =
+          "Publish a plan on a development store to enable this read-only check.";
+      if (root.hidden) elem("ps-checkout").open = false;
+    }
+    refresh.onclick = async () => {
+      if (root.hidden || refresh.disabled) return;
+      const token = ++homeVersion;
+      refresh.disabled = true;
+      home.replaceChildren();
+      notice.textContent = "Checking live commitments…";
+      try {
+        const report = await window.orderAction({ tests: false });
+        if (token !== homeVersion || root.hidden) return;
+        const t = report.totals,
+          c = report.coverage;
+        window.updateCommitmentWarning?.(t,c);
+        notice.textContent =
+          (c.complete
+            ? "Verified totals"
+            : "Partial results · known quantities only") +
+          " · " +
+          c.from +
+          " through " +
+          c.to +
+          " · " +
+          c.zone +
+          " · " +
+          new Date(c.refreshed).toLocaleTimeString();
+        for (const [label, value, due] of [
+          ["Units due", t.due, "outstanding"],
+          ["Upcoming releases", t.upcoming, "upcoming"],
+          ["Past planned release", t.overdue, "overdue"],
+          ["Orders to check", t.review, "unknown"],
+        ]) {
+          const button = append(home, "button", null, "secondary");
+          button.type = "button";
+          button.dataset.filter = due;
+          append(button, "b", value + (c.complete ? "" : " known"));
+          append(button, "span", label);
+          button.onclick = () => {
+            reset();
+            field("due").value = due;
+            if (panel.open) load();
+            else panel.open = true;
+            status.focus();
+          };
+        }
+        append(
+          home,
+          "small",
+          "Release cards count orders with outstanding units. Upcoming includes today and the next six shop days. Split orders may appear in both date groups.",
+        );
+        refresh.textContent = "Refresh commitments";
+      } catch {
+        if (token === homeVersion) window.updateCommitmentWarning?.(null,null);
+        if (token === homeVersion)
+          notice.textContent =
+            "Could not verify current orders. Retry or check access in Shopify.";
+      } finally {
+        if (token === homeVersion) refresh.disabled = false;
+      }
+    };
+    qa.oninput = () => {
+      verified.textContent = "";
+    };
+    qa.onsubmit = async (event) => {
+      event.preventDefault();
+      const item = offers[Number(expected.value)],
+        number = qa.elements.number.value.trim();
+      if (root.hidden || !item || !number) {
+        verified.textContent = "Choose a plan and enter a test order number.";
+        return;
+      }
+      const token = ++qaVersion;
+      for (const el of qa.elements) el.disabled = true;
+      verified.textContent =
+        "Checking payment, variant, selling plan and release date…";
+      try {
+        const report = await window.orderAction({ tests: true, q: number });
+        if (token !== qaVersion || root.hidden) return;
+        const match = report.rows.filter(
+          (r) =>
+            r.test &&
+            r.label.replace(/^#/, "").toLowerCase() ===
+              number.replace(/^#/, "").toLowerCase(),
+        );
+        if (!report.coverage.complete || report.next) {
+          verified.textContent =
+            "Incomplete order evidence. Check payment and fulfillment directly in Shopify.";
+          return;
+        }
+        if (match.length !== 1) {
+          verified.textContent =
+            "No unique matching test order in the last 30 shop days. Review the order number and Shopify test flag.";
+          return;
+        }
+        const row = match[0];
+        if (row.finance !== "PAID" || row.cancelled) {
+          verified.textContent =
+            "This test order is cancelled or does not show full payment.";
+          return;
+        }
+        const lines = row.lines.filter(
+          (l) =>
+            l.variant === String(item.id) &&
+            l.plan === "gid://shopify/SellingPlan/" + item.plan,
+        );
+        if (!lines.length) {
+          verified.textContent =
+            "The test order does not match both the selected variant and the current selling plan.";
+          return;
+        }
+        const scheduled = lines.every((l) => {
+          const open = l.groups.filter((g) => g.remaining > 0);
+          return (
+            l.originalDate === item.eta &&
+            l.due > 0 &&
+            l.due === l.original &&
+            open.length > 0 &&
+            open.every(
+              (g) => g.state === "SCHEDULED" && date(g.dispatch) === item.eta,
+            ) &&
+            open.reduce((n, g) => n + g.remaining, 0) === l.due
+          );
+        });
+        verified.textContent = scheduled
+          ? "Verified test order " +
+            row.label +
+            " · Paid · Matching variant and plan · Scheduled release " +
+            item.eta +
+            " UTC. Shipment has not been verified."
+          : "The original promise or current schedule differs, or units are no longer fully scheduled. Review in Shopify.";
+      } catch {
+        if (token === qaVersion)
+          verified.textContent =
+            "Could not verify checkout. Retry or check reporting access.";
+      } finally {
+        if (token === qaVersion)
+          for (const el of qa.elements) el.disabled = false;
+      }
+    };
+
+    function controls(disabled) {
+      for (const node of form.elements) node.disabled = disabled;
+      list.setAttribute("aria-busy", String(disabled));
+    }
+    function orderUrl(row) {
+      const order = /^gid:\/\/shopify\/Order\/([1-9]\d*)$/.exec(row.id)?.[1];
+      const store = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/.exec(shop)?.[1];
+      if (!order || !store) return;
+      const url =
+        "https://admin.shopify.com/store/" + store + "/orders/" + order;
+      if (row.adminUrl === url) return url;
+    }
+    const validUnits = (n) => Number.isSafeInteger(n) && n >= 0;
+    function cancellationReview(
+      box,
+      row,
+      line,
+      coverage,
+      filters,
+      trail,
+      previous,
+    ) {
+      const ui = append(box, "details", null, "ps-cancel");
+      const summary = append(ui, "summary", "Cancellation and refund review");
+      const matches =
+        previous &&
+        previous.shop === shop &&
+        previous.order === row.id &&
+        previous.line === line.id &&
+        previous.plan === line.plan &&
+        previous.test === row.test;
+      if (matches) {
+        ui.open = true;
+        box.closest("details.order").open = true;
+        const before = previous.lines.get(line.id)?.current;
+        const known = validUnits(before) && validUnits(line.current);
+        append(
+          ui,
+          "p",
+          !known
+            ? "Quantity comparison unavailable."
+            : before === line.current
+              ? "Current quantity remains " + before + "."
+              : "Current quantity changed from " +
+                before +
+                " to " +
+                line.current +
+                ".",
+        );
+        if (previous.lines.size > 1 || row.lines.length > 1) {
+          const same =
+            previous.complete &&
+            coverage.complete &&
+            row.lines.length === previous.lines.size &&
+            row.lines.every((item) => {
+              if (item.id === line.id) return true;
+              const prior = previous.lines.get(item.id);
+              return (
+                prior &&
+                prior.plan === item.plan &&
+                validUnits(item.current) &&
+                validUnits(item.original) &&
+                prior.original === item.original &&
+                prior.current === item.current
+              );
+            });
+          const others = row.lines.length - 1;
+          append(
+            ui,
+            "small",
+            same
+              ? others +
+                  " other preorder line" +
+                  (others === 1 ? "" : "s") +
+                  " unchanged in quantity."
+              : "Other preorder quantities changed or could not be compared. Review the order in Shopify.",
+          );
+        }
+      }
+      append(
+        ui,
+        "p",
+        "Request decision unavailable. Check in Shopify for the buyer’s request, selected quantities and the merchant’s decision.",
+      );
+      append(
+        ui,
+        "p",
+        Number.isFinite(row.cancelled)
+          ? "Whole order cancelled · " + date(row.cancelled) + " UTC"
+          : "No whole-order cancellation recorded in this snapshot.",
+      );
+      append(ui, "p", "Order payment · " + pretty(row.finance));
+      if (
+        Array.isArray(line.refunds) &&
+        line.refunds.every((r) => validUnits(r.quantity))
+      ) {
+        const units = line.refunds.reduce((n, r) => n + r.quantity, 0);
+        append(
+          ui,
+          "small",
+          units +
+            " unit" +
+            (units === 1 ? "" : "s") +
+            " in Shopify refund records for this line.",
+        );
+      } else
+        append(ui, "small", "Line refund details unavailable in this report.");
+      append(
+        ui,
+        "small",
+        "Check payment settlement in Shopify. A quantity change can reflect a removal or refund and does not prove a request was approved.",
+      );
+      append(
+        ui,
+        "small",
+        "Review only the requested items and quantities. Check other preorders and ordinary items in Shopify before approving any change.",
+      );
+      const actions = append(ui, "div", null, "ps-cancel-actions");
+      const url = orderUrl(row);
+      if (url) {
+        const link = append(
+          actions,
+          "a",
+          "Review " + row.label + " in Shopify (new tab)",
+        );
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      } else
+        append(
+          actions,
+          "small",
+          "Open Orders in Shopify and verify the order number.",
+        );
+      if (
+        /^gid:\/\/shopify\/LineItem\/[1-9]\d*$/.test(line.id) &&
+        /^gid:\/\/shopify\/Order\/[1-9]\d*$/.test(row.id)
+      ) {
+        const check = append(
+          actions,
+          "button",
+          "Refresh this review",
+          "secondary",
+        );
+        check.type = "button";
+        check.setAttribute(
+          "aria-label",
+          "Refresh cancellation review for " + line.title + " on " + row.label,
+        );
+        const generation = seq;
+        check.addEventListener("click", () => {
+          if (
+            generation !== seq ||
+            !check.isConnected ||
+            root.hidden ||
+            !panel.open
+          )
+            return;
+          status.focus();
+          // Compare only this report's previously visible owned lines. Nothing is
+          // added to the shop request or retained in browser storage.
+          const lines = new Map(
+            row.lines.map(({ id, plan, current, original }) => [
+              id,
+              { plan, current, original },
+            ]),
+          );
+          load(filters, trail, {
+            shop,
+            order: row.id,
+            line: line.id,
+            plan: line.plan,
+            test: row.test,
+            lines,
+            complete: coverage.complete,
+          });
+        });
+      }
+      if (matches) summary.focus();
+    }
+    function detail(row, coverage, filters, trail, previous) {
+      const card = append(list, "details", null, "order");
+      const title = [row.label, pretty(row.finance), row.currency];
+      if (row.cancelled) title.push("cancelled");
+      title.push(
+        row.due === null ? "Check units in Shopify" : row.due + " due",
+      );
+      if (row.next !== null)
+        title.push(
+          (row.overdue
+            ? "Past planned release · "
+            : "Next planned release · ") + date(row.next),
+        );
+      append(card, "summary", title.join(" · "));
+      append(
+        card,
+        "small",
+        "Placed " +
+          date(row.placed) +
+          (row.cancelled ? " · Cancelled " + date(row.cancelled) : "") +
+          " · Dates shown in UTC",
+      );
+      for (const line of row.lines) {
+        const box = append(card, "div", null, "line");
+        append(box, "b", line.title);
+        if (line.variant) append(box, "small", " · Variant ID " + line.variant);
+        if (line.checkout) {
+          const { original, discount, subtotal } = line.checkout;
+          append(
+            box,
+            "p",
+            "At checkout · " +
+              row.currency +
+              " " +
+              original +
+              " before discounts · " +
+              discount +
+              " discount · " +
+              subtotal +
+              " subtotal",
+          );
+        }
+        append(
+          box,
+          "p",
+          "Ordered " +
+            line.original +
+            " · Current " +
+            line.current +
+            " · Fulfilled " +
+            (line.fulfilled ?? "unknown") +
+            " · Due " +
+            (line.due ?? "unknown"),
+        );
+        append(
+          box,
+          "small",
+          "Original expected dispatch · " +
+            (line.originalDate || "Unavailable"),
+        );
+        if (line.groups.length) {
+          const ul = append(box, "ul");
+          for (const group of line.groups) {
+            append(
+              ul,
+              "li",
+              pretty(group.state) +
+                " · " +
+                date(group.dispatch) +
+                " · " +
+                group.remaining +
+                " remaining in Shopify",
+            );
+          }
+        }
+        for (const shipment of line.shipments)
+          append(
+            box,
+            "small",
+            "Fulfilled " + shipment.units + " · " + date(shipment.at),
+          );
+        cancellationReview(box, row, line, coverage, filters, trail, previous);
+      }
+      const history = append(card, "details");
+      append(history, "summary", "Order timeline");
+      const tl = append(history, "ul");
+      for (const event of row.events) {
+        const amount =
+          event.amount != null
+            ? " · " + event.amount + " " + event.currency + " line subtotal"
+            : "";
+        append(
+          tl,
+          "li",
+          date(event.at) +
+            " · " +
+            event.kind +
+            (event.title ? " · " + event.units + " × " + event.title : "") +
+            amount,
+        );
+      }
+      if (row.finance.includes("REFUND")) {
+        append(
+          history,
+          "small",
+          "Shopify line refunds only. Check Shopify for other adjustments and payment settlement.",
+        );
+      }
+      const url = orderUrl(row);
+      if (url) {
+        const a = append(card, "a", "Open " + row.label + " in Shopify");
+        a.href = url;
+        a.target = "_top";
+      }
+    }
+    function trends(report) {
+      const t = report.trends;
+      if (!t) return;
+      const pane = append(list, "details");
+      append(pane, "summary", "Compare weekly preorder demand");
+      if (t.reason) {
+        append(
+          pane,
+          "p",
+          {
+            window:
+              "Choose at least fourteen complete shop days. Today is still in progress.",
+            filters:
+              "Clear payment, order number and commitment filters for a consistent comparison.",
+            coverage:
+              "Comparison unavailable. The order scan or variant mapping is incomplete.",
+            catalog:
+              "Refresh inventory to compare both periods against the same catalog.",
+          }[t.reason],
+        );
+        return;
+      }
+      append(
+        pane,
+        "p",
+        "Earlier · " +
+          t.previous +
+          " through " +
+          t.previousEnd +
+          " · Recent · " +
+          t.recent +
+          " through " +
+          t.recentEnd +
+          " · " +
+          report.coverage.zone,
+      );
+      append(
+        pane,
+        "small",
+        "Counts original preorder units, including later cancellations. Both weeks use current variant labels. Waitlist history is excluded.",
+      );
+      if (!t.totals.some(Boolean)) {
+        append(pane, "p", "No matching preorder units during these two weeks.");
+        return;
+      }
+      function row(tr, label, values, known = true) {
+        append(tr, "th", label).scope = "row";
+        const change = values[1] - values[0];
+        for (const [heading, item] of [
+          ["Earlier", values[0]],
+          ["Recent", values[1]],
+          ["Change", known ? (change > 0 ? "+" : "") + change : "Unavailable"],
+        ])
+          append(tr, "td", item).setAttribute("data-label", heading);
+      }
+      for (const [title, group] of [
+        ["Size", t.sizes],
+        ["Color", t.colors],
+      ]) {
+        const table = append(pane, "table");
+        append(table, "caption", title + " · gross preorder units");
+        const tr = append(append(table, "thead"), "tr");
+        for (const heading of [title, "Earlier", "Recent", "Change"])
+          append(tr, "th", heading).scope = "col";
+        const body = append(table, "tbody");
+        row(append(body, "tr"), "All units", t.totals);
+        const known = !group.missing.some(Boolean);
+        for (const entry of group.values)
+          row(append(body, "tr"), entry.label, entry.units, known);
+        if (!known) {
+          row(append(body, "tr"), "Unmapped", group.missing, false);
+          append(
+            pane,
+            "small",
+            "Some options are unmapped. Individual changes are unavailable.",
+          );
+        }
+        if (group.omitted)
+          append(
+            pane,
+            "small",
+            "Top 20 by recent units · " +
+              group.omitted +
+              " additional options in the total.",
+          );
+      }
+    }
+
+    function reportInsights(report) {
+      const p = report.demand,
+        a = report.insights;
+      if (!a || !p) return;
+      const c = report.coverage,
+        t = report.totals;
+      const summary = append(list, "details");
+      append(summary, "summary", "Preorder value and cancellations");
+      append(
+        summary,
+        "p",
+        "Matched orders · " +
+          c.from +
+          " through " +
+          c.to +
+          " · " +
+          c.zone +
+          " · " +
+          t.orders +
+          " orders. Amounts use Shopify’s current line totals after discounts, excluding tax, shipping and removed or refunded units.",
+      );
+      append(
+        summary,
+        "small",
+        "Only fully collected orders with attributable line amounts are included. Cancelled, fully refunded, edited, unpaid or uncertain orders are excluded. This measures merchandise value, not payout or profit.",
+      );
+      if (a.partial)
+        append(
+          summary,
+          "p",
+          "Partial coverage. Totals cover only retrieved rows.",
+          "notice",
+        );
+      const values = append(summary, "ul");
+      for (const v of a.byCurrency)
+        append(
+          values,
+          "li",
+          v.currency +
+            " · " +
+            (v.amount ?? "Unavailable") +
+            " · " +
+            v.included +
+            " included · " +
+            v.excluded +
+            " excluded",
+        );
+      append(summary, "b", "Seven-day order cancellation rate");
+      append(
+        summary,
+        "p",
+        a.rate === null
+          ? a.filtered
+            ? "Clear payment, order and commitment filters to calculate the cohort rate."
+            : "Unavailable. A complete window with eligible paid orders is required."
+          : a.rate +
+              "% · " +
+              a.cancelledEarly +
+              " of " +
+              a.paidMature +
+              " eligible orders",
+      );
+      append(
+        summary,
+        "small",
+        "Counts whole-order cancellations within seven days of placement. Eligible orders are at least seven days old with the original positive checkout total fully collected. " +
+          a.excluded +
+          " orders outside this cohort. " +
+          a.partialReductions +
+          " noncancelled eligible orders have partial line reductions now, which can include refunds.",
+      );
+      const box = append(list, "details");
+      append(box, "summary", "Questions about this report");
+      append(
+        box,
+        "small",
+        "Answers use the current report only. No customer data is sent to an external model.",
+      );
+      const question = append(
+        append(box, "label", "Choose a question"),
+        "select",
+      );
+      for (const [value, title] of [
+        ["", "Select a question"],
+        ["demand", "Which size has the most active requests?"],
+        ["deadlines", "How many orders are past planned release?"],
+        ["value", "What is the paid preorder value by currency?"],
+        ["cancellation", "What is the seven-day cancellation rate?"],
+      ])
+        append(question, "option", title).value = value;
+      const answer = append(box, "p");
+      answer.setAttribute("role", "status");
+      const link = append(box, "button", "View source", "secondary");
+      link.type = "button";
+      link.hidden = true;
+      question.onchange = () => {
+        const date =
+          "Source · " +
+          c.from +
+          " to " +
+          c.to +
+          " · refreshed " +
+          new Date(c.refreshed).toLocaleString();
+        const unavailable =
+          "Unavailable with current coverage. Check the source and refresh.";
+        link.hidden = true;
+        link.onclick = null;
+        let response = null,
+          target = summary,
+          source = date;
+        if (!question.value) {
+          answer.textContent = "";
+          return;
+        }
+        if (question.value === "demand") {
+          target = elem("ps-demand-panel");
+          source =
+            "Source · current waitlist at " +
+            new Date(p.current).toLocaleString();
+          if (p.fresh && !p.limited && !p.unknownSize && p.sizes.length) {
+            const top = p.sizes[0];
+            response =
+              top.label +
+              " · " +
+              top.requests +
+              " requests" +
+              (p.sizes[1]?.requests === top.requests ? " (tied)" : "") +
+              ". Interest does not reserve units.";
+          }
+        } else if (question.value === "deadlines") {
+          target = null;
+          if (c.complete)
+            response =
+              t.overdue +
+              " orders with units outstanding past a planned release. Check shipments in Shopify.";
+        } else if (
+          question.value === "value" &&
+          c.complete &&
+          a.byCurrency.length &&
+          a.byCurrency.every((v) => !v.excluded && v.amount != null)
+        ) {
+          response =
+            a.byCurrency.map((v) => v.currency + " " + v.amount).join(" · ") +
+            " after discounts, before tax and shipping.";
+        } else if (
+          question.value === "cancellation" &&
+          a.rate !== null &&
+          c.complete
+        ) {
+          response =
+            a.rate +
+            "% · " +
+            a.cancelledEarly +
+            " of " +
+            a.paidMature +
+            " eligible orders.";
+        }
+        answer.textContent = (response || unavailable) + " " + source;
+        if (
+          !["demand", "deadlines", "value", "cancellation"].includes(
+            question.value,
+          )
+        )
+          return;
+        link.hidden = false;
+        link.onclick = () => {
+          if (target) {
+            target.open = true;
+            target.querySelector("summary").focus();
+          } else {
+            field("due").value = "overdue";
+            status.focus();
+            load();
+          }
+        };
+      };
+    }
+
+    function planning(report) {
+      const plan = report.planning;
+      if (!plan) return;
+      const pane = append(list, "details");
+      pane.id = "ps-planning-evidence";
+      append(pane, "summary", "Review experimental demand estimates");
+      const f = plan.forecast;
+      append(pane, "h3", "Next shop day · gross preorder units");
+      append(
+        pane,
+        "small",
+        "Storewide, within one order currency. Uses the last 28 completed shop days in " +
+          report.coverage.zone +
+          " and excludes today, test orders and waitlist requests. Original units include later cancellations.",
+      );
+      if (f.holdouts) {
+        append(
+          pane,
+          "p",
+          f.currency +
+            " orders · " +
+            f.first +
+            " through " +
+            f.last +
+            ". Each day’s estimate averages the two prior matching weekdays, rounded down. The baseline repeats the previous week’s quantity.",
+        );
+        const table = append(pane, "table");
+        append(
+          table,
+          "caption",
+          "Historical tests · sum of daily absolute errors in units. Lower is better.",
+        );
+        const head = append(append(table, "thead"), "tr");
+        const labels = ["Test period", "Two-week average", "Previous week"];
+        for (const label of labels) append(head, "th", label).scope = "col";
+        const body = append(table, "tbody");
+        for (const week of f.holdouts) {
+          const tr = append(body, "tr");
+          append(tr, "th", week.from + " through " + week.to).scope = "row";
+          append(tr, "td", week.error).setAttribute("data-label", labels[1]);
+          append(tr, "td", week.baseline).setAttribute("data-label", labels[2]);
+        }
+      }
+      if (f.reason) {
+        const reasons = {
+          filters: "Clear order number, payment and commitment filters.",
+          window: "Include all of the last 28 completed shop days.",
+          coverage:
+            "Complete the order scan and resolve missing plan or variant evidence.",
+          catalog:
+            "Sync products to refresh stale or unavailable catalog evidence.",
+          installation:
+            "A verified installation must cover the entire comparison window.",
+          currency: "Select one order currency with complete coverage.",
+          edits:
+            "Order edits or unknown edit status prevent a consistent comparison.",
+          sparse:
+            "Only " +
+            f.observed +
+            " of 28 completed days have verified preorder units. Each day needs evidence. Gaps may reflect unavailable offers.",
+          baseline:
+            "The two-week average must beat the previous week’s result in both test periods.",
+        };
+        append(
+          pane,
+          "p",
+          "Estimate unavailable. " +
+            (reasons[f.reason] || "Refresh the source report."),
+          "notice",
+        );
+      } else {
+        append(
+          pane,
+          "p",
+          "Estimated for " +
+            f.target +
+            " · " +
+            f.units +
+            " gross units from " +
+            f.currency +
+            " orders.",
+        );
+        append(
+          pane,
+          "small",
+          "Source weekdays · " +
+            f.inputs
+              .map((x) => x.date + " · " + x.units + " units")
+              .join(" and ") +
+            ". Assumes comparable offers, prices, promotion and availability. Two test weeks cannot establish accuracy for future dates.",
+        );
+      }
+      append(pane, "h3", "What the evidence cannot establish");
+      if (plan.lost.reason === "unmatched_requests")
+        append(
+          pane,
+          "p",
+          "Lost demand unavailable. Alerts are not matched to purchases. We need verified matching coverage, an observation window and conversion assumptions before estimating a range. A request alone cannot establish a lost sale.",
+        );
+      if (plan.restock.reason === "supply_unverified")
+        append(
+          pane,
+          "p",
+          "Restock quantity unavailable. The planner shows filtered obligations and the last online stock check. A recommendation needs all open obligations, confirmed inbound units, verified available stock and a supported weight for additional demand.",
+        );
+      const source = append(pane, "a", "Review requests and commitments");
+      source.href = "#ps-demand-panel";
+      source.addEventListener("click", () => {
+        const panel = elem("ps-demand-panel");
+        panel.open = true;
+        panel.querySelector("summary").focus();
+      });
+    }
+    const waitingLabels = {
+      held: "Paused or held",
+      blocked: "Preorder restriction",
+      unknown: "Stock unverified",
+      out: "Sold out",
+      low: "Below minimum stock",
+      spent: "Slots used up",
+      excess: "Beyond remaining slots",
+      retry: "Recheck or retry",
+      pacing: "Delivery interval",
+      review: "Sending or unresolved",
+      checking: "Awaiting stock check",
+    };
+    function waitingReasons(parent, counts) {
+      if (!counts) return;
+      const labels = Object.keys(waitingLabels).filter((k) => counts[k] > 0);
+      if (labels.length)
+        append(
+          parent,
+          "small",
+          labels.map((k) => waitingLabels[k] + " · " + counts[k]).join(" / "),
+          "stock-reasons",
+        );
+    }
+    function waitingOverview(parent, supply) {
+      if (!supply || !Object.keys(supply.counts).length) return;
+      const { counts, fresh } = supply;
+      const info = append(parent, "div", null, "stock-breakdown");
+      append(info, "h3", "Why requests are waiting");
+      const reasons = append(info, "ul");
+      for (const [key, label] of Object.entries(waitingLabels)) {
+        if (counts[key]) append(reasons, "li", label + " · " + counts[key]);
+      }
+      if (!fresh)
+        append(
+          info,
+          "p",
+          "Stock needs a fresh catalog sync. Pending inventory changes and syncs older than five minutes make stock unverified.",
+          "notice",
+        );
+      else if (counts.unknown)
+        append(
+          info,
+          "p",
+          "Some variants lack a reliable online quantity. Refresh the catalog and check availability in Shopify.",
+        );
+      append(
+        info,
+        "small",
+        "Each open request counts once at the time shown, including held alerts. Stock checks are still required. No inventory is reserved or delivery guaranteed.",
+      );
+      if (counts.spent || counts.excess || counts.retry)
+        append(
+          info,
+          "small",
+          "On capped variants, each unit allows one new alert. A full allowance blocks new alerts. If some slots remain, excess requests are counted separately. Retries can reuse their original slot until the next sold-out cycle.",
+        );
+    }
+    function planner(p) {
+      if (!p) return;
+      const pane = append(list, "details");
+      pane.id = "ps-demand-panel";
+      append(
+        pane,
+        "summary",
+        "Demand planner · current waitlist and filtered orders",
+      );
+      append(
+        pane,
+        "p",
+        "Outstanding units include unpaid orders. Paid due is the fully paid subset. Requests are nonbinding interest, may overlap with orders and do not reserve stock.",
+      );
+      append(
+        pane,
+        "small",
+        "Orders use the filters above. Shown variants have " +
+          p.active +
+          " active requests now. Inventory shows the last synced online quantity. Incoming stock is unverified.",
+      );
+      append(
+        pane,
+        "small",
+        "Request snapshot · " +
+          new Date(p.current).toLocaleString() +
+          " · Last catalog sync · " +
+          (p.synced ? new Date(p.synced).toLocaleString() : "Unavailable"),
+      );
+      waitingOverview(pane, p.supply);
+      if (!p.fresh && !p.active)
+        append(
+          pane,
+          "p",
+          "Online stock is unavailable. Sync the catalog before comparing supply.",
+          "notice",
+        );
+      if (p.limited)
+        append(
+          pane,
+          "p",
+          "Only the first 500 variants by requests are included. Rankings and counts are partial.",
+          "notice",
+        );
+      if (!p.orderCoverage || p.unlinked)
+        append(
+          pane,
+          "p",
+          "Some commitments are incomplete. " +
+            p.unlinked +
+            " order line(s) cannot be linked to a variant. Check in Shopify.",
+          "notice",
+        );
+      if (!p.variants.length) {
+        append(
+          pane,
+          "p",
+          "No active waitlist requests or matching order lines.",
+        );
+        return;
+      }
+      const box = append(pane, "div", null, "ps-ranking");
+      for (const [heading, rows, missing] of [
+        ["Sizes", p.sizes, p.unknownSize],
+        ["Colors", p.colors, p.unknownColor],
+        ["Products", p.products, p.unlinkedRequests],
+      ]) {
+        const col = append(box, "div");
+        append(col, "b", heading + " · top requests");
+        const ul = append(col, "ol");
+        for (const r of rows)
+          append(
+            ul,
+            "li",
+            (heading === "Products" ? "Product #" : "") +
+              r.label +
+              " · " +
+              r.requests,
+          );
+        if (!rows.length) append(col, "small", "No mapped requests");
+        if (missing)
+          append(col, "small", missing + " requests without a known match");
+      }
+      const search = append(
+        pane,
+        "label",
+        "Filter variants by product number, SKU, size or color",
+      );
+      const input = append(search, "input");
+      input.type = "search";
+      const count = append(pane, "p");
+      count.setAttribute("role", "status");
+      const table = append(pane, "table");
+      append(table, "caption", "Variant commitments and restock interest");
+      const tr = append(append(table, "thead"), "tr");
+      const headings = [
+        "Variant",
+        "Units due",
+        "Paid due",
+        "Requests",
+        "Online stock",
+      ];
+      for (const title of headings) append(tr, "th", title).scope = "col";
+      const body = append(table, "tbody");
+      const nav = append(pane, "nav");
+      nav.setAttribute("aria-label", "Demand pages");
+      const previous = append(nav, "button", "Previous", "secondary"),
+        next = append(nav, "button", "Next", "secondary");
+      previous.type = next.type = "button";
+      let offset = 0;
+      function show() {
+        const term = input.value.trim().toLowerCase();
+        const matches = p.variants.filter((v) =>
+          [v.title, v.sku, v.size, v.color, v.product, v.id].some(
+            (label) => label && label.toLowerCase().includes(term),
+          ),
+        );
+        body.replaceChildren();
+        count.textContent = matches.length
+          ? String(offset + 1) +
+            "–" +
+            Math.min(offset + 20, matches.length) +
+            " of " +
+            matches.length +
+            " variants"
+          : "No matching variants";
+        previous.disabled = !offset;
+        next.disabled = offset + 20 >= matches.length;
+        nav.hidden = matches.length <= 20;
+        table.hidden = !matches.length;
+        for (const v of matches.slice(offset, offset + 20)) {
+          const tr = append(body, "tr");
+          const heading = append(tr, "th", v.title);
+          heading.scope = "row";
+          append(
+            heading,
+            "small",
+            [
+              v.sku || "No SKU",
+              v.product ? "Product #" + v.product : "Unknown product",
+            ].join(" · "),
+          );
+          const values = [
+            v.unknown ? v.due + " known" : v.due,
+            v.unknown ? v.paidDue + " known" : v.paidDue,
+            v.requests,
+            p.supply?.fresh === false || v.reasons?.unknown
+              ? "Unknown"
+              : (v.stock ?? "Unknown"),
+          ];
+          values.forEach((value, i) =>
+            append(tr, "td", value).setAttribute("data-label", headings[i + 1]),
+          );
+          waitingReasons(heading, v.reasons);
+        }
+      }
+      input.oninput = () => {
+        offset = 0;
+        show();
+      };
+      previous.onclick = () => {
+        offset -= 20;
+        show();
+      };
+      next.onclick = () => {
+        offset += 20;
+        show();
+      };
+      show();
+    }
+
+    function saveFile(box, result) {
+      if (!result.csv || !/^prestockit-[a-z0-9-]+\.csv$/.test(result.file))
+        throw Error("Export unavailable");
+      const href = URL.createObjectURL(
+        new Blob([result.csv], { type: "text/csv;charset=utf-8" }),
+      );
+      const a = append(box, "a");
+      try {
+        a.href = href;
+        a.download = result.file;
+        a.hidden = true;
+        a.click();
+      } finally {
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
+      }
+    }
+
+    function priceTable(container, groups, caption, id) {
+      if (!groups.some((group) => group.checkout !== undefined)) return false;
+      const table = append(container, "table");
+      if (id) table.id = id;
+      append(table, "caption", caption);
+      const labels = ["Currency", "Original", "Discounts", "Subtotal"];
+      const head = append(append(table, "thead"), "tr");
+      for (const label of labels) append(head, "th", label).scope = "col";
+      const body = append(table, "tbody");
+      for (const group of groups) {
+        const row = append(body, "tr");
+        append(row, "th", group.currency).scope = "row";
+        for (const [i, key] of ["original", "discount", "subtotal"].entries()) {
+          append(row, "td", group.checkout?.[key] ?? "—").setAttribute(
+            "data-label",
+            labels[i + 1],
+          );
+        }
+      }
+      if (groups.some((group) => !group.checkout))
+        append(
+          container,
+          "p",
+          "A dash means pricing could not be verified. Review edited orders, missing amounts and partial coverage in Shopify.",
+          "notice",
+        );
+      return true;
+    }
+    function priceNote(container) {
+      append(
+        container,
+        "small",
+        "Includes cancelled, refunded and unpaid preorder lines. Subtotals reflect discounts at checkout and exclude shipping and separately charged tax. Check Shopify for settlement.",
+      );
+    }
+    function coverageWarning(parent, c) {
+      if (!c.complete) {
+        const warnings = {
+          missing_plan_id:
+            "Shopify omitted a selling plan ID. We excluded those lines because their app ownership cannot be verified. Check the original order in Shopify.",
+          missing_dates: "Some dispatch dates are unavailable.",
+          missing_quantities:
+            "Totals include only known quantities. Check missing lines in Shopify.",
+          fulfillment_unavailable: "Some fulfillment data could not be read.",
+          refunds_unavailable:
+            "Some refund records are unavailable. Review adjustments in Shopify.",
+          incomplete_pages:
+            "The order scan was interrupted. Try a narrower date range.",
+        };
+        append(
+          parent,
+          "p",
+          "Partial coverage. " +
+            c.reason
+              .split(",")
+              .map((k) => warnings[k])
+              .join(" "),
+          "notice",
+        );
+      }
+    }
+    const batchPanel = elem("ps-batch-report"),
+      batchForm = elem("ps-batch-filters"),
+      batchButton = batchForm.querySelector("button"),
+      batchStatus = elem("ps-batch-status"),
+      batchResults = elem("ps-batch-results");
+    let batchSeq = 0,
+      batchExpiry,
+      batchSelection = 0;
+    const batchValues = () =>
+      Array.from(batchForm.elements, (e) => e.value).join("|");
+    function clearBatch(message = "") {
+      batchSeq++;
+      clearTimeout(batchExpiry);
+      batchButton.disabled = false;
+      batchResults.replaceChildren();
+      batchStatus.textContent = message;
+    }
+    const activeBatch = (token) =>
+      batchSeq === token &&
+      !root.hidden &&
+      batchPanel.isConnected &&
+      batchPanel.open;
+    function batchTable(caption, labels, parent = batchResults) {
+      const table = append(parent, "table");
+      append(table, "caption", caption);
+      const head = append(append(table, "thead"), "tr");
+      for (const title of labels) append(head, "th", title).scope = "col";
+      const body = append(table, "tbody");
+      return (title, ...values) => {
+        const row = append(body, "tr");
+        append(row, "th", title).scope = "row";
+        return values.map((value, i) => {
+          const cell = append(row, "td", value);
+          cell.setAttribute("data-label", labels[i + 1]);
+          return cell;
+        });
+      };
+    }
+    function batchOrder(parent, o, units = "") {
+      const url = orderUrl(o);
+      const link = append(parent, url ? "a" : "span", o.label + units);
+      if (url) {
+        link.href = url;
+        link.target = "_top";
+      }
+    }
+    function prepareBatches(report, token, cells, all, deadline) {
+      const { preparation: items, groups, coverage: c, tests, proof } = report;
+      if (!items?.length) {
+        append(
+          batchResults,
+          "p",
+          "Narrow the date range to prepare up to 1,000 line and date combinations.",
+        );
+        return;
+      }
+      const initial = batchValues();
+      const settings = {
+        view: "batches",
+        tests,
+        from: c.from,
+        to: c.to,
+        proof,
+      };
+      const stale = "Worksheet expired or changed. Build a fresh worksheet.";
+      batchExpiry = setTimeout(
+        () => {
+          if (activeBatch(token)) clearBatch(stale);
+        },
+        Math.max(0, deadline - performance.now()),
+      );
+      const active = () => {
+        if (!activeBatch(token) || !batchResults.isConnected) return false;
+        if (performance.now() >= deadline || initial !== batchValues()) {
+          clearBatch(stale);
+          return false;
+        }
+        return true;
+      };
+      const intro = document.createElement("div");
+      batchResults.insertBefore(intro, batchResults.querySelector("table"));
+      append(intro, "h3", "Prepare selected lines");
+      append(
+        intro,
+        "p",
+        "Select a batch or individual preorder lines. A line split across dates has a separate row for each day. W numbers match orders in this worksheet only.",
+      );
+      function picker(parent, text, name) {
+        const label = append(parent, "label", null, "ps-pick");
+        const input = append(label, "input");
+        input.type = "checkbox";
+        input.autocomplete = "off";
+        append(label, "span", text);
+        if (name) input.setAttribute("aria-label", text + " · " + name);
+        return input;
+      }
+      const every = picker(intro, "Select all scheduled lines");
+      const batches = groups.map((g, i) => ({
+        input: picker(
+          cells[i].batch,
+          "Select batch",
+          g.release + " UTC · Variant " + g.variant,
+        ),
+        indexes: [],
+      }));
+      const lines = items.map(({ batch, order, ref, line, units }, index) => {
+        const group = groups[batch];
+        batches[batch].indexes.push(index);
+        return picker(
+          cells[batch].orders[order],
+          "W" + ref + " · Line " + line + " × " + units,
+          group.release + " UTC · Variant " + group.variant,
+        );
+      });
+      const box = append(batchResults, "div");
+      const status = append(box, "p");
+      status.setAttribute("role", "status");
+      const actions = append(box, "div", null, "ps-card-head");
+      const review = append(actions, "button", "Review selected rows");
+      const reset = append(actions, "button", "Clear selection", "secondary");
+      review.type = reset.type = "button";
+      const verified = append(box, "div");
+      const selection = () =>
+        lines.map((input) => (input.checked ? "1" : "0")).join("");
+      function sync(input, set) {
+        const count = set.filter((i) => lines[i].checked).length;
+        input.indeterminate = count > 0 && count < set.length;
+        input.checked = count === set.length;
+      }
+      const indexes = items.map((_, i) => i);
+      function change() {
+        if (!active()) return;
+        batchSelection++;
+        verified.replaceChildren();
+        sync(every, indexes);
+        for (const b of batches) sync(b.input, b.indexes);
+        const chosen = items.filter((_, i) => lines[i].checked);
+        const units = chosen.reduce((sum, item) => sum + item.units, 0);
+        all.hidden = chosen.length > 0;
+        box.hidden = !all.hidden;
+        review.disabled = false;
+        status.textContent =
+          chosen.length +
+          (chosen.length === 1 ? " row selected · " : " rows selected · ") +
+          units +
+          (units === 1 ? " scheduled unit. " : " scheduled units. ") +
+          "Review before downloading.";
+      }
+      function choose(set, on) {
+        for (const i of set) lines[i].checked = on;
+        change();
+      }
+      for (const line of lines) line.onchange = change;
+      for (const batch of batches)
+        batch.input.onchange = () => choose(batch.indexes, batch.input.checked);
+      every.onchange = () => choose(indexes, every.checked);
+      reset.onclick = () => {
+        choose(indexes, false);
+        every.focus();
+      };
+      change();
+      review.onclick = async () => {
+        if (!active() || review.disabled || box.hidden) return;
+        review.disabled = true;
+        const choice = selection(),
+          stamp = ++batchSelection;
+        const current = () =>
+          active() &&
+          stamp === batchSelection &&
+          choice === selection() &&
+          box.isConnected;
+        const params = { ...settings, selection: choice };
+        status.textContent = "Checking every selected line in Shopify…";
+        try {
+          const { days, totals, selectionProof } =
+            await window.orderAction(params);
+          if (!current()) return;
+          if (!selectionProof || !days?.length) throw Error();
+          status.textContent =
+            "Verified · " +
+            totals.orders +
+            (totals.orders === 1 ? " order · " : " distinct orders · ") +
+            totals.lines +
+            (totals.lines === 1
+              ? " preorder line · "
+              : " distinct preorder lines · ") +
+            totals.units +
+            (totals.units === 1 ? " scheduled unit" : " scheduled units");
+          const add = batchTable(
+            "Selected releases · an order or line can appear on several days",
+            ["Release UTC", "Orders", "Lines", "Units"],
+            verified,
+          );
+          for (const day of days)
+            add(day.release, day.orders, day.lines, day.units);
+          append(
+            verified,
+            "small",
+            "This private file contains only selected rows. It cannot fulfill orders, release holds or change schedules. The worksheet expires after five minutes. Check shipping and locations in Shopify.",
+          );
+          const save = append(verified, "button", "Download selected CSV");
+          save.type = "button";
+          save.focus();
+          save.onclick = async () => {
+            if (!current() || save.disabled) return;
+            save.disabled = true;
+            status.textContent = "Rechecking access, quantities and schedules…";
+            try {
+              const file = await window.orderAction({
+                ...params,
+                selectionProof,
+              });
+              if (!current()) return;
+              const scope = tests ? "test" : "live";
+              const expected =
+                [
+                  [
+                    "Scope",
+                    "Placed from",
+                    "Placed through",
+                    "Shop time zone",
+                    "Planned release UTC",
+                    "Variant",
+                    "Worksheet order",
+                    "Preorder line",
+                    "Paid scheduled units",
+                  ],
+                  ...items
+                    .filter((_, i) => choice[i] === "1")
+                    .map(({ batch, ref, line, units }) => [
+                      scope,
+                      c.from,
+                      c.to,
+                      c.zone,
+                      groups[batch].release,
+                      "Variant " + groups[batch].variant,
+                      "W" + ref,
+                      line,
+                      units,
+                    ]),
+                ]
+                  .map((r) => r.map((v) => '"' + v + '"').join(","))
+                  .join("\r\n") + "\r\n";
+              if (
+                file.file !==
+                  "prestockit-preparation-" +
+                    scope +
+                    "-" +
+                    c.from +
+                    "-" +
+                    c.to +
+                    ".csv" ||
+                file.csv !== expected
+              )
+                throw Error();
+              saveFile(verified, file);
+              verified.replaceChildren();
+              status.textContent =
+                "Download requested. Keep the file private. No orders changed.";
+              review.disabled = false;
+              review.focus();
+            } catch {
+              if (current())
+                clearBatch(
+                  "Download unavailable. Check access and build a fresh worksheet.",
+                );
+            }
+          };
+        } catch {
+          if (current())
+            clearBatch(
+              "Could not verify the selection. Check access and build a fresh worksheet.",
+            );
+        }
+      };
+    }
+    function showBatches(report, token, deadline) {
+      const sheetCells = [];
+      const { coverage: c, tests, groups, exceptions, totals, proof } = report;
+      const updated = new Intl.DateTimeFormat(undefined, {
+        timeZone: c.zone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(c.refreshed);
+      batchStatus.textContent =
+        (tests ? "Test orders only" : "Live orders") +
+        " · Placed " +
+        c.from +
+        " through " +
+        c.to +
+        " · " +
+        c.zone +
+        " · Updated " +
+        updated;
+      coverageWarning(batchResults, c);
+      if (!exceptions.length && !groups.length) {
+        append(
+          batchResults,
+          "p",
+          c.complete
+            ? "No outstanding preorder units in this range."
+            : "We could not verify outstanding units. Try a smaller range or review in Shopify.",
+        );
+        return;
+      }
+      const totalsBar = append(batchResults, "div", null, "summary");
+      for (const [key, label] of [
+        ["due", "Known units due"],
+        ["scheduled", "Paid units in batches"],
+        ["review", "Units outside batches"],
+        ["unknown", "Lines with unknown units"],
+      ]) {
+        const box = append(totalsBar, "div");
+        append(box, "b", totals[key]);
+        append(box, "span", label);
+      }
+      if (groups.length) {
+        const row = batchTable("Paid preorders with a scheduled release", [
+          "Product at checkout",
+          "Release UTC",
+          "Units",
+          "Orders · units",
+        ]);
+        for (const g of groups) {
+          const cells = row(
+            g.title + " · Variant " + g.variant,
+            g.release,
+            g.units,
+            null,
+          );
+          const orders = append(cells[2], "div");
+          const targets = { batch: cells[1], orders: [] };
+          sheetCells.push(targets);
+          for (const o of g.orders) {
+            const parent = append(orders, "div");
+            targets.orders.push(parent);
+            batchOrder(parent, o, " × " + o.units);
+          }
+        }
+        append(
+          batchResults,
+          "small",
+          "One order can appear in multiple batches. Each unit counts once. Release dates can change and do not confirm shipment.",
+        );
+      }
+      if (exceptions.length) {
+        const labels = {
+          quantity: "Quantity could not be reconciled",
+          history: "Incomplete fulfillment history",
+          promise: "Original dispatch date unavailable",
+          variant: "Variant unavailable",
+          payment: "Check payment status",
+          date: "Release date unavailable",
+          hold: "On hold",
+          open: "Open in Shopify",
+          in_progress: "Fulfillment in progress",
+        };
+        const row = batchTable("Review in Shopify · outside batches", [
+          "Product at checkout",
+          "Order",
+          "Units",
+          "Reason",
+        ]);
+        for (const item of exceptions) {
+          const cells = row(
+            item.title + (item.variant ? " · Variant " + item.variant : ""),
+            null,
+            item.units ?? "Unknown",
+            labels[item.reason] || "Check in Shopify",
+          );
+          batchOrder(cells[0], item.order);
+        }
+      }
+      if (proof) {
+        const all = append(batchResults, "div"),
+          initial = batchValues();
+        append(
+          all,
+          "p",
+          "Download the batch totals without order links. The preview expires in five minutes. Store the file privately.",
+        );
+        const save = append(all, "button", "Download batch CSV", "secondary");
+        save.type = "button";
+        const feedback = append(all, "p");
+        feedback.setAttribute("role", "status");
+        save.onclick = async () => {
+          if (save.disabled || all.hidden || !activeBatch(token)) return;
+          const snapshot = batchSelection;
+          save.disabled = true;
+          feedback.textContent = "Checking access and schedules…";
+          try {
+            const file = await window.orderAction({
+              view: "batches",
+              tests,
+              from: c.from,
+              to: c.to,
+              proof,
+            });
+            if (!activeBatch(token)) return;
+            if (batchValues() !== initial || performance.now() >= deadline) {
+              clearBatch(
+                "Worksheet changed or expired. Build a fresh worksheet.",
+              );
+              return;
+            }
+            if (all.hidden || snapshot !== batchSelection) {
+              save.disabled = false;
+              feedback.textContent = "";
+              return;
+            }
+            saveFile(all, file);
+            feedback.textContent = "Download requested.";
+            save.disabled = false;
+          } catch {
+            if (activeBatch(token))
+              feedback.textContent =
+                "Could not verify the download. Build a fresh worksheet.";
+          }
+        };
+        prepareBatches(report, token, sheetCells, all, deadline);
+      } else if (groups.length) {
+        append(
+          batchResults,
+          "small",
+          "Selection requires owner export access and a complete worksheet without exceptions.",
+        );
+      }
+    }
+    batchPanel.ontoggle = () => {
+      if (!batchPanel.open) clearBatch();
+    };
+    batchForm.oninput = () =>
+      clearBatch("Filters changed. Build a fresh worksheet.");
+    batchForm.onsubmit = async (e) => {
+      e.preventDefault();
+      if (root.hidden || !batchPanel.open || batchButton.disabled) return;
+      const { from, to, scope } = batchForm.elements;
+      if (from.value && to.value && from.value > to.value) {
+        clearBatch("Choose a start date on or before the end date.");
+        return;
+      }
+      clearBatch("Checking outstanding units and Shopify schedules…");
+      batchButton.disabled = true;
+      const token = batchSeq,
+        deadline = performance.now() + 300000,
+        initial = batchValues();
+      try {
+        const report = await window.orderAction({
+          view: "batches",
+          tests: scope.value === "qa",
+          from: from.value || undefined,
+          to: to.value || undefined,
+        });
+        if (!activeBatch(token)) return;
+        if (initial !== batchValues() || performance.now() >= deadline)
+          clearBatch("Worksheet expired or changed. Build a fresh worksheet.");
+        else showBatches(report, token, deadline);
+      } catch {
+        if (activeBatch(token))
+          clearBatch(
+            "Could not verify the worksheet. Check order and fulfillment access or choose a smaller range within the last 30 shop days.",
+          );
+      } finally {
+        if (activeBatch(token)) batchButton.disabled = false;
+      }
+    };
+
+    const periodPanel = elem("ps-period-report"),
+      periodForm = elem("ps-period-filters"),
+      periodButton = periodForm.querySelector("button"),
+      periodStatus = elem("ps-period-status"),
+      periodResults = elem("ps-period-results");
+    let periodSeq = 0;
+
+    function clearPeriod(message = "") {
+      periodVerified = false;
+      periodSeq++;
+      periodButton.disabled = false;
+      periodResults.replaceChildren();
+      periodStatus.textContent = message;
+    }
+    const delta = (a, b) => (a > b ? "+" + (a - b) : String(a - b));
+    function comparisonTable(
+      parent,
+      caption,
+      current,
+      previous,
+      subtotals = [],
+    ) {
+      const table = append(parent, "table");
+      append(table, "caption", caption);
+      const labels = previous
+        ? ["Measure", "Last period", "Previous", "Change"]
+        : ["Measure", "Observed total"];
+      const header = append(append(table, "thead"), "tr");
+      for (const text of labels) append(header, "th", text).scope = "col";
+      const body = append(table, "tbody");
+      function line(name, value, before, change) {
+        const row = append(body, "tr");
+        append(row, "th", name).scope = "row";
+        const entries = previous ? [value, before, change] : [value];
+        entries.forEach((v, i) =>
+          append(row, "td", v ?? "—").setAttribute("data-label", labels[i + 1]),
+        );
+      }
+      for (const [k, name] of [
+        ["orders", "Orders"],
+        ["units", "Units ordered"],
+        ["paid", "Paid orders"],
+        ["cancelled", "Cancelled orders"],
+      ])
+        line(
+          name,
+          current[k],
+          previous?.[k],
+          previous ? delta(current[k], previous[k]) : null,
+        );
+      for (const m of subtotals)
+        line(
+          m.currency + " checkout subtotal",
+          m.current,
+          m.previous,
+          m.change,
+        );
+    }
+    function renderProducts(report) {
+      const group = report.products;
+      if (!group) return;
+      const box = append(periodResults, "section");
+      box.id = "ps-period-products";
+      append(box, "h3", "Product performance");
+      const { rows, comparable, unmatched, previousUnmatched } = group;
+      if (unmatched || previousUnmatched) {
+        const missing =
+          (unmatched ? unmatched + " this period" : "") +
+          (unmatched && previousUnmatched ? " and " : "") +
+          (previousUnmatched
+            ? previousUnmatched + " in the previous period"
+            : "");
+        append(
+          box,
+          "p",
+          "Some preorder lines lack a catalog match (" +
+            missing +
+            "). Product comparisons are unavailable. Sync products and rerun the report. Deleted variants may remain unmatched.",
+          "notice",
+        );
+      }
+      if (!group.complete)
+        append(
+          box,
+          "p",
+          "Partial product coverage. Counts include only matched lines we saw. Product subtotals and comparisons are unavailable.",
+          "notice",
+        );
+      if (!rows.length) {
+        append(
+          box,
+          "p",
+          group.complete
+            ? "No matching preorder activity in the available periods."
+            : "No product totals could be verified.",
+        );
+        return;
+      }
+      append(
+        box,
+        "small",
+        "Products with recorded activity, grouped by Shopify product ID. Handles come from your synced catalog. Each product counts an order once across its variants. An order can appear under several products." +
+          (comparable
+            ? " Changes are differences between period totals. Calendar months can vary in length."
+            : ""),
+      );
+      if (comparable) {
+        const rose = rows.filter(
+          (p) => p.current.units > p.previous.units,
+        ).length;
+        const fell = rows.filter(
+          (p) => p.current.units < p.previous.units,
+        ).length;
+        append(
+          box,
+          "p",
+          "By units ordered, " +
+            rose +
+            " increased, " +
+            fell +
+            " decreased and " +
+            (rows.length - rose - fell) +
+            " stayed level across all products shown.",
+        );
+      }
+      const filters = append(box, "form");
+      const search = append(
+        append(filters, "label", "Product handle or ID"),
+        "input",
+      );
+      search.type = "search";
+      search.autocomplete = "off";
+      search.maxLength = 255;
+      let trend;
+      if (comparable) {
+        trend = append(append(filters, "label", "Units ordered"), "select");
+        for (const [key, label] of [
+          ["all", "All products"],
+          ["up", "Increased"],
+          ["down", "Decreased"],
+          ["flat", "Unchanged"],
+        ])
+          append(trend, "option", label).value = key;
+      }
+      const status = append(box, "p");
+      status.setAttribute("role", "status");
+      const list = append(box, "div");
+      const nav = append(box, "nav");
+      nav.setAttribute("aria-label", "Product performance pages");
+      const back = append(nav, "button", "Previous products", "secondary"),
+        next = append(nav, "button", "Next products", "secondary");
+      back.type = next.type = "button";
+      let offset = 0;
+      const pageSize = 10;
+      function product(p) {
+        const { id, handle, current, previous, subtotals } = p;
+        const label = (handle ? handle + " · " : "") + "#" + id;
+        const details = append(list, "details", null, "order");
+        append(
+          details,
+          "summary",
+          label +
+            " · " +
+            current.units +
+            (current.units === 1 ? " unit" : " units") +
+            (previous
+              ? " (" + delta(current.units, previous.units) + ")"
+              : "") +
+            " · " +
+            current.orders +
+            (current.orders === 1 ? " order" : " orders"),
+        );
+        const store = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/.exec(shop)?.[1];
+        if (handle && store && /^[1-9]\d{0,23}$/.test(id)) {
+          const link = append(details, "a", "Open product in Shopify");
+          link.href =
+            "https://admin.shopify.com/store/" + store + "/products/" + id;
+          link.target = "_top";
+        }
+        comparisonTable(
+          details,
+          label +
+            " · " +
+            (group.complete ? "Preorders placed" : "Observed preorders"),
+          current,
+          previous,
+          group.complete ? subtotals : [],
+        );
+      }
+      function show() {
+        const term = search.value.trim().toLowerCase();
+        const q = term.replace(/^#/, "");
+        const filtered = rows.filter((p) => {
+          if (
+            q &&
+            p.id !== q &&
+            (term.startsWith("#") || !p.handle?.toLowerCase().includes(q))
+          )
+            return false;
+          if (!trend || trend.value === "all") return true;
+          const difference = p.current.units - p.previous.units;
+          return (
+            trend.value ===
+            (difference > 0 ? "up" : difference < 0 ? "down" : "flat")
+          );
+        });
+        const end = Math.min(offset + pageSize, filtered.length);
+        status.textContent = filtered.length
+          ? "Showing " +
+            (offset + 1) +
+            "–" +
+            end +
+            " of " +
+            filtered.length +
+            " products by units ordered."
+          : "No matching products. Adjust these filters.";
+        list.replaceChildren();
+        for (const item of filtered.slice(offset, end)) product(item);
+        nav.hidden = filtered.length <= pageSize;
+        back.disabled = offset === 0;
+        next.disabled = end === filtered.length;
+      }
+      filters.onsubmit = (e) => e.preventDefault();
+      filters.oninput = () => {
+        offset = 0;
+        show();
+      };
+      back.onclick = () => {
+        offset -= pageSize;
+        show();
+        list.querySelector("summary")?.focus();
+      };
+      next.onclick = () => {
+        offset += pageSize;
+        show();
+        list.querySelector("summary")?.focus();
+      };
+      show();
+      if (group.complete)
+        append(
+          box,
+          "small",
+          "Checkout subtotals include allocated discounts and stay separate by currency. A dash means a price or change could not be verified. Check Shopify for settlement.",
+        );
+    }
+    function renderPeriod(report) {
+      periodVerified = report.complete === true && !!report.current;
+      const {
+        from,
+        to,
+        zone,
+        previousFrom,
+        previousTo,
+        current,
+        previous,
+        observedFrom,
+      } = report;
+      const updated = new Intl.DateTimeFormat(undefined, {
+        timeZone: zone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(report.refreshed);
+      periodStatus.textContent =
+        (report.tests ? "Test orders only" : "Live orders") +
+        " · " +
+        from +
+        " through " +
+        to +
+        " · " +
+        zone +
+        " · Updated " +
+        updated;
+      if (!previous) {
+        const reason = {
+          history:
+            "Shopify order access covers the last 60 days. Only full local days in that window count.",
+          installation: "Only full days since this installation count.",
+          unknown_install: "The installation date could not be verified.",
+          incomplete_pages:
+            "The order scan stopped before every page was verified. Retry or check Shopify for the full range.",
+          missing_plan_id:
+            "Shopify returned orders without a selling plan ID. Some preorders may be missing.",
+        }[report.reason];
+        append(
+          periodResults,
+          "p",
+          (report.complete ? "Complete period. " : "Partial coverage. ") +
+            (reason || "Some data is missing.") +
+            " Comparison unavailable.",
+          "notice",
+        );
+      } else
+        append(
+          periodResults,
+          "p",
+          "Previous period · " + previousFrom + " through " + previousTo,
+        );
+      if (!current) {
+        append(
+          periodResults,
+          "p",
+          observedFrom
+            ? "No totals could be verified for this period."
+            : "No complete days available for this period.",
+        );
+        return;
+      }
+      if (!report.complete)
+        append(
+          periodResults,
+          "p",
+          "Includes only orders we could verify from " +
+            observedFrom +
+            " through " +
+            to +
+            ".",
+        );
+      comparisonTable(
+        periodResults,
+        report.complete ? "Preorders placed" : "Partial preorder counts",
+        current.totals,
+        previous?.totals,
+      );
+      append(
+        periodResults,
+        "small",
+        "Each order counts once. Units include all original PreStockIt preorder quantities. Payment and cancellation status are current. Paid orders exclude cancellations.",
+      );
+      const prices = priceTable(
+        periodResults,
+        current.currencies,
+        "Checkout prices · " +
+          (report.complete ? "Last period" : "Partial period"),
+      );
+      const before =
+        previous &&
+        priceTable(
+          periodResults,
+          previous.currencies,
+          "Checkout prices · Previous period",
+        );
+      if (prices || before) priceNote(periodResults);
+      renderProducts(report);
+    }
+    periodPanel.ontoggle = () => {
+      if (!periodPanel.open) clearPeriod();
+    };
+    periodForm.oninput = () =>
+      clearPeriod("Filters changed. Run the report to see results.");
+    periodForm.onsubmit = async (e) => {
+      e.preventDefault();
+      if (root.hidden || !periodPanel.open || periodButton.disabled) return;
+      if (presetStorage) presetPanels[1].update();
+      clearPeriod("Checking preorder history…");
+      periodButton.disabled = true;
+      const token = periodSeq,
+        active = () => token === periodSeq && !root.hidden && periodPanel.open;
+      try {
+        const report = await window.orderAction({
+          view: "periods",
+          period: periodForm.elements.period.value,
+          tests: periodForm.elements.scope.value === "qa",
+        });
+        if (active()) renderPeriod(report);
+      } catch {
+        if (active())
+          clearPeriod(
+            "Could not verify preorders. Check report access and try again.",
+          );
+      } finally {
+        if (active()) periodButton.disabled = false;
+      }
+    };
+    const waitPanel = elem("ps-wait-report"),
+      waitForm = elem("ps-wait-filters"),
+      watchFields = elem("ps-watch-fields"),
+      waitPreset = elem("ps-wait-preset"),
+      rememberWait = elem("ps-wait-remember"),
+      recallWait = elem("ps-wait-recall"),
+      forgetWait = elem("ps-wait-forget"),
+      waitPresetStatus = elem("ps-wait-preset-status"),
+      waitStatus = elem("ps-wait-status"),
+      waitResults = elem("ps-wait-results");
+    let waitSeq = 0,
+      waitDeadline = 0,
+      rememberedWait = null,
+      waitPresetAllowed = false,
+      waitPresetPending = false;
+    function showWatchFilters() {
+      watchFields.hidden = watchFields.disabled =
+        waitForm.elements.period.value !== "watch";
+    }
+    // Only these settings can enter the preset. Keep searches and report
+    // responses out of it, even when remembering an already loaded view.
+    const waitPeriods = {
+      active: "Waiting now",
+      seven: "Last 7 days with today",
+      thirty: "Last 30 days with today",
+      week: "Last full week",
+      month: "Last calendar month",
+      watch: "Demand watchboard",
+    };
+    function waitSettings() {
+      const { period, groupBy, minimum, matching } = waitForm.elements;
+      if (!Object.hasOwn(waitPeriods, period.value)) return null;
+      if (period.value !== "watch") return { period: period.value };
+      const count = minimum.valueAsNumber;
+      if (
+        !["product", "variant"].includes(groupBy.value) ||
+        !["all", "only"].includes(matching.value) ||
+        !Number.isInteger(count) ||
+        count < 1 ||
+        count > 999999
+      )
+        return null;
+      return {
+        period: "watch",
+        watch: {
+          by: groupBy.value,
+          minimum: count,
+          only: matching.value === "only",
+        },
+      };
+    }
+    function waitInputs() {
+      const settings = waitSettings();
+      if (!settings) return null;
+      return {
+        view: "waitlist",
+        ...settings,
+        q: waitForm.elements.q.value.trim(),
+      };
+    }
+    function clearWait(message = "") {
+      waitSeq++;
+      waitResults.replaceChildren();
+      waitStatus.textContent = message;
+    }
+    function activeWait(token) {
+      return (
+        token === waitSeq && waitPanel.open && !waitPanel.hidden && !root.hidden
+      );
+    }
+    function canUseWaitPreset() {
+      return (
+        waitPresetAllowed &&
+        activeWait(waitSeq) &&
+        waitPreset.isConnected &&
+        !waitPreset.hidden
+      );
+    }
+    function setWaitPreset(settings, message = "") {
+      rememberedWait = settings;
+      recallWait.disabled = forgetWait.disabled = !settings;
+      rememberWait.textContent = settings
+        ? "Replace preset"
+        : "Remember filters";
+      if (settings) {
+        const { period, watch } = settings;
+        message = "Remembered · " + waitPeriods[period];
+        if (watch)
+          message +=
+            (watch.by === "variant" ? " by variant" : " by product") +
+            " · Minimum " +
+            watch.minimum +
+            (watch.only ? " · Meets minimum only" : " · All open demand");
+      }
+      waitPresetStatus.textContent = message;
+    }
+    rememberWait.onclick = () => {
+      if (!canUseWaitPreset()) return;
+      showWatchFilters();
+      const settings = waitSettings();
+      if (!settings) {
+        clearWait("Check the demand view and watchboard filters.");
+        waitPresetStatus.textContent =
+          "Preset unchanged. Choose valid filters and a whole minimum from 1 to 999,999.";
+        waitForm.reportValidity();
+        return;
+      }
+      setWaitPreset(settings);
+    };
+    recallWait.onclick = () => {
+      if (!canUseWaitPreset() || !rememberedWait) return;
+      const { period, watch } = rememberedWait;
+      const fields = waitForm.elements;
+      waitForm.reset();
+      fields.q.value = "";
+      fields.period.value = period;
+      if (watch) {
+        fields.groupBy.value = watch.by;
+        fields.minimum.value = watch.minimum;
+        fields.matching.value = watch.only ? "only" : "all";
+      }
+      showWatchFilters();
+      waitPresetPending = true;
+      setWaitPreset(rememberedWait);
+      clearWait(
+        "Filters recalled. Choose Refresh waitlist to see current results.",
+      );
+      fields.period.focus();
+    };
+    forgetWait.onclick = () => {
+      if (!canUseWaitPreset() || !rememberedWait) return;
+      setWaitPreset(null, "Preset cleared. Current filters are unchanged.");
+      rememberWait.focus();
+    };
+    function resetWaitSession() {
+      waitPresetPending = false;
+      setWaitPreset(null);
+      clearWait();
+      waitPanel.open = false;
+      waitForm.reset();
+      showWatchFilters();
+    }
+    window.addEventListener("pagehide", resetWaitSession);
+    function sameWait(token, filters) {
+      if (!activeWait(token)) return false;
+      // Expire pending responses too, including a CSV started just before
+      // the server's five-minute export proof deadline.
+      if (performance.now() >= waitDeadline) {
+        clearWait(
+          "The preview expired. Refresh the waitlist to see current demand.",
+        );
+        return false;
+      }
+      if (JSON.stringify(waitInputs()) === JSON.stringify(filters)) return true;
+      clearWait("Filters changed. Refresh the waitlist before downloading.");
+      return false;
+    }
+    function renderWait(report, filters, token) {
+      if (report.overflow) {
+        waitStatus.textContent = filters.watch
+          ? "More than 2,000 rows match. Narrow the search or show only those meeting a higher minimum."
+          : "More than 2,000 variants match. Search for a specific product or SKU to see accurate totals.";
+        return;
+      }
+      const { totals, products, zone, from, to, previousFrom, previousTo } =
+        report;
+      const updated = new Intl.DateTimeFormat(undefined, {
+        timeZone: zone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(report.refreshed);
+      if (report.watch) return renderWatch(report, filters, token, updated);
+      waitStatus.textContent =
+        (from ? "Signups from " + from + " through " + to : "Waiting now") +
+        " · " +
+        zone +
+        " · Updated " +
+        updated;
+      append(
+        waitResults,
+        "p",
+        (from
+          ? "Only retained signups are counted. Renewals replace older requests. Withdrawals and deletions remove them. Accepted means the email provider received the message for sending. Delivery is tracked separately."
+          : "Open requests exclude accepted, failed and expired alerts.") +
+          " Each search includes all sizes and colors of matching products.",
+      );
+      if (report.installationGap || report.retentionGap) {
+        append(
+          waitResults,
+          "p",
+          (report.installationGap
+            ? "The app installation may cover only part of this period. "
+            : "") +
+            (report.retentionGap
+              ? "Requests expire 30 days after provider acceptance or final failure. Earlier totals may be lower as a result."
+              : ""),
+          "notice",
+        );
+      }
+      if (previousFrom)
+        append(
+          waitResults,
+          "small",
+          "Previous period · " +
+            previousFrom +
+            " through " +
+            previousTo +
+            ". Compare retained counts only. Removal and expiry can affect periods differently.",
+        );
+      if (!products.length) {
+        append(
+          waitResults,
+          "p",
+          "No matching retained requests. Reset the filters or choose another period.",
+        );
+        return;
+      }
+      const fields = from
+        ? [
+            ["Requests", "requests"],
+            ["Still waiting", "waiting"],
+            ["Accepted", "accepted"],
+            ["Final failures", "failed"],
+          ]
+        : [["Waiting", "waiting"]];
+      if (previousFrom) fields.push(["Previous requests", "previous"]);
+      const cards = append(waitResults, "div", null, "summary");
+      for (const [label, key] of fields) {
+        const card = append(cards, "div");
+        append(card, "b", totals[key]);
+        append(card, "span", label);
+      }
+      waitingOverview(waitResults, report.supply);
+      waitDownload(report, filters, token);
+      waitPages(
+        append(waitResults, "div"),
+        products.length,
+        (pageBox, offset, end) => {
+          const title = append(
+            pageBox,
+            "h2",
+            "Products " + (offset + 1) + "–" + end + " of " + products.length,
+          );
+          for (const p of products.slice(offset, end)) {
+            const panel = append(pageBox, "details", null, "order");
+            const label =
+              p.handle || (p.id ? "Product " + p.id : p.variants[0].title);
+            const group = append(
+              panel,
+              "summary",
+              label +
+                " · " +
+                p.requests +
+                (from ? " retained" : " waiting") +
+                (previousFrom ? " · " + p.previous + " previous" : ""),
+            );
+            if (from)
+              append(group, "small", " · " + p.waiting + " still waiting");
+            waitingReasons(group, p.reasons);
+            panel.ontoggle = () => {
+              if (!panel.open || panel.querySelector("table")) return;
+              const table = append(panel, "table");
+              append(
+                table,
+                "caption",
+                label + " · " + p.variants.length + " variants",
+              );
+              const head = append(append(table, "thead"), "tr");
+              for (const name of ["Variant", ...fields.map(([title]) => title)])
+                append(head, "th", name).scope = "col";
+              const body = append(table, "tbody");
+              for (const v of p.variants) {
+                const row = append(body, "tr");
+                const th = append(row, "th", v.title);
+                th.scope = "row";
+                append(th, "br");
+                append(
+                  th,
+                  "small",
+                  [v.sku || "No SKU", v.options, "ID " + v.id]
+                    .filter(Boolean)
+                    .join(" · "),
+                );
+                waitingReasons(th, v.reasons);
+                for (const [name, key] of fields)
+                  append(row, "td", v[key]).setAttribute("data-label", name);
+              }
+            };
+          }
+          return title;
+        },
+      );
+    }
+    function waitDownload(report, filters, token) {
+      if (report.proof) {
+        const box = append(waitResults, "details");
+        append(box, "summary", "Download waitlist report");
+        append(
+          box,
+          "p",
+          (report.watch
+            ? "Every filtered watchboard row across all pages. "
+            : "All matching products and variants on every page. ") +
+            "No subscriber details. " +
+            (report.supply ? "Waiting reasons appear only on screen. " : "") +
+            "Refresh after five minutes or if counts change.",
+        );
+        const download = append(
+          box,
+          "button",
+          "Download waitlist CSV",
+          "secondary",
+        );
+        download.type = "button";
+        const feedback = append(box, "p");
+        feedback.setAttribute("role", "status");
+        download.onclick = async () => {
+          if (
+            download.disabled ||
+            !box.isConnected ||
+            !sameWait(token, filters)
+          )
+            return;
+          download.disabled = true;
+          feedback.textContent = "Checking access and counts…";
+          try {
+            const file = await window.orderAction({
+              ...filters,
+              proof: report.proof,
+            });
+            if (!box.isConnected || !sameWait(token, filters)) return;
+            saveFile(box, file);
+            feedback.textContent =
+              "Download requested. Store your copy securely.";
+          } catch {
+            if (activeWait(token))
+              clearWait(
+                "Download unavailable. Refresh the waitlist and check your access.",
+              );
+          } finally {
+            download.disabled = false;
+          }
+        };
+      }
+    }
+    function waitPages(pageBox, size, render, noun = "products") {
+      function showPage(offset) {
+        pageBox.replaceChildren();
+        const end = Math.min(offset + 10, size);
+        const title = render(pageBox, offset, end);
+        title.tabIndex = -1;
+        if (size > 10) {
+          const nav = append(pageBox, "nav");
+          nav.setAttribute("aria-label", "Waitlist pages");
+          for (const [label, index] of [
+            ["Previous " + noun, offset - 10],
+            ["Next " + noun, end],
+          ]) {
+            if (index < 0 || index >= size) continue;
+            const next = append(nav, "button", label, "secondary");
+            next.type = "button";
+            next.onclick = () => showPage(index).focus();
+          }
+        }
+        return title;
+      }
+      showPage(0);
+    }
+    function renderWatch(report, filters, token, updated) {
+      const { watch, rows, zone, totals, from, to, previousFrom, previousTo } =
+        report;
+      const variant = watch.by === "variant";
+      const noun = variant ? "variants" : "products";
+      waitStatus.textContent =
+        "Demand watchboard · " + zone + " · Updated " + updated;
+      append(
+        waitResults,
+        "p",
+        "Ranked by all open requests, including paused alerts, for the matching " +
+          noun +
+          ". Requests expire after 90 days. The minimum highlights demand in this report only." +
+          (variant
+            ? " A search matches individual variants."
+            : " A search includes every size and color of a matching product."),
+      );
+      if (!rows.length) {
+        append(
+          waitResults,
+          "p",
+          "No open demand meets these filters. Clear watchboard filters or try another search.",
+        );
+        return;
+      }
+      if (report.installationGap) {
+        append(
+          waitResults,
+          "p",
+          "Weekly figures are unavailable because the installation could not be verified for the full week.",
+          "notice",
+        );
+      } else {
+        append(
+          waitResults,
+          "small",
+          "Retained signups · " +
+            from +
+            " through " +
+            to +
+            (previousFrom
+              ? " compared with " + previousFrom + " through " + previousTo
+              : "") +
+            ". Counts include closed requests. Renewals, withdrawals and deletions can change retained counts.",
+        );
+        if (report.comparison === "installation")
+          append(
+            waitResults,
+            "p",
+            "The installation covers only part of the previous week. Comparison unavailable.",
+            "notice",
+          );
+      }
+      const cards = append(waitResults, "div", null, "summary");
+      for (const [value, label] of [
+        [totals.waiting, "Open requests"],
+        [rows.length, "Matching " + noun],
+        [totals.highlighted, "With at least " + watch.minimum + " open"],
+      ]) {
+        const card = append(cards, "div");
+        append(card, "b", value);
+        append(card, "span", label);
+      }
+      waitingOverview(waitResults, report.supply);
+      waitDownload(report, filters, token);
+      const board = append(waitResults, "div");
+      board.id = "ps-demand-watch";
+      const fields = [["Open", "waiting"]];
+      if (!report.installationGap) fields.push(["Last week", "requests"]);
+      if (previousFrom)
+        fields.push(["Week before", "previous"], ["Change", "change"]);
+      waitPages(
+        board,
+        rows.length,
+        (parent, offset, end) => {
+          const table = append(parent, "table");
+          append(
+            table,
+            "caption",
+            "Open demand by " +
+              watch.by +
+              " · " +
+              (offset + 1) +
+              "–" +
+              end +
+              " of " +
+              rows.length,
+          );
+          const header = append(append(table, "thead"), "tr");
+          for (const name of [
+            variant ? "Variant" : "Product",
+            ...fields.map(([title]) => title),
+          ])
+            append(header, "th", name).scope = "col";
+          const body = append(table, "tbody");
+          for (const [i, r] of rows.slice(offset, end).entries()) {
+            const row = append(body, "tr");
+            const name = r.title || r.handle || "Product " + r.product;
+            const th = append(row, "th", String(offset + i + 1) + ". " + name);
+            th.scope = "row";
+            append(th, "br");
+            append(
+              th,
+              "small",
+              [
+                r.title ? r.handle : null,
+                r.sku,
+                r.options,
+                r.id ? "Variant " + r.id : null,
+                r.product ? "Product " + r.product : "Unlinked variant",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            );
+            waitingReasons(th, r.reasons);
+            for (const [label, key] of fields) {
+              const value = r[key];
+              const cell = append(
+                row,
+                "td",
+                key === "change" && value > 0 ? "+" + value : value,
+              );
+              cell.setAttribute("data-label", label);
+              if (key === "waiting" && r.highlighted) {
+                row.className = "watch-hit";
+                append(cell, "strong", "Meets minimum");
+              }
+            }
+          }
+          return table.querySelector("caption");
+        },
+        noun,
+      );
+    }
+    async function refreshWait() {
+      if (!activeWait(waitSeq)) return;
+      showWatchFilters();
+      const params = waitInputs();
+      if (!params || !waitForm.checkValidity()) {
+        clearWait(
+          "Check the search and minimum. Use a whole number from 1 to 999,999.",
+        );
+        return;
+      }
+      waitPresetPending = false;
+      clearWait("Checking waitlist demand…");
+      waitDeadline = performance.now() + 300000;
+      const token = waitSeq;
+      try {
+        const response = await window.orderAction(params);
+        if (sameWait(token, params)) renderWait(response, params, token);
+      } catch {
+        if (activeWait(token))
+          clearWait(
+            "Could not verify waitlist demand. Check access and refresh the waitlist.",
+          );
+      }
+    }
+    function resumeWait() {
+      if (!waitPanel.open) clearWait();
+      else if (waitPresetPending)
+        clearWait("Choose Refresh waitlist to see current results.");
+      else refreshWait();
+    }
+    waitPanel.ontoggle = resumeWait;
+    waitForm.onsubmit = (e) => {
+      e.preventDefault();
+      refreshWait();
+    };
+    waitForm.oninput = waitForm.onchange = () => {
+      showWatchFilters();
+      clearWait("Filters changed. Refresh the waitlist to see results.");
+    };
+    elem("ps-watch-clear").onclick = () => {
+      waitForm.reset();
+      waitForm.elements.period.value = "watch";
+      refreshWait();
+    };
+    elem("ps-wait-reset").onclick = () => {
+      waitForm.reset();
+      refreshWait();
+    };
+    const registrationPanel = elem("ps-registration-report"),
+      registrationForm = elem("ps-registration-filters"),
+      registrationStatus = elem("ps-registration-status"),
+      registrationResults = elem("ps-registration-results"),
+      runRegistration = registrationForm.querySelector("button");
+    let registrationSeq = 0,
+      registrationExpiry;
+    function clearRegistrations(message = "") {
+      registrationSeq++;
+      clearTimeout(registrationExpiry);
+      registrationResults.replaceChildren();
+      registrationStatus.textContent = message;
+      runRegistration.disabled = false;
+    }
+    function registrationInputs() {
+      const { period, state } = registrationForm.elements;
+      return {
+        view: "registrations",
+        period: period.value,
+        state: state.value,
+      };
+    }
+    function registrationOpen() {
+      return (
+        registrationPanel.isConnected &&
+        registrationPanel.open &&
+        !registrationPanel.hidden &&
+        !root.hidden
+      );
+    }
+    registrationPanel.ontoggle = () => {
+      if (!registrationPanel.open) clearRegistrations();
+    };
+    registrationForm.oninput = () =>
+      clearRegistrations("Filters changed. Preview registrations again.");
+    elem("ps-registration-reset").onclick = () => {
+      registrationForm.reset();
+      clearRegistrations();
+      registrationForm.elements.period.focus();
+    };
+    registrationForm.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!registrationOpen() || runRegistration.disabled) return;
+      clearRegistrations("Preparing a private preview…");
+      runRegistration.disabled = true;
+      const token = registrationSeq,
+        filters = registrationInputs(),
+        deadline = performance.now() + 300000;
+      function active() {
+        if (token !== registrationSeq || !registrationOpen()) return false;
+        if (
+          performance.now() >= deadline ||
+          JSON.stringify(registrationInputs()) !== JSON.stringify(filters)
+        ) {
+          clearRegistrations(
+            "Review time expired or filters changed. Preview registrations again.",
+          );
+          return false;
+        }
+        return true;
+      }
+      try {
+        const result = await window.orderAction(filters);
+        if (!active()) return;
+        runRegistration.disabled = false;
+        if (result.overflow) {
+          registrationStatus.textContent =
+            "More than 2,000 records match. Choose a shorter period or a single status. No partial file was created.";
+          return;
+        }
+        const { rows, columns, totals, zone, from, to, proof } = result;
+        if (!rows.length) {
+          registrationStatus.textContent =
+            "No retained registrations match these filters.";
+          return;
+        }
+        // Keep the browser download limited to the reviewed projection, even
+        // if a different type of CSV is accidentally returned on the second call.
+        const days = /^\d{4}-\d{2}-\d{2}$/;
+        if (
+          !/^\d{13}\.[A-Za-z0-9_-]{43}$/.test(proof) ||
+          JSON.stringify(columns) !==
+            JSON.stringify([
+              "Variant group",
+              "Registration status",
+              "Signup day",
+              "Scheduled expiry day",
+            ]) ||
+          rows.length > 2000 ||
+          !rows.every(
+            (row) =>
+              Array.isArray(row) &&
+              row.length === 4 &&
+              row.every((v) => typeof v === "string") &&
+              /^Group [A-Z]{1,3}$/.test(row[0]) &&
+              ["Open", "Provider accepted", "Final failure"].includes(row[1]) &&
+              days.test(row[2]) &&
+              days.test(row[3]),
+          )
+        )
+          throw Error();
+        const reviewed =
+          [columns, ...rows]
+            .map((row) => row.map((v) => '"' + v + '"').join(","))
+            .join("\r\n") + "\r\n";
+        registrationExpiry = setTimeout(
+          () => {
+            if (token === registrationSeq)
+              clearRegistrations(
+                "Review expired. Preview registrations again.",
+              );
+          },
+          Math.max(0, deadline - performance.now()),
+        );
+        registrationStatus.textContent =
+          rows.length +
+          (rows.length === 1 ? " registration · " : " registrations · ") +
+          (from ? from + " through " + to : "All retained through " + to) +
+          " · " +
+          zone;
+        append(
+          registrationResults,
+          "p",
+          totals.open +
+            " open · " +
+            totals.accepted +
+            " provider accepted · " +
+            totals.failed +
+            (totals.failed === 1 ? " final failure" : " final failures"),
+        );
+        append(
+          registrationResults,
+          "small",
+          "Dates use the shop time zone. Open requests expire after 90 days. Closed requests expire 30 days after acceptance or final failure. Expiry assumes the status stays the same.",
+        );
+        waitPages(
+          append(registrationResults, "div"),
+          rows.length,
+          (parent, offset, end) => {
+            const table = append(parent, "table");
+            const caption = append(
+              table,
+              "caption",
+              "Registrations " +
+                (offset + 1) +
+                "–" +
+                end +
+                " of " +
+                rows.length,
+            );
+            const header = append(append(table, "thead"), "tr");
+            for (const col of columns) append(header, "th", col).scope = "col";
+            const body = append(table, "tbody");
+            for (const [group, ...values] of rows.slice(offset, end)) {
+              const row = append(body, "tr");
+              append(row, "th", group).scope = "row";
+              values.forEach((v, index) =>
+                append(row, "td", v).setAttribute(
+                  "data-label",
+                  columns[index + 1],
+                ),
+              );
+            }
+            return caption;
+          },
+          "registrations",
+        );
+        const consent = append(
+          registrationResults,
+          "label",
+          null,
+          "registration-confirm",
+        );
+        const confirm = append(consent, "input");
+        confirm.type = "checkbox";
+        append(
+          consent,
+          "span",
+          "I reviewed the filters and want to download " +
+            (rows.length === 1 ? "this one row" : "all " + rows.length + " rows") +
+            ". I’ll keep the file private.",
+        );
+        const download = append(
+          registrationResults,
+          "button",
+          "Download registration CSV",
+        );
+        download.type = "button";
+        download.disabled = true;
+        let busy = false;
+        confirm.onchange = () => {
+          download.disabled = busy || !confirm.checked;
+        };
+        append(
+          registrationResults,
+          "p",
+          "Review expires after five minutes. Changes to the records require a fresh preview.",
+        );
+        download.onclick = async () => {
+          if (!active() || !confirm.checked || busy || !download.isConnected)
+            return;
+          busy = true;
+          confirm.disabled = download.disabled = true;
+          registrationStatus.textContent =
+            "Rechecking access and matching rows…";
+          try {
+            const file = await window.orderAction({ ...filters, proof });
+            if (!active() || !confirm.checked || !download.isConnected) return;
+            if (
+              file.file !== "prestockit-registration-days.csv" ||
+              file.csv !== reviewed
+            )
+              throw Error();
+            saveFile(registrationResults, file);
+            clearRegistrations(
+              "Download requested. Store the file privately and delete it after use.",
+            );
+          } catch {
+            if (active())
+              clearRegistrations(
+                "Download unavailable. Verify access and preview the latest records.",
+              );
+          }
+          if (registrationOpen()) registrationStatus.focus();
+        };
+      } catch {
+        if (active())
+          clearRegistrations(
+            "Could not verify registrations. Check owner access and try again.",
+          );
+      }
+    };
+    function downloads(report, params) {
+      if (!report.exportReports) return;
+      if (!report.exportProofs) {
+        append(
+          list,
+          "small",
+          "CSV downloads require complete coverage. Refresh or narrow your date range.",
+        );
+        return;
+      }
+      const box = append(list, "details");
+      append(box, "summary", "Download filtered results");
+      append(
+        box,
+        "p",
+        "All matching pages · " +
+          report.totals.orders +
+          " orders. Confirm the filters before downloading. Downloads expire after five minutes and must be stored privately.",
+      );
+      const nav = append(box, "nav");
+      nav.setAttribute("aria-label", "CSV downloads");
+      const prior = JSON.stringify(filters());
+      const feedback = append(box, "p");
+      feedback.setAttribute("role", "status");
+      for (const [kind, name] of [
+        ["orders", "Order lines"],
+        ["supplier", "Supplier needs"],
+        ["analytics", "By currency"],
+      ]) {
+        if (kind === "supplier" && !report.totals.due) continue;
+        const btn = append(nav, "button", name + " CSV", "secondary");
+        btn.type = "button";
+        btn.onclick = async () => {
+          if (JSON.stringify(filters()) !== prior) {
+            feedback.textContent =
+              "Filters changed. Apply filters before downloading.";
+            return;
+          }
+          const expected = seq;
+          feedback.textContent = "Rechecking permissions and results…";
+          controls(true);
+          const buttons = [...list.querySelectorAll("button:not(:disabled)")];
+          for (const b of buttons) b.disabled = true;
+          try {
+            const result = await window.orderAction({
+              ...params,
+              exportKind: kind,
+              proof: report.exportProofs[kind],
+            });
+            if (expected !== seq || !panel.open || root.hidden) return;
+            saveFile(box, result);
+            feedback.textContent =
+              "Download requested. Store your copy securely.";
+          } catch {
+            if (seq === expected)
+              feedback.textContent =
+                "Download unavailable. Refresh your results and check your access.";
+          } finally {
+            if (seq === expected) {
+              controls(false);
+              for (const b of buttons) b.disabled = false;
+            }
+          }
+        };
+      }
+    }
+
+    function render(r, filters, trail, previous) {
+      const { coverage: c, totals: t } = r;
+      orderWindow = c.complete === true ? c : null;
+      for (const k of ["from", "to"]) {
+        const el = field(k);
+        el.min = c.minimum;
+        el.max = c.maximum;
+        el.value = c[k];
+      }
+      status.textContent =
+        (filters.tests ? "Test orders only" : "Live orders") +
+        " · " +
+        c.from +
+        " through " +
+        c.to +
+        " · " +
+        c.zone +
+        " · Updated " +
+        new Date(c.refreshed).toLocaleTimeString();
+      coverageWarning(list, c);
+      planner(r.demand);
+      reportInsights(r);
+      trends(r);
+      planning(r);
+      if (
+        previous &&
+        !r.rows.some(
+          (row) =>
+            row.id === previous.order &&
+            row.test === previous.test &&
+            row.lines.some(
+              (line) =>
+                line.id === previous.line && line.plan === previous.plan,
+            ),
+        )
+      ) {
+        status.textContent +=
+          " · Could not match the same preorder line. Check the original order in Shopify or reset filters.";
+        status.focus();
+      }
+      if (!t.orders) {
+        append(
+          list,
+          "p",
+          c.complete
+            ? "No matching preorders. Change or reset your filters."
+            : "No matches verified in the available data.",
+        );
+        return;
+      }
+      const cards = append(list, "div", null, "summary");
+      const known = (n, missing) => (missing ? n + " known" : n);
+      for (const [label, value] of [
+        ["Gross orders", t.orders],
+        ["Original units", t.units],
+        ["Paid orders", t.paid],
+        ["Units due", known(t.due, t.unknown)],
+        ["Paid units due", known(t.paidDue, t.unknown)],
+        ["Fulfilled units", known(t.fulfilled, t.unknownFulfilled)],
+        ["Cancelled orders", t.cancelled],
+        ["Removed or refunded units", t.removed],
+        ["Orders past release", t.overdue],
+      ]) {
+        const box = append(cards, "div");
+        append(box, "b", value);
+        append(box, "span", label);
+      }
+      append(
+        list,
+        "small",
+        "Gross counts include cancellations. Paid counts require fully paid, uncancelled orders. A scheduled release is separate from fulfillment. Due includes unpaid units.",
+      );
+      if (t.unknown)
+        append(
+          list,
+          "p",
+          t.unknown + " line(s) need quantity review in Shopify.",
+          "notice",
+        );
+      if (
+        priceTable(
+          list,
+          r.currencies,
+          "Original preorder prices by checkout currency",
+          "ps-checkout-amounts",
+        )
+      )
+        priceNote(list);
+      const currencies = append(list, "details");
+      append(currencies, "summary", "By checkout currency");
+      const marketList = append(currencies, "ul");
+      for (const c of r.currencies)
+        append(
+          marketList,
+          "li",
+          c.currency +
+            " · " +
+            c.orders +
+            " orders · " +
+            c.units +
+            " ordered · " +
+            known(c.due, c.unknown) +
+            " due",
+        );
+      const summary = append(list, "details");
+      append(summary, "summary", "By variant · " + r.variants.length);
+      const ul = append(summary, "ul");
+      for (const v of r.variants)
+        append(
+          ul,
+          "li",
+          v.title +
+            " · " +
+            v.units +
+            " ordered · " +
+            known(v.due, v.unknown) +
+            " due",
+        );
+      downloads(r, filters);
+      append(list, "h2", "Orders · page " + trail.length);
+      for (const row of r.rows) detail(row, c, filters, trail, previous);
+      if (trail.length > 1 || r.next) {
+        const nav = append(list, "nav");
+        nav.setAttribute("aria-label", "Preorder pages");
+        for (const [name, link] of [
+          ["Previous", trail.length > 1 ? trail.slice(0, -1) : null],
+          ["Next", r.next ? [...trail, r.next] : null],
+        ]) {
+          if (!link) continue;
+          const button = append(nav, "button", name, "secondary");
+          button.type = "button";
+          button.onclick = () => {
+            status.focus();
+            load(filters, link);
+          };
+        }
+      }
+    }
+    // Persist numeric enum positions and shop-day offsets only. Never read a
+    // stored value as a request, or retain search terms, order IDs or rows.
+    const presetChoices = {
+      period: ["week", "month"],
+      scope: ["live", "qa"],
+      finance: [
+        "",
+        "PAID",
+        "PENDING",
+        "AUTHORIZED",
+        "PARTIALLY_PAID",
+        "PARTIALLY_REFUNDED",
+        "REFUNDED",
+        "EXPIRED",
+        "VOIDED",
+      ],
+      due: ["", "outstanding", "overdue", "upcoming", "cancelled", "unknown"],
+    };
+    let orderWindow,
+      periodVerified = false,
+      orderPresetPending = false,
+      presetVersion = 0,
+      presetStorage = null;
+    function presetDate(ms) {
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+    function currentDay() {
+      const c = orderWindow;
+      if (!c || !c.zone || !validUnits(c.refreshed)) return;
+      const day = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: c.zone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      const max = Date.parse(c.maximum);
+      if (
+        !Number.isFinite(max) ||
+        day.format(c.refreshed) !== c.maximum ||
+        day.format(Date.now()) !== c.maximum ||
+        presetDate(max - 29 * 86400000) !== c.minimum
+      )
+        return;
+      return max;
+    }
+    function presetValues(period) {
+      const target = period ? periodForm : form;
+      const choice = (k) => presetChoices[k].indexOf(target.elements[k].value);
+      if (period) return [choice("period"), choice("scope")];
+      const max = currentDay();
+      const age = (k) => (max - Date.parse(field(k).value)) / 86400000;
+      const currency = field("currency").value.toUpperCase();
+      return [
+        choice("scope"),
+        choice("finance"),
+        choice("due"),
+        age("from"),
+        age("to"),
+        currency
+          ? /^[A-Z]{3}$/.test(currency)
+            ? parseInt(currency, 36)
+            : -1
+          : 0,
+      ];
+    }
+    function decodePreset(period, values) {
+      if (
+        !Array.isArray(values) ||
+        values.length !== (period ? 2 : 6) ||
+        !values.every(validUnits)
+      )
+        return;
+      const target = period ? periodForm : form,
+        fields = {};
+      const keys = period ? ["period", "scope"] : ["scope", "finance", "due"];
+      for (const [i, key] of keys.entries()) {
+        const choice = presetChoices[key][values[i]];
+        if (
+          choice == null ||
+          !Array.from(target.elements[key].options).some(
+            (o) => !o.disabled && o.value === choice,
+          )
+        )
+          return;
+        fields[key] = choice;
+      }
+      if (!period) {
+        const max = currentDay(),
+          from = values[3],
+          to = values[4],
+          currency = values[5] ? values[5].toString(36).toUpperCase() : "";
+        if (
+          max == null ||
+          from > 29 ||
+          from < to ||
+          (currency && !Intl.supportedValuesOf?.("currency").includes(currency))
+        )
+          return;
+        fields.from = presetDate(max - from * 86400000);
+        fields.to = presetDate(max - to * 86400000);
+        fields.currency = currency;
+        fields.searchBy = "number";
+        fields.q = "";
+      }
+      return fields;
+    }
+    function presetPanel(type) {
+      const period = type === "period",
+        section = elem("ps-" + type + "-presets");
+      append(section, "summary", "Saved filters");
+      append(
+        section,
+        "small",
+        "Save filters after a complete report. Only this browser remembers the numbered slots for this store." +
+          (period
+            ? ""
+            : " Dates roll forward with each shop day. Clear the search before saving."),
+      );
+      const row = append(section, "div"),
+        slot = append(append(row, "label", "Filter slot"), "select");
+      for (const n of ["1", "2", "3"])
+        append(slot, "option", "Slot " + n).value = n;
+      function action(label, id) {
+        const b = append(row, "button", label, "secondary");
+        b.type = "button";
+        b.dataset.action = id;
+        return b;
+      }
+      const save = action("Save filters", "save"),
+        loadSaved = action("Load filters", "load"),
+        remove = action("Delete preset", "delete");
+      const note = append(section, "p");
+      note.setAttribute("role", "status");
+      const key = () => presetStorage.prefix + type + ":" + slot.value;
+      function update(message = "") {
+        const allowed =
+          presetStorage && !section.hidden && /^[123]$/.test(slot.value);
+        let exists = false,
+          failed = false;
+        try {
+          exists = !!allowed && presetStorage.store.getItem(key()) !== null;
+        } catch {
+          failed = true;
+        }
+        save.textContent = exists ? "Replace filters" : "Save filters";
+        save.disabled = slot.disabled = !allowed || failed;
+        loadSaved.disabled = remove.disabled = !exists;
+        note.textContent = failed ? "Browser storage is unavailable." : message;
+      }
+      function act(mode) {
+        if (
+          !presetStorage ||
+          root.hidden ||
+          section.hidden ||
+          !/^[123]$/.test(slot.value)
+        )
+          return;
+        const { store } = presetStorage;
+        try {
+          if (mode === "delete") {
+            store.removeItem(key());
+            update("Preset deleted.");
+            slot.focus();
+            return;
+          }
+          if (
+            period
+              ? periodButton.disabled
+              : list.getAttribute("aria-busy") === "true"
+          ) {
+            note.textContent = "Wait for the report to finish.";
+            return;
+          }
+          if (
+            period ? mode === "save" && !periodVerified : currentDay() == null
+          ) {
+            note.textContent = period
+              ? "Run a complete report before saving."
+              : "Refresh a complete report first. Reset filters to refresh stale dates.";
+            return;
+          }
+          if (mode === "save") {
+            if (!period && field("q").value) {
+              note.textContent =
+                "Clear the search before saving. Search values are never stored.";
+              return;
+            }
+            const values = presetValues(period);
+            if (
+              !(period ? periodForm : form).checkValidity() ||
+              !decodePreset(period, values)
+            ) {
+              note.textContent =
+                "Check the filters, currency code and dates before saving.";
+              return;
+            }
+            store.setItem(key(), JSON.stringify(values));
+            update("Filters saved in slot " + slot.value + ".");
+            return;
+          }
+          const raw = store.getItem(key());
+          let values;
+          try {
+            if (raw && raw.length <= 96) values = JSON.parse(raw);
+          } catch {}
+          const fields = decodePreset(period, values);
+          if (!fields) {
+            update("This preset is invalid. Replace it or delete it.");
+            return;
+          }
+          const target = period ? periodForm : form;
+          for (const [name, value] of Object.entries(fields))
+            target.elements[name].value = value;
+          if (period) clearPeriod();
+          else {
+            orderPresetPending = true;
+            seq++;
+            list.replaceChildren();
+            status.textContent = "";
+          }
+          update(
+            "Filters loaded. Review them and choose " +
+              (period ? "Run preorder report." : "Apply filters."),
+          );
+          target.querySelector("button").focus();
+        } catch {
+          update(
+            "Could not access browser storage. Check your settings and retry.",
+          );
+        }
+      }
+      slot.onchange = () => update();
+      save.onclick = () => act("save");
+      remove.onclick = () => act("delete");
+      loadSaved.onclick = () => act("load");
+      window.addEventListener("storage", (e) => {
+        if (
+          presetStorage &&
+          e.storageArea === presetStorage.store &&
+          (e.key === null || e.key === key())
+        )
+          update("Saved filters changed in another tab.");
+      });
+      return { section, slot, update };
+    }
+    const presetPanels = [presetPanel("order"), presetPanel("period")];
+    async function initPresets(data) {
+      const version = ++presetVersion;
+      presetStorage = null;
+      orderWindow = null;
+      const enabled =
+        data?.ordersEnabled === true &&
+        !data.reportFailed &&
+        /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(data.shop);
+      for (const { section, slot, update } of presetPanels) {
+        section.hidden = !enabled;
+        if (!enabled || shop !== data?.shop) {
+          section.open = false;
+          slot.value = "1";
+        }
+        section.setAttribute("aria-busy", String(enabled));
+        update();
+      }
+      if (!enabled) return;
+      try {
+        const bytes = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode("prestockit/report-presets/v1/" + data.shop),
+        );
+        if (version !== presetVersion) return;
+        const hash = Array.from(new Uint8Array(bytes), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+        presetStorage = {
+          store: window.localStorage,
+          prefix: "prestockit:report-presets:v1:" + hash + ":",
+        };
+      } catch {
+      } finally {
+        if (version === presetVersion)
+          for (const { section, update } of presetPanels) {
+            section.setAttribute("aria-busy", "false");
+            update(
+              presetStorage
+                ? ""
+                : "Saved filters require secure browser storage.",
+            );
+          }
+      }
+    }
+
+    function filters() {
+      const f = {
+        tests: field("scope").value === "qa",
+        checkout: true,
+        searchBy: field("searchBy").value,
+        currency: field("currency").value.toUpperCase(),
+      };
+      for (const k of ["from", "to", "finance", "due", "q"])
+        if (field(k).value) f[k] = field(k).value;
+      return f;
+    }
+    async function load(params = filters(), trail = [null], previous) {
+      if (root.hidden || !panel.open) return;
+      if (presetStorage) presetPanels[0].update();
+      const request = ++seq;
+      orderPresetPending = false;
+      orderWindow = null;
+      list.replaceChildren();
+      if (params.from && params.to && params.from > params.to) {
+        status.textContent = "Choose an end date on or after the start date.";
+        return;
+      }
+      if (
+        params.q?.trim() &&
+        ["id", "variant"].includes(params.searchBy) &&
+        !/^[1-9]\d{0,23}$/.test(params.q.trim())
+      ) {
+        status.textContent =
+          "Enter the numeric Shopify ID without a number sign.";
+        field("q").focus();
+        return;
+      }
+      status.textContent = "Checking orders and fulfillment schedules…";
+      controls(true);
+      try {
+        const r = await window.orderAction({ ...params, after: trail.at(-1) });
+        if (seq === request && !root.hidden && panel.open)
+          render(r, params, trail, previous);
+      } catch {
+        if (seq !== request) return;
+        list.replaceChildren();
+        status.textContent =
+          "Could not verify these orders. Check access and dates, then apply filters again.";
+        if (previous) status.focus();
+      } finally {
+        if (seq === request) controls(false);
+      }
+    }
+    function reset() {
+      orderPresetPending = false;
+      form.reset();
+      for (const k of ["from", "to"]) {
+        const el = field(k);
+        el.removeAttribute("min");
+        el.removeAttribute("max");
+      }
+    }
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      load();
+    };
+    elem("ps-order-reset").onclick = () => {
+      reset();
+      load();
+    };
+    panel.ontoggle = () => {
+      if (panel.open && orderPresetPending) return;
+      if (panel.open) load();
+      else {
+        seq++;
+        controls(false);
+        list.replaceChildren();
+        status.textContent = "";
+      }
+    };
+    window.reviewOverdue = () => {
+      if (root.hidden) return;
+      reset();
+      field("due").value = "overdue";
+      if (panel.open) load();
+      else panel.open = true;
+      status.focus();
+    };
+    window.renderOrders = (data) => {
+      seq++;
+      controls(false);
+      list.replaceChildren();
+      status.textContent = "";
+      root.hidden = !(data?.ordersEnabled || data?.reportFailed);
+      clearCards(data);
+      renderUsage(data);
+      renderUsageAlerts(data);
+      initPresets(data);
+      clearBatch();
+      clearPeriod();
+      if (root.hidden || shop !== data?.shop) {
+        batchPanel.open = false;
+        batchForm.reset();
+        periodPanel.open = false;
+        periodForm.reset();
+      }
+      clearRegistrations();
+      registrationPanel.hidden =
+        root.hidden ||
+        data?.canExportRegistrations !== true ||
+        data?.canViewAlerts !== true ||
+        data?.canManagePlan !== true ||
+        data?.ordersEnabled !== true ||
+        data?.reportFailed === true;
+      if (registrationPanel.hidden || shop !== data?.shop) {
+        registrationPanel.open = false;
+        registrationForm.reset();
+      }
+      waitPanel.hidden = root.hidden || data?.canViewAlerts !== true;
+      const hadWaitAccess = waitPresetAllowed;
+      waitPresetAllowed =
+        !waitPanel.hidden &&
+        data?.canManagePlan === true &&
+        data.ordersEnabled === true &&
+        !data.reportFailed &&
+        typeof data.shop === "string" &&
+        /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(data.shop);
+      waitPreset.hidden = rememberWait.disabled = !waitPresetAllowed;
+      if (
+        waitPanel.hidden ||
+        (hadWaitAccess && !waitPresetAllowed) ||
+        shop !== data?.shop
+      )
+        resetWaitSession();
+      else resumeWait();
+      if (root.hidden || shop !== data?.shop || (orderPresetPending && !data?.ordersEnabled)) reset();
+      if (root.hidden) panel.open = false;
+      shop = data?.shop;
+      if (panel.open && !orderPresetPending) load();
+    };
+  })();
+</script>

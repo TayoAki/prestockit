@@ -1,0 +1,22 @@
+prestockit-offer[hidden],
+prestockit-offer [hidden] {
+  display: none !important;
+}
+prestockit-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+prestockit-offer [data-badge] {
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 2rem;
+  padding: 0.25em 0.75em;
+  line-height: 1.4;
+}
+prestockit-offer time {
+  font-variant-numeric: tabular-nums;
+}

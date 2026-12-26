@@ -1,0 +1,1565 @@
+<section id="mailCenter" hidden aria-label="Waitlists and notifications">
+  <style>
+    #mailCenter {
+      margin-block: 18px;
+      overflow-wrap: anywhere;
+      color: #20362f;
+    }
+    #mailCenter h2,
+    #mailCenter h3 {
+      margin: 0;
+    }
+    #mailCenter label,
+    #mailCenter small {
+      font-size: 13px;
+    }
+    #mailCenter input,
+    #mailCenter select,
+    #mailCenter button {
+      min-height: 44px;
+      max-width: 100%;
+      box-sizing: border-box;
+      font: inherit;
+      padding: 8px;
+      border: 1px solid #adbab7;
+      border-radius: 8px;
+    }
+    #mailCenter button {
+      background: #fff;
+      color: #174338;
+      padding-inline: 14px;
+    }
+    #mailCenter button[type="submit"] {
+      background: #173933;
+      color: white;
+    }
+    #mailCenter summary {
+      font-weight: 600;
+      cursor: pointer;
+      padding: 13px 0;
+    }
+    #mailCenter details {
+      border-block-start: 1px solid #dfe6e3;
+      margin-top: 12px;
+    }
+    #mailCenter .mailLine {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin: 8px 0;
+    }
+    #mailCenter .mailRows > div {
+      border-top: 1px solid #e3e9e6;
+      padding: 12px 0;
+    }
+    #mailCenter .mailLine > div:first-child {
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+    #mailCenter .mailLine input[type="checkbox"] {
+      width: 20px;
+      vertical-align: middle;
+      margin: 0 6px 0 0;
+    }
+    #mailCenter .mailGrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+      gap: 8px;
+    }
+    #mailCenter .mailGrid strong {
+      display: block;
+      font-size: 20px;
+    }
+    #mailCenter .mailGrid button {
+      white-space: normal;
+      text-align: start;
+      min-width: 0;
+      padding: 12px;
+      cursor: pointer;
+    }
+    #mailCenter .mailGrid button:hover,
+    #mailCenter .mailGrid button[aria-pressed="true"] {
+      background: #eff5f2;
+      border-color: #326451;
+    }
+    #mailCenter :focus-visible {
+      outline: 2px solid #11634f;
+      outline-offset: 2px;
+    }
+    #mailCenter .mailGrid div {
+      padding: 12px;
+      border-radius: 10px;
+      background: #eff5f2;
+    }
+    #mailCenter [role="status"] {
+      color: #265b4b;
+    }
+    #mailCenter [data-warn] {
+      color: #954216;
+    }
+    #mailCenter textarea,
+    #mailCenter #mailLogo,
+    #mailCenter #mailSubject {
+      width: 100%;
+      display: block;
+      box-sizing: border-box;
+      margin-top: 6px;
+      padding: 10px;
+      border-radius: 8px;
+      background: white;
+      font: inherit;
+      border: 1px solid #adbab7;
+    }
+    #mailCenter #mailDesignPreview {
+      padding: 16px;
+      margin-top: 16px;
+      background: white;
+    }
+    #mailCenter #mailDesignPreview iframe {
+      display: block;
+      box-sizing: border-box;
+      max-width: 100%;
+      margin: 8px auto;
+      height: clamp(260px, 55vh, 460px);
+      background: white;
+      border: 1px solid #adbab7;
+      border-radius: 8px;
+    }
+    #mailCenter #mailDesigner label {
+      min-width: 0;
+      max-width: 100%;
+    }
+    #mailCenter #mailCatalog {
+      background: #f5f7f6;
+      border-radius: 10px;
+      padding: 12px;
+      margin: 12px 0;
+    }
+    #mailCenter #mailCatalog p {
+      margin-top: 0;
+    }
+    #mailCenter #mailCatalog label {
+      display: grid;
+      gap: 6px;
+      flex: 1 1 210px;
+    }
+    #mailCenter #mailCatalog select,
+    #mailCenter #mailCatalog input {
+      width: 100%;
+      min-width: 0;
+    }
+    #mailCenter #mailDesigner button {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    #mailCenter #mailDesignPreview [aria-pressed="true"] {
+      background: #173933;
+      color: white;
+    }
+    #mailCenter #mailDesignPreview pre {
+      background: white;
+      padding: 0;
+    }
+    #mailCenter #mailAccent {
+      width: 72px;
+    }
+    #mailCenter pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: inherit;
+      padding: 14px;
+      background: #f5f7f6;
+      border-radius: 8px;
+    }
+    #mailCenter input[type="number"] {
+      width: 7em;
+    }
+    #mailCenter a {
+      color: #11634f;
+    }
+    @media (max-width: 550px) {
+      #mailCenter .mailLine > div:first-child {
+        flex-basis: 100%;
+      }
+      #mailCenter input,
+      #mailCenter button,
+      #mailCenter select {
+        font-size: 16px;
+      }
+    }
+  </style>
+  <div class="mailLine">
+    <div>
+      <h2>Waitlists &amp; notifications</h2>
+      <small>Owner controls · one-time alerts</small>
+    </div>
+    <button type="button" id="mailReload">Refresh activity</button>
+  </div>
+  <div id="mailSignups" class="mailLine" hidden></div>
+  <p role="status" id="mailMessage" tabindex="-1"></p>
+  <div class="mailGrid" id="mailGrid"></div>
+  <p id="mailNote"></p>
+  <details id="mailSettings">
+    <summary>Manage variant waitlists</summary>
+    <p>
+      Turn off Enable to hide signup and hold all pending alerts. To keep
+      collecting requests, leave Enable on and uncheck Send emails. The interval
+      spaces out delivery attempts for this variant, including retries. It does
+      not reserve stock. Requests expire after 90 days.
+    </p>
+    <p>
+      Turn on <strong>Limit emails to online units</strong> while a variant is
+      sold out. With three units back, up to three different requests can start
+      delivery. More units make room for more requests. A failed or uncertain
+      attempt still counts. Retries share a slot until the next synced sellout.
+      A drop to zero resets the count. Turning this limit off lets the entire
+      eligible queue proceed. No inventory is reserved.
+    </p>
+    <form id="mailSearch" class="mailLine">
+      <label
+        >Title or variant ID <input id="mailTerm" type="search" maxlength="120"
+      /></label>
+      <button type="submit">Search</button>
+      <button type="button" id="mailClear">Clear</button>
+    </form>
+    <div class="mailRows" id="mailVariants"></div>
+    <div class="mailLine" id="mailPages"></div>
+  </details>
+  <details id="mailWaits">
+    <summary>Time waiting for stock</summary>
+    <p id="mailWindow"></p>
+    <div id="mailAges" class="mailGrid"></div>
+    <small
+      >Completed waits run from signup to the email provider’s acceptance, even
+      when delivery later fails. Open ages include held requests and end at the
+      last refresh. Requests expire after 90 days. Withdrawn, erased and
+      replaced requests are absent. Each size counts separately. Setup tests are
+      excluded.</small
+    >
+  </details>
+  <details id="mailHistory">
+    <summary>Delivery history</summary>
+    <p>
+      Acceptance means the email provider received the request. Delivered means
+      the recipient’s mail server accepted it. Neither confirms a read.
+    </p>
+    <div class="mailLine">
+      <label
+        >Message
+        <select id="mailType">
+          <option value="all">All types</option>
+          <option value="buyer">Buyer messages</option>
+          <option value="restock">Restock</option>
+          <option value="delay">Shipment delay</option>
+          <option value="test">Test</option>
+        </select></label
+      >
+      <label
+        >Outcome
+        <select id="mailState">
+          <option value="all">All outcomes</option>
+          <option value="accepted">Accepted only</option>
+          <option value="delivered">Delivered</option>
+          <option value="retry">Retry scheduled</option>
+          <option value="uncertain">Quarantined</option>
+          <option value="review">Needs review</option>
+          <option value="blocked">Access or contact issue</option>
+          <option value="terminal">All failures</option>
+          <option value="failed">Failed</option>
+          <option value="delayed">Delayed</option>
+          <option value="bounced">Bounced</option>
+          <option value="expired">Expired</option>
+          <option value="suppressed">Suppressed</option>
+          <option value="complained">Spam complaints</option>
+        </select></label
+      >
+    </div>
+    <div class="mailRows" id="mailResults"></div>
+    <div class="mailLine" id="mailMore"></div>
+  </details>
+  <details>
+    <summary>Preview a notification</summary>
+    <div class="mailLine">
+      <label
+        >Example
+        <select id="mailExample">
+          <option value="restock">Restock</option>
+          <option value="delay">Shipment delay</option>
+        </select></label
+      >
+      <button id="mailPreview" type="button">Preview email</button>
+    </div>
+    <div id="mailSample" aria-live="polite"></div>
+  </details>
+  <details id="mailDesigner" hidden>
+    <summary>Transactional email designs</summary>
+    <p id="mailDesignMode" hidden>
+      Preview only. Use sample data or a synced restock variant. Nothing is
+      saved, sent or published. Switch languages or notifications to revisit
+      edits while this editor stays open. Closing it, reloading the dashboard or
+      changing access clears all edits.
+    </p>
+    <p>
+      Use only service information. Keep each required block on its own line in
+      the original order. Add up to four plain-text lines without links.
+    </p>
+    <div class="mailLine">
+      <label
+        >Notification
+        <select id="mailDesignKind">
+          <option value="restock">Restock</option>
+          <option value="delay">Shipment delay</option>
+        </select></label
+      >
+      <label
+        >Language
+        <select id="mailDesignLocale">
+          <option value="en">English</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+        </select></label
+      >
+      <button type="button" id="mailDesignLoad">Load template</button>
+      <button type="button" id="mailDiscard" hidden>
+        Discard current edits
+      </button>
+      <button type="button" id="mailDiscardAll" hidden>
+        Discard all edits
+      </button>
+    </div>
+    <small id="mailEdits" role="status"></small>
+    <div id="mailCatalog" hidden>
+      <p>
+        Choose a synced variant to preview a future restock. The email uses its
+        product title. Stock and price appear only here for reference. Product
+        previews expire five minutes after the last catalog sync.
+      </p>
+      <div class="mailLine">
+        <label
+          >Find a variant
+          <input
+            id="mailCatalogSearch"
+            type="search"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="Product name or variant ID"
+          />
+        </label>
+        <label
+          >Preview product
+          <select
+            id="mailCatalogChoice"
+            aria-describedby="mailCatalogInfo"
+          ></select>
+        </label>
+      </div>
+      <small id="mailCatalogInfo" role="status"></small>
+    </div>
+    <form id="mailEditor" autocomplete="off" hidden>
+      <div class="mailLine">
+        <label
+          >Brand name <input id="mailBrand" maxlength="64" required
+        /></label>
+        <label
+          >Accent color <input id="mailAccent" type="color" required
+        /></label>
+      </div>
+      <label
+        >Optional logo URL
+        <input
+          id="mailLogo"
+          type="url"
+          maxlength="400"
+          aria-describedby="mailLogoHint"
+      /></label>
+      <small id="mailLogoHint"
+        >Use your myshopify.com store URL followed by /cdn/shop/files/logo.png.
+        Use a PNG, JPEG or WebP image. The brand name remains visible when
+        images are blocked.</small
+      >
+      <p>
+        <label
+          >Subject <input required maxlength="120" id="mailSubject"
+        /></label>
+      </p>
+      <label
+        >Message blocks<textarea
+          id="mailBlocks"
+          required
+          maxlength="1200"
+          rows="8"
+        ></textarea>
+      </label>
+      <p>
+        <label id="mailFallbackLabel"
+          ><input id="mailFallback" type="checkbox" /> Use this language when
+          the shopper’s language is unavailable</label
+        >
+      </p>
+      <small id="mailDesignHelp"></small>
+      <div class="mailLine">
+        <button id="mailDraft" type="submit">Save draft &amp; preview</button>
+        <button id="mailPublish" type="button" hidden>
+          Publish saved draft
+        </button>
+        <button id="mailReset" type="button" hidden>Remove override</button>
+      </div>
+      <div id="mailDesignStatus" role="status"></div>
+      <div id="mailDesignPreview" hidden></div>
+    </form>
+  </details>
+</section>
+<script>
+  (() => {
+    const $ = (id) => document.getElementById("mail" + id);
+    const box = $("Center");
+    let state,
+      ready = false,
+      busy = false,
+      generation = 0;
+    const add = (target, tag, value, cls) => {
+      const e = document.createElement(tag);
+      if (value != null) e.textContent = value;
+      if (cls) e.className = cls;
+      target.append(e);
+      return e;
+    };
+    function button(target, label, action) {
+      const b = add(target, "button", label);
+      b.type = "button";
+      b.addEventListener("click", action);
+      return b;
+    }
+    function announce(text, warn = false) {
+      $("Message").textContent = text;
+      $("Message").toggleAttribute("data-warn", warn);
+    }
+    function pages(target, field, more) {
+      target.replaceChildren();
+      const page = state[field];
+      if (!page && !more) return;
+      if (page)
+        button(target, "Previous page", () =>
+          call({ action: "mail" }, { [field]: page - 1 }),
+        );
+      add(target, "span", "Page " + (page + 1));
+      if (more)
+        button(target, "Next page", () =>
+          call({ action: "mail" }, { [field]: page + 1 }),
+        );
+    }
+    function variant(item) {
+      const row = add($("Variants"), "div", null, "mailLine"),
+        copy = add(row, "div");
+      add(copy, "b", item.title || "Unavailable variant");
+      add(
+        copy,
+        "small",
+        "Variant " +
+          item.id +
+          " · " +
+          item.waiting +
+          " open · " +
+          item.retries +
+          " awaiting retry",
+      );
+      const reason = !item.enabled
+        ? "Signups off. Pending alerts held."
+        : item.emailEnabled === 0
+          ? "Emails held. Signups stay open on eligible sold-out items."
+          : !ready
+            ? "Configure the email sender."
+            : !item.available || item.stock == null
+              ? "Availability unknown. Sync products."
+              : item.repairing
+                ? "Finish preorder repair first."
+                : item.planonly
+                  ? "Protected by a selling plan. Restore ordinary purchasing before sending."
+                  : item.stock <= 0
+                    ? "No online stock. Offline inventory does not qualify."
+                    : item.stock < item.minimum
+                      ? "Below the minimum online quantity."
+                      : item.limitToStock && item.stockRemaining === 0
+                        ? "Email limit reached. New requests wait for more units. A retry may use its existing slot."
+                        : "Online stock meets the threshold. Inventory is checked again before sending.";
+      add(copy, "small", reason);
+      if (item.enabled && item.emailEnabled && item.nextEligible)
+        add(
+          copy,
+          "small",
+          "Next attempt no earlier than " +
+            new Date(item.nextEligible).toLocaleString() +
+            ".",
+        );
+      const form = add(row, "form", null, "mailLine");
+      const toggleLabel = add(form, "label"),
+        toggle = add(toggleLabel, "input");
+      toggle.type = "checkbox";
+      toggle.checked = !!item.enabled;
+      toggleLabel.append("Enable");
+      toggle.setAttribute("aria-label", "Enable alerts for variant " + item.id);
+      const limitLabel = add(form, "label", "Minimum stock ");
+      const limit = add(limitLabel, "input");
+      limit.type = "number";
+      limit.min = 1;
+      limit.max = 1000000;
+      limit.required = true;
+      limit.value = item.minimum;
+      limit.setAttribute(
+        "aria-label",
+        "Minimum online quantity for variant " + item.id,
+      );
+      const emailLabel = add(form, "label"),
+        email = add(emailLabel, "input");
+      email.type = "checkbox";
+      email.checked = item.emailEnabled !== 0;
+      emailLabel.append("Send emails");
+      email.setAttribute("aria-label", "Send emails for variant " + item.id);
+      const interval = add(add(form, "label", "Email interval "), "select");
+      interval.setAttribute(
+        "aria-label",
+        "Email interval for variant " + item.id,
+      );
+      for (const minutes of [0, 1, 5, 15, 30, 60]) {
+        const opt = add(
+          interval,
+          "option",
+          minutes ? minutes + " min" : "No extra wait",
+        );
+        opt.value = String(minutes);
+        opt.selected = minutes === (item.intervalMinutes ?? 0);
+      }
+      const stockLabel = add(form, "label");
+      const stockLimit = add(stockLabel, "input");
+      stockLimit.type = "checkbox";
+      stockLimit.checked = item.limitToStock === 1;
+      stockLimit.disabled =
+        !stockLimit.checked &&
+        (!item.available ||
+          !Number.isSafeInteger(item.stock) ||
+          item.stock > 0);
+      stockLimit.setAttribute(
+        "aria-label",
+        "Limit emails to online units for variant " + item.id,
+      );
+      stockLabel.append("Limit emails to online units");
+      if (stockLimit.checked) {
+        const remaining = Number.isSafeInteger(item.stockRemaining)
+          ? item.stockRemaining + " remaining"
+          : "remaining unavailable";
+        add(
+          copy,
+          "small",
+          "Email allowance at last sync · " +
+            item.stockUsed +
+            " used · " +
+            remaining +
+            ".",
+        );
+      } else if (stockLimit.disabled) {
+        add(
+          copy,
+          "small",
+          "Enable the email limit after syncing a sold-out variant.",
+        );
+      }
+      const save = add(form, "button", "Save");
+      save.type = "submit";
+      save.id = "mailSave-" + item.id;
+      save.setAttribute("aria-label", "Save alerts for variant " + item.id);
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        call(
+          {
+            action: "enroll",
+            id: item.id,
+            enabled: toggle.checked,
+            minimum: limit.valueAsNumber,
+            emailEnabled: email.checked,
+            intervalMinutes: Number(interval.value),
+            limitToStock: stockLimit.checked,
+            revision: item.revision,
+          },
+          {},
+          save.id,
+        );
+      });
+    }
+    const guidance = {
+      contact_missing:
+        "Missing order email. Check the order and contact the buyer through an approved channel.",
+      history_unavailable:
+        "Order history unavailable. Check order access in Shopify.",
+      payload_changed:
+        "Order details changed. Verify the earlier message before contacting the buyer.",
+      lookup_failed: "Check Shopify order and fulfillment permissions.",
+      provider_unknown: "Check the provider before any manual follow-up.",
+      uncertain: "No confirmed response. Investigate in the email provider.",
+      bounced: "Address rejected. No further automatic sends for this request.",
+      failed:
+        "Delivery failed. Check the sender configuration and provider logs.",
+      suppressed: "Suppressed by the provider. Do not resend.",
+      complained: "Reported as spam. Do not resend.",
+      expired: "Sending window closed. Check the order directly.",
+      superseded: "A newer schedule replaced this update.",
+      blocked: "Sending restricted. Check the recipient and environment.",
+      delayed: "The receiving server has delayed delivery. No retry is needed.",
+    };
+    function openHistory(outcome, kind = "buyer") {
+      if (!state || busy) return;
+      $("History").open = true;
+      call(
+        { action: "mail" },
+        { historyPage: 0, kind, state: outcome },
+        "mailState",
+      );
+    }
+    window.reviewMail = () => openHistory("review");
+    const jobRows = new Map();
+    function history(job) {
+      const row = add($("Results"), "div", null, "mailLine"),
+        copy = add(row, "div");
+      row.tabIndex = -1;
+      jobRows.set(job.job, row);
+      const title =
+        job.kind === "delay"
+          ? "Shipment delay"
+          : job.kind === "test"
+            ? "Test email"
+            : "Restock · " + (job.title || "Variant " + job.variant);
+      const label = Array.from($("State").options).find(
+        (option) => option.value === job.state,
+      )?.textContent;
+      add(copy, "b", title + " · " + (label || job.state));
+      add(
+        copy,
+        "small",
+        new Date(job.updated).toLocaleString() +
+          " · Attempts " +
+          (job.attempts ?? "unknown") +
+          " · Reference " +
+          job.job.slice(-8),
+      );
+      if (job.verifiedAt)
+        add(
+          copy,
+          "small",
+          "Verified provider event · " +
+            new Date(job.verifiedAt).toLocaleString(),
+        );
+      if (job.state === "uncertain") {
+        const help = add(copy, "details");
+        add(help, "summary", "Investigate");
+        add(
+          help,
+          "p",
+          "The provider may have accepted this message. Automatic retries are paused. Ask your email administrator to check the original submission time and message type before contacting the buyer. Keep customer details private.",
+        );
+      }
+      if (job.retryDeadline) {
+        if (job.retryAt && job.retryAt < job.retryDeadline)
+          add(
+            copy,
+            "small",
+            "Next eligibility check from " +
+              new Date(job.retryAt).toLocaleString(),
+          );
+        add(
+          copy,
+          "small",
+          "Retry window closes " + new Date(job.retryDeadline).toLocaleString(),
+        );
+        if (!job.retryable || !ready)
+          add(
+            copy,
+            "small",
+            "Manual retry unavailable. Check the sender, stock and permissions.",
+          );
+      }
+      if (job.revision_ms)
+        add(
+          copy,
+          "small",
+          "Original " +
+            (job.original || "unknown") +
+            " · Previous notice " +
+            (job.prior || "none recorded") +
+            " · Revised " +
+            new Date(job.revision_ms).toISOString().slice(0, 10),
+        );
+      const detail = guidance[job.reason] || guidance[job.state];
+      if (detail) add(copy, "small", detail);
+      if (job.adminUrl) {
+        const link = add(row, "a", "Open order");
+        link.href = job.adminUrl;
+        link.target = "_top";
+      }
+      if (job.retryable && ready)
+        button(row, "Recheck & retry", () =>
+          call({ action: "mailRetry", job: job.job, expected: job.updated }),
+        );
+    }
+    function elapsed(ms) {
+      if (!Number.isFinite(ms)) return "No data";
+      if (ms < 60000) return "< 1 min";
+      if (ms < 3600000) return Math.floor(ms / 60000) + " min";
+      if (ms < 86400000) return (ms / 3600000).toFixed(1) + " h";
+      return (ms / 86400000).toFixed(1) + " d";
+    }
+    function draw(data) {
+      if (previewOnly && state && state.canReport !== data.canReport)
+        resetEditor();
+      state = data;
+      const notices = $("Signups");
+      notices.replaceChildren();
+      notices.hidden = !state.signups;
+      if (state.signups) {
+        const { count, cursor } = state.signups;
+        const copy = add(notices, "div");
+        add(
+          copy,
+          "strong",
+          count +
+            (count === 1 ? " new waitlist signup" : " new waitlist signups"),
+        ).setAttribute("role", "status");
+        add(
+          copy,
+          "small",
+          "Open requests across all variants since your last review. Refresh activity to check again.",
+        );
+        button(notices, "Mark signups reviewed", () =>
+          call({ action: "reviewSignups", cursor }, {}, "mailMessage"),
+        );
+      }
+      $("Grid").replaceChildren();
+      const totals = state.states;
+      for (const [label, n] of [
+        ["Open requests", state.pending.waiting],
+        ["Held", state.pending.held],
+      ]) {
+        const card = add($("Grid"), "div");
+        add(card, "small", label);
+        add(card, "strong", n);
+      }
+      for (const key of [
+        "accepted",
+        "delivered",
+        "uncertain",
+        "failed",
+        "bounced",
+        "retry",
+        "delayed",
+        "complained",
+        "suppressed",
+        "expired",
+      ]) {
+        if (
+          !totals[key] &&
+          !["accepted", "delivered", "uncertain", "failed", "bounced"].includes(
+            key,
+          )
+        )
+          continue;
+        const label = Array.from($("State").options).find(
+          (option) => option.value === key,
+        ).textContent;
+        const card = button($("Grid"), "", () => openHistory(key));
+        card.dataset.outcome = key;
+        card.setAttribute("aria-controls", "mailHistory");
+        card.setAttribute(
+          "aria-pressed",
+          String(state.kind === "buyer" && state.state === key),
+        );
+        add(card, "small", label);
+        add(card, "strong", totals[key] || 0);
+      }
+      $("Ages").replaceChildren();
+      $("Waits").hidden = !state.waits;
+      if (state.waits) {
+        const { open, completed, asOf } = state.waits;
+        $("Window").textContent =
+          "Current demand across all variants as of " +
+          new Date(asOf).toLocaleString() +
+          ". Based on retained requests. Completed waits cover the last 30 days of acceptances.";
+        for (const [name, ms, count] of [
+          ["Average completed wait", completed.meanMs, completed.n],
+          ["Average open age", open.meanMs, open.n],
+          ["Oldest open request", open.oldestMs, open.n],
+        ]) {
+          const card = add($("Ages"), "div");
+          add(card, "small", name);
+          add(card, "strong", elapsed(ms));
+          add(card, "small", count + " request" + (count === 1 ? "" : "s"));
+        }
+      }
+      $("Note").textContent =
+        (ready ? "" : "Sending unavailable. Check email configuration. ") +
+        state.pending.variants +
+        " variants with requests · " +
+        state.withdrawn +
+        " withdrawn in 30 days. Delivery counts cover retained buyer messages. " +
+        (state.lastVerifiedAt
+          ? "Latest verified buyer event · " +
+            new Date(state.lastVerifiedAt).toLocaleString() +
+            "."
+          : "No verified buyer events in retained history.");
+      for (const field of ["Type", "Example", "DesignKind"]) {
+        const option = $(field).querySelector("[value=delay]");
+        option.disabled = option.hidden = !state.canReport;
+        if (!state.canReport && $(field).value === "delay")
+          $(field).value = field === "Type" ? "all" : "restock";
+      }
+      $("Term").value = state.search;
+      $("Type").value = state.kind;
+      $("State").value = state.state;
+      $("Variants").replaceChildren();
+      state.variants.forEach(variant);
+      if (!state.variants.length)
+        add(
+          $("Variants"),
+          "p",
+          "No matching online variants. Check the search or sync your products.",
+        );
+      $("Results").replaceChildren();
+      jobRows.clear();
+      state.jobs.forEach(history);
+      if (!state.jobs.length)
+        add($("Results"), "p", "No tracked notifications match these filters.");
+      pages($("Pages"), "page", state.more);
+      pages($("More"), "historyPage", state.older);
+    }
+    async function call(body, changes = {}, focus) {
+      if (busy || !state) return;
+      if (catalogPending || catalogTimer) {
+        editorVersion++;
+        clearPreview();
+        $("DesignStatus").textContent =
+          "Update the preview after reviewing notification activity.";
+      }
+      busy = true;
+      const current = generation,
+        version = editorVersion;
+      const { page, historyPage, kind, search, state: outcome } = state;
+      const disabled = [
+        ...box.querySelectorAll(
+          "button:not(:disabled):not(#mailDiscard):not(#mailDiscardAll)",
+        ),
+      ];
+      disabled.forEach((b) => (b.disabled = true));
+      let finished = false;
+      function finish() {
+        if (finished) return;
+        finished = true;
+        disabled.forEach((b) => (b.disabled = false));
+        busy = false;
+        finishSample = null;
+      }
+      // Switching away can release the editor immediately. An older sample
+      // must never unlock controls or redraw activity over a newer request.
+      if (previewOnly && body.action === "mailTemplate") finishSample = finish;
+      announce("Checking…");
+      try {
+        const result = await window.mailAction({
+          ...body,
+          filters: {
+            page,
+            historyPage,
+            kind,
+            search,
+            state: outcome,
+            ...changes,
+          },
+        });
+        if (finished || current !== generation) return;
+        draw(result.notifications);
+        if (saved?.kind === "delay" && !state.canReport) resetEditor();
+        if (
+          body.action === "mailTemplate" &&
+          (version !== editorVersion ||
+            body.kind !== $("DesignKind").value ||
+            body.locale !== $("DesignLocale").value)
+        ) {
+          announce(
+            "The editor changed. Review the current fields before trying again.",
+          );
+          return;
+        }
+        const note = result.webhookConfigured
+          ? ""
+          : " Provider delivery events are not configured.";
+        announce((result.message || "Updated.") + note);
+        if (body.action === "mailTemplate" && result.editor) {
+          const cfg = result.editor.configuration;
+          if (cfg && !result.editor.invalid) {
+            if (cfg.kind !== body.kind || cfg.locale !== body.locale)
+              throw Error("Mismatched template");
+            editDesign(cfg);
+            if (
+              !previewOnly &&
+              body.mode === "save" &&
+              saved.kind === "restock"
+            )
+              $("Fallback").checked = body.fallback;
+          } else clearPreview();
+          $("DesignStatus").textContent =
+            result.editor.message ||
+            (previewOnly
+              ? "Sample updated. Nothing was saved or sent."
+              : "Template loaded.");
+        }
+        if (
+          body.action === "mailPreview" &&
+          result.sample &&
+          body.kind === $("Example").value
+        ) {
+          const target = $("Sample");
+          target.replaceChildren();
+          add(target, "h3", result.sample.subject);
+          add(target, "pre", result.sample.text);
+          if (result.sample.canTest) {
+            const selected = body.kind;
+            button(target, "Send to approved QA inbox", () =>
+              call({
+                action: "mailTest",
+                kind: selected,
+                proof: result.sample.proof,
+              }),
+            );
+          } else
+            add(
+              target,
+              "small",
+              "Preview only. Test sending requires an approved staging inbox.",
+            );
+        } else if (body.action === "mailTest") $("Sample").replaceChildren();
+        if (focus) document.getElementById(focus)?.focus();
+        else if (body.action === "mailRetry")
+          (jobRows.get(body.job) || $("Message")).focus();
+      } catch {
+        if (!finished && current === generation) {
+          if (body.action === "mailTemplate" && version === editorVersion) {
+            clearPreview();
+            $("DesignStatus").textContent = previewOnly
+              ? "Preview unavailable. Check the template and try again."
+              : "Could not confirm this change. Reload the template before publishing.";
+          }
+          $("Type").value = state.kind;
+          $("State").value = state.state;
+          announce(
+            "Could not confirm the update. Refresh activity before trying again.",
+            true,
+          );
+        }
+      } finally {
+        finish();
+      }
+    }
+    let saved = null,
+      finishSample = null,
+      previewOnly = false,
+      editorVersion = 0,
+      phone = false;
+    let catalogData = null,
+      catalogTimer,
+      catalogPending = false;
+    // At most six sets of plain form values. Never cache a server response,
+    // product selection, revision, publication proof or rendered sample.
+    const edits = new Map();
+    function selectionKey() {
+      const kind = $("DesignKind").value,
+        locale = $("DesignLocale").value;
+      if (
+        !["en", "es", "fr"].includes(locale) ||
+        !(kind === "restock" || (kind === "delay" && state?.canReport === true))
+      )
+        return;
+      return kind + "/" + locale;
+    }
+    function describeEdits(message = "") {
+      const current = edits.has(selectionKey());
+      $("DesignLoad").hidden = current;
+      $("Discard").hidden = !current;
+      $("DiscardAll").hidden =
+        edits.size === 0 || (current && edits.size === 1);
+      const names = [];
+      for (const kind of $("DesignKind").options) {
+        for (const locale of $("DesignLocale").options) {
+          if (edits.has(kind.value + "/" + locale.value))
+            names.push(kind.textContent + " (" + locale.textContent + ")");
+        }
+      }
+      const summary = [
+        message,
+        names.length ? "Unsaved edits · " + names.join(", ") : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      if ($("Edits").textContent !== summary) $("Edits").textContent = summary;
+    }
+    function rememberEdits() {
+      const key = selectionKey();
+      if (
+        !previewOnly ||
+        !key ||
+        !saved ||
+        $("Editor").hidden ||
+        !$("Designer").open ||
+        key !== saved.kind + "/" + saved.locale
+      )
+        return;
+      edits.set(key, designInputs());
+      describeEdits();
+    }
+    const freshCatalog = () =>
+      catalogData?.catalogHealth?.state === "ready" &&
+      Number.isSafeInteger(catalogData.catalogHealth.completed) &&
+      Date.now() >= catalogData.catalogHealth.completed &&
+      Date.now() - catalogData.catalogHealth.completed < 300000;
+    const canPreviewProduct = () =>
+      previewOnly &&
+      catalogData?.mailDesignPreview === true &&
+      catalogData?.mailTemplates === true &&
+      catalogData?.canViewAlerts === true &&
+      catalogData?.canManagePlan === true &&
+      catalogData.shop === "themelizard.myshopify.com" &&
+      Array.isArray(catalogData.items) &&
+      !box.hidden &&
+      !$("Designer").hidden;
+    const productExpiry =
+      "Catalog changed or expired. Sync your products and load the template again.";
+    function catalogList() {
+      const search = $("CatalogSearch").value.trim().toLowerCase(),
+        choice = $("CatalogChoice");
+      choice.replaceChildren();
+      add(choice, "option", "Use sample data").value = "";
+      if (!freshCatalog()) {
+        $("CatalogInfo").textContent = productExpiry;
+        return;
+      }
+      let total = 0;
+      for (const v of catalogData.items) {
+        if (
+          !v.url ||
+          !v.product_gid ||
+          !v.title ||
+          /https?:|www\.|@/i.test(v.title) ||
+          !Number.isSafeInteger(v.stock) ||
+          !v.price ||
+          !v.currency ||
+          !(v.title + " " + v.id).toLowerCase().includes(search)
+        )
+          continue;
+        if (++total <= 40)
+          add(choice, "option", v.title + " · " + v.id).value = v.id;
+      }
+      $("CatalogInfo").textContent =
+        total > 40
+          ? "Showing the first 40 matches. Refine your search."
+          : total
+            ? "Choose a product, then update the preview."
+            : "No matching variants with stock and price. Check the search or sync your catalog.";
+    }
+    function catalogChanged() {
+      editorVersion++;
+      clearPreview();
+      $("DesignStatus").textContent = "Product changed. Update the preview.";
+      if ($("CatalogChoice").value) $("Sample").replaceChildren();
+    }
+    $("CatalogSearch").addEventListener("input", () => {
+      if (!canPreviewProduct()) return;
+      catalogList();
+      catalogChanged();
+    });
+    $("CatalogChoice").addEventListener("change", catalogChanged);
+    function designInputs() {
+      return {
+        brand: $("Brand").value,
+        accent: $("Accent").value,
+        logo: $("Logo").value,
+        subject: $("Subject").value,
+        body: $("Blocks").value,
+      };
+    }
+    function catalogSnapshot(i) {
+      return JSON.stringify([
+        catalogData.shop,
+        catalogData.catalogHealth.completed,
+        i.id,
+        i.product_gid,
+        i.title,
+        i.stock,
+        i.price,
+        i.currency,
+        i.url,
+        i.sku ?? null,
+        i.options ?? [],
+      ]);
+    }
+    async function previewProduct(body) {
+      if (catalogPending) return;
+      const id = $("CatalogChoice").value;
+      const item =
+        canPreviewProduct() &&
+        freshCatalog() &&
+        catalogData.items.find((i) => i.id === id);
+      if (!item) {
+        $("DesignStatus").textContent = productExpiry;
+        return;
+      }
+      const version = ++editorVersion,
+        session = generation;
+      const shown = catalogSnapshot(item);
+      const starts = performance.now(),
+        lifetime = catalogData.catalogHealth.completed + 300000 - Date.now();
+      function current() {
+        if (version !== editorVersion || session !== generation) return false;
+        const variant =
+          canPreviewProduct() &&
+          freshCatalog() &&
+          catalogData.items.find((i) => i.id === id);
+        if (
+          !variant ||
+          performance.now() - starts >= lifetime ||
+          catalogSnapshot(variant) !== shown ||
+          id !== $("CatalogChoice").value ||
+          body.locale !== $("DesignLocale").value ||
+          $("DesignKind").value !== "restock" ||
+          JSON.stringify(designInputs()) !== JSON.stringify(body.design)
+        ) {
+          clearPreview();
+          $("DesignStatus").textContent =
+            "The catalog or draft changed. Check the latest data and update the preview.";
+          return false;
+        }
+        return true;
+      }
+      catalogPending = true;
+      try {
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(shown),
+        );
+        if (!current()) return;
+        const catalog = Array.from(new Uint8Array(digest), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join("");
+        // Never include the activity filters, history, test target or a
+        // publication proof in the product preview request.
+        const result = await window.mailAction({
+          ...body,
+          mode: "catalog",
+          id,
+          catalog,
+        });
+        if (!current()) return;
+        if (
+          result.invalid ||
+          result.catalog !== catalog ||
+          result.id !== id ||
+          result.locale !== body.locale ||
+          result.expires !== catalogData.catalogHealth.completed + 300000 ||
+          !result.preview
+        ) {
+          $("DesignStatus").textContent = productExpiry;
+          return;
+        }
+        showPreview({ ...body, preview: result.preview, item });
+        $("DesignStatus").textContent =
+          "Product preview only. Nothing was saved or sent.";
+        // Detect in-memory catalog replacements and expiry while open.
+        // No timer or visibility change sends a request.
+        catalogTimer = setInterval(current, 1000);
+      } catch {
+        if (current()) {
+          clearPreview();
+          $("DesignStatus").textContent =
+            "Preview unavailable. Check your design and access, then try again.";
+        }
+      } finally {
+        if (version === editorVersion && session === generation)
+          catalogPending = false;
+      }
+    }
+    function clearPreview() {
+      clearInterval(catalogTimer);
+      catalogTimer = undefined;
+      catalogPending = false;
+      $("Publish").hidden = true;
+      $("DesignPreview").hidden = true;
+      $("DesignPreview").replaceChildren();
+    }
+    function clearEditor() {
+      if (finishSample) {
+        finishSample();
+        announce("");
+      }
+      editorVersion++;
+      saved = null;
+      $("Catalog").hidden = true;
+      $("CatalogChoice").replaceChildren();
+      $("CatalogSearch").value = "";
+      $("CatalogInfo").textContent = "";
+      $("Editor").hidden = true;
+      $("Editor").reset();
+      $("Reset").hidden = true;
+      $("DesignStatus").textContent = "";
+      $("DesignHelp").textContent = "";
+      clearPreview();
+    }
+    function resetEditor() {
+      edits.clear();
+      clearEditor();
+      describeEdits();
+    }
+    function switchTemplate() {
+      clearEditor();
+      if (!previewOnly || !$("Designer").open || $("Designer").hidden) return;
+      const key = selectionKey();
+      describeEdits(
+        key ? "" : "Choose an available notification and language.",
+      );
+      const design = edits.get(key);
+      if (!design) return;
+      editDesign(
+        {
+          kind: $("DesignKind").value,
+          locale: $("DesignLocale").value,
+          design,
+        },
+        true,
+      );
+      $("DesignStatus").textContent =
+        "Unsaved edits restored. Choose Update preview to check them.";
+    }
+    function discard(all) {
+      if (
+        !previewOnly ||
+        !edits.size ||
+        !$("Designer").open ||
+        $("Designer").hidden
+      )
+        return;
+      if (all) edits.clear();
+      else if (!edits.delete(selectionKey())) return;
+      clearEditor();
+      describeEdits(all ? "All edits discarded." : "Current edits discarded.");
+      $("DesignLoad").focus();
+    }
+    $("Discard").addEventListener("click", () => discard(false));
+    $("DiscardAll").addEventListener("click", () => discard(true));
+    $("Designer").addEventListener("toggle", (event) => {
+      if (previewOnly && !event.currentTarget.open) resetEditor();
+    });
+    $("Editor").addEventListener("reset", () => {
+      if (previewOnly && !$("Editor").hidden) resetEditor();
+    });
+    window.addEventListener("pagehide", () => {
+      if (previewOnly) window.renderMail(null);
+    });
+
+    // Parse into inert template contents. Rebuild only the mail renderer’s
+    // structural elements. No source attributes, CSS or URLs are copied.
+    function inboxDocument(html, locale, accent) {
+      if (typeof html !== "string" || !html || html.length > 48000) return;
+      const raw = document.createElement("template");
+      raw.innerHTML = html;
+      const body = document.createElement("div");
+      function copy(parent, source, depth) {
+        if (depth > 8) return;
+        for (const node of source.childNodes) {
+          if (node.nodeType === 3) {
+            parent.append(node.data);
+            continue;
+          }
+          if (node.namespaceURI !== "http://www.w3.org/1999/xhtml") continue;
+          const tag = node.localName;
+          if (!["div", "h2", "p", "br", "a"].includes(tag)) continue;
+          const clean = add(parent, tag === "a" ? "span" : tag);
+          copy(clean, node, depth + 1);
+        }
+      }
+      copy(body, raw.content, 0);
+      if (!body.textContent.trim()) return;
+      const lang = ["es", "fr"].includes(locale) ? locale : "en";
+      const policy =
+        "default-src 'none'; script-src 'none'; img-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+      return (
+        '<!doctype html><html lang="' +
+        lang +
+        '"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+        policy +
+        '"><meta name="referrer" content="no-referrer"><title>Sample email</title><style>' +
+        "body{margin:0;background:white;color:#252525;font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}body>div{margin:auto;max-width:560px;padding:24px;border-top:6px solid " +
+        accent +
+        "}span,h2{color:" +
+        accent +
+        "}span{text-decoration:underline}" +
+        "</style></head><body>" +
+        body.outerHTML +
+        "</body></html>"
+      );
+    }
+
+    function showPreview({
+      preview,
+      design,
+      locale,
+      revision,
+      published,
+      item,
+    }) {
+      const pane = $("DesignPreview");
+      pane.replaceChildren();
+      pane.hidden = false;
+      const accent = /^#[\da-f]{6}$/i.test(design.accent)
+        ? design.accent
+        : "#173933";
+      add(
+        pane,
+        "small",
+        item
+          ? "Product preview · hypothetical restock"
+          : previewOnly
+            ? "Sample email"
+            : (published ? "Published design" : "Draft preview") +
+              " · Revision " +
+              revision,
+      );
+      if (item) {
+        add(
+          pane,
+          "p",
+          item.title +
+            " · Variant " +
+            item.id +
+            " · Online stock " +
+            item.stock +
+            " · " +
+            item.currency +
+            " " +
+            item.price,
+        );
+        add(
+          pane,
+          "small",
+          "Catalog synced " +
+            new Date(catalogData.catalogHealth.completed).toLocaleString(),
+        );
+      }
+      add(pane, "h3", preview.subject).style.color = accent;
+      add(
+        pane,
+        "p",
+        (item
+          ? "This preview does not confirm availability. "
+          : "Sample data only. ") +
+          "No email was sent. Images are blocked and links are inactive. Actual inbox layouts vary.",
+      );
+      const srcdoc = inboxDocument(preview.html, locale, accent);
+      if (srcdoc) {
+        const controls = add(pane, "div", null, "mailLine");
+        controls.setAttribute("role", "group");
+        controls.setAttribute("aria-label", "Preview width");
+        const frame = document.createElement("iframe");
+        frame.title = "Sample email layout";
+        frame.setAttribute("sandbox", "");
+        frame.setAttribute("referrerpolicy", "no-referrer");
+        frame.srcdoc = srcdoc;
+        const narrow = button(controls, "Phone", () => size(true));
+        const wide = button(controls, "Desktop", () => size(false));
+        function size(small) {
+          phone = small;
+          frame.style.width = small ? "360px" : "640px";
+          narrow.setAttribute("aria-pressed", String(small));
+          wide.setAttribute("aria-pressed", String(!small));
+        }
+        size(phone);
+        add(controls, "small", "Fits the available space.");
+        pane.append(frame);
+      } else add(pane, "p", "HTML layout unavailable. Review the text below.");
+      const alt = add(pane, "details");
+      alt.open = !srcdoc;
+      add(alt, "summary", "Plain-text preview");
+      add(alt, "pre", preview.text).lang = locale;
+    }
+
+    function editDesign(configuration, restored = false) {
+      previewOnly = previewOnly || configuration.previewOnly === true;
+      saved = previewOnly
+        ? {
+            kind: configuration.kind,
+            locale: configuration.locale,
+            revision: 0,
+          }
+        : configuration;
+      $("DesignMode").hidden = !previewOnly;
+      $("Catalog").hidden = !(canPreviewProduct() && saved.kind === "restock");
+      if (!$("Catalog").hidden) catalogList();
+      $("Editor").hidden = false;
+      for (const [key, id] of Object.entries({
+        brand: "Brand",
+        accent: "Accent",
+        logo: "Logo",
+        subject: "Subject",
+        body: "Blocks",
+      }))
+        $(id).value = configuration.design[key];
+      $("Fallback").checked = !previewOnly && !!saved.fallback;
+      $("Fallback").disabled = previewOnly;
+      $("FallbackLabel").hidden = previewOnly || saved.kind === "delay";
+      $("DesignHelp").textContent = previewOnly
+        ? "Preview only. Update the sample to see edits without saving or sending."
+        : (saved.kind === "delay"
+            ? "Publishing sets the language for all shipment updates. No buyer language is read from Shopify."
+            : "Restock messages use the language recorded at signup when a published translation exists.") +
+          " Without an override the built-in English template is used.";
+      $("Draft").textContent = previewOnly
+        ? "Update preview"
+        : "Save draft & preview";
+      $("Reset").hidden = previewOnly || !saved.revision;
+      $("Publish").hidden = previewOnly || !saved.proof || saved.published;
+      if (!restored) showPreview(configuration);
+    }
+    function template(mode) {
+      if (!state || busy || box.hidden || $("Designer").hidden) return;
+      if (!selectionKey()) {
+        switchTemplate();
+        return;
+      }
+      if (
+        previewOnly &&
+        (!$("Designer").open || (mode === "load" && edits.has(selectionKey())))
+      )
+        return;
+      if (previewOnly && mode !== "load" && mode !== "preview") return;
+      const body = {
+        action: "mailTemplate",
+        kind: $("DesignKind").value,
+        locale: $("DesignLocale").value,
+        mode,
+      };
+      if (body.kind === "delay" && !state.canReport) return;
+      if (mode !== "load") {
+        if (!saved || saved.kind !== body.kind || saved.locale !== body.locale)
+          return;
+        body.revision = saved.revision;
+        if (!previewOnly) body.fallback = $("Fallback").checked;
+        if (mode === "save" || mode === "preview") body.design = designInputs();
+        if (mode === "publish") body.proof = saved.proof;
+      }
+      if (catalogPending) return;
+      clearPreview();
+      $("DesignStatus").textContent = "Checking template…";
+      if (
+        mode === "preview" &&
+        body.kind === "restock" &&
+        $("CatalogChoice").value
+      ) {
+        previewProduct(body);
+        return;
+      }
+      call(body);
+    }
+    for (const id of ["DesignKind", "DesignLocale"])
+      $(id).addEventListener("change", switchTemplate);
+    $("Editor").addEventListener("input", (e) => {
+      if (e.target === $("Fallback")) {
+        if (!previewOnly && !$("DesignPreview").hidden && saved?.proof)
+          $("Publish").hidden = false;
+        return;
+      }
+      editorVersion++;
+      clearPreview();
+      rememberEdits();
+      $("DesignStatus").textContent = previewOnly
+        ? "Changes are ready to preview. Nothing has been saved."
+        : "Unsaved changes. Save to refresh your preview.";
+    });
+    $("DesignLoad").addEventListener("click", () => template("load"));
+    $("Editor").addEventListener("submit", (e) => {
+      e.preventDefault();
+      template(previewOnly ? "preview" : "save");
+    });
+    $("Publish").addEventListener("click", () => {
+      if (
+        !previewOnly &&
+        !$("Publish").hidden &&
+        confirm("Use this saved design for future notifications?")
+      )
+        template("publish");
+    });
+    $("Reset").addEventListener("click", () => {
+      if (
+        !previewOnly &&
+        !$("Reset").hidden &&
+        confirm("Remove this language’s draft and published design?")
+      )
+        template("reset");
+    });
+    window.renderMail = (data) => {
+      generation++;
+      state = null;
+      catalogData =
+        data?.mailDesignPreview === true &&
+        data?.canManagePlan === true &&
+        data?.canViewAlerts === true
+          ? data
+          : null;
+      box.hidden = true;
+      jobRows.clear();
+      announce("");
+      for (const el of [
+        "Signups",
+        "Sample",
+        "Variants",
+        "Window",
+        "Ages",
+        "Results",
+        "Grid",
+        "Pages",
+        "More",
+        "DesignPreview",
+      ])
+        $(el).replaceChildren();
+      $("Note").textContent = "";
+      $("Term").value = "";
+      $("Designer").hidden = true;
+      previewOnly = data?.mailDesignPreview === true;
+      $("DesignMode").hidden = !previewOnly;
+      resetEditor();
+      if (!data?.canViewAlerts || !data.notifications) return;
+      ready = !!data.mail;
+      announce(
+        data.webhookConfigured
+          ? ""
+          : "Provider delivery events are not configured. Only submission can be confirmed.",
+      );
+      $("Designer").hidden =
+        !data.mailTemplates || data.canManagePlan === false;
+      draw(data.notifications);
+      box.hidden = false;
+    };
+    $("Reload").addEventListener("click", () => call({ action: "mail" }));
+    $("Search").addEventListener("submit", (e) => {
+      e.preventDefault();
+      call({ action: "mail" }, { page: 0, search: $("Term").value });
+    });
+    $("Clear").addEventListener("click", () =>
+      call({ action: "mail" }, { page: 0, search: "" }),
+    );
+    for (const field of ["Type", "State"])
+      $(field).addEventListener("change", () =>
+        call(
+          { action: "mail" },
+          { historyPage: 0, kind: $("Type").value, state: $("State").value },
+        ),
+      );
+    $("Preview").addEventListener("click", () =>
+      call({ action: "mailPreview", kind: $("Example").value }),
+    );
+    $("Example").addEventListener("change", () =>
+      $("Sample").replaceChildren(),
+    );
+  })();
+</script>

@@ -1,0 +1,886 @@
+<section id="ps-help" aria-label="Help center" hidden>
+  <style>
+    #ps-help {
+      margin: 16px 0;
+      padding: 6px 18px;
+      overflow-wrap: anywhere;
+    }
+    #ps-help [hidden] {
+      display: none;
+    }
+    #ps-help summary {
+      box-sizing: border-box;
+      min-height: 44px;
+      padding: 12px 0;
+      cursor: pointer;
+      font-weight: 600;
+      color: #145743;
+    }
+    #ps-help summary small {
+      display: inline;
+      margin-left: 8px;
+      font-weight: 400;
+    }
+    #ps-help .ps-help-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      margin: 6px 0;
+    }
+    #ps-help label {
+      flex: 1 1 215px;
+      font-weight: 500;
+      min-width: 0;
+    }
+    #ps-help input,
+    #ps-help button {
+      box-sizing: border-box;
+      min-height: 44px;
+      border: 1px solid #879d97;
+      border-radius: 8px;
+      font: inherit;
+      padding: 8px 12px;
+      color: #213e35;
+      background: #fff;
+    }
+    #ps-help input {
+      margin-top: 4px;
+      display: block;
+      width: 100%;
+      font-weight: 400;
+    }
+    #ps-help button {
+      cursor: pointer;
+    }
+    #ps-help details details {
+      border-top: 1px solid #dfe6e4;
+    }
+    #ps-help p,
+    #ps-help ol {
+      max-width: 78ch;
+      margin: 0 0 8px;
+    }
+    #ps-help ol {
+      padding-left: 22px;
+    }
+    #ps-help li + li {
+      margin-top: 5px;
+    }
+    #ps-help [role="status"] {
+      color: #46534e;
+      margin: 10px 0;
+    }
+    #ps-help a {
+      display: inline-flex;
+      align-items: center;
+      color: #005b46;
+      min-height: 44px;
+      max-width: 100%;
+      margin-right: 12px;
+      text-underline-offset: 3px;
+    }
+    #ps-help :is(summary, button, a, input):focus-visible {
+      outline: 2px solid #145743;
+      outline-offset: 2px;
+    }
+    #ps-help aside {
+      border-top: 1px solid #dfe6e4;
+      padding-top: 12px;
+    }
+    @media (max-width: 540px) {
+      #ps-help summary small {
+        display: block;
+        margin: 2px 0 0 16px;
+      }
+      #ps-help input {
+        font-size: 16px;
+      }
+      #ps-help .ps-help-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  </style>
+  <details>
+    <summary>
+      Help center <small>Setup, troubleshooting and support</small>
+    </summary>
+    <div class="ps-help-row" role="search" aria-label="Help topics">
+      <label
+        >Search help
+        <input
+          type="search"
+          autocomplete="off"
+          maxlength="100"
+          spellcheck="false"
+          placeholder="Try missing block or refund"
+          aria-controls="ps-help-topics"
+          aria-describedby="ps-help-keys"
+        />
+      </label>
+      <button type="button">Clear search</button>
+    </div>
+    <p id="ps-help-keys">
+      After typing, press Enter to open the first match. Escape returns to
+      search, then clears it on the next press.
+    </p>
+    <p role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="ps-help-topics">
+      <details
+        data-keywords="installation add missing duplicate widget placement setup"
+      >
+        <summary>Install the Preorder block or fix a missing button</summary>
+        <ol>
+          <li>
+            Sync products. In Shopify, find the product’s assigned template.
+            Preview changes on an unpublished theme copy first.
+          </li>
+          <li>
+            Open that template in the theme editor. Under Product information,
+            add one Preorder app block beside Buy buttons. Remove duplicate
+            blocks.
+          </li>
+          <li>
+            Save and preview the correct product and variant. Run Check
+            placement again. A draft preview cannot approve a live launch.
+          </li>
+        </ol>
+        <p>
+          If Apps is missing, ask the store owner to check theme permissions and
+          whether the product section accepts app blocks.
+        </p>
+        <a href="#setup" hidden>Open theme installation steps</a>
+      </details>
+      <details data-keywords="404 retry availability disconnected proxy URL wrong path">
+        <summary>Fix a disconnected block or app proxy path</summary>
+        <ol>
+          <li>
+            Ask the store owner to check Settings → Apps → PreStockIt → App
+            proxy URL in Shopify. Leave that URL unchanged.
+          </li>
+          <li>
+            In a theme copy, open the assigned product template. Set
+            <strong>App proxy path</strong> in the Preorder block to match
+            the path in Shopify, usually <code>/apps/stock-options</code>.
+            Leave out the domain, query and trailing slash. Use the same path
+            in Collection badges, Featured preorder badge and Cart review if
+            enabled.
+          </li>
+          <li>
+            Save and reload the product preview. In PreStockIt, open the
+            variant, enter the copy’s <strong>Preview theme ID</strong> and
+            choose <strong>Check placement</strong>. A blank ID checks the
+            live theme.
+          </li>
+        </ol>
+        <a href="#setup" hidden>Review theme setup</a>
+      </details>
+      <details
+        data-keywords="launch campaign inactive duplicate save publish stale protection eligibility inventory limit overselling"
+      >
+        <summary>Why can’t I publish a preorder draft?</summary>
+        <p>
+          A draft saves your choices without activating sales. Sync products and
+          check every variant. Use preorders only for tracked, fully sold-out
+          products when you can fulfill every order. Use stock alerts for mixed
+          stock or a limited run.
+        </p>
+        <p>
+          Check the live block, purchase options and sales channels. Requiring a
+          selling plan affects the whole product and can remove other sales
+          channels. If channel approval is missing, contact support before
+          changing inventory settings.
+        </p>
+        <p>
+          After any product change, sync again, review the price and future
+          dispatch date, and save a fresh draft for each intended variant. A
+          copied draft needs its own checks.
+        </p>
+        <a href="#search" hidden>Find a product or SKU</a>
+      </details>
+      <details
+        data-keywords="google merchant center availability feed external channels shopping backorder preorder"
+      >
+        <summary>
+          Check Google Merchant Center availability before a launch
+        </summary>
+        <p>
+          PreStockIt does not update Google feeds. Before changing purchase
+          options, check each variant in Shopify and in Merchant Center. Pause
+          promotion if the listing sends a buyer to a missing option, a
+          different price or a checkout without the correct selling plan.
+        </p>
+        <ul>
+          <li>
+            For an unreleased product accepting orders, use
+            <code>preorder</code>.
+          </li>
+          <li>
+            For a previously sold item still accepting orders while you await
+            stock, use <code>backorder</code>.
+          </li>
+          <li>
+            For either option, provide <code>availability_date</code> and show
+            the same expected shipping date on the product page.
+          </li>
+          <li>
+            If buyers can only request an alert, use
+            <code>out_of_stock</code> for that unavailable variant.
+          </li>
+        </ul>
+        <p>
+          Recheck the feed, product page and checkout whenever the date, price
+          or availability changes. A feed edit does not authorize a new sales
+          channel.
+        </p>
+        <a
+          href="https://support.google.com/merchants/answer/6324448?hl=en"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Google’s availability requirements</a
+        >
+      </details>
+      <details
+        data-keywords="subscription app compatibility recurring payment conflict purchase options bundles"
+      >
+        <summary>Check for competing subscription or bundle options</summary>
+        <p>
+          Look at Purchase options in Shopify for every variant. A required
+          selling plan affects the whole product. Do not combine this pilot with
+          an existing subscription or bundle on the same product.
+        </p>
+        <p>
+          Leave other apps’ plans and existing orders intact. Use an independent
+          test product, sync it and verify every variant and entry point. Keep
+          the original item out of the pilot if ownership is unclear.
+        </p>
+        <a href="#search" hidden>Check a product</a>
+      </details>
+      <details
+        data-keywords="compatibility kit fixed multipack mix match MBC Bundles Fast Bundle Adoric Bundles Easy Bundles"
+      >
+        <summary>Screen Shopify Bundles and third-party bundles</summary>
+        <p>
+          Keep bundles and their components out of this pilot. Shopify supports
+          some bundles with compatible preorder apps. PreStockIt has no bundle
+          integration.
+        </p>
+        <p>
+          Check Purchase options in Shopify. In your bundle app, look up each
+          SKU as both a bundle and a component, including multipacks and
+          mix-and-match kits. Leave existing offers intact and choose a separate
+          product with independent stock.
+        </p>
+        <a
+          href="https://help.shopify.com/en/manual/products/bundles/eligibility-and-considerations"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Shopify bundle requirements</a
+        >
+      </details>
+      <details
+        data-keywords="compatibility combined listing color switch colour size parent child variants picker"
+      >
+        <summary>Identify Shopify Combined Listings before choosing variants</summary>
+        <p>
+          In Shopify Products, check for the Combined Listings block. A color
+          change can switch between child products, each with its own variants.
+          Check the product and variant IDs on each child.
+        </p>
+        <p>
+          PreStockIt has not verified this flow. Leave the parent and its
+          children out of the pilot. Choose a standalone product and check
+          each size or color separately.
+        </p>
+        <a href="#search" hidden>Find a standalone product</a>
+        <a
+          href="https://help.shopify.com/en/manual/products/combined-listings-app"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Identify a combined listing in Shopify</a
+        >
+      </details>
+      <details
+        data-keywords="compatibility 3PL logistics warehouse routing service SplitOrder split orders provider fulfillment fulfilment"
+      >
+        <summary>Check third-party fulfillment and order splitting</summary>
+        <p>
+          Check which location fulfills each variant and whether a warehouse
+          app or SplitOrder reroutes any line. This pilot reads merchant-managed
+          fulfillment schedules only. Exclude items routed to a provider or an
+          order-splitting app.
+        </p>
+        <p>
+          For existing orders, compare quantities and release dates in Shopify
+          and the provider’s system. Confirm cancellation with the provider
+          before assuming a shipment has stopped.
+        </p>
+        <a href="#ps-order-view" hidden>Review preorder lines</a>
+        <a
+          href="https://help.shopify.com/en/manual/fulfillment/managing-orders/canceling-orders"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Shopify order cancellation steps</a
+        >
+      </details>
+      <details
+        data-keywords="compatibility POS shop app marketplace external sales channel headless Hydrogen custom storefront delisting publish catalog"
+      >
+        <summary>Review external sales channels before launch</summary>
+        <p>
+          This pilot supports the Online Store only. The assigned product page
+          needs a section that accepts app blocks. <strong>Check placement</strong>
+          checks the block on that page. Review other sales channels separately.
+        </p>
+        <p>
+          PreStockIt cannot see every publication. In Shopify, check Publishing
+          for the product and each variant. Include catalogs, scheduled listings,
+          POS, marketplaces and headless storefronts.
+        </p>
+        <p>
+          A required plan can remove other listings. Record who can republish
+          them if needed. If another channel is active, planned or unknown,
+          leave the product out. Never delist it to pass review. Ask support
+          for a fresh review after any channel change.
+        </p>
+        <a
+          href="https://help.shopify.com/en/manual/products/purchase-options/pre-orders/setup"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Shopify preorder restrictions</a
+        >
+      </details>
+      <details
+        data-keywords="cart drawer missing review popup notification theme editor mobile quick buy"
+      >
+        <summary>Find Cart review in Dawn or Vaquxy</summary>
+        <ol>
+          <li>
+            In an unpublished theme copy, open App embeds. Turn on
+            <strong>Cart review</strong> and select <strong>Review preorder
+            terms before checkout</strong>. This setting is off by default.
+          </li>
+          <li>
+            Save and preview. Add a test preorder through the Preorder block.
+            Look for <strong>Review preorder terms</strong> beside a supported
+            checkout button. Native checkout stays available.
+          </li>
+          <li>
+            In current Dawn with a drawer, select the cart icon. In older Dawn
+            without a drawer, choose <strong>View cart</strong> from the
+            notification or open the full cart.
+          </li>
+          <li>
+            In Vaquxy, check the drawer and full cart. Try Quick shop on the
+            same variant. If any shortcut skips the required plan, pause the
+            offer and contact support.
+          </li>
+        </ol>
+        <a href="#setup" hidden>Check the product block</a>
+      </details>
+      <details data-keywords="drawer keyboard screen reader voiceover focus escape silent announcement quantity edit tap refresh">
+        <summary>Check drawer quantities by touch or keyboard</summary>
+        <ol>
+          <li>
+            Change a preorder quantity once and wait for the cart to update.
+            Tap <strong>Review preorder terms</strong> or tab to it and press
+            Enter. Compare the variant, quantity, ship date and cart total.
+          </li>
+          <li>
+            If your screen reader stays silent, select <strong>Check again</strong>
+            and read the updated line. Use <strong>View cart</strong> to verify
+            the quantity field. If the values disagree, stop before checkout.
+            Reload the cart and check existing lines before adding anything.
+          </li>
+          <li>
+            Open the review inside the drawer. Tap <strong>Close</strong> or
+            press Escape once. Check that only the review closes and keyboard
+            focus returns to its button. In Dawn, a second Escape should close
+            the drawer and return focus to the cart icon.
+          </li>
+        </ol>
+      </details>
+      <details data-keywords="cart line reminder public property message order details cancellation payment">
+        <summary>Add a reminder to new preorder lines</summary>
+        <p>
+          In the Preorder block, open <strong>Reminder on new preorder lines</strong>.
+          The default is <strong>No reminder</strong>. Choose full payment and
+          estimated ship date, cancellation instructions or both. Save and
+          preview a new preorder through that block.
+        </p>
+        <p>
+          Look for a public <strong>Preorder</strong> property on that line.
+          Visibility depends on the theme. Existing lines stay unchanged. The
+          same variant with different reminders can appear on separate lines.
+        </p>
+      </details>
+      <details
+        data-keywords="compatibility themes Dawn Vaquxy quick-add quick buy buy it now express accelerated drawer cart checkout stale link wallet"
+      >
+        <summary>
+          Check theme compatibility and alternate checkout buttons
+        </summary>
+        <p>
+          Check the product page, collection quick add, sticky buttons, Buy it
+          now and cart on desktop and phone. Try each variant. An unassigned
+          size must never purchase on another size’s terms.
+        </p>
+        <p>
+          Cart review can reopen the full cart after removing a stale line. It
+          cannot control every checkout path. Ask the buyer to remove an
+          outdated line and return to the product page for current terms. If a
+          buyer can bypass the plan, pause the affected offer and contact
+          support.
+        </p>
+        <a href="#setup" hidden>Review storefront checks</a>
+      </details>
+      <details
+        data-keywords="payment deposit discount currency test mixed checkout orders price tax partial refund"
+      >
+        <summary>Check what the buyer pays at checkout</summary>
+        <p>
+          PreStockIt charges the full amount at checkout. The dispatch date
+          controls scheduling. There is no deposit or later balance.
+        </p>
+        <p>
+          On a development store, use a test payment method. Confirm each
+          preorder’s plan, variant and date, then look up the test order.
+          Checkout subtotals include discounts and can include cancelled lines.
+          Check actual payments and refunds in Shopify.
+        </p>
+        <a href="#ps-checkout" hidden>Open test checkout verification</a>
+      </details>
+      <details
+        data-keywords="restock back in stock notify me registration subscribe signup waitlist sold out inventory minimum stock location"
+      >
+        <summary>Why is Notify me missing on a sold-out variant?</summary>
+        <p>
+          Choose the exact size or color and check the quantity available to the
+          Online Store. Sync products and verify that the item is published. The
+          signup hides on in-stock variants.
+        </p>
+        <p>
+          Ask the store owner to check email setup and the variant’s waitlist. A
+          paused waitlist hides signup and holds pending sends. The minimum
+          stock level controls when messages can go out. Turning off Send emails
+          alone lets requests accumulate without starting deliveries. The email
+          interval limits how often the worker can try this variant.
+        </p>
+        <a href="#mailSettings" hidden>Manage variant waitlists</a>
+      </details>
+      <details
+        data-keywords="delivery email bounce notification rejected failure retry suppression spam withdrawal unsubscribe"
+      >
+        <summary>Troubleshoot a missing restock email</summary>
+        <p>
+          Check the variant, current online stock and pending requests. A
+          restock can fall below the minimum before the next send. Withdrawn or
+          expired requests no longer qualify.
+        </p>
+        <p>
+          Refresh delivery history. Accepted means the provider received the
+          message. Delivered means the recipient’s mail server accepted it. If
+          delivery events are unavailable, receipt is unconfirmed. Only retry
+          when the app offers that action.
+        </p>
+        <a href="#mailHistory" hidden>Check delivery history</a>
+      </details>
+      <details
+        data-keywords="analytics waitlist signup CSV report export totals monthly weekly search subscribers demand"
+      >
+        <summary>Why did my waitlist totals change?</summary>
+        <p>
+          Each signup belongs to one variant. A shopper can request several
+          sizes. Weekly and monthly reports count the requests still on file.
+          Renewals replace earlier signups. Withdrawals and retention rules
+          remove records.
+        </p>
+        <p>
+          Use Waiting now for open requests, including paused alerts. The store
+          owner needs order reporting access to view this report.
+        </p>
+        <a href="#ps-wait-report" hidden>Open waitlist demand</a>
+      </details>
+      <details
+        data-keywords="shipping delay estimate dispatch late change schedule fulfillment split dates overdue"
+      >
+        <summary>Review scheduled fulfillment or a shipping delay</summary>
+        <p>
+          Open the order in Shopify and check the fulfillment group for each
+          variant. A scheduled release does not mean the product shipped. A new
+          draft changes future offers only.
+        </p>
+        <p>
+          For an eligible later fulfillment date, check delivery history for a
+          shipment update. If an update is missing, verify the schedule and
+          contact the buyer through your usual support channel.
+        </p>
+        <a href="#ps-order-view" hidden>Review orders and outstanding units</a>
+      </details>
+      <details
+        data-keywords="cancel cancellation approval refund customer accounts mixed order charge return"
+      >
+        <summary>Handle a buyer’s cancellation request</summary>
+        <p>
+          Buyers can request cancellation for eligible unshipped items in
+          Shopify customer accounts. If the action is unavailable, provide a
+          monitored contact page. A request alone leaves the order active.
+        </p>
+        <p>
+          Review the request in Shopify. For a mixed order, check each requested
+          line and quantity. Leave unrelated items unchanged. Confirm the refund
+          method, transaction status and restock choice separately. PreStockIt
+          does not issue refunds.
+        </p>
+        <a href="#buyerHelp" hidden>Review Shopify cancellation setup</a>
+      </details>
+      <details
+        data-keywords="migration migrate import CSV transfer STOQ supplier Klaviyo subscription replacement waitlist"
+      >
+        <summary>Migrate from another preorder or waitlist app</summary>
+        <p>
+          Review open orders, promised dates, active selling plans and existing
+          alerts with your previous provider first. Sync products to bring in
+          Shopify variants. Sync does not transfer active campaigns, subscriber
+          lists or consent.
+        </p>
+        <p>
+          Where available, CSV draft tools use existing variants only. Keep
+          customer lists out of draft files and support emails. Resolve
+          conflicting plans with the original provider before enabling new
+          offers.
+        </p>
+        <a href="#search" hidden>Check synced variants</a>
+      </details>
+      <details
+        data-keywords="privacy security GDPR data deletion access removal opt out consent terms DPA agreement retention"
+      >
+        <summary>Find privacy terms or handle a data request</summary>
+        <p>
+          Use alert addresses only for the one-time stock notice the buyer
+          requested. For withdrawal, use the buyer’s removal option or ask the
+          store owner to stop a pending request.
+        </p>
+        <p>
+          Handle formal customer data requests through Shopify. Contact support
+          for help without attaching customer records, credentials or private
+          links.
+        </p>
+        <a
+          href="https://prestockit.com/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Read the privacy policy</a
+        >
+        <a href="#receipt" hidden>View agreement receipt</a>
+      </details>
+      <details
+        data-keywords="homepage home page featured product block badges link app section"
+      >
+        <summary>Show a featured preorder on the home page</summary>
+        <ol>
+          <li>Set up and test the Preorder block on the product page first.</li>
+          <li>
+            In the draft home page editor, choose Add section, Apps, then
+            Featured preorder badge. If the theme supports app blocks inside a
+            Featured product section, you can use Add block there.
+          </li>
+          <li>
+            Select the product and enable Show featured product link. Match the
+            section product if it already has one. Preview both desktop and
+            phone layouts before saving.
+          </li>
+        </ol>
+        <p>
+          The link opens the product page for option selection. An unverified
+          product keeps a plain link. A badge does not guarantee every variant
+          is available.
+        </p>
+      </details>
+      <details
+        data-keywords="shipment receiving PO partial receipts arrival incoming stock overdue supplier"
+      >
+        <summary>Plan incoming inventory and record a receipt</summary>
+        <p>
+          When enabled, the owner can open Incoming inventory, select a variant
+          and choose Show records. Enter a short reference such as PO-482, the
+          expected quantity and the UTC arrival date. Never enter names or
+          contact details.
+        </p>
+        <p>
+          Record only the units that actually arrived. Cancel the remainder if
+          needed. Make inventory changes separately in Shopify. Planning entries
+          never start orders or restock alerts.
+        </p>
+      </details>
+      <details
+        data-keywords="fulfillment batches worksheet release dates utc export incomplete missing order rows"
+      >
+        <summary>Read a batch worksheet and handle exceptions</summary>
+        <p>
+          Choose a placement period and order type. Each row groups outstanding
+          paid units by the scheduled release date in UTC and the Shopify
+          variant. Check held items, locations and delivery instructions in
+          Shopify.
+        </p>
+        <p>
+          Missing selling plan IDs can make coverage incomplete. Review excluded
+          orders separately. The worksheet cannot release inventory, cancel
+          items or ship an order.
+        </p>
+        <a href="#ps-batch-report" hidden>Open the batch worksheet</a>
+      </details>
+      <details
+        data-keywords="developer diagnostics support json technical evidence code private troubleshooting"
+      >
+        <summary>Prepare a private support report</summary>
+        <p>
+          Only the store owner can open Developer diagnostics. Choose a variant
+          and review the status codes before copying or downloading JSON. The
+          report omits product names, account details and buyer information.
+          Nothing is sent automatically.
+        </p>
+        <p>
+          Unknown means the check lacks evidence. Sync products or check
+          placement again before taking action.
+        </p>
+        <p id="ps-help-diagnostics" aria-live="polite"></p>
+      </details>
+    </div>
+    <aside aria-label="Support">
+      <b>Still need help?</b>
+      <p>
+        Include the affected theme, what you expected and what happened. Leave
+        out buyer data, payment details, passwords and private links.
+      </p>
+      <a href="mailto:support@example.test?subject=PreStockIt%20support"
+        >support@example.test</a
+      >
+      <a
+        href="mailto:support@example.test?subject=PreStockIt%20feature%20request"
+        >Suggest a feature</a
+      >
+    </aside>
+  </details>
+</section>
+<script>
+  (() => {
+    const root = document.getElementById("ps-help");
+    const panel = root.querySelector("details"),
+      field = root.querySelector("input"),
+      topics = root.querySelector("#ps-help-topics"),
+      status = root.querySelector("[role=status]");
+    const normalize = (text) =>
+      text
+        .normalize("NFKD")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+    const index = [...topics.children].map((topic) => ({
+      topic,
+      title: normalize(topic.querySelector("summary").textContent),
+      text: normalize(topic.textContent + " " + topic.dataset.keywords),
+    }));
+    const jumps = [...root.querySelectorAll('a[href^="#"]')];
+    const report = root.querySelector("#ps-help-diagnostics");
+    const reportTopic = report.closest("details");
+    let owner = false,
+      orders = false,
+      dashboard,
+      destination;
+    function available(node) {
+      if (
+        !node?.isConnected ||
+        node.closest(
+          '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]',
+        )
+      )
+        return false;
+      if (node.checkVisibility)
+        return node.checkVisibility({ visibilityProperty: true });
+      for (let el = node; el; el = el.parentElement)
+        if (el.style.display === "none" || el.style.visibility === "hidden")
+          return false;
+      return true;
+    }
+    function refreshDiagnostics() {
+      if (!root.isConnected) return;
+      const isOwner =
+        dashboard?.canManagePlan === true &&
+        dashboard.themeEditorAccess === "owner";
+      const pane =
+        isOwner && !root.hidden && dashboard.shop
+          ? window.diagnosticsPanel?.(dashboard)
+          : null;
+      const summary = pane?.querySelector("summary");
+      if (
+        !available(summary) ||
+        pane.parentElement.closest("details:not([open])")
+      ) {
+        destination = null;
+        const guidance = isOwner
+          ? "Developer diagnostics is unavailable. Reopen the app to check access again."
+          : "Ask the store owner to open Developer diagnostics and review the affected variant.";
+        if (
+          report.contains(document.activeElement) &&
+          panel.open &&
+          reportTopic.open
+        )
+          reportTopic.querySelector("summary").focus();
+        if (report.textContent !== guidance) report.textContent = guidance;
+        return;
+      }
+      if (destination === pane) return;
+      destination = pane;
+      const link = document.createElement("a");
+      link.href = "#" + pane.id;
+      link.textContent = "Open Developer diagnostics";
+      link.onclick = (event) => {
+        event.preventDefault();
+        if (
+          report.firstElementChild !== link ||
+          !panel.open ||
+          !reportTopic.open ||
+          !available(link)
+        )
+          return;
+        refreshDiagnostics();
+        if (destination === pane) openTarget(pane);
+      };
+      report.replaceChildren(link);
+    }
+    // Watch visibility and replacements only while reading this article.
+    const changes = new MutationObserver(refreshDiagnostics);
+    function watchDiagnostics() {
+      changes.disconnect();
+      if (root.isConnected && !root.hidden && panel.open && reportTopic.open) {
+        refreshDiagnostics();
+        changes.observe(document, {
+          subtree: true,
+          childList: true,
+          attributeFilter: [
+            "hidden",
+            "inert",
+            "aria-hidden",
+            "aria-disabled",
+            "style",
+            "class",
+            "id",
+            "open",
+          ],
+        });
+      }
+    }
+    reportTopic.ontoggle = watchDiagnostics;
+    document.addEventListener("ps:diagnostics-change", refreshDiagnostics);
+    function target(link) {
+      const id = link.getAttribute("href").slice(1);
+      if (
+        root.hidden ||
+        (["mailHistory", "mailSettings", "ps-wait-report"].includes(id) &&
+          !owner) ||
+        (id.startsWith("ps-") && !orders)
+      )
+        return;
+      const dest = root.ownerDocument.getElementById(id);
+      if (!dest || dest.closest("[hidden]") || dest.disabled) return;
+      if (dest.tagName === "DETAILS" && !dest.querySelector("summary")) return;
+      return dest;
+    }
+    function refreshLinks() {
+      for (const a of jumps) a.hidden = !target(a);
+    }
+    function openTarget(dest) {
+      if (dest.tagName === "DETAILS") dest.open = true;
+      const focus = dest.querySelector("summary") || dest;
+      focus.focus();
+      focus.scrollIntoView?.({ block: "center" });
+    }
+    for (const a of jumps)
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        const dest = target(a);
+        if (a.hidden || !dest || !panel.open) {
+          a.hidden = true;
+          return;
+        }
+        openTarget(dest);
+      });
+    function filter() {
+      const query = normalize(field.value);
+      const words = query.split(" ");
+      const headings = [], mentions = [];
+      for (const { topic, title, text } of index) {
+        topic.hidden = !words.every((w) => text.includes(w));
+        if (topic.hidden) topic.open = false;
+        else if (title.includes(query)) headings.push(topic);
+        else mentions.push(topic);
+      }
+      // Keep the reading order and the Enter shortcut aligned.
+      const visible = headings.length + mentions.length;
+      if (visible > 1) topics.append(...headings, ...mentions);
+      status.textContent = visible
+        ? visible + (visible === 1 ? " topic" : " topics")
+        : "No matching topics. Try another keyword or contact support below.";
+    }
+    function clear() {
+      field.value = "";
+      for (const { topic } of index) topic.open = false;
+      filter();
+    }
+    field.oninput = filter;
+    panel.onkeydown = (e) => {
+      if (
+        root.hidden ||
+        !panel.open ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.shiftKey
+      )
+        return;
+      if (e.target === field) {
+        if (e.key === "Escape" && field.value) {
+          e.preventDefault();
+          clear();
+        } else if (e.key === "Enter" && normalize(field.value)) {
+          const first = topics.querySelector("details:not([hidden])");
+          if (!first) return;
+          e.preventDefault();
+          first.open = true;
+          first.querySelector("summary").focus();
+        }
+      } else if (e.key === "Escape") {
+        const topic = e.target.closest("#ps-help-topics > details");
+        if (!topic) return;
+        e.preventDefault();
+        topic.open = false;
+        field.focus();
+      }
+    };
+    root.querySelector("button").onclick = () => {
+      clear();
+      field.focus();
+    };
+    panel.ontoggle = () => {
+      if (panel.open) refreshLinks();
+      else clear();
+      watchDiagnostics();
+    };
+    window.renderHelp = (data) => {
+      changes.disconnect();
+      destination = null;
+      dashboard = data;
+      panel.open = false;
+      root.hidden = !data?.shop;
+      owner = data?.canViewAlerts === true;
+      orders = data?.ordersEnabled === true || data?.reportFailed === true;
+      clear();
+      refreshLinks();
+      refreshDiagnostics();
+    };
+  })();
+</script>

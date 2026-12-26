@@ -1,0 +1,1022 @@
+<style>
+  #progress .ps-workspace {
+    margin: 12px 0;
+    border-block: 1px solid #d7e2df;
+    padding: 2px 0;
+    min-width: 0;
+  }
+  #progress .ps-workspace summary {
+    color: #165844;
+    min-height: 28px;
+  }
+  #progress .ps-workspace :is(button, input) {
+    font: inherit;
+  }
+  #progress .ps-workspace label.ws-locale {
+    flex-wrap: wrap;
+    margin-block: 12px;
+  }
+  #progress .ps-workspace .ws-locale + small {
+    margin-bottom: 8px;
+  }
+  #progress .ps-workspace .ws-locale select {
+    font: inherit;
+    min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px;
+  }
+  #progress .ps-workspace .ws-secondary {
+    color: #183c31;
+    background: white;
+  }
+  #progress .ps-workspace :is(button, a) {
+    box-sizing: border-box;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  #progress .ps-workspace .ws-panel {
+    background: #f5f8f7;
+    padding: 12px;
+    border-radius: 10px;
+    min-width: 0;
+  }
+  #progress .ps-workspace .ws-panel h3 {
+    margin: 0;
+    font-size: 15px;
+  }
+  #progress .ps-workspace .ws-actions {
+    margin: 8px 0;
+    gap: 8px;
+  }
+  #progress .ps-workspace label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 10px;
+  }
+  #progress .ps-workspace label input {
+    width: 20px;
+    height: 20px;
+    min-height: 20px;
+    flex: none;
+  }
+  #progress .ps-workspace fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  #progress .ps-workspace .ws-choices {
+    list-style: none;
+    padding: 0;
+  }
+  #progress .ps-workspace .ws-choices li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-bottom: 1px solid #dae5df;
+    padding: 6px 0;
+  }
+  #progress .ps-workspace .ws-choices label {
+    flex: 1 0 min(195px, 100%);
+  }
+  #progress .ps-workspace table {
+    text-align: left;
+    width: 100%;
+    border-collapse: collapse;
+  }
+  #progress .ps-workspace :is(td, th) {
+    border-bottom: 1px solid #dae5df;
+    padding: 5px 3px;
+  }
+  #progress .ps-workspace caption {
+    text-align: left;
+    padding-block: 8px;
+    font-weight: 600;
+  }
+  #progress .ps-workspace [role="status"] {
+    color: #165844;
+    font-weight: 600;
+  }
+  #progress .ps-workspace [role="status"]:empty {
+    margin: 0;
+  }
+  #progress .ps-workspace [data-error] {
+    color: #862d07;
+  }
+  #progress .ps-workspace [hidden] {
+    display: none;
+  }
+</style>
+<script>
+  (() => {
+    const setup = {
+      en: {
+        tools: "Personal setup tools",
+        information: "Dashboard information",
+        review: "Review setup evidence",
+        warning:
+          "Resolve outstanding plan, inventory or publication checks before relying on setup progress.",
+        plan: "Check plan access",
+        variants: "Review variants",
+        caption: "Checklist at this dashboard refresh",
+        columns: ["Check", "Evidence", "Weight"],
+        checks: {
+          billing: "Plan access",
+          sync: "Catalog sync",
+          search: "Future draft or offer",
+          setup: "Live blocks for those variants",
+          list: "Active preorder",
+        },
+        recorded: "Recorded",
+        unknown: "Unknown",
+        check: "Review",
+        guidance:
+          "A live block check lasts ten minutes. Recheck each template before publishing. The checklist cannot verify payment, shipment or cancellation.",
+        compare: "Compare weighted checklist",
+        score:
+          " of 10 setup points. These experimental weights emphasize placement and active offers. Warnings still require review.",
+        unavailable:
+          "Weighted comparison needs a populated catalog, plan information and available order reporting.",
+        customize: "Customize dashboard",
+        legend: "Information panels for this account",
+        instructions:
+          "Choose which panels to show and in what order. Warnings stay visible.",
+        names: {
+          demand: "Most requested products",
+          activity: "Recent activity",
+          guide: "First preorder instructions",
+        },
+        up: "Up",
+        down: "Down",
+        move: (name, direction) =>
+          "Move " + name + " " + direction.toLowerCase(),
+        save: "Save dashboard",
+        saved: "Dashboard saved for this account.",
+        saving: "Saving your preferences…",
+        error:
+          "We couldn’t confirm the change. Retry or reopen the app to check your saved preferences.",
+      },
+      fr: {
+        tools: "Outils de configuration personnels",
+        information: "Informations du tableau de bord",
+        review: "Vérifier la configuration",
+        warning:
+          "Vérifiez les points en suspens concernant le forfait, le stock ou la publication avant de vous fier à la progression affichée.",
+        plan: "Vérifier l’accès au forfait",
+        variants: "Vérifier les variantes",
+        caption: "Vérifications à la dernière actualisation du tableau de bord",
+        columns: ["Contrôle", "Résultat", "Poids"],
+        checks: {
+          billing: "Accès au forfait",
+          sync: "Synchronisation du catalogue",
+          search: "Brouillon ou offre avec une date à venir",
+          setup: "Blocs publiés pour ces variantes",
+          list: "Précommande active",
+        },
+        recorded: "Enregistré",
+        unknown: "Inconnu",
+        check: "À vérifier",
+        guidance:
+          "La vérification d’un bloc publié reste valable dix minutes. Vérifiez à nouveau chaque modèle avant de publier. Cette liste ne confirme ni le paiement, ni l’expédition, ni l’annulation.",
+        compare: "Comparer les résultats pondérés",
+        score:
+          " sur 10 pour la configuration. Cette pondération expérimentale privilégie l’emplacement des blocs et les offres actives. Consultez tous les avertissements.",
+        unavailable:
+          "La comparaison pondérée nécessite un catalogue contenant des produits, les informations du forfait et un rapport de commandes disponible.",
+        customize: "Personnaliser le tableau de bord",
+        legend: "Panneaux d’information de ce compte",
+        instructions:
+          "Choisissez les panneaux à afficher et leur ordre. Les avertissements restent visibles.",
+        names: {
+          demand: "Produits les plus demandés",
+          activity: "Activité récente",
+          guide: "Guide de la première précommande",
+        },
+        up: "Monter",
+        down: "Descendre",
+        move: (name, direction) => direction + " " + name,
+        save: "Enregistrer le tableau de bord",
+        saved: "Tableau de bord enregistré pour ce compte.",
+        saving: "Enregistrement de vos préférences…",
+        error:
+          "Impossible de confirmer la modification. Réessayez ou rouvrez l’application pour vérifier vos préférences enregistrées.",
+      },
+      es: {
+        tools: "Herramientas de configuración personal",
+        information: "Información del panel",
+        review: "Revisar la configuración",
+        warning:
+          "Resuelve las comprobaciones pendientes del plan, el inventario o la publicación antes de confiar en el progreso indicado.",
+        plan: "Comprobar el acceso al plan",
+        variants: "Revisar variantes",
+        caption: "Comprobaciones en la última actualización del panel",
+        columns: ["Comprobación", "Resultado", "Peso"],
+        checks: {
+          billing: "Acceso al plan",
+          sync: "Sincronización del catálogo",
+          search: "Borrador u oferta con fecha futura",
+          setup: "Bloques publicados para esas variantes",
+          list: "Preventa activa",
+        },
+        recorded: "Registrado",
+        unknown: "Desconocido",
+        check: "Revisar",
+        guidance:
+          "La comprobación de un bloque publicado es válida durante diez minutos. Vuelve a comprobar cada plantilla antes de publicar. La lista no confirma el pago, el envío ni la cancelación.",
+        compare: "Comparar resultados ponderados",
+        score:
+          " de 10 puntos de configuración. Esta ponderación experimental da más importancia a la ubicación de los bloques y a las ofertas activas. Revisa todas las advertencias.",
+        unavailable:
+          "La comparación ponderada requiere un catálogo con productos, información del plan y un informe de pedidos disponible.",
+        customize: "Personalizar el panel",
+        legend: "Paneles informativos de esta cuenta",
+        instructions:
+          "Elige qué paneles mostrar y en qué orden. Las advertencias siguen visibles.",
+        names: {
+          demand: "Productos más solicitados",
+          activity: "Actividad reciente",
+          guide: "Guía de la primera preventa",
+        },
+        up: "Subir",
+        down: "Bajar",
+        move: (name, direction) => direction + " " + name,
+        save: "Guardar panel",
+        saved: "Panel guardado para esta cuenta.",
+        saving: "Guardando tus preferencias…",
+        error:
+          "No se pudo confirmar el cambio. Vuelve a intentarlo o abre la aplicación de nuevo para comprobar tus preferencias guardadas.",
+      },
+    };
+    const add = (root, tag, text, cls) => {
+      const n = document.createElement(tag);
+      if (text !== undefined) n.textContent = text;
+      if (cls) n.className = cls;
+      root.append(n);
+      return n;
+    };
+    function button(root, text, fn, primary = false) {
+      const b = add(root, "button", text, primary ? "" : "ws-secondary");
+      b.type = "button";
+      b.addEventListener("click", fn);
+      return b;
+    }
+    function link(root, label, id) {
+      const a = add(root, "a", label);
+      a.href = "#" + id;
+      a.addEventListener("click", () => {
+        const target = document.getElementById(id);
+        if (!target) return;
+        if (target.tagName === "DETAILS") target.open = true;
+        const focus = target.querySelector(":scope > summary") || target;
+        if (focus.tabIndex < 0) focus.tabIndex = -1;
+        focus.focus();
+      });
+    }
+    function checkbox(root, label, checked) {
+      const l = add(root, "label");
+      const c = add(l, "input");
+      c.type = "checkbox";
+      c.checked = checked;
+      l.append(label);
+      return c;
+    }
+    // Work only with the authenticated dashboard projection. No new calls to
+    // orders, product or billing APIs are needed to review these observations.
+    const lifetime = 600000;
+    // Catalog rows come from the live, template-matched join. Direct responses
+    // must also identify the assigned template and the published surface.
+    const proofTargets = new WeakMap();
+    function freshBlock(i, now) {
+      const p = i.placement;
+      if (!p || p.outcome !== "verified") return false;
+      const direct = p.surface !== undefined || p.template !== undefined;
+      const template = i.template === undefined ? "product" : i.template;
+      if (
+        !Number.isSafeInteger(p.checked) ||
+        p.checked <= 0 ||
+        p.checked > now ||
+        now - p.checked >= lifetime ||
+        (p.expires !== undefined && p.expires !== p.checked + lifetime) ||
+        ((p.total !== undefined || p.visible !== undefined) &&
+          (p.total !== 1 || p.visible !== 1)) ||
+        typeof p.theme !== "string" ||
+        !/^[1-9]\d{0,19}$/.test(p.theme) ||
+        (i.id !== undefined &&
+          (typeof i.id !== "string" || !/^[1-9]\d{0,23}$/.test(i.id))) ||
+        (i.url !== undefined && !i.url) ||
+        typeof template !== "string" ||
+        !/^product(?:\.[a-zA-Z0-9_-]{1,100})?$/.test(template) ||
+        (direct && (p.surface !== "live" || p.template !== template))
+      )
+        return false;
+      // A retained projection must not follow a row to a different target.
+      const key = JSON.stringify([i.id, i.product_gid, i.url, template]);
+      if (!proofTargets.has(p)) proofTargets.set(p, key);
+      return proofTargets.get(p) === key;
+    }
+    function evidence(data, now = window.psEvidenceTime?.() ?? Date.now()) {
+      const items = data.items || [];
+      const future = (date) => Date.parse(date + "T12:00Z") > now;
+      const active = items.filter(
+        (i) => i.plan && (!i.ends || i.ends > now) && future(i.eta),
+      );
+      const relevant = new Set(active);
+      for (const item of items)
+        if (future(item.draft?.date)) relevant.add(item);
+      let deadline = Infinity;
+      const schedule = (at) => {
+        if (Number.isSafeInteger(at) && at > now)
+          deadline = Math.min(deadline, at);
+      };
+      const counts = new Map();
+      for (const item of items)
+        counts.set(item.id, (counts.get(item.id) || 0) + 1);
+      const verified = new Set();
+      for (const item of relevant) {
+        if (counts.get(item.id) === 1 && freshBlock(item, now)) {
+          verified.add(item);
+          schedule(item.placement.checked + lifetime);
+        }
+        schedule(item.ends);
+        schedule(Date.parse(item.eta + "T12:00Z"));
+        schedule(Date.parse(item.draft?.date + "T12:00Z"));
+      }
+      const checked = relevant.size > 0 && verified.size === relevant.size;
+      const catalog =
+        data.catalogHealth?.state === "ready" &&
+        data.catalogHealth.completed > 0 &&
+        data.catalogHealth.completed <= now;
+      const billing = data.billing?.allowed;
+      const blocked =
+        items.some((i) => i.pending) ||
+        data.operations?.needsReview?.length ||
+        active.some(
+          (i) =>
+            i.stock == null ||
+            i.stock > 0 ||
+            !i.planonly ||
+            i.policy !== "CONTINUE" ||
+            !verified.has(i),
+        );
+      const rows = [
+        ["billing", billing, 1],
+        ["sync", catalog, 1],
+        ["search", relevant.size > 0, 2],
+        ["setup", checked, 3],
+        ["list", active.length > 0, 3],
+      ];
+      return {
+        rows,
+        blocked,
+        checked,
+        catalog,
+        billing,
+        active,
+        relevant,
+        deadline,
+      };
+    }
+    window.renderWorkspace = (parent, data, requestAction) => {
+      if (
+        !data?.preferences?.tour?.values ||
+        !Array.isArray(data.preferences.dashboard?.values?.cardIds) ||
+        !parent
+      )
+        return;
+      const savedLocale = () => {
+        const language = data.preferences.tour.values.language;
+        return typeof language === "string" && Object.hasOwn(setup, language)
+          ? language
+          : "en";
+      };
+      let locale, copy;
+      const controls = document.createElement("aside");
+      controls.className = "ps-workspace";
+
+      const optional = new Map();
+      for (const node of parent.querySelectorAll(
+        ":scope > details[data-workspace-card]",
+      )) {
+        const id = node.dataset.workspaceCard;
+        if (
+          !node.hidden &&
+          Object.hasOwn(setup.en.names, id) &&
+          (id !== "demand" || data.canViewAlerts)
+        ) {
+          // The group label follows the setup language. Its existing cards
+          // retain the language of the dashboard or their own explicit tag.
+          if (!node.hasAttribute("lang"))
+            node.lang = parent.closest("[lang]")?.lang ?? "en";
+          optional.set(id, node);
+        }
+      }
+      parent.insertBefore(controls, optional.values().next().value || null);
+      const cardList = document.createElement("aside");
+      controls.after(cardList);
+      // A previously hidden information card must become visible if its contents
+      // later include a warning. Unmarked cards are never hidden or reordered.
+      const critical =
+        ".warning,[role=alert],[aria-live=assertive],[data-critical]";
+      const pinned = (n) =>
+        n.matches(critical) || Boolean(n.querySelector(critical));
+      const applyCards = () => {
+        const ids = data.preferences.dashboard.values.cardIds;
+        for (const id of new Set([...ids, ...optional.keys()])) {
+          const node = optional.get(id);
+          if (!node) continue;
+          cardList.append(node);
+          node.hidden = !ids.includes(id) && !pinned(node);
+          if (pinned(node)) node.open = true;
+        }
+      };
+      applyCards();
+      const monitor = new MutationObserver(() => {
+        for (const n of optional.values())
+          if (pinned(n)) {
+            n.hidden = false;
+            n.open = true;
+          }
+      });
+      monitor.observe(cardList, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["role", "aria-live", "class", "data-critical"],
+      });
+      const status = add(controls, "p");
+      status.setAttribute("role", "status");
+      status.tabIndex = -1;
+      let saving = false,
+        retry;
+      async function save(area, values, success) {
+        if (
+          saving ||
+          !controls.isConnected ||
+          controls.parentElement !== parent
+        )
+          return;
+        const current = data.preferences?.[area];
+        if (!current) return;
+        const isCurrent = () =>
+          controls.isConnected &&
+          controls.parentElement === parent &&
+          data.preferences?.[area] === current;
+        const { version, revision, proof } = current;
+        const origin = document.activeElement;
+        const restoreFocus = () =>
+          document.activeElement === document.body ||
+          document.activeElement === origin;
+        saving = true;
+        status.textContent = copy.saving;
+        delete status.dataset.error;
+        controls.setAttribute("aria-busy", "true");
+        const fields = controls.querySelectorAll("fieldset");
+        fields.forEach((field) => (field.disabled = true));
+        try {
+          const payload = {
+            action: "workspace",
+            area,
+            version,
+            revision,
+            proof,
+            values,
+          };
+          const intent = JSON.stringify(payload);
+          if (retry?.intent !== intent)
+            retry = { intent, id: crypto.randomUUID() };
+          const result = await requestAction({
+            ...payload,
+            requestId: retry.id,
+          });
+          if (!isCurrent()) return;
+          const updated = result?.preferences?.[area];
+          if (
+            !updated ||
+            result.revision !== revision + 1 ||
+            updated.revision !== result.revision ||
+            !updated.changed ||
+            updated.changed !== result.changed ||
+            updated.version !== version ||
+            !updated.proof ||
+            JSON.stringify(updated.values) !== JSON.stringify(values)
+          )
+            throw Error("Unconfirmed update");
+          data.preferences[area] = updated;
+          retry = null;
+        } catch {
+          if (!isCurrent()) return;
+          status.dataset.error = "true";
+          status.textContent = copy.error;
+          if (restoreFocus()) status.focus();
+          return;
+        } finally {
+          saving = false;
+          controls.removeAttribute("aria-busy");
+          fields.forEach((field) => (field.disabled = false));
+        }
+        // A disabled fieldset cannot receive focus after a confirmed save.
+        success(restoreFocus());
+      }
+      const review = add(controls, "details");
+      const reviewHeading = add(review, "summary");
+      const reviewBody = add(review, "article", undefined, "ws-panel");
+      const warning = document.createElement("p");
+      function updateWarning(assessment) {
+        if (!assessment.blocked && assessment.billing !== false) {
+          warning.remove();
+          return;
+        }
+        if (
+          warning.parentElement === parent &&
+          warning.lang === locale &&
+          warning.dataset.plan === String(assessment.billing === false)
+        )
+          return;
+        warning.dataset.plan = String(assessment.billing === false);
+        warning.className = "warning";
+        warning.lang = locale;
+        warning.textContent = copy.warning + " ";
+        link(
+          warning,
+          assessment.billing === false ? copy.plan : copy.variants,
+          assessment.billing === false ? "billing" : "search",
+        );
+        parent.prepend(warning);
+      }
+      let reviewKey;
+      function reviewChecks({ rows, billing, catalog }) {
+        const key = JSON.stringify([
+          locale,
+          rows,
+          data.ordersEnabled,
+          data.reportFailed,
+          !!data.items?.length,
+        ]);
+        if (key === reviewKey) return;
+        reviewKey = key;
+        const previous = reviewBody.querySelector("input")?.checked;
+        const focus = [...reviewBody.querySelectorAll("a,input")].indexOf(
+          document.activeElement,
+        );
+        reviewBody.replaceChildren();
+        const table = add(reviewBody, "table");
+        add(table, "caption", copy.caption);
+        const header = add(add(table, "thead"), "tr");
+        for (const text of copy.columns) add(header, "th", text).scope = "col";
+        const tbody = add(table, "tbody");
+        for (const [id, ok, weight] of rows) {
+          const row = add(tbody, "tr");
+          add(row, "th", copy.checks[id]).scope = "row";
+          link(
+            add(row, "td"),
+            ok ? copy.recorded : ok == null ? copy.unknown : copy.check,
+            id,
+          );
+          add(row, "td", String(weight));
+        }
+        const weights = (show) =>
+          table
+            .querySelectorAll("tr")
+            .forEach((row) => (row.lastElementChild.hidden = !show));
+        weights(false);
+        add(reviewBody, "p", copy.guidance);
+        if (
+          data.ordersEnabled &&
+          !data.reportFailed &&
+          catalog &&
+          typeof billing === "boolean" &&
+          data.items?.length
+        ) {
+          const toggle = checkbox(reviewBody, copy.compare, !!previous);
+          const result = add(reviewBody, "p");
+          result.setAttribute("role", "status");
+          function showScore() {
+            weights(toggle.checked);
+            const points = rows.reduce(
+              (n, [, ok, weight]) => n + (ok ? weight : 0),
+              0,
+            );
+            result.textContent = toggle.checked ? points + copy.score : "";
+          }
+          toggle.addEventListener("change", () => {
+            refreshEvidence();
+            if (toggle.isConnected) showScore();
+          });
+          showScore();
+        } else if (data.ordersEnabled || data.reportFailed) {
+          add(reviewBody, "p", copy.unavailable);
+        }
+        if (focus >= 0)
+          reviewBody
+            .querySelectorAll("a,input")
+            [focus]?.focus({ preventScroll: true });
+      }
+      review.addEventListener("toggle", refreshEvidence);
+      const tour = add(controls, "details");
+      const heading = add(tour, "summary");
+      const steps = [
+        [
+          "catalog",
+          "Check your catalog",
+          "Sync products and look for a tracked, sold-out development product.",
+          "Find a variant",
+          "search",
+        ],
+        [
+          "draft",
+          "Choose a dispatch date",
+          data.canEdit
+            ? "Open a variant and save a future date as a draft. Saving a draft leaves the storefront unchanged."
+            : "Ask a product editor to prepare a draft with a future dispatch date.",
+          "Review variants",
+          "search",
+        ],
+        [
+          "theme",
+          "Check the app block",
+          "Preview the assigned product template on an unpublished theme. Use one Preorder block. Check live placement separately for each intended variant.",
+          "View theme instructions",
+          "setup",
+        ],
+        [
+          "checkout",
+          "Test the purchase path",
+          "In a development store, confirm the variant, full payment and dispatch date in cart and checkout. Check quick add and Buy it now before an authorized test payment.",
+          data.ordersEnabled
+            ? "Verify a test checkout"
+            : "Review the test instructions",
+          data.ordersEnabled ? "ps-checkout" : "setup",
+        ],
+        [
+          "orders",
+          "Review the order",
+          "Match the test order, selling plan and scheduled fulfillment. A schedule alone does not confirm shipment.",
+          data.ordersEnabled
+            ? "Open order report"
+            : "Review buyer cancellation guidance",
+          data.ordersEnabled ? "ps-order-view" : "buyerHelp",
+        ],
+      ];
+      const field = add(tour, "fieldset", undefined, "ws-panel");
+      const messages = {
+        en: {
+          label: "Setup tools language",
+          scope:
+            "This applies to the tour, setup checks and dashboard customization only for your account in this store.",
+          apply: "Apply language",
+          saved: "Tour position saved.",
+          closed: "Tour closed. Your store checks are unchanged.",
+          languageSaved: "Setup tools language saved.",
+          note: "Your step and language are saved for this account. Store settings and readiness checks stay unchanged.",
+          reopen: "Reopen product tour",
+          step: "Product tour · Step ",
+          of: " of ",
+          last: "Your last step was ",
+          resume: "Resume tour",
+          replay: "Replay from start",
+          back: "Back",
+          next: "Next step",
+          skip: "Skip tour",
+          finish: "Finish tour",
+        },
+        es: {
+          label: "Idioma de las herramientas de configuración",
+          scope:
+            "Se aplica al recorrido, las comprobaciones de configuración y la personalización del panel solo para tu cuenta en esta tienda.",
+          apply: "Aplicar idioma",
+          saved: "Paso guardado.",
+          closed: "Recorrido cerrado. Las comprobaciones siguen igual.",
+          languageSaved: "Idioma de las herramientas guardado.",
+          note: "Tu progreso y tu idioma se guardan para esta cuenta. Los ajustes y las comprobaciones de la tienda no cambian.",
+          reopen: "Volver al recorrido",
+          step: "Recorrido · Paso ",
+          of: " de ",
+          last: "Tu último paso fue ",
+          resume: "Continuar",
+          replay: "Volver al inicio",
+          back: "Atrás",
+          next: "Siguiente paso",
+          skip: "Omitir",
+          finish: "Finalizar",
+          steps: [
+            [
+              "Revisa el catálogo",
+              "Sincroniza los productos. Busca un producto de prueba agotado con seguimiento del inventario.",
+              "Buscar variante",
+            ],
+            [
+              "Elige la fecha de envío",
+              data.canEdit
+                ? "Abre la variante y guarda una fecha futura como borrador. La tienda no cambia."
+                : "Pide a alguien con permiso para editar productos que prepare un borrador con una fecha de envío futura.",
+              "Revisar variantes",
+            ],
+            [
+              "Comprueba el bloque de la aplicación",
+              "Revisa la plantilla asignada en un tema sin publicar. Usa un solo bloque Preorder. Comprueba por separado la ubicación en el tema publicado para cada variante.",
+              "Ver instrucciones del tema",
+            ],
+            [
+              "Prueba el proceso de compra",
+              "En una tienda de desarrollo, comprueba la variante, el pago completo y la fecha de envío en el carrito y al pagar. Prueba la compra rápida y Comprar ahora antes de autorizar un pago de prueba.",
+              data.ordersEnabled
+                ? "Verificar el pago de prueba"
+                : "Ver instrucciones de prueba",
+            ],
+            [
+              "Revisa el pedido",
+              "Compara el pedido de prueba, el plan de venta y la preparación programada. Una fecha programada no confirma el envío.",
+              data.ordersEnabled
+                ? "Abrir informe de pedidos"
+                : "Ver cómo cancelar un pedido",
+            ],
+          ],
+        },
+        fr: {
+          label: "Langue des outils de configuration",
+          scope:
+            "Ce choix s’applique à la visite, aux vérifications de configuration et à la personnalisation du tableau de bord uniquement pour votre compte dans cette boutique.",
+          apply: "Appliquer la langue",
+          saved: "Étape enregistrée.",
+          closed:
+            "Visite fermée. Les vérifications de la boutique restent inchangées.",
+          languageSaved: "Langue des outils enregistrée.",
+          note: "Votre progression et votre langue sont enregistrées pour ce compte. Les paramètres et les vérifications de la boutique restent inchangés.",
+          reopen: "Rouvrir la visite guidée",
+          step: "Visite guidée · Étape ",
+          of: " sur ",
+          last: "Votre dernière étape était ",
+          resume: "Reprendre",
+          replay: "Recommencer",
+          back: "Retour",
+          next: "Étape suivante",
+          skip: "Passer la visite",
+          finish: "Terminer",
+          steps: [
+            [
+              "Vérifiez le catalogue",
+              "Synchronisez les produits. Cherchez un produit de test en rupture de stock dont le stock est suivi.",
+              "Chercher une variante",
+            ],
+            [
+              "Choisissez une date d’expédition",
+              data.canEdit
+                ? "Ouvrez la variante et enregistrez une date future en brouillon. La boutique reste inchangée."
+                : "Demandez à une personne autorisée à modifier les produits de préparer un brouillon avec une date d’expédition future.",
+              "Vérifier les variantes",
+            ],
+            [
+              "Vérifiez le bloc de l’application",
+              "Affichez le modèle du produit dans un thème non publié. Utilisez un seul bloc Preorder. Vérifiez ensuite son emplacement dans le thème publié pour chaque variante.",
+              "Voir les instructions du thème",
+            ],
+            [
+              "Testez le parcours d’achat",
+              "Dans une boutique de développement, vérifiez la variante, le paiement intégral et la date d’expédition dans le panier et au paiement. Vérifiez l’ajout rapide et Acheter maintenant avant tout paiement de test autorisé.",
+              data.ordersEnabled
+                ? "Vérifier le paiement de test"
+                : "Voir les consignes de test",
+            ],
+            [
+              "Vérifiez la commande",
+              "Comparez la commande de test, le forfait de vente et le traitement programmé. Une date programmée ne confirme pas l’expédition.",
+              data.ordersEnabled
+                ? "Ouvrir le rapport des commandes"
+                : "Voir les consignes d’annulation",
+            ],
+          ],
+        },
+      };
+      const suggest = ({ catalog, relevant, checked }) =>
+        !catalog ? 0 : !relevant.size ? 1 : !checked ? 2 : 3;
+      let tourStep;
+      function renderTour(initial = suggest(evidence(data))) {
+        const { values, changed } = data.preferences.tour;
+        const index = changed
+          ? steps.findIndex(([key]) => key === values.tourStep)
+          : initial;
+        tourStep = index;
+        const t = messages[locale];
+        const [title, instructions, target] =
+          t.steps?.[index] || steps[index].slice(1, 4);
+        const id = steps[index][4];
+        tour.lang = locale;
+        heading.textContent = values.dismissed
+          ? t.reopen
+          : t.step + (index + 1) + t.of + steps.length;
+        field.replaceChildren();
+        const advance = (
+          position,
+          dismissed = false,
+          language = values.language === undefined ? undefined : locale,
+          changing = false,
+        ) =>
+          save(
+            "tour",
+            {
+              tourStep: steps[position][0],
+              dismissed,
+              ...(language ? { language } : {}),
+            },
+            (focus) => {
+              if (changing) renderLanguage();
+              renderTour();
+              const next = messages[locale];
+              status.textContent = changing
+                ? next.languageSaved
+                : dismissed
+                  ? next.closed
+                  : next.saved;
+              tour.open = changing || !dismissed;
+              if (!focus) return;
+              if (changing) field.querySelector("select").focus();
+              else if (dismissed) heading.focus();
+              else field.querySelector("h3")?.focus();
+            },
+          );
+        if (values.dismissed) {
+          add(field, "p", t.last + "“" + title + "”.");
+          const line = add(field, "div", undefined, "ws-actions");
+          if (index > 0) button(line, t.resume, () => advance(index));
+          button(line, t.replay, () => advance(0), true);
+        } else {
+          add(field, "h3", title).tabIndex = -1;
+          add(field, "p", instructions);
+          link(field, target, id);
+          add(field, "small", t.note);
+          const row = add(field, "div", undefined, "ws-actions");
+          if (index > 0) button(row, t.back, () => advance(index - 1));
+          if (index < steps.length - 1) {
+            button(row, t.next, () => advance(index + 1), true);
+            button(row, t.skip, () => advance(index, true));
+          } else button(row, t.finish, () => advance(index, true), true);
+          if (index > 0) button(row, t.replay, () => advance(0));
+        }
+        const picker = add(field, "label", t.label, "ws-locale");
+        const select = add(picker, "select");
+        for (const [code, label] of [
+          ["en", "English"],
+          ["es", "Español"],
+          ["fr", "Français"],
+        ]) {
+          const opt = add(select, "option", label);
+          opt.value = code;
+          opt.lang = code;
+        }
+        select.value = locale;
+        const scope = add(field, "small", t.scope);
+        scope.id = "ws-language-scope";
+        select.setAttribute("aria-describedby", scope.id);
+        const apply = button(field, t.apply, () =>
+          advance(index, values.dismissed, select.value, true),
+        );
+        apply.disabled = true;
+        select.addEventListener("change", () => {
+          apply.disabled = select.value === locale;
+        });
+      }
+      let expiry;
+      const lifecycle = new MutationObserver(() => {
+        if (!controls.isConnected || controls.parentElement !== parent) stop();
+      });
+      function stop() {
+        clearTimeout(expiry);
+        lifecycle.disconnect();
+        monitor.disconnect();
+        review.removeEventListener("toggle", refreshEvidence);
+        tour.removeEventListener("toggle", refreshEvidence);
+        parent.ownerDocument.removeEventListener(
+          "ps:placement-change",
+          refreshEvidence,
+        );
+        parent.ownerDocument.removeEventListener(
+          "visibilitychange",
+          refreshEvidence,
+        );
+        warning.remove();
+        reviewBody.replaceChildren();
+        field.replaceChildren();
+        heading.textContent = "";
+      }
+      function refreshEvidence() {
+        if (
+          !controls.isConnected ||
+          controls.parentElement !== parent ||
+          !data.preferences
+        )
+          return stop();
+        clearTimeout(expiry);
+        const now = window.psEvidenceTime?.() ?? Date.now(),
+          assessment = evidence(data, now);
+        updateWarning(assessment);
+        if (review.open || reviewKey) reviewChecks(assessment);
+        // Follow live evidence only until someone chooses a tour position.
+        const next = suggest(assessment);
+        if (
+          tourStep === undefined ||
+          (!data.preferences.tour.changed && next !== tourStep)
+        ) {
+          const language = field.querySelector("select")?.value;
+          const focus = field.contains(document.activeElement);
+          renderTour(next);
+          if (language) {
+            const picker = field.querySelector("select");
+            picker.value = language;
+            picker.dispatchEvent(new Event("change"));
+            if (focus) picker.focus({ preventScroll: true });
+          }
+        }
+        if (Number.isFinite(assessment.deadline))
+          expiry = setTimeout(
+            refreshEvidence,
+            Math.min(2147483647, assessment.deadline - now),
+          );
+      }
+      for (let node = parent; node; node = node.parentNode)
+        lifecycle.observe(node, { childList: true });
+      document.addEventListener("ps:placement-change", refreshEvidence);
+      document.addEventListener("visibilitychange", refreshEvidence);
+      tour.addEventListener("toggle", refreshEvidence);
+      let refreshDashboard;
+      function renderLanguage() {
+        locale = savedLocale();
+        copy = setup[locale];
+        controls.lang = locale;
+        status.lang = locale;
+        controls.setAttribute("aria-label", copy.tools);
+        cardList.lang = locale;
+        cardList.setAttribute("aria-label", copy.information);
+        reviewHeading.textContent = copy.review;
+        refreshDashboard?.();
+        refreshEvidence();
+      }
+      if (optional.size) {
+        const personalize = add(controls, "details");
+        const summary = add(personalize, "summary");
+        const form = add(personalize, "fieldset", undefined, "ws-panel");
+        const legend = add(form, "legend");
+        const instructions = add(form, "p");
+        const list = add(form, "ol", undefined, "ws-choices");
+        const saved = data.preferences.dashboard.values.cardIds;
+        const order = [...new Set([...saved, ...optional.keys()])].filter(
+          (id) => optional.has(id),
+        );
+        const selected = new Set(saved);
+        function choices() {
+          list.replaceChildren();
+          order.forEach((id, index) => {
+            const item = add(list, "li");
+            const c = checkbox(item, copy.names[id], selected.has(id));
+            c.addEventListener("change", () =>
+              c.checked ? selected.add(id) : selected.delete(id),
+            );
+            if (order.length > 1)
+              for (const [label, delta] of [
+                [copy.up, -1],
+                [copy.down, 1],
+              ]) {
+                const move = button(item, label, () => {
+                  order.splice(index, 1);
+                  order.splice(index + delta, 0, id);
+                  choices();
+                  list.children[index + delta].querySelector("input").focus();
+                });
+                move.disabled =
+                  index + delta < 0 || index + delta >= order.length;
+                move.setAttribute(
+                  "aria-label",
+                  copy.move(copy.names[id], label),
+                );
+              }
+          });
+        }
+        const saveButton = button(
+          form,
+          "",
+          () => {
+            const cardIds = order
+              .filter((id) => selected.has(id))
+              .concat(saved.filter((id) => !optional.has(id)));
+            save("dashboard", { cardIds }, (focus) => {
+              applyCards();
+              status.textContent = copy.saved;
+              if (focus) status.focus();
+            });
+          },
+          true,
+        );
+        refreshDashboard = () => {
+          summary.textContent = copy.customize;
+          legend.textContent = copy.legend;
+          instructions.textContent = copy.instructions;
+          saveButton.textContent = copy.save;
+          choices();
+        };
+      }
+      renderLanguage();
+    };
+  })();
+</script>
