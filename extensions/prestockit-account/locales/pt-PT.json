@@ -1,0 +1,62 @@
+{
+  "name": "Gerir pré-encomenda",
+  "heading": "Gerir ou cancelar a sua pré-encomenda",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Envio previsto para {{date}}",
+  "shipDateUnknown": "Data de envio a confirmar",
+  "intro": "Mudou de ideias? Pode cancelar esta pré-encomenda por si até o envio começar.",
+  "cancel": "Cancelar pré-encomenda",
+  "working": "A cancelar…",
+  "retry": "Tentar novamente",
+  "checkStatus": "Verificar estado",
+  "portal": "Gerir ou cancelar a sua pré-encomenda",
+  "confirm": {
+    "heading": "Cancelar esta pré-encomenda?",
+    "bodyRefund": "Vamos cancelar os artigos em pré-encomenda indicados acima e reembolsar {{amount}} para o método de pagamento original. Esta ação não pode ser anulada.",
+    "bodyNothing": "Vamos cancelar os artigos em pré-encomenda indicados acima. Ainda nada foi cobrado por eles, pelo que não há nada a reembolsar. Esta ação não pode ser anulada.",
+    "body": "Vamos cancelar os artigos em pré-encomenda indicados acima e reembolsar o que pagou por eles para o método de pagamento original. Esta ação não pode ser anulada.",
+    "yes": "Sim, cancelar pré-encomenda",
+    "no": "Manter a minha pré-encomenda"
+  },
+  "cancelled": {
+    "heading": "Pré-encomenda cancelada",
+    "bodyRefund": "O seu reembolso de {{amount}} está a caminho do método de pagamento original. Os bancos costumam demorar alguns dias úteis a apresentá-lo.",
+    "body": "O seu reembolso está a caminho do método de pagamento original. Os bancos costumam demorar alguns dias úteis a apresentá-lo.",
+    "bodyNothing": "Nada tinha sido cobrado por estes artigos, pelo que não há nada a reembolsar."
+  },
+  "alreadyCancelled": {
+    "heading": "Esta pré-encomenda já está cancelada",
+    "body": "Não há mais nada a fazer. Qualquer reembolso é feito para o método de pagamento original."
+  },
+  "pending": {
+    "heading": "Cancelamento em curso",
+    "body": "Recebemos o seu pedido e estamos a concluir o cancelamento e o reembolso. Não precisa de pedir novamente."
+  },
+  "ineligible": {
+    "heading": "Esta pré-encomenda já não pode ser cancelada aqui"
+  },
+  "reason": {
+    "fulfilled": "Parte desta pré-encomenda já foi enviada. Contacte a loja se precisar de ajuda com uma devolução.",
+    "refunded": "Esta pré-encomenda já foi reembolsada.",
+    "window_closed": "O prazo para cancelar esta pré-encomenda terminou. Contacte a loja se precisar de ajuda.",
+    "try_again": "Não foi possível concluir o cancelamento. Nada foi alterado. Tente novamente.",
+    "unavailable": "De momento não é possível verificar esta pré-encomenda. Nada foi alterado. Tente novamente dentro de instantes.",
+    "other": "Contacte a loja se precisar de ajuda com esta encomenda."
+  },
+  "failed": {
+    "heading": "Não foi possível cancelar a sua pré-encomenda",
+    "body": "Nada foi alterado na sua encomenda. Tente novamente dentro de instantes."
+  },
+  "unconfirmed": {
+    "heading": "Não foi possível confirmar o seu cancelamento",
+    "body": "A ligação caiu antes de recebermos uma resposta. A sua pré-encomenda pode ter sido cancelada ou não. Verifique o estado antes de tentar novamente."
+  },
+  "error": {
+    "heading": "Não foi possível carregar a sua pré-encomenda",
+    "body": "Nada foi alterado na sua encomenda. Tente novamente dentro de instantes."
+  },
+  "signin": {
+    "body": "Inicie sessão para ver a data de envio ou cancelar a sua pré-encomenda.",
+    "action": "Iniciar sessão"
+  }
+}

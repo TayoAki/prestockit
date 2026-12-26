@@ -1,9 +1,21 @@
 // The buyer portal page and every string a buyer or merchant reads from this
-// feature, in English, French and Spanish. All values that come from Shopify
-// are escaped. Nothing here is logged.
+// feature. English, French and Spanish are below. The buyer page also ships
+// in the other 21 languages of features/i18n (./locales/<code>.json, machine
+// translated, see docs/translations.md); they are offered only with
+// FEATURE_I18N=1. The merchant notice (mail*) stays in the three languages.
+// All values that come from Shopify are escaped. Nothing here is logged.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import {
+  enabled,
+  locales,
+  machineTranslated,
+  pageAttributes,
+} from "../i18n/t.js";
 
 export const languages = ["en", "fr", "es"];
+// The languages the buyer page may answer in for this application.
+export const pageLanguages = (env) => (enabled(env) ? locales : languages);
 
 const copy = {
   en: {
@@ -190,7 +202,17 @@ const copy = {
       "Los compradores pueden cancelar una reserva por su cuenta hasta que se envía. Es un requisito para las aplicaciones de reservas de la Shopify App Store.",
   },
 };
-export const strings = (lang) => copy[languages.includes(lang) ? lang : "en"];
+// A translated table holds the buyer page keys only. English fills the rest
+// (the merchant notice), so every table has every key.
+for (const lang of machineTranslated)
+  copy[lang] = {
+    ...copy.en,
+    ...JSON.parse(
+      readFileSync(new URL("./locales/" + lang + ".json", import.meta.url)),
+    ),
+  };
+export const strings = (lang, allowed = languages) =>
+  copy[allowed.includes(lang) ? lang : "en"];
 
 const escape = (value) =>
   String(value).replace(
@@ -269,10 +291,15 @@ function lineList(t, lang, lines) {
 }
 
 // view: { kind, path, lang, explicit, name, shopName, lines, refund, mode,
-//         refundState, reason, retry }
+//         refundState, reason, retry, languages }
 // kind: review | confirm | done | already | ineligible | progress | invalid | error
+// languages: the list the page may use (pageLanguages(env)). Without it the
+// page knows the three original languages, as before.
 export function render(view) {
-  const lang = languages.includes(view.lang) ? view.lang : "en";
+  const wide = view.languages === locales;
+  const lang = (wide ? locales : languages).includes(view.lang)
+    ? view.lang
+    : "en";
   const t = copy[lang];
   const query = view.explicit ? "?lang=" + lang : "";
   const path = escape(view.path ?? "");
@@ -329,7 +356,7 @@ export function render(view) {
   const order = view.name
     ? `<p class="muted">${escape(fill(t.order, { name: view.name }))}</p>`
     : "";
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escape(title)} · ${escape(view.shopName || "PreStockIt")}</title><style>${style}</style></head><body><main><header>${escape(view.shopName || "PreStockIt")}</header><h1>${escape(title)}</h1>${order}${body}</main></body></html>`;
+  return `<!doctype html><html ${wide ? pageAttributes(lang) : `lang="${lang}"`}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escape(title)} · ${escape(view.shopName || "PreStockIt")}</title><style>${style}</style></head><body><main><header>${escape(view.shopName || "PreStockIt")}</header><h1>${escape(title)}</h1>${order}${body}</main></body></html>`;
 }
 
 // The merchant notice. Built only from the stored request, so a retry sends

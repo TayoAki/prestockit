@@ -1,0 +1,62 @@
+{
+  "name": "Hallinnoi ennakkotilausta",
+  "heading": "Hallinnoi tai peruuta ennakkotilauksesi",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Arvioitu lähetyspäivä {{date}}",
+  "shipDateUnknown": "Lähetyspäivä vahvistetaan myöhemmin",
+  "intro": "Muutitko mielesi? Voit itse peruuttaa tämän ennakkotilauksen siihen asti, kun lähetys alkaa.",
+  "cancel": "Peruuta ennakkotilaus",
+  "working": "Peruutetaan…",
+  "retry": "Yritä uudelleen",
+  "checkStatus": "Tarkista tila",
+  "portal": "Hallinnoi tai peruuta ennakkotilauksesi",
+  "confirm": {
+    "heading": "Peruutetaanko tämä ennakkotilaus?",
+    "bodyRefund": "Peruutamme yllä luetellut ennakkotilatut tuotteet ja hyvitämme {{amount}} alkuperäiselle maksutavallesi. Tätä ei voi kumota.",
+    "bodyNothing": "Peruutamme yllä luetellut ennakkotilatut tuotteet. Niistä ei ole vielä veloitettu mitään, joten hyvitettävää ei ole. Tätä ei voi kumota.",
+    "body": "Peruutamme yllä luetellut ennakkotilatut tuotteet ja hyvitämme niistä maksamasi summan alkuperäiselle maksutavallesi. Tätä ei voi kumota.",
+    "yes": "Kyllä, peruuta ennakkotilaus",
+    "no": "Säilytä ennakkotilaukseni"
+  },
+  "cancelled": {
+    "heading": "Ennakkotilaus peruutettu",
+    "bodyRefund": "Hyvityksesi {{amount}} on matkalla alkuperäiselle maksutavallesi. Pankeilta kestää yleensä muutama arkipäivä näyttää se.",
+    "body": "Hyvityksesi on matkalla alkuperäiselle maksutavallesi. Pankeilta kestää yleensä muutama arkipäivä näyttää se.",
+    "bodyNothing": "Näistä tuotteista ei ollut veloitettu mitään, joten hyvitettävää ei ole."
+  },
+  "alreadyCancelled": {
+    "heading": "Tämä ennakkotilaus on jo peruutettu",
+    "body": "Sinun ei tarvitse tehdä muuta. Mahdollinen hyvitys maksetaan alkuperäiselle maksutavallesi."
+  },
+  "pending": {
+    "heading": "Peruutus käynnissä",
+    "body": "Saimme pyyntösi ja viimeistelemme peruutusta ja hyvitystä. Sinun ei tarvitse pyytää uudelleen."
+  },
+  "ineligible": {
+    "heading": "Tätä ennakkotilausta ei voi enää peruuttaa täällä"
+  },
+  "reason": {
+    "fulfilled": "Osa tästä ennakkotilauksesta on jo lähetetty. Ota yhteyttä kauppaan, jos tarvitset apua palautuksessa.",
+    "refunded": "Tämä ennakkotilaus on jo hyvitetty.",
+    "window_closed": "Tämän ennakkotilauksen peruutusaika on päättynyt. Ota yhteyttä kauppaan, jos tarvitset apua.",
+    "try_again": "Peruutusta ei voitu viedä loppuun. Mitään ei muutettu. Yritä uudelleen.",
+    "unavailable": "Emme voi juuri nyt tarkistaa tätä ennakkotilausta. Mitään ei muutettu. Yritä hetken kuluttua uudelleen.",
+    "other": "Ota yhteyttä kauppaan, jos tarvitset apua tämän tilauksen kanssa."
+  },
+  "failed": {
+    "heading": "Ennakkotilaustasi ei voitu peruuttaa",
+    "body": "Tilaukseesi ei tehty muutoksia. Yritä hetken kuluttua uudelleen."
+  },
+  "unconfirmed": {
+    "heading": "Peruutustasi ei voitu vahvistaa",
+    "body": "Yhteys katkesi ennen kuin saimme vastauksen. Ennakkotilauksesi on voitu peruuttaa tai sitten ei. Tarkista tila ennen kuin yrität uudelleen."
+  },
+  "error": {
+    "heading": "Ennakkotilaustasi ei voitu ladata",
+    "body": "Tilaukseesi ei tehty muutoksia. Yritä hetken kuluttua uudelleen."
+  },
+  "signin": {
+    "body": "Kirjaudu sisään nähdäksesi lähetyspäivän tai peruuttaaksesi ennakkotilauksesi.",
+    "action": "Kirjaudu sisään"
+  }
+}

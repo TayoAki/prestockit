@@ -1,0 +1,62 @@
+{
+  "name": "Gestionează precomanda",
+  "heading": "Gestionează sau anulează precomanda",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Expediere estimată pe {{date}}",
+  "shipDateUnknown": "Data expedierii urmează să fie confirmată",
+  "intro": "Te-ai răzgândit? Poți anula chiar tu această precomandă până când începe expedierea.",
+  "cancel": "Anulează precomanda",
+  "working": "Se anulează…",
+  "retry": "Încearcă din nou",
+  "checkStatus": "Verifică starea",
+  "portal": "Gestionează sau anulează precomanda",
+  "confirm": {
+    "heading": "Anulezi această precomandă?",
+    "bodyRefund": "Vom anula articolele precomandate enumerate mai sus și vom rambursa {{amount}} prin metoda de plată inițială. Această acțiune nu poate fi anulată.",
+    "bodyNothing": "Vom anula articolele precomandate enumerate mai sus. Încă nu s-a încasat nimic pentru ele, deci nu este nimic de rambursat. Această acțiune nu poate fi anulată.",
+    "body": "Vom anula articolele precomandate enumerate mai sus și vom rambursa suma plătită pentru ele prin metoda de plată inițială. Această acțiune nu poate fi anulată.",
+    "yes": "Da, anulează precomanda",
+    "no": "Păstrează precomanda"
+  },
+  "cancelled": {
+    "heading": "Precomandă anulată",
+    "bodyRefund": "Rambursarea ta de {{amount}} este în drum spre metoda de plată inițială. Băncile au nevoie de obicei de câteva zile lucrătoare pentru a o afișa.",
+    "body": "Rambursarea ta este în drum spre metoda de plată inițială. Băncile au nevoie de obicei de câteva zile lucrătoare pentru a o afișa.",
+    "bodyNothing": "Nu s-a încasat nimic pentru aceste articole, deci nu este nimic de rambursat."
+  },
+  "alreadyCancelled": {
+    "heading": "Această precomandă este deja anulată",
+    "body": "Nu mai ai nimic de făcut. Orice rambursare se face prin metoda de plată inițială."
+  },
+  "pending": {
+    "heading": "Anulare în curs",
+    "body": "Am primit solicitarea ta și finalizăm anularea și rambursarea. Nu este nevoie să o trimiți din nou."
+  },
+  "ineligible": {
+    "heading": "Această precomandă nu mai poate fi anulată aici"
+  },
+  "reason": {
+    "fulfilled": "O parte din această precomandă a fost deja expediată. Contactează magazinul dacă ai nevoie de ajutor pentru un retur.",
+    "refunded": "Această precomandă a fost deja rambursată.",
+    "window_closed": "Termenul pentru anularea acestei precomenzi a expirat. Contactează magazinul dacă ai nevoie de ajutor.",
+    "try_again": "Nu am putut finaliza anularea. Nu s-a modificat nimic. Te rugăm să încerci din nou.",
+    "unavailable": "Nu putem verifica această precomandă în acest moment. Nu s-a modificat nimic. Te rugăm să încerci din nou peste puțin timp.",
+    "other": "Contactează magazinul dacă ai nevoie de ajutor cu această comandă."
+  },
+  "failed": {
+    "heading": "Nu am putut anula precomanda ta",
+    "body": "Nu s-a modificat nimic la comanda ta. Te rugăm să încerci din nou peste puțin timp."
+  },
+  "unconfirmed": {
+    "heading": "Nu am putut confirma anularea",
+    "body": "Conexiunea s-a întrerupt înainte să primim un răspuns. Precomanda ta poate să fi fost anulată sau nu. Verifică starea înainte de a încerca din nou."
+  },
+  "error": {
+    "heading": "Nu am putut încărca precomanda ta",
+    "body": "Nu s-a modificat nimic la comanda ta. Te rugăm să încerci din nou peste puțin timp."
+  },
+  "signin": {
+    "body": "Conectează-te pentru a vedea data expedierii sau pentru a anula precomanda.",
+    "action": "Conectează-te"
+  }
+}

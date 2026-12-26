@@ -1,0 +1,46 @@
+{
+  "name": "Pré-encomendas PreStockIt",
+  "menu": "Ligação de pré-encomenda ou aviso de reposição",
+  "back": "Escolher outro produto",
+  "loading": "A verificar o produto…",
+  "email": "E-mail do cliente",
+  "none": "Esta variante não tem uma pré-encomenda ativa e não está esgotada, pelo que não há nada a registar.",
+  "noneMail": "O e-mail não está configurado para esta loja, pelo que não é possível enviar ligações nem avisos a partir da caixa.",
+  "tile": {
+    "heading": "Pré-encomendas e avisos",
+    "subheading": "Enviar uma ligação ou registar um aviso"
+  },
+  "search": {
+    "placeholder": "Nome do produto ou SKU",
+    "action": "Pesquisar",
+    "empty": "Nenhum produto encontrado.",
+    "more": "Mais resultados"
+  },
+  "preorder": {
+    "ships": "Pré-encomenda. Envio a partir de {{date}}.",
+    "why": "O Shopify POS não pode receber o pagamento de uma pré-encomenda. Envie a ligação ao cliente para que possa fazer a pré-encomenda online.",
+    "consent": "O cliente pediu para receber esta ligação por e-mail",
+    "send": "Enviar ligação de pré-encomenda por e-mail",
+    "scan": "Ou abra esta ligação no telemóvel do cliente:",
+    "done": "Ligação de pré-encomenda enviada.",
+    "queued": "A ligação está em fila e será enviada em breve."
+  },
+  "alert": {
+    "intro": "Esgotado. Registe o cliente para receber um e-mail quando o artigo voltar a estar em stock.",
+    "consent": "O cliente pediu para receber um único e-mail quando o artigo voltar a estar em stock",
+    "send": "Registar aviso de reposição",
+    "done": "Aviso de reposição registado."
+  },
+  "error": {
+    "config": "Esta extensão ainda não está ligada ao servidor da aplicação. Fale com o proprietário da loja.",
+    "offline": "Sem ligação à aplicação. Verifique a rede e tente novamente.",
+    "session": "A sua conta não tem permissão para utilizar esta aplicação.",
+    "testInbox": "Esta loja de teste só pode enviar para a sua caixa de entrada de teste.",
+    "mail": "O e-mail não está configurado para esta loja.",
+    "unavailable": "Isto já não está disponível para esta variante.",
+    "limit": "Demasiados pedidos. Tente novamente dentro de um minuto.",
+    "email": "Introduza um endereço de e-mail válido.",
+    "consent": "Confirme que o cliente pediu este e-mail.",
+    "generic": "Ocorreu um erro. Nada foi enviado."
+  }
+}

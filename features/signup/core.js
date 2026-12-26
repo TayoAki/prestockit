@@ -1,8 +1,15 @@
 // Signup quality: storage and rules shared by alerts.js (subscribe) and the
 // feature module. This file must not import alerts.js: alerts.js imports it.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { signLink, verifyLink } from "../../feature-kit.js";
+import {
+  activeFor,
+  enabled,
+  machineTranslated,
+  resolveLocale,
+} from "../i18n/t.js";
 
 export const flag = "FEATURE_SIGNUP";
 const day = 86400000;
@@ -30,7 +37,34 @@ export function localeOf(value) {
   return locales.includes(base) ? base : "en";
 }
 
-// Every string a buyer sees from this feature, in the three shipped languages.
+// The other 21 languages of features/i18n (./locales/<code>.json, machine
+// translated, see docs/translations.md): every string except the consent
+// wording. They are used only with FEATURE_I18N=1.
+const translated = Object.fromEntries(
+  machineTranslated.map((code) => [
+    code,
+    JSON.parse(
+      readFileSync(new URL("./locales/" + code + ".json", import.meta.url)),
+    ),
+  ]),
+);
+// The language of a page, a form label or a mail for a buyer's language tag:
+// one of the 24 with FEATURE_I18N=1, otherwise one of the three.
+export function pageLanguage(env, value) {
+  return enabled(env) ? (resolveLocale(value) ?? "en") : localeOf(value);
+}
+// The strings of one of our own language codes. English for anything else.
+export function wordsIn(code) {
+  return Object.hasOwn(words, code)
+    ? words[code]
+    : Object.hasOwn(translated, code)
+      ? translated[code]
+      : words.en;
+}
+
+// Every string a buyer sees from this feature, in the three original
+// languages. The marketing consent wording exists in these three only: it is
+// the text the server records, and a merchant may replace it per language.
 export const words = {
   en: {
     consent:
@@ -333,6 +367,11 @@ export function holdSignupRow(d, v, shop, request, now = Date.now()) {
       v.seal(shop, {
         email,
         locale: localeOf(locale),
+        // With FEATURE_I18N=1 the buyer's own language is frozen here too,
+        // so the confirmation mail and every retry use the same wording.
+        ...(activeFor(d) && resolveLocale(locale)
+          ? { lang: resolveLocale(locale) }
+          : {}),
         ...(units === undefined ? {} : { units }),
         ...extras,
         ...(market ? { market } : {}),
@@ -488,7 +527,8 @@ const escape = (value) =>
 export function withRejoin(d, v, env, shop, row, email, message) {
   const policy = signupPolicy(d, env, shop);
   if (!policy?.rejoin || !env.APP_URL) return message;
-  const language = localeOf(
+  const language = pageLanguage(
+    env,
     d.one(
       "SELECT locale FROM mail_languages WHERE shop=? AND code=?",
       shop,
@@ -496,7 +536,7 @@ export function withRejoin(d, v, env, shop, row, email, message) {
     )?.locale,
   );
   const link = rejoinLink(env, v, shop, row.code, email);
-  const { rejoinLine, rejoinLink: label } = words[language];
+  const { rejoinLine, rejoinLink: label } = wordsIn(language);
   return {
     ...message,
     text: message.text + "\n\n" + rejoinLine + "\n" + link,

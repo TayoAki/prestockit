@@ -1,0 +1,62 @@
+{
+  "name": "Administrer forhåndsbestilling",
+  "heading": "Administrer eller kanseller forhåndsbestillingen",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Forventet sendt {{date}}",
+  "shipDateUnknown": "Sendingsdato bekreftes senere",
+  "intro": "Har du ombestemt deg? Du kan selv kansellere denne forhåndsbestillingen frem til sendingen starter.",
+  "cancel": "Kanseller forhåndsbestilling",
+  "working": "Kansellerer…",
+  "retry": "Prøv på nytt",
+  "checkStatus": "Sjekk status",
+  "portal": "Administrer eller kanseller forhåndsbestillingen",
+  "confirm": {
+    "heading": "Kansellere denne forhåndsbestillingen?",
+    "bodyRefund": "Vi kansellerer de forhåndsbestilte varene ovenfor og refunderer {{amount}} til den opprinnelige betalingsmåten. Dette kan ikke angres.",
+    "bodyNothing": "Vi kansellerer de forhåndsbestilte varene ovenfor. Ingenting er belastet for dem ennå, så det er ingenting å refundere. Dette kan ikke angres.",
+    "body": "Vi kansellerer de forhåndsbestilte varene ovenfor og refunderer det du betalte for dem, til den opprinnelige betalingsmåten. Dette kan ikke angres.",
+    "yes": "Ja, kanseller forhåndsbestillingen",
+    "no": "Behold forhåndsbestillingen"
+  },
+  "cancelled": {
+    "heading": "Forhåndsbestillingen er kansellert",
+    "bodyRefund": "Refusjonen din på {{amount}} er på vei til den opprinnelige betalingsmåten. Bankene bruker vanligvis noen virkedager på å vise den.",
+    "body": "Refusjonen din er på vei til den opprinnelige betalingsmåten. Bankene bruker vanligvis noen virkedager på å vise den.",
+    "bodyNothing": "Ingenting var belastet for disse varene, så det er ingenting å refundere."
+  },
+  "alreadyCancelled": {
+    "heading": "Denne forhåndsbestillingen er allerede kansellert",
+    "body": "Du trenger ikke å gjøre noe mer. En eventuell refusjon går til den opprinnelige betalingsmåten."
+  },
+  "pending": {
+    "heading": "Kansellering pågår",
+    "body": "Vi har mottatt forespørselen din og fullfører kanselleringen og refusjonen. Du trenger ikke å be om det på nytt."
+  },
+  "ineligible": {
+    "heading": "Denne forhåndsbestillingen kan ikke lenger kanselleres her"
+  },
+  "reason": {
+    "fulfilled": "En del av denne forhåndsbestillingen er allerede sendt. Kontakt butikken hvis du trenger hjelp med en retur.",
+    "refunded": "Denne forhåndsbestillingen er allerede refundert.",
+    "window_closed": "Fristen for å kansellere denne forhåndsbestillingen er utløpt. Kontakt butikken hvis du trenger hjelp.",
+    "try_again": "Vi kunne ikke fullføre kanselleringen. Ingenting ble endret. Prøv på nytt.",
+    "unavailable": "Vi kan ikke kontrollere denne forhåndsbestillingen akkurat nå. Ingenting ble endret. Prøv på nytt om litt.",
+    "other": "Kontakt butikken hvis du trenger hjelp med denne bestillingen."
+  },
+  "failed": {
+    "heading": "Vi kunne ikke kansellere forhåndsbestillingen din",
+    "body": "Ingenting ble endret i bestillingen din. Prøv på nytt om litt."
+  },
+  "unconfirmed": {
+    "heading": "Vi kunne ikke bekrefte kanselleringen din",
+    "body": "Tilkoblingen ble brutt før vi fikk svar. Forhåndsbestillingen din kan være kansellert eller ikke. Sjekk statusen før du prøver på nytt."
+  },
+  "error": {
+    "heading": "Vi kunne ikke laste inn forhåndsbestillingen din",
+    "body": "Ingenting ble endret i bestillingen din. Prøv på nytt om litt."
+  },
+  "signin": {
+    "body": "Logg inn for å se sendingsdatoen eller kansellere forhåndsbestillingen din.",
+    "action": "Logg inn"
+  }
+}

@@ -19,11 +19,14 @@ import {
   flag,
   localeOf,
   migrateSignup,
+  pageLanguage,
   readConfirmLink,
   readRejoinLink,
   signupSettings,
   words,
+  wordsIn,
 } from "./core.js";
+import { enabled, locales, negotiate, pageAttributes } from "../i18n/t.js";
 
 const day = 86400000;
 const text = (max) =>
@@ -114,8 +117,9 @@ async function sendConfirmation(ctx, shop, ref) {
   );
   if (!row) return;
   ctx.v.audit(shop, "signup_confirmation");
-  const { email, locale, name, title } = ctx.v.open(shop, row.details);
-  const w = words[localeOf(locale)];
+  const { email, locale, lang, name, title } = ctx.v.open(shop, row.details);
+  // `lang` is on rows held with FEATURE_I18N=1 (one of the 24 languages).
+  const w = wordsIn(locales.includes(lang) ? lang : localeOf(locale));
   const state = await ctx.mail.send(shop, {
     key: "confirm-" + row.ref,
     to: email,
@@ -265,13 +269,17 @@ async function syncCustomer(ctx, { recipient }) {
 }
 
 const style = createHash("sha256").update(withdrawalStyle).digest("base64");
-function page(req, res, title, body, button) {
-  const lang = req.acceptsLanguages(...Object.keys(words)) || "en";
-  const w = words[lang];
+function page(env, req, res, title, body, button) {
+  // Three languages, or all 24 with FEATURE_I18N=1 (features/i18n).
+  const wide = enabled(env);
+  const lang = wide
+    ? negotiate(req)
+    : req.acceptsLanguages(...Object.keys(words)) || "en";
+  const w = wordsIn(lang);
   res.vary("Accept-Language");
   res.set("Content-Language", lang);
   res.send(
-    `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${w[title]} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${w[title]}</h1><p>${w[body]}</p>${button ? `<form method="post"><button type="submit">${w[button]}</button></form>` : ""}</main></body></html>`,
+    `<!doctype html><html ${wide ? pageAttributes(lang) : `lang="${lang}"`}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${w[title]} · PreStockIt</title><style>${withdrawalStyle}</style></head><body><main><header>PreStockIt</header><h1>${w[title]}</h1><p>${w[body]}</p>${button ? `<form method="post"><button type="submit">${w[button]}</button></form>` : ""}</main></body></html>`,
   );
 }
 
@@ -390,15 +398,18 @@ export default {
       const { locale } = configInput.parse(req.body ?? {});
       const policy = signupSettings(d, req.query.shop);
       const language = localeOf(locale);
+      // The labels follow the buyer's language. The consent wording is the
+      // one that is recorded, which exists in three languages.
+      const labels = wordsIn(pageLanguage(env, locale));
       res.set("Cache-Control", "private, no-store");
       res.json({
         name: !!policy.ask_name,
         consent: !!policy.consent,
         confirm: policy.confirm,
         text: {
-          name: words[language].name,
+          name: labels.name,
           consent: consentText(policy, language),
-          check: words[language].check,
+          check: labels.check,
         },
       });
     });
@@ -505,12 +516,12 @@ export default {
     };
     router.get("/confirm/:token", guard, limits, (req, res) =>
       pendingRow(req.params.token)
-        ? page(req, res, "confirmTitle", "confirmText", "confirmButton")
-        : page(req, res, "expired", "expiredText"),
+        ? page(env, req, res, "confirmTitle", "confirmText", "confirmButton")
+        : page(env, req, res, "expired", "expiredText"),
     );
     router.post("/confirm/:token", guard, limits, async (req, res) => {
       const row = pendingRow(req.params.token);
-      if (!row) return page(req, res, "expired", "expiredText");
+      if (!row) return page(env, req, res, "expired", "expiredText");
       const saved = await ctx.serial(row.shop, () => {
         // Read again inside the lock: two clicks must create one alert.
         const current = d.one(
@@ -529,7 +540,9 @@ export default {
             row.id,
             details.email,
             false,
-            details.locale,
+            // The remembered mail language: the buyer's own with
+            // FEATURE_I18N=1 (rememberLocale checks it against the flag).
+            locales.includes(details.lang) ? details.lang : details.locale,
             false,
             undefined,
             details.units,
@@ -559,8 +572,8 @@ export default {
         return true;
       });
       return saved
-        ? page(req, res, "confirmed", "confirmedText")
-        : page(req, res, "busy", "busyText");
+        ? page(env, req, res, "confirmed", "confirmedText")
+        : page(env, req, res, "busy", "busyText");
     });
 
     // One-click rejoin from a restock email whose alert was used.
@@ -572,12 +585,12 @@ export default {
     };
     router.get("/rejoin/:token", guard, limits, (req, res) =>
       used(req.params.token)
-        ? page(req, res, "rejoinTitle", "rejoinText", "rejoinButton")
-        : page(req, res, "expired", "expiredText"),
+        ? page(env, req, res, "rejoinTitle", "rejoinText", "rejoinButton")
+        : page(env, req, res, "expired", "expiredText"),
     );
     router.post("/rejoin/:token", guard, limits, async (req, res) => {
       const row = used(req.params.token);
-      if (!row) return page(req, res, "expired", "expiredText");
+      if (!row) return page(env, req, res, "expired", "expiredText");
       const saved = await ctx.serial(row.shop, () => {
         // The renewal replaces the alert's code, which ends this link.
         if (
@@ -614,8 +627,8 @@ export default {
         }
       });
       return saved
-        ? page(req, res, "rejoined", "rejoinedText")
-        : page(req, res, "busy", "busyText");
+        ? page(env, req, res, "rejoined", "rejoinedText")
+        : page(env, req, res, "busy", "busyText");
     });
   },
 

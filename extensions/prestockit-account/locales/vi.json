@@ -1,0 +1,62 @@
+{
+  "name": "Quản lý đơn đặt trước",
+  "heading": "Quản lý hoặc hủy đơn đặt trước",
+  "line": "{{title}} × {{quantity}}",
+  "shipDate": "Dự kiến giao ngày {{date}}",
+  "shipDateUnknown": "Ngày giao hàng sẽ được xác nhận sau",
+  "intro": "Bạn đổi ý? Bạn có thể tự hủy đơn đặt trước này cho đến khi bắt đầu giao hàng.",
+  "cancel": "Hủy đơn đặt trước",
+  "working": "Đang hủy…",
+  "retry": "Thử lại",
+  "checkStatus": "Kiểm tra trạng thái",
+  "portal": "Quản lý hoặc hủy đơn đặt trước",
+  "confirm": {
+    "heading": "Hủy đơn đặt trước này?",
+    "bodyRefund": "Chúng tôi sẽ hủy các sản phẩm đặt trước nêu trên và hoàn {{amount}} về phương thức thanh toán ban đầu của bạn. Thao tác này không thể hoàn tác.",
+    "bodyNothing": "Chúng tôi sẽ hủy các sản phẩm đặt trước nêu trên. Chưa có khoản nào được thu cho các sản phẩm này nên không có gì để hoàn. Thao tác này không thể hoàn tác.",
+    "body": "Chúng tôi sẽ hủy các sản phẩm đặt trước nêu trên và hoàn số tiền bạn đã trả cho chúng về phương thức thanh toán ban đầu của bạn. Thao tác này không thể hoàn tác.",
+    "yes": "Có, hủy đơn đặt trước",
+    "no": "Giữ đơn đặt trước"
+  },
+  "cancelled": {
+    "heading": "Đã hủy đơn đặt trước",
+    "bodyRefund": "Khoản hoàn {{amount}} đang được chuyển về phương thức thanh toán ban đầu của bạn. Ngân hàng thường mất vài ngày làm việc để hiển thị.",
+    "body": "Khoản hoàn đang được chuyển về phương thức thanh toán ban đầu của bạn. Ngân hàng thường mất vài ngày làm việc để hiển thị.",
+    "bodyNothing": "Chưa có khoản nào được thu cho các sản phẩm này nên không có gì để hoàn."
+  },
+  "alreadyCancelled": {
+    "heading": "Đơn đặt trước này đã được hủy",
+    "body": "Bạn không cần làm gì thêm. Mọi khoản hoàn sẽ về phương thức thanh toán ban đầu của bạn."
+  },
+  "pending": {
+    "heading": "Đang hủy",
+    "body": "Chúng tôi đã nhận yêu cầu của bạn và đang hoàn tất việc hủy và hoàn tiền. Bạn không cần yêu cầu lại."
+  },
+  "ineligible": {
+    "heading": "Không thể hủy đơn đặt trước này tại đây nữa"
+  },
+  "reason": {
+    "fulfilled": "Một phần đơn đặt trước này đã được gửi đi. Hãy liên hệ cửa hàng nếu bạn cần hỗ trợ trả hàng.",
+    "refunded": "Đơn đặt trước này đã được hoàn tiền.",
+    "window_closed": "Đã hết thời hạn hủy đơn đặt trước này. Hãy liên hệ cửa hàng nếu bạn cần hỗ trợ.",
+    "try_again": "Chúng tôi không thể hoàn tất việc hủy. Không có gì thay đổi. Vui lòng thử lại.",
+    "unavailable": "Hiện chúng tôi không thể kiểm tra đơn đặt trước này. Không có gì thay đổi. Vui lòng thử lại sau giây lát.",
+    "other": "Hãy liên hệ cửa hàng nếu bạn cần hỗ trợ về đơn hàng này."
+  },
+  "failed": {
+    "heading": "Chúng tôi không thể hủy đơn đặt trước của bạn",
+    "body": "Đơn hàng của bạn không có gì thay đổi. Vui lòng thử lại sau giây lát."
+  },
+  "unconfirmed": {
+    "heading": "Chúng tôi không thể xác nhận việc hủy của bạn",
+    "body": "Kết nối bị ngắt trước khi chúng tôi nhận được phản hồi. Đơn đặt trước của bạn có thể đã được hủy hoặc chưa. Hãy kiểm tra trạng thái trước khi thử lại."
+  },
+  "error": {
+    "heading": "Chúng tôi không thể tải đơn đặt trước của bạn",
+    "body": "Đơn hàng của bạn không có gì thay đổi. Vui lòng thử lại sau giây lát."
+  },
+  "signin": {
+    "body": "Đăng nhập để xem ngày giao hàng hoặc hủy đơn đặt trước của bạn.",
+    "action": "Đăng nhập"
+  }
+}
