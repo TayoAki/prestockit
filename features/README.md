@@ -232,7 +232,11 @@ imports a small synchronous function from it that is safe when the other
 feature's tables are missing: `cancelling(d, shop, orderId)` in
 `features/cancellation/engine.js`, `collecting(d, shop, orderId)` in
 `features/deposits/collect.js`, `marketingConsent(d, shop, recipient)` in
-`features/_marketing/consent.js`.
+`features/_marketing/consent.js`, and `wholesaleLines(d, shop, orderId)` and
+`wholesaleUnits(d, shop, variant, since)` in `features/channels/units.js`
+(the lines and units of wholesale preorders, which carry no selling plan).
+`channels` also listens to `preorder.cancelled`, to end the wholesale
+preorder of a cancelled order.
 
 ### Plan tiers
 

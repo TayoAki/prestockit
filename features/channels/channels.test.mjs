@@ -154,11 +154,39 @@ function fixture(
     b2bScope: true,
     location: {
       id: "gid://shopify/CompanyLocation/5",
+      name: "Lyon",
       company: {
         id: "gid://shopify/Company/3",
-        mainContact: { id: "gid://shopify/CompanyContact/4" },
+        name: "Atelier Nord",
+        mainContact: {
+          id: "gid://shopify/CompanyContact/4",
+          customer: { id: "gid://shopify/Customer/77" },
+        },
+      },
+      roleAssignments: {
+        nodes: [
+          {
+            companyContact: {
+              id: "gid://shopify/CompanyContact/4",
+              customer: { id: "gid://shopify/Customer/77" },
+            },
+          },
+        ],
+      },
+      // An active catalog without a publication sells what the channel sells.
+      catalogs: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            id: "gid://shopify/CompanyLocationCatalog/1",
+            status: "ACTIVE",
+            publication: null,
+          },
+        ],
       },
     },
+    // Publications of the product to company location catalogs.
+    b2bPublished: [],
     drafts: [],
     draftAnswer: "ok",
   };
@@ -223,7 +251,18 @@ function fixture(
         });
       case "ChannelsLocation":
         if (!shopify.scope) return denied();
-        return data({ companyLocation: shopify.location });
+        return data({
+          companyLocation: shopify.location,
+          productVariant: {
+            product: {
+              id: "gid://shopify/Product/1",
+              resourcePublicationsV2: {
+                pageInfo: { hasNextPage: false },
+                nodes: shopify.b2bPublished,
+              },
+            },
+          },
+        });
       case "ChannelsCompanies":
         return data({
           companyLocations: {
@@ -252,6 +291,15 @@ function fixture(
           id: "gid://shopify/DraftOrder/" + (shopify.drafts.length + 1),
           name: "#D" + (shopify.drafts.length + 1),
           tags: variables.input.tags,
+          status: "OPEN",
+          email: "buyer@example.test",
+          order: null,
+          lineItems: {
+            nodes: variables.input.lineItems.map((line) => ({
+              quantity: line.quantity,
+              variant: { id: line.variantId },
+            })),
+          },
         };
         shopify.drafts.push(draft);
         // Shopify created it, but the answer never arrives.
@@ -264,6 +312,43 @@ function fixture(
         return data({
           draftOrder: shopify.drafts.find(({ id }) => id === variables.id),
         });
+      case "ChannelsWholesaleDraft":
+      case "ChannelsWholesaleDraftMail":
+        return data({
+          shop: { name: "Demo" },
+          draftOrder:
+            shopify.drafts.find(({ id }) => id === variables.id) ?? null,
+        });
+      case "ChannelsWholesaleOrder":
+      case "ChannelsWholesaleOrderMail":
+        return data({
+          shop: { name: "Demo" },
+          order: shopify.orders?.[variables.id] ?? null,
+        });
+      case "ChannelsWholesaleDelete": {
+        shopify.onDelete?.(variables);
+        const at = shopify.drafts.findIndex(
+          ({ id }) => id === variables.input.id,
+        );
+        if (shopify.deleteAnswer === "refused")
+          return data({
+            draftOrderDelete: {
+              deletedId: null,
+              userErrors: [{ field: null, message: "Checkout in progress" }],
+            },
+          });
+        if (at >= 0) shopify.drafts.splice(at, 1);
+        if (shopify.deleteAnswer === "lost") throw Error("socket hang up");
+        return data({
+          draftOrderDelete: {
+            deletedId: at >= 0 ? variables.input.id : null,
+            userErrors:
+              at >= 0
+                ? []
+                : [{ field: null, message: "Draft order not found" }],
+          },
+        });
+      }
       case "ChannelsDraftFind":
         return data({
           draftOrders: {
@@ -982,8 +1067,9 @@ test("B2B: an unconfirmed draft order write is never repeated", async (t) => {
     f.d.one("select count(*) n from channels_drafts where key=?", denied).n,
     0,
   );
-  // A company without a main contact cannot receive a draft.
+  // A company location with nobody to order for it cannot receive a draft.
   f.shopify.location.company.mainContact = null;
+  f.shopify.location.roleAssignments = { nodes: [] };
   const writesBefore = writes();
   assert.deepEqual((await draft(randomUUID())).body, {
     ok: false,
@@ -1056,6 +1142,8 @@ test("POS: the session token is the only authority", async (t) => {
     eta: "2027-03-01",
     url: "https://" + shop + "/products/lamp?variant=12",
     mail: true,
+    link: true,
+    max: 99,
   });
   assert.equal(offer.get("x-robots-tag"), "noindex");
   assert.equal(
@@ -1069,6 +1157,8 @@ test("POS: the session token is the only authority", async (t) => {
     eta: null,
     url: null,
     mail: true,
+    link: false,
+    max: 99,
   });
 });
 
@@ -1126,7 +1216,11 @@ test("POS: a preorder is handed off by one emailed link", async (t) => {
   assert.equal(f.sent.length, 1);
   assert.deepEqual(f.sent[0].to, [inbox]);
   assert.equal(f.sent[0].subject, "Tu enlace de preventa para Lamp 12");
-  assert.match(f.sent[0].text, /products\/lamp\?variant=12/);
+  // The emailed link is the hand-off link, which carries the choice.
+  assert.match(
+    f.sent[0].text,
+    /https:\/\/test\.invalid\/f\/channels\/h\/[\w-]{16}\n/,
+  );
   assert.match(f.sent[0].text, /2027-03-01/);
   // Once accepted, the address is gone. Only a keyed digest remains.
   const row = f.d.one("select * from channels_handoffs");
@@ -1184,6 +1278,8 @@ test("POS: without mail configured nothing is promised", async (t) => {
     eta: null,
     url: null,
     mail: false,
+    link: false,
+    max: 99,
   });
   await f
     .pos("alert", { variant: "11", email: inbox, consent: true })
@@ -2009,6 +2105,8 @@ test("POS: one shop never sees or spends another shop's data", async (t) => {
     eta: null,
     url: null,
     mail: true,
+    link: false,
+    max: 99,
   });
   assert.equal(
     (await f.pos("offer", { variant: "12" }, theirs).expect(200)).body.title,
@@ -2270,6 +2368,7 @@ test("B2B: a refused, rejected or impossible draft creates nothing and is not re
   f.shopify.location = {
     ...location,
     company: { id: "gid://shopify/Company/3", mainContact: null },
+    roleAssignments: { nodes: [] },
   };
   assert.equal((await draft()).body.reason, "contact");
   f.shopify.location = location;
@@ -2444,4 +2543,794 @@ test("the panel treats product, channel, company and draft text as text", async 
   assert.equal(w.pwned, undefined);
   for (const node of panel.querySelectorAll("*"))
     for (const { name } of node.attributes) assert.doesNotMatch(name, /^on/);
+});
+
+// --- Tracked wholesale preorders -------------------------------------------
+
+async function wholesaleDraft(f, quantity = 4, locale = "fr") {
+  await f
+    .admin({ action: "channelsB2bSet", id: "12", mode: "draft" })
+    .expect(200);
+  const key = randomUUID();
+  const made = await f
+    .admin({
+      action: "channelsDraftCreate",
+      key,
+      id: "12",
+      quantity,
+      location: "gid://shopify/CompanyLocation/5",
+      locale,
+    })
+    .expect(200);
+  assert.equal(made.body.ok, true);
+  return key;
+}
+const tracked = (f) => f.d.one("select * from channels_wholesale");
+const deletes = (f) =>
+  f.names().filter((name) => name === "ChannelsWholesaleDelete").length;
+
+test("wholesale: a moved ship date is told once to the buyer of an open draft", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  await wholesaleDraft(f);
+  f.shopify.drafts[0].email = inbox;
+  await f.work();
+  assert.equal(f.sent.length, 0);
+  // The merchant moves the offer's ship date.
+  f.d.run("update items set eta='2027-04-15' where id='12'");
+  await f.work();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.sent[0].to, [inbox]);
+  // In the language the draft was made in, with both dates and no link:
+  // there is no order to cancel yet.
+  assert.equal(
+    f.sent[0].subject,
+    "Nouvelle date d'expédition pour votre précommande #D1",
+  );
+  assert.match(f.sent[0].text, /Date précédente : 2027-03-01/);
+  assert.match(f.sent[0].text, /à partir du 2027-04-15/);
+  assert.match(f.sent[0].text, /4 × Lamp 12/);
+  assert.doesNotMatch(f.sent[0].text, /https?:/);
+  assert.equal(tracked(f).eta, "2027-04-15");
+  // Once per change, and the sealed message is gone once accepted.
+  await f.work();
+  await f.work();
+  assert.equal(f.sent.length, 1);
+  const job = f.d.one("select * from channels_wholesale_mail");
+  assert.equal(job.state, "sent");
+  assert.equal(job.message, null);
+  assert.doesNotMatch(JSON.stringify(job), /qa@example|Lamp/);
+  // A second move is a second notice.
+  f.d.run("update items set eta='2027-05-01' where id='12'");
+  await f.work();
+  assert.equal(f.sent.length, 2);
+  assert.match(f.sent[1].text, /Date précédente : 2027-04-15/);
+  // An offer that ended, or a preorder that ended, tells nobody.
+  f.d.run("update items set plan=null,eta=null where id='12'");
+  await f.work();
+  f.d.run("update items set plan='900',eta='2027-06-01' where id='12'");
+  f.d.run("update channels_wholesale set state='cancelled'");
+  await f.work();
+  assert.equal(f.sent.length, 2);
+});
+
+test("wholesale: outside production a notice only reaches the test inbox, and a throttled one is retried unchanged", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  await wholesaleDraft(f, 2, "en");
+  // The draft's buyer address is not the test inbox.
+  f.d.run("update items set eta='2027-04-15' where id='12'");
+  await f.work();
+  assert.equal(f.sent.length, 0);
+  assert.equal(
+    f.d.one("select state from channels_wholesale_mail").state,
+    "blocked",
+  );
+  // A throttled notice keeps its sealed message and goes out later.
+  f.shopify.drafts[0].email = inbox;
+  f.d.run("update items set eta='2027-05-15' where id='12'");
+  f.mailer.status = 429;
+  await f.work();
+  const waiting = f.d.one(
+    "select * from channels_wholesale_mail where state='pending'",
+  );
+  assert.ok(waiting.message);
+  assert.doesNotMatch(waiting.message, /qa@example/);
+  const first = f.sent.at(-1);
+  f.mailer.status = 200;
+  f.d.run("update channels_wholesale_mail set retry=0");
+  // The retry carries the message that was composed and sealed the first
+  // time.
+  await f.work();
+  assert.equal(f.sent.at(-1).text, first.text);
+  assert.equal(
+    f.d.one(
+      "select state from channels_wholesale_mail where key=?",
+      waiting.key,
+    ).state,
+    "sent",
+  );
+});
+
+test("wholesale: the merchant cancels an open draft by deleting it, once", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const key = await wholesaleDraft(f);
+  const cancel = (id = key) =>
+    f.admin({ action: "channelsWholesaleCancel", key: id });
+  await cancel("nope").expect(400);
+  assert.deepEqual((await cancel(randomUUID()).expect(200)).body, {
+    ok: false,
+    reason: "unknown",
+  });
+  // Intent before the write: the row says a delete is in flight when the
+  // mutation arrives.
+  f.shopify.onDelete = () => {
+    assert.equal(tracked(f).remove, "sending");
+  };
+  assert.deepEqual((await cancel().expect(200)).body, {
+    ok: true,
+    state: "deleted",
+  });
+  assert.equal(deletes(f), 1);
+  assert.equal(f.shopify.drafts.length, 0);
+  assert.equal(tracked(f).state, "deleted");
+  assert.equal(tracked(f).remove, null);
+  // Asking again changes nothing and sends nothing.
+  assert.equal((await cancel().expect(200)).body.ok, true);
+  assert.equal(deletes(f), 1);
+  const view = (await f.admin({ action: "load" })).body.features.channels
+    .wholesale;
+  assert.equal(view.rows[0].state, "deleted");
+  assert.equal(view.totals.drafts, 0);
+});
+
+test("wholesale: an unanswered delete is never sent again", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const key = await wholesaleDraft(f);
+  const cancel = () => f.admin({ action: "channelsWholesaleCancel", key });
+  // Shopify refuses (a checkout is in progress): nothing changed, and the
+  // merchant may try again later.
+  f.shopify.deleteAnswer = "refused";
+  assert.deepEqual((await cancel().expect(200)).body, {
+    ok: false,
+    reason: "refused",
+  });
+  assert.equal(tracked(f).state, "draft");
+  assert.equal(tracked(f).remove, null);
+  assert.equal(deletes(f), 1);
+  // The draft is deleted but the answer is lost, and so is the read that
+  // would confirm it.
+  f.shopify.deleteAnswer = "lost";
+  const drafts = f.shopify.drafts;
+  const kept = drafts[0];
+  f.shopify.onDelete = () => {
+    // Make the confirming read still see the draft, as a lagging read would.
+    queueMicrotask(() => drafts.push(kept));
+  };
+  assert.deepEqual((await cancel().expect(200)).body, {
+    ok: false,
+    reason: "pending",
+  });
+  assert.equal(deletes(f), 2);
+  assert.equal(tracked(f).remove, "uncertain");
+  // Another click and the worker only read.
+  f.shopify.onDelete = () => assert.fail("the delete was sent again");
+  assert.equal((await cancel().expect(200)).body.reason, "pending");
+  await f.work();
+  assert.equal(deletes(f), 2);
+  assert.equal(tracked(f).state, "draft");
+  // The read catches up: the draft is gone.
+  drafts.length = 0;
+  f.d.run("update channels_wholesale set recheck=1");
+  await f.work();
+  assert.equal(tracked(f).state, "deleted");
+  assert.equal(deletes(f), 2);
+});
+
+test("wholesale: a draft the buyer completed is an order, not something to delete", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const key = await wholesaleDraft(f, 3, "en");
+  const draft = f.shopify.drafts[0];
+  draft.status = "COMPLETED";
+  draft.order = { id: "gid://shopify/Order/8001" };
+  f.shopify.orders = {
+    "gid://shopify/Order/8001": {
+      id: "gid://shopify/Order/8001",
+      name: "#8001",
+      email: inbox,
+      test: true,
+      cancelledAt: null,
+      customerLocale: "es",
+      customer: { id: "gid://shopify/Customer/77" },
+      totalReceivedSet: {
+        presentmentMoney: { amount: "0.00", currencyCode: "EUR" },
+      },
+      totalOutstandingSet: {
+        presentmentMoney: { amount: "90.00", currencyCode: "EUR" },
+      },
+      lineItems: {
+        nodes: [
+          {
+            id: "gid://shopify/LineItem/1",
+            currentQuantity: 3,
+            unfulfilledQuantity: 3,
+            variant: { id: "gid://shopify/ProductVariant/12" },
+          },
+        ],
+      },
+    },
+  };
+  // The page still showed the draft: the delete is refused by Shopify, the
+  // app reads, and nothing is deleted.
+  f.shopify.deleteAnswer = "refused";
+  assert.deepEqual(
+    (await f.admin({ action: "channelsWholesaleCancel", key }).expect(200))
+      .body,
+    { ok: false, reason: "ordered" },
+  );
+  // The order's webhook only marks; the worker reads and confirms in the
+  // buyer's language. No cancellation feature here, so no link.
+  await f.hook("orders/create", { id: 8001, tags: draft.tags.join(", ") });
+  await f.work();
+  const row = tracked(f);
+  assert.equal(row.state, "ordered");
+  assert.equal(row.order_id, "8001");
+  assert.equal(row.test, 1);
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].subject, /Tu reserva está confirmada · #8001/);
+  assert.match(f.sent[0].text, /3 × Lamp 12/);
+  assert.match(f.sent[0].text, /Pendiente de pago/);
+  assert.deepEqual(
+    (await f.admin({ action: "channelsWholesaleCancel", key }).expect(200))
+      .body,
+    { ok: false, reason: "ordered" },
+  );
+  assert.equal(deletes(f), 1);
+  // A moved date now carries on to the order's buyer.
+  f.d.run("update items set eta='2027-04-15' where id='12'");
+  await f.work();
+  assert.equal(f.sent.length, 2);
+  assert.match(f.sent[1].subject, /Nueva fecha de envío.*#8001/);
+  // Staff reduce the line, then fulfil it, then cancel the order: each is
+  // read after its webhook.
+  const line = f.shopify.orders["gid://shopify/Order/8001"].lineItems.nodes[0];
+  line.currentQuantity = 2;
+  line.unfulfilledQuantity = 2;
+  await f.hook("orders/edited", { order_edit: { order_id: 8001 } });
+  await f.work();
+  assert.equal(tracked(f).quantity, 2);
+  line.unfulfilledQuantity = 0;
+  await f.hook("orders/edited", { order_edit: { order_id: 8001 } });
+  await f.work();
+  assert.equal(tracked(f).state, "fulfilled");
+  f.shopify.orders["gid://shopify/Order/8001"].cancelledAt = "2027-01-01";
+  await f.hook("orders/cancelled", { id: 8001 });
+  await f.work();
+  assert.equal(tracked(f).state, "cancelled");
+  const view = (await f.admin({ action: "load" })).body.features.channels
+    .wholesale;
+  assert.equal(view.rows[0].ordered, true);
+  assert.equal(view.rows[0].test, true);
+});
+
+test("wholesale: roles, the report without order access, and the flag", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const key = await wholesaleDraft(f);
+  // Staff without product access may neither cancel nor see who bought.
+  f.state.role = "viewer";
+  await f
+    .admin({ action: "channelsWholesaleCancel", key })
+    .expect(403, { error: "staff_access" });
+  const view = (await f.admin({ action: "load" })).body.features.channels
+    .wholesale;
+  assert.equal(view.canView, false);
+  assert.deepEqual(view.rows, []);
+  assert.equal(view.totals.drafts, 1);
+  assert.equal(view.totals.draftUnits, 4);
+  assert.equal(deletes(f), 0);
+  await request(f.app)
+    .post("/admin")
+    .send({ action: "channelsWholesaleCancel", key })
+    .expect(401);
+  // Flag off: no action, no webhook work, no worker pass.
+  const off = fixture(t, { flag: "0" });
+  await off.admin({ action: "channelsWholesaleCancel", key }).expect(400);
+  const now = Date.now();
+  off.d.run(
+    "insert into channels_wholesale(shop,key,id,quantity,eta,tag,state,draft,created,updated) values(?,?,?,?,?,?,?,?,?,?)",
+    shop,
+    "k",
+    "12",
+    2,
+    "2027-01-01",
+    "psk-" + "a".repeat(24),
+    "draft",
+    "gid://shopify/DraftOrder/1",
+    now,
+    now,
+  );
+  await off.work();
+  assert.equal(off.names().includes("ChannelsWholesaleDraft"), false);
+  assert.equal(off.sent.length, 0);
+  assert.equal(
+    off.d.one("select eta from channels_wholesale").eta,
+    "2027-01-01",
+  );
+});
+
+test("wholesale: erasure and retention reach the tracked preorders", async (t) => {
+  silence(t);
+  for (const flag of ["1", "0"]) {
+    const f = fixture(t, { flag });
+    const now = Date.now();
+    const { customerTag } = await import("./wholesale.js");
+    const add = (key, values = {}) => {
+      const row = {
+        state: "ordered",
+        order_id: null,
+        customer: "77",
+        created: now,
+        updated: now,
+        ...values,
+      };
+      f.d.run(
+        "insert into channels_wholesale(shop,key,id,quantity,eta,tag,state,order_id,buyer,customer_tag,created,updated) values(?,?,?,?,?,?,?,?,?,?,?,?)",
+        shop,
+        key,
+        "12",
+        1,
+        "2027-03-01",
+        "psk-" + key,
+        row.state,
+        row.order_id,
+        f.v.seal(shop, { company: "Atelier Nord", location: "Lyon" }),
+        customerTag(f.env, shop, row.customer),
+        row.created,
+        row.updated,
+      );
+      f.d.run(
+        "insert into channels_wholesale_mail(shop,key,ref,kind,message,created,updated) values(?,?,?,'placed',?,?,?)",
+        shop,
+        "m-" + key,
+        key,
+        f.v.seal(shop, { to: inbox }),
+        row.created,
+        row.updated,
+      );
+    };
+    add("theirs", { order_id: "501" });
+    add("other", { order_id: "502", customer: "78" });
+    add("byorder", { order_id: "503", customer: "79" });
+    add("ended", {
+      state: "cancelled",
+      customer: "80",
+      created: now - 200 * day,
+      updated: now - 181 * day,
+    });
+    add("ancient", { customer: "81", created: now - 401 * day });
+    add("recent", { state: "cancelled", customer: "82" });
+    const keys = () =>
+      f.d
+        .all("select key from channels_wholesale order by key")
+        .map(({ key }) => key);
+    // customers/redact: by the contact's customer ID, and by order.
+    await f
+      .hook("customers/redact", {
+        shop_domain: shop,
+        customer: { id: 77 },
+        orders_to_redact: [503],
+      })
+      .expect(200);
+    assert.deepEqual(
+      keys(),
+      ["ancient", "ended", "other", "recent"],
+      "flag " + flag,
+    );
+    assert.deepEqual(
+      f.d
+        .all("select ref from channels_wholesale_mail order by ref")
+        .map(({ ref }) => ref),
+      ["ancient", "ended", "other", "recent"],
+    );
+    // Retention runs with the flag off too. An unsent message that can no
+    // longer go out loses its sealed copy.
+    f.d.run(
+      "update channels_wholesale_mail set created=? where ref='other'",
+      now - 3 * day,
+    );
+    f.d.run(
+      "update channels_wholesale set state='cancelled' where key='other'",
+    );
+    await f.work();
+    assert.deepEqual(keys(), ["other", "recent"], "flag " + flag);
+    const stale = f.d.one(
+      "select state,message from channels_wholesale_mail where ref='other'",
+    );
+    assert.equal(stale.message, null);
+    assert.notEqual(stale.state, "pending");
+    await f.hook("shop/redact", { shop_domain: shop }).expect(200);
+    for (const table of [
+      "channels_wholesale",
+      "channels_wholesale_mail",
+      "channels_pos_orders",
+    ])
+      assert.equal(f.d.one("select count(*) n from " + table).n, 0, table);
+  }
+});
+
+// --- POS hand-off link ---------------------------------------------------
+
+test("POS: staff hand over a link that carries the variant and quantity", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const key = randomUUID();
+  const body = {
+    key,
+    variant: "12",
+    quantity: 3,
+    location: "44",
+    staff: "9",
+  };
+  await f.pos("link", body, null).expect(401);
+  await f.pos("link", { ...body, quantity: 0 }).expect(400);
+  await f.pos("link", { ...body, quantity: 100 }).expect(400);
+  await f.pos("link", { ...body, shop: "other.myshopify.com" }).expect(400);
+  await f.pos("link", { ...body, variant: "11" }).expect(409);
+  const made = await f.pos("link", body).expect(200);
+  const { url, qr } = made.body;
+  assert.match(url, /^https:\/\/test\.invalid\/f\/channels\/h\/[\w-]{16}$/);
+  assert.equal(qr, url.replace("/h/", "/q/") + ".png");
+  const code = url.split("/").pop();
+  // The same key shows the same link, and stores one row.
+  assert.deepEqual((await f.pos("link", body).expect(200)).body, made.body);
+  const row = f.d.one("select * from channels_handoffs");
+  assert.equal(f.d.one("select count(*) n from channels_handoffs").n, 1);
+  // Nothing about a customer: no address, no digest, no message.
+  assert.equal(row.recipient, "");
+  assert.equal(row.payload, null);
+  assert.equal(row.mode, "qr");
+  assert.equal(row.quantity, 3);
+  assert.equal(row.location, "44");
+  assert.equal(row.staff, "9");
+  // The signed-in account comes from the token, not the body.
+  assert.equal(row.subject, "7");
+  assert.equal(f.sent.length, 0);
+
+  // The QR code is a PNG of that link.
+  const image = await request(f.app)
+    .get(new URL(qr).pathname)
+    .buffer(true)
+    .parse((res, done) => {
+      const parts = [];
+      res.on("data", (part) => parts.push(part));
+      res.on("end", () => done(null, Buffer.concat(parts)));
+    })
+    .expect(200);
+  assert.equal(image.get("content-type"), "image/png");
+  assert.deepEqual(
+    [...image.body.subarray(0, 8)],
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  );
+
+  // What the customer opens: the product, the quantity, the ship date, and
+  // a form that posts the choice to the shop's own cart.
+  const page = await request(f.app)
+    .get(new URL(url).pathname)
+    .set("Accept-Language", "fr-FR,fr;q=0.9")
+    .expect(200);
+  assert.match(page.text, /Lamp 12/);
+  assert.match(page.text, /Quantité : 3/);
+  assert.match(page.text, /à partir du 2027-03-01/);
+  assert.match(
+    page.text,
+    /<form method="post" action="https:\/\/demo\.myshopify\.com\/cart\/add">/,
+  );
+  for (const [name, value] of [
+    ["id", "12"],
+    ["quantity", "3"],
+    ["selling_plan", "900"],
+    ["properties\\[_prestockit_pos\\]", code],
+  ])
+    assert.match(
+      page.text,
+      new RegExp('name="' + name + '" value="' + value + '"'),
+    );
+  const policy = page.get("content-security-policy");
+  assert.match(policy, /default-src 'none'/);
+  assert.match(policy, /form-action https:\/\/demo\.myshopify\.com$/);
+  assert.equal(page.get("x-robots-tag"), "noindex");
+  assert.equal(page.get("referrer-policy"), "no-referrer");
+  assert.ok(f.d.one("select opened from channels_handoffs").opened);
+
+  // The online order carries the code on its line, and is attributed to
+  // the POS location and staff member. A redelivery counts once.
+  for (let round = 0; round < 2; round++)
+    await f
+      .hook("orders/create", {
+        id: 9001,
+        tags: "",
+        line_items: [
+          {
+            variant_id: 12,
+            quantity: 3,
+            properties: [{ name: "_prestockit_pos", value: code }],
+          },
+          { variant_id: 13, quantity: 1, properties: [] },
+        ],
+      })
+      .expect(200);
+  // A code nobody issued attributes nothing.
+  await f
+    .hook("orders/create", {
+      id: 9002,
+      line_items: [
+        {
+          quantity: 1,
+          properties: [{ name: "_prestockit_pos", value: "A".repeat(16) }],
+        },
+      ],
+    })
+    .expect(200);
+  const orders = f.d.all("select * from channels_pos_orders");
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].location, "44");
+  assert.equal(orders[0].staff, "9");
+  assert.equal(orders[0].units, 3);
+  assert.doesNotMatch(JSON.stringify(orders[0]), /9001/);
+  const report = (await f.admin({ action: "load" })).body.features.channels.pos;
+  assert.deepEqual(report, {
+    links: 1,
+    opened: 1,
+    orders: 1,
+    units: 3,
+    places: [
+      { location: "44", staff: "9", links: 1, opened: 1, orders: 1, units: 3 },
+    ],
+  });
+  // orders_to_redact removes the attribution of that order.
+  await f
+    .hook("customers/redact", {
+      shop_domain: shop,
+      customer: { id: 3 },
+      orders_to_redact: [9001],
+    })
+    .expect(200);
+  assert.equal(f.d.one("select count(*) n from channels_pos_orders").n, 0);
+});
+
+test("POS: a link that is unknown, old, ended or from a shop that left opens nothing", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  const made = await f
+    .pos("link", { key: randomUUID(), variant: "12", quantity: 1 })
+    .expect(200);
+  const path = new URL(made.body.url).pathname;
+  const image = new URL(made.body.qr).pathname;
+  await request(f.app).get(path).expect(200);
+  await request(f.app)
+    .get("/f/channels/h/" + "A".repeat(16))
+    .expect(404);
+  await request(f.app).get("/f/channels/h/short").expect(404);
+  await request(f.app)
+    .get("/f/channels/q/" + "A".repeat(16) + ".png")
+    .expect(404);
+  // Product text is text, never markup.
+  f.d.run("update items set title='<img src=x onerror=1>' where id='12'");
+  const hostile = await request(f.app).get(path).expect(200);
+  assert.doesNotMatch(hostile.text, /<img/);
+  assert.match(hostile.text, /&lt;img src=x onerror=1&gt;/);
+  // The offer ended: the page says so and has no cart form.
+  f.d.run("update items set plan=null,eta=null where id='12'");
+  const ended = await request(f.app).get(path).expect(410);
+  assert.doesNotMatch(ended.text, /<form/);
+  assert.match(ended.text, /products\/lamp\?variant=12/);
+  f.d.run("update items set plan='900',eta='2027-03-01' where id='12'");
+  // Older than 30 days.
+  f.d.run("update channels_handoffs set created=?", Date.now() - 31 * day);
+  await request(f.app).get(path).expect(404);
+  await request(f.app).get(image).expect(404);
+  f.d.run("update channels_handoffs set created=?", Date.now());
+  await request(f.app).get(path).expect(200);
+  // The shop uninstalled: the cascade removed the row.
+  f.d.run("delete from stores where shop=?", shop);
+  await request(f.app).get(path).expect(404);
+  // With the flag off the routes do not exist.
+  const off = fixture(t, { flag: "0" });
+  await request(off.app).get(path).expect(404);
+  await off.pos("link", { key: randomUUID(), variant: "12" }).expect(404);
+});
+
+test("POS: the emailed link carries the quantity and the attribution too", async (t) => {
+  silence(t);
+  const f = fixture(t);
+  await f
+    .pos("handoff", {
+      key: randomUUID(),
+      variant: "12",
+      email: inbox,
+      consent: true,
+      quantity: 2,
+      location: "44",
+      staff: "9",
+    })
+    .expect(200, { state: "sent" });
+  const row = f.d.one("select * from channels_handoffs");
+  assert.equal(row.quantity, 2);
+  assert.equal(row.location, "44");
+  assert.equal(row.mode, "email");
+  assert.ok(f.sent[0].text.includes("/f/channels/h/" + row.code));
+  const page = await request(f.app)
+    .get("/f/channels/h/" + row.code)
+    .expect(200);
+  assert.match(page.text, /name="quantity" value="2"/);
+  // Links without an address share the shop's daily limit with emails.
+  const now = Date.now();
+  for (let n = 0; n < 199; n++)
+    f.d.run(
+      "insert into channels_handoffs(shop,key,id,recipient,state,created,updated) values(?,?,?,?,?,?,?)",
+      shop,
+      "fill-" + n,
+      "12",
+      "",
+      "sent",
+      now,
+      now,
+    );
+  await f
+    .pos("link", { key: randomUUID(), variant: "12", quantity: 1 })
+    .expect(429);
+});
+
+test("the panel reports wholesale preorders with their marker, beside the order report too", async (t) => {
+  silence(t);
+  const html = readFileSync(new URL("panel.html", import.meta.url), "utf8");
+  const dom = new JSDOM(
+    `<!doctype html><html lang="es"><body><p id="report">Orders: 4.</p><div id="wrap"></div>${html}</body></html>`,
+    { runScripts: "dangerously" },
+  );
+  const w = dom.window;
+  const evil = `<img src=x onerror="window.pwned=1">`;
+  const asked = [];
+  const view = {
+    canEdit: true,
+    text: strings,
+    offers: [],
+    checks: [],
+    drafts: [],
+    wholesale: {
+      canView: true,
+      totals: { drafts: 1, draftUnits: 4, orders: 2, units: 9, tests: 0 },
+      rows: [
+        {
+          key: "11111111-1111-4111-8111-111111111111",
+          id: "12",
+          title: evil,
+          channel: "wholesale",
+          company: evil,
+          quantity: 4,
+          eta: "2027-03-01",
+          state: "draft",
+          name: "#D1",
+          ordered: false,
+          test: false,
+          removing: false,
+          created: Date.now(),
+        },
+        {
+          key: "22222222-2222-4222-8222-222222222222",
+          id: "12",
+          title: "Lamp",
+          channel: "wholesale",
+          company: "",
+          quantity: 9,
+          eta: "2027-03-01",
+          state: "ordered",
+          name: "#D2",
+          ordered: true,
+          test: true,
+          removing: false,
+          created: Date.now(),
+        },
+      ],
+    },
+    pos: {
+      links: 3,
+      opened: 2,
+      orders: 1,
+      units: 2,
+      places: [
+        {
+          location: "44",
+          staff: null,
+          links: 3,
+          opened: 2,
+          orders: 1,
+          units: 2,
+        },
+      ],
+    },
+  };
+  const draw = () =>
+    w.psFeatures.channels(
+      w.document.getElementById("wrap"),
+      view,
+      { items: [] },
+      async (body) => {
+        asked.push(body);
+        return { ok: false, reason: "ordered" };
+      },
+      async () => draw(),
+    );
+  draw();
+  draw();
+  const list = w.document.getElementById("channelsWholesaleList");
+  assert.equal(w.document.getElementById("channelsWholesale").hidden, false);
+  assert.equal(list.children.length, 2);
+  // Every row carries the marker, in the page language.
+  for (const row of list.children)
+    assert.equal(row.querySelector(".channelsMarker").textContent, "Mayorista");
+  assert.ok(list.textContent.includes(evil));
+  assert.equal(list.querySelector("img"), null);
+  assert.match(list.children[1].textContent, /Empresa no registrada/);
+  assert.match(list.children[1].textContent, /Pedido de prueba/);
+  assert.match(
+    w.document.getElementById("channelsWholesaleSummary").textContent,
+    /2 pedido\(s\) con 9 unidad\(es\), y 1 pedido\(s\) preliminar\(es\) abierto\(s\) con 4 unidad\(es\)/,
+  );
+  // The dashboard's order report gets the same figures once, marked, and
+  // keeps its own text.
+  const report = w.document.getElementById("report");
+  assert.match(report.textContent, /^Orders: 4\. /);
+  assert.equal(report.querySelectorAll("[data-channels-wholesale]").length, 1);
+  assert.equal(
+    report.querySelector(".channelsMarker").textContent,
+    "Mayorista",
+  );
+  // Only an open draft can be cancelled from here.
+  const buttons = list.querySelectorAll("button");
+  assert.equal(buttons.length, 1);
+  buttons[0].click();
+  await new Promise((done) => setTimeout(done, 10));
+  // (The request object was made in the page's realm.)
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [
+    {
+      action: "channelsWholesaleCancel",
+      key: "11111111-1111-4111-8111-111111111111",
+    },
+  ]);
+  assert.match(
+    w.document.getElementById("channelsWholesaleList").textContent,
+    /ahora es un pedido/,
+  );
+  // POS hand-offs and what they led to.
+  assert.match(
+    w.document.getElementById("channelsPosReport").textContent,
+    /3 enlace\(s\).*2 abierto\(s\).*1 pedido\(s\) online con 2 unidad\(es\)/,
+  );
+  assert.match(
+    w.document.getElementById("channelsPosPlaces").textContent,
+    /Ubicación POS 44 · personal sin indicar: 3 enlace\(s\), 1 pedido\(s\)/,
+  );
+  assert.equal(w.pwned, undefined);
+  // Without order access the totals are shown and the list says why not.
+  view.wholesale = {
+    canView: false,
+    totals: { drafts: 1, draftUnits: 4, orders: 0, units: 0, tests: 0 },
+    rows: [],
+  };
+  draw();
+  assert.match(
+    w.document.getElementById("channelsWholesaleSummary").textContent,
+    /Tu rol no puede ver pedidos/,
+  );
+  // Nothing tracked: no section and no line in the report.
+  view.wholesale = { canView: true, totals: {}, rows: [] };
+  draw();
+  assert.equal(w.document.getElementById("channelsWholesale").hidden, true);
+  assert.equal(report.querySelector("[data-channels-wholesale]"), null);
+  assert.equal(report.textContent, "Orders: 4.");
 });

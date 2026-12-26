@@ -2,6 +2,8 @@
 // French and Spanish. The admin panel receives the whole table through
 // `load` and picks a language in the browser. `{names}`, `{count}`, `{title}`,
 // `{date}` and `{url}` are filled by fill().
+import { more } from "./strings-wholesale.js";
+
 export const languages = ["en", "fr", "es"];
 
 export const strings = {
@@ -302,6 +304,9 @@ export const strings = {
     },
   },
 };
+
+// Tracked wholesale preorders and the POS hand-off link.
+for (const code of languages) Object.assign(strings[code], more[code]);
 
 export function fill(template, values = {}) {
   return template.replace(/\{(\w+)\}/g, (_, key) =>

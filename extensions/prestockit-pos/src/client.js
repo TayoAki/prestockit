@@ -11,7 +11,7 @@ export const validEmail = (value) =>
 /**
  * @param {{session:{getSessionToken:()=>Promise<string|undefined>}}} shopify
  * @param {string} backend
- * @param {"offer"|"alert"|"handoff"} path
+ * @param {"offer"|"alert"|"handoff"|"link"} path
  * @param {Record<string,unknown>} body
  * @param {typeof fetch} [send]
  * @returns {Promise<{ok:boolean,status:number,data:any}>}
@@ -57,7 +57,8 @@ export function failure(result) {
   if (code === "mail") return "error.mail";
   if (code === "unavailable") return "error.unavailable";
   if (result.status === 429) return "error.limit";
-  if (result.status === 400) return "error.email";
+  if (result.status === 400)
+    return code === "quantity" ? "error.quantity" : "error.email";
   return "error.generic";
 }
 
@@ -68,4 +69,28 @@ export function newKey(random = () => Math.random()) {
   return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () =>
     Math.floor(random() * 16).toString(16),
   );
+}
+
+// The quantity staff typed, as a whole number from 1 to 99, or null.
+/** @param {unknown} value */
+export function quantityOf(value) {
+  const text = String(value ?? "").trim();
+  if (!/^[1-9]\d?$/.test(text)) return null;
+  return Number(text);
+}
+
+// Where and by whom the hand-off was made, for attribution of the online
+// order: the POS location of the device and the staff member pinned in
+// (POS Session API: currentSession.locationId, staffMember). Both are
+// optional, and the server authorizes nothing from them.
+/** @param {any} shopify */
+export function attribution(shopify) {
+  const id = (/** @type {unknown} */ value) =>
+    /^\d{1,20}$/.test(String(value ?? "")) ? String(value) : undefined;
+  const location = id(shopify?.session?.currentSession?.locationId);
+  const staff = id(shopify?.session?.staffMember?.value?.id);
+  return {
+    ...(location ? { location } : {}),
+    ...(staff ? { staff } : {}),
+  };
 }

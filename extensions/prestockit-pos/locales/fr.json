@@ -23,7 +23,11 @@
     "send": "Envoyer le lien de précommande",
     "scan": "Ou ouvrez ce lien sur le téléphone du client :",
     "done": "Lien de précommande envoyé.",
-    "queued": "Le lien est en file d'attente et sera envoyé sous peu."
+    "queued": "Le lien est en file d'attente et sera envoyé sous peu.",
+    "quantity": "Quantité",
+    "qr": "Afficher le code QR",
+    "qrHelp": "Le client scanne ce code pour finaliser la précommande sur son propre téléphone. La quantité est déjà renseignée.",
+    "link": "Ou dictez ce lien :"
   },
   "alert": {
     "intro": "Épuisé. Inscrivez le client pour un seul e-mail au retour en stock.",
@@ -41,6 +45,7 @@
     "limit": "Trop de demandes. Réessayez dans une minute.",
     "email": "Saisissez une adresse e-mail valide.",
     "consent": "Confirmez que le client a demandé cet e-mail.",
-    "generic": "Une erreur s'est produite. Rien n'a été envoyé."
+    "generic": "Une erreur s'est produite. Rien n'a été envoyé.",
+    "quantity": "Saisissez une quantité de 1 à 99."
   }
 }

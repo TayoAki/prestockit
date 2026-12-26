@@ -10,6 +10,8 @@ import {
   failure,
   newKey,
   validEmail,
+  attribution,
+  quantityOf,
 } from "../../extensions/prestockit-pos/src/client.js";
 
 const root = new URL("../../extensions/prestockit-pos/", import.meta.url);
@@ -270,4 +272,52 @@ test("the wholesale notice block is Liquid only and trilingual", () => {
   );
   assert.equal(schema.target, "section");
   assert.deepEqual(schema.enabled_on, { templates: ["product"] });
+});
+
+test("POS hand-off: the quantity and the attribution the extension sends", () => {
+  for (const [typed, value] of [
+    ["1", 1],
+    [" 12 ", 12],
+    [99, 99],
+    ["0", null],
+    ["100", null],
+    ["1.5", null],
+    ["-1", null],
+    ["", null],
+    [undefined, null],
+  ])
+    assert.equal(quantityOf(typed), value, String(typed));
+  // POS Session API: currentSession.locationId and the pinned staff member.
+  assert.deepEqual(
+    attribution({
+      session: {
+        currentSession: { locationId: 44, userId: 1 },
+        staffMember: { value: { id: 9 } },
+      },
+    }),
+    { location: "44", staff: "9" },
+  );
+  // Nobody pinned in, or an API without these fields: nothing is invented.
+  assert.deepEqual(
+    attribution({
+      session: { currentSession: { locationId: 44 }, staffMember: {} },
+    }),
+    { location: "44" },
+  );
+  assert.deepEqual(attribution({ session: {} }), {});
+  assert.deepEqual(attribution(undefined), {});
+  assert.deepEqual(
+    attribution({ session: { currentSession: { locationId: "x" } } }),
+    {},
+  );
+  const flow = read("src/Flow.jsx");
+  // The link and the email both carry the choice and where it was made.
+  assert.match(flow, /call\(api, backend, "link", \{/);
+  assert.match(flow, /quantity: count, \.\.\.attribution\(api\)/);
+  assert.match(flow, /<s-image src=\{link\.qr\}/);
+  // A link is dropped when the quantity it was made for changes.
+  assert.match(
+    flow,
+    /A link belongs to the quantity it was made for\.\s*setLink\(null\)/,
+  );
 });
