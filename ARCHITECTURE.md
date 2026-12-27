@@ -1,5 +1,11 @@
 # Cancellation and collection boundaries
 
+## Authorization during asynchronous work
+
+Fulfillment writes require the relevant effective write permission at the handler as well as in the panel. Buyer status and cancellation are scoped to the current order and authentication state. A stale request cannot reuse a later session or redraw a previous order after sign-out.
+
+Reports partition missing plan IDs by live and test scope. The reconciliation view uses counts by default. A verified owner can open a bounded list of same-store order links. The public, aggregate and export surfaces never include those links from the review list. The [ticket board](tools/release-board.md) runs outside the application, deployment and database.
+
 ## Feature activation and delivery
 
 Railway feature flags, effective Shopify grants, per-shop settings and the installed extension version each control different behavior. For example, a released Flow trigger stays idle until the shop enables a workflow. The quick product block checks its own selected product immediately, while product cards defer work until visible. Both use the same signup confirmation policy.

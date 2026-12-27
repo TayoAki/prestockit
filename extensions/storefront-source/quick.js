@@ -107,7 +107,7 @@ if (!customElements.get("prestockit-quick")) {
         const r = await fetch(url, {
           method: body ? "POST" : "GET",
           headers: body ? { "Content-Type": json, Accept: json } : undefined,
-          body: body ? JSON.stringify(body) : undefined,
+          body: JSON.stringify(body),
           cache: "no-store",
           signal: AbortSignal.timeout(12000),
           redirect: "error",
@@ -533,7 +533,10 @@ if (!customElements.get("prestockit-quick")) {
             return;
           }
           const review = document.querySelector("prestockit-cart");
-          if (review?.review) {
+          // A delayed or failed embed must not silently skip retained-line
+          // checks. Keep the accepted write locked and the dialog visible.
+          if (review) {
+            if (!review.review) throw Error();
             block._psidialog.close();
             return review.review(line.key, quantity, v.id, v.plan);
           }

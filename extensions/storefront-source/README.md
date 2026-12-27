@@ -49,13 +49,15 @@ The alert_units setting defaults off. An eligible version 2 response must also e
 | cards.js  | Collection and featured badges                                                | 5,200                            | 2,400              | 2,393             |
 | review.js | Offer and cart review blocks                                                  | 8,600                            | 3,880              | 3,875             |
 | signup.js | stock.js, on demand, when the app offers signup options and a form is shown   | 1,400                            | 710                | 708               |
-| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 10,000                           | 3,990              | 3,988             |
+| quick.js  | Quick cards and quick featured blocks, opt-in                                 | 10,000                           | 3,990              | 3,990             |
 | sms.js    | The Restock text alerts block's loader, only on a store with text messages on | 3,000                            | 1,240              | 1,232             |
 | terms.js  | The Cart drawer terms app embed's script tag, only where the embed is on      | 6,000                            | 2,930              | 2,921             |
 
-Theme Check limits each script named in a block schema to 10,000 bytes before compression (quick.js is built at 9,973, stock.js at 9,941). Each budget is the smallest round number that fits the built size. The four block scripts together use 14,188 of the 14,210 gzip bytes budgeted. All seven scripts use 19,049 of 19,090 gzip bytes. Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript: without the opt-in quick blocks the block scripts are 10,200 bytes, 200 over it.
+Theme Check limits each script named in a block schema to 10,000 bytes before compression (quick.js is built at 9,984, stock.js at 9,941). Each budget is the smallest round number that fits the built size. The four block scripts together use 14,190 of the 14,210 gzip bytes budgeted. All seven scripts use 19,051 of 19,090 gzip bytes. Shopify's suggested limit for a theme app extension is 10 KB of compressed JavaScript: without the opt-in quick blocks the block scripts are 10,200 bytes, 200 over it.
 
-The quick blocks share `extensions/preorder/snippets/quick-dialog.liquid`. Its template provides the dialog controls and English fallback text. The script clones it only when a buyer opens the dialog. A collection page with both quick cards and badges loads 6,381 gzip bytes of JavaScript.
+When Cart review is enabled, Quick checkout sends the verified line to the review dialog. If the embed is present but its script has not initialized, the buyer sees a prompt to check the cart. The purchase button stays disabled for this selection so the buyer cannot accidentally add a second copy.
+
+The quick blocks share `extensions/preorder/snippets/quick-dialog.liquid`. Its template provides the dialog controls and English fallback text. The script clones it only when a buyer opens the dialog. A collection page with both quick cards and badges loads 6,383 gzip bytes of JavaScript.
 
 To add a storefront capability, keep stock.js lean. Put optional code in its own source file, load it only when its block or setting is used, add it to `budget` and update the two totals. A script that is not in `budget` fails the build and the tests.
 

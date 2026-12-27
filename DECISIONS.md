@@ -1,5 +1,11 @@
 # Release decisions
 
+## December 27, 2026 UTC · Verification scope
+
+- A product-wide Shopify restriction outside the app’s ownership record remains external even if every plan matches. Preserve it and require review.
+- Use confirmed selling plan identifiers for attribution. Keep orders with unidentified lines out of complete exports for that scope. A test-only gap cannot invalidate live activity.
+- Each release ticket records the boundary, evidence and open dependency. Use separate observations for the provider, Shopify, the embedded admin and the buyer. A preview placement, a provider acceptance or an automated fixture cannot satisfy a live check by itself.
+
 ## December 26, 2026 · Restricted activation
 
 - Shopify can merge shipments when a scheduled group opens. A line filter by itself does not protect other lines. Require complete order and group reads, matching outstanding units and no other open group before opening. If the result contains unrelated lines, stop before another write.

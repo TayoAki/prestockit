@@ -1,8 +1,8 @@
 <section id="fulfillmentPanel" hidden>
   <h2 data-ft="title"></h2>
-  <p data-ft="intro"></p>
-  <div id="fulfillmentResume"></div>
-  <fieldset>
+  <p data-ft="intro" data-fulfillment-write></p>
+  <div id="fulfillmentResume" data-fulfillment-write></div>
+  <fieldset data-fulfillment-write>
     <legend data-ft="batchesTitle"></legend>
     <p data-ft="batchesHelp"></p>
     <button
@@ -23,7 +23,7 @@
     <p id="fulfillmentMoneyNote" hidden></p>
     <div id="fulfillmentOrders"></div>
   </fieldset>
-  <fieldset>
+  <fieldset data-fulfillment-write>
     <legend data-ft="actionTitle"></legend>
     <label>
       <span data-ft="actionLabel"></span>
@@ -690,6 +690,7 @@
     let api = null;
     // What this person may do with money, from the last load.
     let money = { enabled: false, canAct: false };
+    let canFulfill = false;
     const cash = (value, currency) => {
       try {
         return new Intl.NumberFormat(lang ?? "en", {
@@ -729,9 +730,10 @@
       const id = digits(order.id);
       if (!id) return;
       const row = add(body, "tr");
-      check(add(row, "td"), t("colSelect") + " " + order.label, (on) =>
-        on ? picks.orders.set(id, order) : picks.orders.delete(id),
-      ).checked = picks.orders.has(id);
+      if (canFulfill)
+        check(add(row, "td"), t("colSelect") + " " + order.label, (on) =>
+          on ? picks.orders.set(id, order) : picks.orders.delete(id),
+        ).checked = picks.orders.has(id);
       link(add(row, "td"), order.label, order.adminUrl);
       const cell = add(row, "td");
       const button = add(cell, "button", t("details"));
@@ -980,7 +982,9 @@
         });
         box.replaceChildren();
         if (!report.rows?.length) return void add(box, "p", t("noOrders"));
-        const body = table(box, [t("colSelect"), t("colOrder"), ""]);
+        const headings = [t("colOrder"), ""];
+        if (canFulfill) headings.unshift(t("colSelect"));
+        const body = table(box, headings);
         for (const order of report.rows) orderRow(body, order);
       } catch {
         box.replaceChildren(add(box, "p", t("loadFailed")));
@@ -1012,7 +1016,7 @@
       if (!on) pending = null;
     }
     function review(specs) {
-      if (busy) return;
+      if (busy || !canFulfill) return;
       const kind = el("fulfillmentKind").value;
       const date = el("fulfillmentDate").value;
       const total = specs.reduce((sum, spec) => sum + spec.orders.length, 0);
@@ -1095,6 +1099,7 @@
         }
     }
     async function drive(jobs) {
+      if (!canFulfill) return;
       busy = true;
       // Hidden while the jobs are recorded. The pending selection is kept
       // until then, so a failed save can be confirmed again.
@@ -1216,12 +1221,35 @@
     ) => {
       const section = el("fulfillmentPanel");
       section.hidden = Boolean(view.failed) || !view.canAct;
+      const nextFulfill = !section.hidden && Boolean(view.canFulfill);
+      const nextMoney = {
+        enabled: Boolean(view.money?.enabled),
+        canAct: !section.hidden && Boolean(view.money?.canAct),
+      };
+      // Don't leave stale confirmation controls after a permissions change.
+      if (
+        canFulfill !== nextFulfill ||
+        money.canAct !== nextMoney.canAct ||
+        money.enabled !== nextMoney.enabled
+      ) {
+        picks.orders.clear();
+        picks.batches.clear();
+        confirming(false);
+        status("");
+        for (const id of [
+          "fulfillmentOrders",
+          "fulfillmentBatches",
+          "fulfillmentResults",
+          "fulfillmentResume",
+        ])
+          el(id).replaceChildren();
+      }
+      canFulfill = nextFulfill;
+      money = nextMoney;
       if (section.hidden) return;
       api = { request, reload };
-      money = {
-        enabled: Boolean(view.money?.enabled),
-        canAct: Boolean(view.money?.canAct),
-      };
+      for (const node of section.querySelectorAll("[data-fulfillment-write]"))
+        node.hidden = !canFulfill;
       // Says why cancel and refund are missing, to staff who could use them.
       const off = el("fulfillmentMoneyNote");
       off.hidden = !money.canAct || money.enabled;
@@ -1245,7 +1273,7 @@
       };
       const resume = el("fulfillmentResume");
       resume.replaceChildren();
-      if (busy) return;
+      if (busy || !canFulfill) return;
       for (const job of (view.jobs ?? []).filter((item) => !item.finished)) {
         const line = add(
           resume,

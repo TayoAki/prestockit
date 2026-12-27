@@ -719,7 +719,13 @@
         const families=new Map();
         for(const v of variants){
           if(!v.product_gid||!v.url)continue;
-          const family=families.get(v.product_gid)||{size:0,safe:true};
+          const family=families.get(v.product_gid)||{size:0,safe:true,external:true};
+          // A matching Shopify restriction does not transfer ownership. Separate
+          // that diagnosis only for complete, consistent, externally managed families.
+          if(v.owned!==0||v.planonly!==1||v.pending||v.stock==null||repaired.has(v.id)||
+            v.has_group!==(v.plan?1:0)||(v.plan&&(!v.groupid||v.groupMismatch!==false))||
+            v.variant_count!==(family.expected??v.variant_count))family.external=false;
+          family.expected=v.variant_count;
           family.size++;
           if(!v.owned||!v.planonly||v.pending||v.stock==null||(v.stock>0&&!presold(v))||v.groupMismatch||
             repaired.has(v.id)||v.has_group!==(v.plan?1:0))family.safe=false;
@@ -762,10 +768,20 @@
           add(wrap,"p",currentCatalog?count+" Each offer has a recent live block check.":"At the last completed sync, "+count+" Sync again to confirm.");
         }
         else add(wrap,"p","Verified offer counts unavailable until a fresh sync.");
-        if(inconsistent.length){
+        const outside=inconsistent.filter(i=>{
+          const family=families.get(i.product_gid);
+          return currentCatalog&&i.url&&family?.external&&family.size===i.variant_count;
+        });
+        const externalIds=new Set(outside.map(i=>i.id));
+        const changedPlans=inconsistent.filter(i=>!externalIds.has(i.id));
+        if(outside.length){
+          add(wrap,"p","Shopify requires a selling plan. PreStockIt has no ownership record for this checkout restriction. Keep it in place and review Purchase options in Shopify.").className="warning";
+          for(const i of outside)add(wrap,"button","Check "+i.title).onclick=()=>findVariant(i.id);
+        }
+        if(changedPlans.length){
           const note=add(wrap,"p","Checkout protection or the Shopify selling plan changed. Check the affected variants in Shopify immediately. Ordinary purchases may be possible outside PreStockIt.");
           note.className="warning";
-          for(const i of inconsistent)add(wrap,"button","Check "+i.title).onclick=()=>findVariant(i.id);
+          for(const i of changedPlans)add(wrap,"button","Check "+i.title).onclick=()=>findVariant(i.id);
         }
         if(incomplete.length){
           const n=incomplete.length;
@@ -2304,7 +2320,8 @@
             : data.reportFailed
               ? "Shopify order data is temporarily unavailable. Open Orders and try a shorter period."
               : "Order reporting is unavailable without Shopify order access. Emails count provider acceptances.";
-          if(data.stats?.unattributed)el("report").textContent+=" Partial order history. Shopify omitted selling plan IDs for some items. Those items are excluded.";
+          if(data.stats?.unattributed)el("report").textContent+=" Partial live order history. Items without a selling plan ID are excluded.";
+          if(data.stats?.unattributedTests)el("report").textContent+=" Partial test order history. Test items without a selling plan ID are excluded. Live totals are unaffected by test items.";
           if(!data.canViewAlerts)el("report").textContent=el("report").textContent.replace(" Emails count provider acceptances.","");
           el("theme").replaceChildren();
           const themeTarget=themeEditorTarget(el("theme"),"the default product template");

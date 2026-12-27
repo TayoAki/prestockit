@@ -901,6 +901,16 @@ test("PS-16-10/PS-08-20 owner preview and export both authenticate online, downg
   const fresh = await read({}).expect(200);
   assert.equal(fresh.body.demand, undefined);
   assert.equal(fresh.body.exportProofs, undefined);
+  // A reporting staff member can see counts, never links to orders of
+  // ambiguous ownership. Client-supplied privileges are not accepted.
+  sample.lineItems.nodes[0].sellingPlan.sellingPlanId = null;
+  const gaps = (await read({}).expect(200)).body.coverage.missingPlans;
+  assert.deepEqual(gaps, { orders: 1, lines: 1 });
+  await read({ reviewOrderGaps: true }).expect(400);
+  staff.associated_user.account_owner = true;
+  const links = (await read({}).expect(200)).body.coverage.missingPlans.review;
+  assert.equal(links[0].adminUrl, "https://admin.shopify.com/store/alpha/orders/1");
+  staff.associated_user.account_owner = false;
   staff.associated_user_scope =
     "read_inventory,read_products,read_purchase_options";
   await read(download).expect(403);
@@ -1158,6 +1168,176 @@ test("PS-08-13 a retired plan with a missing Shopify ID is excluded with explici
  assert.equal(response.exportProofs,undefined);
  const mixed=await fixture([head(1,[orphan,line(1)])],detail([group(3)]))();
  assert.equal(mixed.totals.units,3);assert.equal(mixed.coverage.complete,false);
+});
+
+test("PS-08-13 missing test allocations stay out of live reporting and live exports", async () => {
+  const d = database(":memory:");
+  d.run("insert into stores(shop) values(?)", tenant);
+  d.run("insert into plans(shop,plan) values(?,'11')", tenant);
+  const missing = line(8, {
+    sellingPlan: { name: "Preorder · ships 2027-03-20", sellingPlanId: null },
+  });
+  const sample = head(8, [missing, missing, line(8)], { test: true });
+  const live = head(1, [line()]);
+  const read = () =>
+    report(d, tenant, async () => ({ orders: page([sample, live]) }));
+  assert.deepEqual(await read(), {
+    orders: 1,
+    units: 3,
+    tests: 0,
+    unattributedTests: true,
+  });
+  const run = fixture([sample, live], detail([group(3)]));
+  const a = await run({}, tenant, {
+    exportReports: true,
+    reviewOrderGaps: true,
+  });
+  assert.equal(a.coverage.complete, true);
+  assert.equal(a.coverage.missingPlans, undefined);
+  assert.equal(a.totals.orders, 1);
+  assert.ok(a.exportProofs.orders);
+  const download = { exportKind: "orders", proof: a.exportProofs.orders };
+  const { csv } = await run(download, tenant, owner);
+  assert.match(csv, /#1/);
+  assert.doesNotMatch(csv, /#8|unknown|gid:|admin\.shopify\.com/);
+  const b = await run({ tests: true }, tenant, {
+    exportReports: true,
+    reviewOrderGaps: true,
+  });
+  assert.equal(b.coverage.complete, false);
+  assert.equal(b.coverage.missingPlans.orders, 1);
+  assert.equal(b.coverage.missingPlans.lines, 1);
+  assert.equal(b.exportProofs, undefined);
+  sample.test = false;
+  sample.lineItems.nodes.reverse();
+  assert.deepEqual(await read(), {
+    orders: 1,
+    units: 3,
+    tests: 0,
+    unattributed: true,
+  });
+  await assert.rejects(run(download, tenant, owner), { name: "ZodError" });
+});
+
+test("PS-08-13 owner gap review is limited to ten shop-bound order links", async () => {
+  const orders = Array.from({ length: 11 }, (_, i) =>
+    head(i + 1, [line(4, { sellingPlan: { sellingPlanId: null } })], {
+      name: "private",
+    }),
+  );
+  const run = fixture(orders);
+  const r = await run({}, tenant, { reviewOrderGaps: true });
+  assert.equal(r.coverage.missingPlans.orders, 11);
+  assert.equal(r.coverage.missingPlans.review.length, 10);
+  assert.doesNotMatch(JSON.stringify(r), /private/);
+  const found = await run({ searchBy: "id", q: "11" }, tenant, {
+    reviewOrderGaps: true,
+  });
+  assert.equal(
+    found.coverage.missingPlans.review[0].adminUrl,
+    "https://admin.shopify.com/store/alpha/orders/11",
+  );
+});
+
+test("PS-08-13 unknown plan history can be inspected without guessing ownership or changing quantities", async () => {
+  const orphan = line(4, {
+    name: "do not return this",
+    sku: "hidden",
+    sellingPlan: { name: "Preorder · ships 2027-03-20", sellingPlanId: null },
+  });
+  const item = head(6, [orphan]);
+  const extra = head(7, [
+    line(2, { sellingPlan: { sellingPlanId: gid("SellingPlan", 22) } }),
+  ]);
+  const run = fixture([item, extra], detail([group(3)]));
+  const raw = await run();
+  assert.deepEqual(raw.coverage.missingPlans, { orders: 1, lines: 1 });
+  const owner = { reviewOrderGaps: true, exportReports: true };
+  const detailView = await run({}, tenant, owner);
+  assert.equal(detailView.rows.length, 0);
+  assert.deepEqual(detailView.coverage.missingPlans.review, [
+    {
+      id: gid("Order", 6),
+      label: "#6",
+      day: "2027-03-14",
+      lines: 1,
+      adminUrl: "https://admin.shopify.com/store/alpha/orders/6",
+    },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(detailView),
+    /do not return this|hidden|Preorder · ships|LineItem|ProductVariant/,
+  );
+  assert.equal(
+    (await run({ q: "#7" }, tenant, owner)).coverage.missingPlans,
+    undefined,
+  );
+  assert.equal(
+    (await run({ searchBy: "variant", q: "1" }, tenant, owner)).coverage
+      .missingPlans,
+    undefined,
+  );
+  assert.equal(
+    (await run({ searchBy: "sku", q: "XL" }, tenant, owner)).coverage
+      .missingPlans,
+    undefined,
+  );
+  assert.equal(
+    (await run({ finance: "REFUNDED" }, tenant, owner)).coverage.missingPlans,
+    undefined,
+  );
+  await assert.rejects(run({ reviewOrderGaps: true }));
+  orphan.sellingPlan.sellingPlanId = gid("SellingPlan", 22);
+  const recheck = await run({}, tenant, owner);
+  assert.equal(recheck.coverage.missingPlans, undefined);
+  assert.equal(recheck.coverage.complete, true);
+  assert.equal(recheck.totals.orders, 0);
+});
+
+test("PS-08-13 a missing test plan opens the test scope, links only to that shop and clears on role change", async (t) => {
+  const { window: w } = new JSDOM(html, { runScripts: "dangerously" });
+  t.after(() => w.close());
+  const opts = {
+    shop: tenant,
+    canManagePlan: true,
+    ordersEnabled: true,
+    stats: { unattributedTests: true },
+  };
+  const run = fixture([
+    head(8, [line(2, { sellingPlan: { sellingPlanId: null } })], {
+      test: true,
+    }),
+  ]);
+  const answer = await run({ tests: true }, tenant, { reviewOrderGaps: true });
+  answer.coverage.missingPlans.review.push({
+    ...answer.coverage.missingPlans.review[0],
+    label: "wrong shop",
+    adminUrl: "https://admin.shopify.com/store/beta/orders/8",
+  });
+  const replies = [];
+  w.orderAction = async (p) => {
+    replies.push(p);
+    return answer;
+  };
+  w.renderOrders(opts);
+  const button = w.document.querySelector("#ps-order-gaps button");
+  assert.match(button.textContent, /test orders/);
+  button.click();
+  const list = w.document.getElementById("ps-order-list");
+  for (let i = 0; i < 40 && !list.querySelector("a"); i++)
+    await new Promise((r) => w.setTimeout(r, 5));
+  assert.equal(replies[0].tests, true);
+  assert.match(list.textContent, /1 excluded line in 1 order/);
+  assert.equal(
+    list.querySelector("a").href,
+    "https://admin.shopify.com/store/alpha/orders/8",
+  );
+  assert.doesNotMatch(list.textContent, /wrong shop/);
+  w.renderOrders({ ...opts, canManagePlan: false });
+  await new Promise((r) => w.setTimeout(r, 5));
+  assert.equal(w.document.getElementById("ps-order-gaps").hidden, true);
+  assert.equal(list.querySelector("a"), null);
+  assert.doesNotMatch(list.textContent, /#8/);
 });
 
 function fullPeriods(weeks = [4, 10, 5, 8], clock = now) {

@@ -27,7 +27,8 @@ import { merchant, order, shop, shopify } from "../cancellation/fixture.mjs";
 const features = (await loadFeatures(new URL("..", import.meta.url))).filter(
   ({ name }) => name === "fulfillment" || name === "cancellation",
 );
-const editor = "write_products,write_purchase_options,read_orders";
+const editor =
+  "write_products,write_purchase_options,write_orders,write_order_edits";
 const day = 86400000;
 
 function fixture(t, orders, options = {}) {
@@ -83,7 +84,9 @@ function fixture(t, orders, options = {}) {
                 ? "read_products,read_purchase_options,read_orders"
                 : sessionToken === "catalog"
                   ? "write_products,write_purchase_options"
-                  : editor),
+                  : sessionToken === "publisher"
+                    ? "write_products,write_purchase_options,read_orders"
+                    : editor),
           },
         },
       }),
@@ -214,6 +217,7 @@ test("cancel and refund need order and edit access, a valid body and the cancell
     // Order access alone, or catalog access alone, is not enough.
     await f.admin(body, "reporter").expect(403, { error: "staff_access" });
     await f.admin(body, "catalog").expect(403, { error: "staff_access" });
+    await f.admin(body, "publisher").expect(403, { error: "staff_access" });
     // The shop comes from the session, never from the body.
     await f.admin({ ...body, shop: "other.myshopify.com" }).expect(400);
     await f.admin({ ...body, order: "gid://shopify/Order/5001" }).expect(400);
@@ -230,6 +234,9 @@ test("cancel and refund need order and edit access, a valid body and the cancell
   assert.deepEqual(writes(f.fake), []);
   const load = async (token) =>
     (await f.act({ action: "load" }, token)).features.fulfillment;
+  assert.equal((await load("publisher")).money.canAct, false);
+  assert.equal((await load("editor")).canFulfill, false);
+  assert.equal((await load("editor")).canAct, true);
   assert.deepEqual((await load("editor")).money, {
     enabled: true,
     canAct: true,
@@ -1180,10 +1187,10 @@ test("the panel cancels and refunds from the order row, on the second click only
     throw Error("Unexpected action");
   };
   const el = (id) => window.document.getElementById(id);
-  const draw = (money) =>
+  const draw = (money, canFulfill = true) =>
     window.psFeatures.fulfillment(
       el("wrap"),
-      { canAct: true, jobs: [], money },
+      { canAct: true, canFulfill, jobs: [], money },
       {},
       requestAction,
       async () => {},
@@ -1213,9 +1220,15 @@ test("the panel cancels and refunds from the order row, on the second click only
     /buyer cancellation is switched off/,
   );
 
-  draw({ enabled: true, canAct: true });
+  draw({ enabled: true, canAct: true }, false);
+  assert.equal(el("fulfillmentLoadBatches").closest("fieldset").hidden, true);
+  assert.equal(el("fulfillmentApply").closest("fieldset").hidden, true);
   assert.equal(el("fulfillmentMoneyNote").hidden, true);
   await loadOrders();
+  assert.equal(
+    el("fulfillmentOrders").querySelector("input[type=checkbox]"),
+    null,
+  );
   const [open] = buttons(/Cancel or refund/);
   open.click();
   await tick();
@@ -1262,6 +1275,9 @@ test("the panel cancels and refunds from the order row, on the second click only
     ],
   );
   assert.equal(buttons(/^Cancel and refund/).length, 0);
+  draw({ enabled: true, canAct: false });
+  assert.equal(buttons(/Cancel or refund/).length, 0);
+  assert.equal(el("fulfillmentApply").closest("fieldset").hidden, false);
   window.close();
 });
 
@@ -1292,7 +1308,7 @@ test("the panel starts a mark-as-fulfilled job with the notification choice and 
   const el = (id) => window.document.getElementById(id);
   window.psFeatures.fulfillment(
     el("wrap"),
-    { canAct: true, jobs: [] },
+    { canAct: true, canFulfill: true, jobs: [] },
     {},
     requestAction,
     async () => {},

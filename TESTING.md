@@ -1,5 +1,11 @@
 # Verification history
 
+## Version 35 · December 27, 2026 UTC
+
+The first staging candidate passed 2,442 application tests. A fresh Shopify editor exposed an untranslated block label. The added regression failed before the change. The final Node 24.22.3 run with `PS_THEME_RENDER=1 npm test` passed 2,443 with zero failures, skips, cancellations or pending tests. The storefront asset check passed. The separate inspector suite passed 42 tests against the candidate assets and `python3 tools/test_release_board.py` passed 10 tests in temporary directories.
+
+Focused counts overlap. The final account and cancellation group passed 113. Restricted staff and fulfillment passed 99, automated phone layouts and recovery passed 65, and the mail isolation group passed 24. These are automated checks. Read [the store verification record](docs/verification/beta-ticket-review.md) for the independent Shopify observations, cleanup and unresolved tests.
+
 ## Version 33 · December 26, 2026
 
 On Node 24.22.3, both full runs with Liquid rendering passed 2,430 tests with zero failures, skips, cancellations or pending tests. The separate inspector suite passed 42 tests with the release assets. Four authenticated preview measurements passed after a configuration-read fix. The live theme correctly reported the missing block. [Verification and remaining risks](docs/verification/combined-staging.md) includes test orders #1014 and #1015 and the Cedar alert.

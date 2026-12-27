@@ -113,8 +113,10 @@ const findJob = (ctx, id) =>
 // writes use the staff member's own token, so Shopify also enforces the
 // "fulfill and ship orders" permission and the app's fulfillment scope.
 const access = { canEdit: false, canReport: true };
-// Cancelling and refunding move money: order access and edit access.
+// The staff session exposes write_orders as canTagOrders. As in the core
+// orders report, catalog editing with read-only orders cannot move money.
 const moneyAccess = { canEdit: true, canReport: true };
+const canManageMoney = (staff) => Boolean(staff.canEdit && staff.canTagOrders);
 
 export default {
   name: "fulfillment",
@@ -124,6 +126,8 @@ export default {
     fulfillmentStart: {
       ...access,
       handler(ctx) {
+        // This action persists a job locally before the first Shopify call.
+        if (!ctx.staff.canFulfill) ctx.fail("staff_access", 403);
         const body = start.parse(ctx.body);
         const { request, kind, orders, variant, release, date } = body;
         const { notify, tracking } = body;
@@ -192,6 +196,7 @@ export default {
     fulfillmentRun: {
       ...access,
       async handler(ctx) {
+        if (!ctx.staff.canFulfill) ctx.fail("staff_access", 403);
         const job = findJob(ctx, byJob("fulfillmentRun").parse(ctx.body).job);
         if (!job) ctx.fail("job_not_found", 404);
         ctx.v.audit(ctx.shop, "fulfillment_actions", ctx.subject);
@@ -226,6 +231,7 @@ export default {
     fulfillmentMoney: {
       ...moneyAccess,
       handler(ctx) {
+        if (!canManageMoney(ctx.staff)) ctx.fail("staff_access", 403);
         const { order } = moneyPreview.parse(ctx.body);
         ctx.v.audit(ctx.shop, "fulfillment_actions", ctx.subject);
         return preview(ctx, order);
@@ -234,6 +240,7 @@ export default {
     fulfillmentCancel: {
       ...moneyAccess,
       handler(ctx) {
+        if (!canManageMoney(ctx.staff)) ctx.fail("staff_access", 403);
         const body = moneyCancel.parse(ctx.body);
         ctx.v.audit(ctx.shop, "fulfillment_actions", ctx.subject);
         return cancel(ctx, body);
@@ -242,6 +249,7 @@ export default {
     fulfillmentRefund: {
       ...moneyAccess,
       handler(ctx) {
+        if (!canManageMoney(ctx.staff)) ctx.fail("staff_access", 403);
         const body = moneyRefund.parse(ctx.body);
         ctx.v.audit(ctx.shop, "fulfillment_actions", ctx.subject);
         return refund(ctx, body);
@@ -254,27 +262,32 @@ export default {
   // details are only returned by the actions above.
   load(ctx) {
     if (!ctx.staff.canReport) return { canAct: false, jobs: [] };
+    const canFulfill = Boolean(ctx.staff.canFulfill);
+    const manageMoney = canManageMoney(ctx.staff);
     return {
-      canAct: true,
+      canAct: canFulfill || manageMoney,
+      canFulfill,
       // Cancel and refund: whether the cancellation engine is switched on
       // (the panel says so when it is not) and whether this person may use
       // them.
       money: {
         enabled: moneyEnabled(ctx.env),
-        canAct: Boolean(ctx.staff.canEdit),
+        canAct: manageMoney,
       },
-      jobs: ctx.d
-        .all(
-          `SELECT * FROM fulfillment_jobs j WHERE shop=? AND (
+      jobs: canFulfill
+        ? ctx.d
+            .all(
+              `SELECT * FROM fulfillment_jobs j WHERE shop=? AND (
              EXISTS(SELECT 1 FROM fulfillment_targets t WHERE t.shop=j.shop
                AND t.job=j.id AND t.state IN('planned','uncertain'))
              OR id IN(SELECT id FROM fulfillment_jobs WHERE shop=?
                ORDER BY created DESC,id LIMIT 5))
            ORDER BY created DESC,id`,
-          ctx.shop,
-          ctx.shop,
-        )
-        .map((job) => progress(ctx, job, false)),
+              ctx.shop,
+              ctx.shop,
+            )
+            .map((job) => progress(ctx, job, false))
+        : [],
     };
   },
   // Settle writes whose result was never proven, by reading only. The

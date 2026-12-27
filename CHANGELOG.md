@@ -1,5 +1,12 @@
 # Changes since 1575651
 
+## December 27, 2026 UTC · Staging versions 34 and 35
+
+- Blocked quick checkout while configured cart review is unavailable. Protected existing cart lines after plan changes.
+- Stopped read-only staff from queueing writes. Invalidated stale buyer sessions and account responses. Corrected the label in Shopify’s Order status editor.
+- Explained external checkout restrictions separately from plan changes. Separated incomplete test history from live reporting and added a scoped owner review.
+- Added the [local release board](tools/release-board.md) and [ThemeLizard verification](docs/verification/beta-ticket-review.md). The test layout was reverted. No public release.
+
 ## December 26, 2026 · Staging version 33
 
 - Verified full and mixed buyer cancellations, separate refund amounts and cleanup, plus the inventory-to-email journey on ThemeLizard. See the [test record](docs/verification/combined-staging.md).

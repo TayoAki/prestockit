@@ -549,6 +549,37 @@ test("PS-01-09/14 + PS-02-10/13 live readiness covers every active product and i
   }
 });
 
+test("External plan-only ownership stays distinct from broken checkout protection", async () => {
+  const { app } = session();
+  const page = await request(app).get("/").query({ shop }).expect(200);
+  const base = {
+    title:"External QA", id:"12", product_gid:"g2", url:"https://example.test",
+    plan:"909", groupid:"g", groupMismatch:false, planonly:1, owned:0,
+    stock:0, has_group:1, variant_count:1, policy:"CONTINUE", eta:"2099-01-01",
+    placement:{surface:"live",template:"product",theme:"123",outcome:"verified",checked:Date.now()},
+  };
+  for (const [delta, external] of [
+    [{}, true], [{planonly:0}, false], [{groupMismatch:true}, false],
+    [{has_group:0}, false], [{variant_count:2}, false], [{pending:1}, false],
+    [{groupMismatch:undefined}, false],
+  ]) {
+    const w = new JSDOM(page.text, { runScripts:"outside-only" }).window;
+    try {
+      w.shopify = { idToken: async () => "qa" };
+      w.fetch = async () => Response.json({
+        shop, canEdit:true, items:[{...base,...delta}], stats:{}, billing:{allowed:true},
+        catalogHealth:{state:"ready",completed:Date.now()},
+      });
+      for(const s of w.document.querySelectorAll("script:not([src])")) await w.eval(s.textContent);
+      const progress = w.document.querySelector("#progress").textContent;
+      assert.equal(progress.includes("PreStockIt has no ownership record"), external);
+      assert.equal(progress.includes("Ordinary purchases may be possible"), !external);
+      assert.doesNotMatch(progress,/✓ Published|1 verified offer/);
+      assert.match(progress,/Check External QA/);
+    } finally { w.close(); }
+  }
+});
+
 test("PS-01-15 theme permission uncertainty gives the owner repair path and does not imply a successful check", async () => {
   const { app } = session();
   const page = await request(app).get("/").query({ shop }).expect(200);

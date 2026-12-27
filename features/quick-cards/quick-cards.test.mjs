@@ -990,6 +990,34 @@ test("an unconfirmed or failed cart write is reported and never repeated", async
   }
 });
 
+test("quick checkout never skips a configured cart review that has not initialized", async (t) => {
+  const f = await fixture(t);
+  const h = await mount(
+    t,
+    f,
+    cardsMarkup({ after: "checkout" }) + "<prestockit-cart></prestockit-cart>",
+  );
+  await h.show();
+  h.doc.querySelectorAll("[data-psi-quick]")[1].click();
+  const sale = () =>
+    h.dialog().querySelector("input[type=checkbox]").closest("div");
+  await h.settle(() => h.dialog() && !sale().hidden);
+  const ack = h.dialog().querySelector("input[type=checkbox]");
+  ack.checked = true;
+  const buy = sale().querySelector("button");
+  buy.click();
+  await h.settle(
+    () => h.navigations.length || h.status() === words("fr").preorder.cart,
+  );
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.status(), words("fr").preorder.cart);
+  assert.ok(h.dialog().open);
+  assert.equal(ack.checked, false);
+  assert.equal(buy.disabled, true);
+  buy.click();
+  assert.equal(h.paths().filter((p) => p === "/fr/cart/add.js").length, 1);
+});
+
 test("with the cart review block on the page the line is handed to it instead of leaving", async (t) => {
   const f = await fixture(t);
   const h = await mount(

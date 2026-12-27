@@ -1,8 +1,9 @@
 api_version = "2026-10"
 
 [[extensions]]
-# Change the merchant-facing name of the extension in locales/en.default.json
-name = "t:name"
+# Shopify’s Order status editor showed the literal t:name key.
+# Keep this label aligned with en.default.json. Buyer copy stays localized.
+name = "PreStockIt manage preorder"
 handle = "prestockit-account"
 type = "ui_extension"
 uid = "46dca470-f7fa-5547-3e99-2b22948ed0649522a914"

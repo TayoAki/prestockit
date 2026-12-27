@@ -433,6 +433,7 @@
     <p id="ps-test-result" role="status"></p>
   </details>
 
+  <div id="ps-order-gaps" hidden></div>
   <details id="ps-order-view">
     <summary>Orders and outstanding units</summary>
     <small
@@ -709,7 +710,8 @@
       status = elem("ps-orders-status"),
       list = elem("ps-order-list");
     const field = (name) => form.elements.namedItem(name);
-    let seq = 0,
+    let reviewGaps = false,
+      seq = 0,
       shop = null;
     const pretty = (s) => s.toLowerCase().replaceAll("_", " ");
     const date = (ms) =>
@@ -784,11 +786,15 @@
           "small",
           "Orders placed in the last 30 days count once each, including cancelled and refunded orders. Only PreStockIt lines count toward units.",
         );
-        if (data.stats.unattributed)
+        if (data.stats.unattributed || data.stats.unattributedTests)
           append(
             box,
             "p",
-            "Partial order history. Shopify omitted some selling plan IDs. Unmatched lines are excluded.",
+            "Partial " +
+              (data.stats.unattributed
+                ? data.stats.unattributedTests ? "live and test" : "live"
+                : "test") +
+              " order history. Shopify omitted some selling plan IDs. Unmatched lines are excluded.",
             "notice",
           );
       } else
@@ -2282,6 +2288,32 @@
           "notice",
         );
       }
+    }
+    function planGaps(parent, gaps) {
+      if (!gaps?.orders || !gaps.lines) return;
+      const box = append(parent, "div");
+      append(
+        box,
+        "h2",
+        gaps.lines + (gaps.lines === 1 ? " excluded line in " : " excluded lines in ") +
+          gaps.orders + (gaps.orders === 1 ? " order" : " orders"),
+      );
+      append(box, "p",
+        "Only lines with a verified PreStockIt plan count. A name or date alone cannot identify a plan. Apply filters again to recheck Shopify.");
+      if (!reviewGaps || !gaps.review?.length) return;
+      const links = append(box, "ul");
+      for (const order of gaps.review) {
+        const url = orderUrl(order);
+        if (!url) continue;
+        const item = append(links, "li");
+        const link = append(item, "a", "Open " + order.label + " in Shopify");
+        link.href = url;
+        link.target = "_top";
+        append(item, "span", " · " + order.day + " · " + order.lines +
+          (order.lines === 1 ? " excluded line" : " excluded lines"));
+      }
+      if (gaps.orders > gaps.review.length)
+        append(box, "small", "Showing up to 10 orders. Narrow the date range or search by order number to review more.");
     }
     const batchPanel = elem("ps-batch-report"),
       batchForm = elem("ps-batch-filters"),
@@ -4021,6 +4053,7 @@
         " · Updated " +
         new Date(c.refreshed).toLocaleTimeString();
       coverageWarning(list, c);
+      planGaps(list, c.missingPlans);
       planner(r.demand);
       reportInsights(r);
       trends(r);
@@ -4523,6 +4556,28 @@
       list.replaceChildren();
       status.textContent = "";
       root.hidden = !(data?.ordersEnabled || data?.reportFailed);
+      reviewGaps = data?.canManagePlan === true && data.ordersEnabled === true && !data.reportFailed;
+      const gaps = elem("ps-order-gaps");
+      gaps.replaceChildren();
+      if (reviewGaps) {
+        for (const [key, scope, label] of [
+          ["unattributed", "live", "Review live orders with missing plan IDs"],
+          ["unattributedTests", "qa", "Review test orders with missing plan IDs"],
+        ]) {
+          if (!data.stats?.[key]) continue;
+          const button = append(gaps, "button", label, "secondary");
+          button.type = "button";
+          button.onclick = () => {
+            if (!button.isConnected || !reviewGaps || shop !== data.shop) return;
+            reset();
+            field("scope").value = scope;
+            if (panel.open) load();
+            else panel.open = true;
+            status.focus();
+          };
+        }
+      }
+      gaps.hidden = !gaps.childElementCount;
       clearCards(data);
       renderUsage(data);
       renderUsageAlerts(data);

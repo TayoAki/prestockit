@@ -787,3 +787,33 @@ test("the link is named exactly as the storefront and the emails promise it", ()
     assert.ok(promised.includes(mine.portal), file + ": " + mine.portal);
   }
 });
+
+test("authorization loss clears previously rendered lines and the signed management URL", async () => {
+  for (const status of [401, 403, 404]) {
+    for (const action of ["refresh", "cancel"]) {
+      const { m } = manager(fakeFetch([200, STATUS], [status, {}]), {
+        hint: () => true,
+        preAuthenticated: () => true,
+      });
+      await m.load();
+      assert.equal(m.state().status.manageUrl, STATUS.manageUrl);
+      if (action === "refresh") await m.refresh();
+      else {
+        m.ask();
+        await m.confirm();
+      }
+      assert.equal(m.state().status, null, action + " " + status);
+      assert.equal(m.state().view, status === 404 ? "hidden" : "signin");
+    }
+  }
+});
+
+test("order status editor has a readable block name without translating a locale key", () => {
+  const toml = readFileSync(new URL("../shopify.extension.toml", here), "utf8");
+  const label = toml.match(/^name\s*=\s*"([^"]+)"/m)?.[1];
+  const english = JSON.parse(
+    readFileSync(new URL("../locales/en.default.json", here), "utf8"),
+  );
+  assert.match(label, /^PreStockIt .+preorder/i);
+  assert.equal(label, english.name);
+});

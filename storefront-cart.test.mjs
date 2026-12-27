@@ -232,6 +232,33 @@ test("PS-07-06/07/08 native totals and plan dates follow each line after quantit
   assert.equal(h.w.localStorage.length + h.w.sessionStorage.length, 0);
 });
 
+test("a retained preorder paused after review blocks checkout even when Shopify's cart is unchanged", async (t) => {
+  const navigations = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", (error) => navigations.push(error.message));
+  const h = await mount(t, { virtualConsole });
+  h.cart.items.push(current(43));
+  const before = structuredClone(h.cart);
+  await h.review.review("42:active", 2, "42", "123");
+  assert.equal(h.pay.hidden, false);
+  h.reply = (ids) => ({
+    serverNow: time,
+    variants: ids.map((id) =>
+      id === "43" ? { id, mode: "blocked" } : eligible(id),
+    ),
+  });
+  h.pay.click();
+  await wait();
+  assert.equal(h.pay.hidden, true);
+  assert.deepEqual(
+    h.rows().map((row) => row.querySelector("button").hidden),
+    [true, false],
+  );
+  assert.deepEqual(writes(h), []);
+  assert.deepEqual(h.cart, before);
+  assert.deepEqual(navigations, []);
+});
+
 test("PS-07-09 replacing a drawer three times leaves one current trigger and removing the embed preserves checkout", async (t) => {
   const h = await mount(t);
   for (let i = 0; i < 3; i++) {

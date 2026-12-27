@@ -7,6 +7,27 @@ export const recent = `query RecentPreorders($after:String,$filter:String!){
  }}`;
 export const extra = `query OrderLines($id:ID!,$after:String!){
  order(id:$id){lineItems(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id quantity sellingPlan{sellingPlanId}}}}}`;
+async function planLines(owned, first, next) {
+  const distinct = new Map(),
+    missing = new Map();
+  for await (const item of pages(first, next)) {
+    // Shopify can retain an allocation name without the plan ID. Neither
+    // the name nor a known variant proves ownership. An ambiguous duplicate
+    // must stay excluded regardless of which page arrived first.
+    const key = item.id ?? item;
+    if (item.sellingPlan && !item.sellingPlan.sellingPlanId) {
+      missing.set(key, item);
+      distinct.delete(key);
+    } else if (
+      !missing.has(key) &&
+      owned.has(item.sellingPlan?.sellingPlanId)
+    ) {
+      distinct.set(key, item);
+    }
+  }
+  return { distinct, missing };
+}
+
 export async function report(d, shop, g) {
   const owned = new Set(
     d
@@ -32,20 +53,19 @@ export async function report(d, shop, g) {
   for await (const order of pages(await orderPage(null), orderPage)) {
     if (order.id && seenOrders.has(order.id)) continue;
     if (order.id) seenOrders.add(order.id);
-    let units = 0;
-    const seenLines = new Set();
-    for await (const line of pages(
+    const { distinct, missing } = await planLines(
+      owned,
       order.lineItems,
       async (after) =>
         (await read(extra, { id: order.id, after })).order?.lineItems,
-    )) {
-      if (line.sellingPlan && !line.sellingPlan.sellingPlanId)
-        stats.unattributed = true;
-      if (!owned.has(line.sellingPlan?.sellingPlanId)) continue;
-      if (line.id && seenLines.has(line.id)) continue;
-      if (line.id) seenLines.add(line.id);
-      units += line.quantity;
+    );
+    if (missing.size) {
+      // A missing test plan cannot invalidate live activity thresholds.
+      if (order.test === true) stats.unattributedTests = true;
+      else stats.unattributed = true;
     }
+    let units = 0;
+    for (const line of distinct.values()) units += line.quantity;
     if (!units) continue;
     if (order.test) stats.tests++;
     else {
@@ -507,6 +527,14 @@ function deadline(line) {
     .map((g) => g.dispatch);
   return dates.length ? Math.min(...dates) : null;
 }
+function orderLink(shop, id) {
+  const number = gid("Order", id);
+  const store = /^([a-z0-9][a-z0-9-]*)\.myshopify\.com$/.exec(shop)?.[1];
+  return number && store
+    ? "https://admin.shopify.com/store/" + store + "/orders/" + number
+    : null;
+}
+
 function orderRow(shop, o, lines, now, soon) {
   const dates = lines.map(deadline).filter((d) => d !== null);
   const next = dates.length ? Math.min(...dates) : null;
@@ -553,19 +581,12 @@ function orderRow(shop, o, lines, now, soon) {
       });
   }
   events.sort((a, b) => a.at - b.at);
-  const n = gid("Order", o.id);
   return {
     id: o.id,
     label: o.name,
     currency: o.presentmentCurrencyCode,
     events,
-    adminUrl:
-      n && /^[a-z0-9-]+\.myshopify\.com$/.test(shop)
-        ? "https://admin.shopify.com/store/" +
-          shop.split(".")[0] +
-          "/orders/" +
-          n
-        : null,
+    adminUrl: orderLink(shop, o.id),
     placed: isoTime(o.createdAt),
     finance: o.displayFinancialStatus ?? "UNKNOWN",
     test: o.test,
@@ -2430,6 +2451,7 @@ export async function orderReport(
     exportReports = false,
     demandPlanner = false,
     waitlistReports = false,
+    reviewOrderGaps = false,
   } = {},
 ) {
   if (options?.view === "registrations") {
@@ -2571,6 +2593,10 @@ export async function orderReport(
     rows = [],
     seen = new Set(),
     issues = new Set();
+  // Keep exclusions separate from owned lines and from every export. Only
+  // the signed-in owner may follow references to potentially unrelated orders.
+  const missingPlans = { orders: 0, lines: 0 };
+  const review = reviewOrderGaps === true && actor && !span && !batch && !exportKind;
   const filter =
     "created_at:>='" +
     new Date(first).toISOString() +
@@ -2670,8 +2696,7 @@ export async function orderReport(
         )
           continue;
         seen.add(o.id);
-        const distinct = new Map();
-        for await (const item of pages(o.lineItems, async (after) => {
+        const { distinct, missing } = await planLines(owned, o.lineItems, async (after) => {
           const { order } = await get(
             financial
               ? query.insightLines
@@ -2682,13 +2707,32 @@ export async function orderReport(
           );
           if (order?.updatedAt !== o.updatedAt) throw Error("Changed order");
           return order.lineItems;
-        })) {
-          // Shopify can retain the display name while dropping the allocation
-          // ID after deletion. Names are neither unique nor merchant-bound.
-          if (item.sellingPlan && !item.sellingPlan.sellingPlanId)
-            issues.add("missing_plan_id");
-          if (owned.has(item.sellingPlan?.sellingPlanId))
-            distinct.set(item.id, item);
+        });
+        // Apply order and line filters before disclosing a gap. A mixed order
+        // includes every matching preorder line, even when one SKU found it.
+        if (q && (searchBy === "variant" || searchBy === "sku")) {
+          const match = (item) => searchBy === "variant"
+            ? gid("ProductVariant", item.variant?.id) === q
+            : item.sku?.trim() === q;
+          if (![...distinct.values(), ...missing.values()].some(match)) continue;
+        }
+        if (missing.size) {
+          issues.add("missing_plan_id");
+          missingPlans.orders++;
+          missingPlans.lines += missing.size;
+          if (review && missingPlans.orders <= 10) {
+            const adminUrl = orderLink(shop, o.id);
+            if (adminUrl) {
+              (missingPlans.review ??= []).push({
+                id: o.id,
+                label: /^#?\d{1,24}$/.test(o.name)
+                  ? o.name : "Order " + gid("Order", o.id),
+                day: local(isoTime(o.createdAt)),
+                lines: missing.size,
+                adminUrl,
+              });
+            }
+          }
         }
         if (!distinct.size) continue;
         const lines = [...distinct.values()].map(lineFacts);
@@ -2823,6 +2867,7 @@ export async function orderReport(
     refreshed: now,
     complete: issues.size === 0,
     reason: [...issues].join(",") || null,
+    ...(missingPlans.lines ? { missingPlans } : {}),
   };
   if (batch) {
     if (

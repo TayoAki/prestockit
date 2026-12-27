@@ -919,6 +919,7 @@ export function build(env, createClient = client, options = {}) {
             },
             {
               waitlistReports: Boolean(staff.owner) && staff.canReport,
+              reviewOrderGaps: Boolean(staff.owner) && staff.canReport,
               demandPlanner:
                 env.ENABLE_DEMAND_PLANNER === "1" && Boolean(staff.owner),
               exportReports:

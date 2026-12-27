@@ -1,5 +1,7 @@
 # PreStockIt staging verification
 
+The [versions 34 and 35 evidence](beta-ticket-review.md) supersedes the affected checks below. Keep the original inventory counts as history.
+
 December 26, 2026 · Shopify version 32 · ThemeLizard development store only · Merchant access closed
 
 The original inventory listed 43 features as Off and 12 as Enabled. This record tracks those same 55 IDs. The other 55 inventory rows and the separate 318-requirement roadmap are outside these counts.

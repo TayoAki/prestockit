@@ -1,14 +1,25 @@
 # Release checks
 
+## Closed beta · Shopify version 35
+
+Use the [seven-ticket review](docs/verification/beta-ticket-review.md) and [board instructions](tools/release-board.md) for current evidence.
+
+- [x] 356. Test the protected cart and retained checkout on the approved paths. Reverse all temporary changes.
+- [x] 357. Verify Ocean’s existing external protection without taking ownership.
+- [x] 358. Measure temporary published placement on both Duo variants, inspect both products’ channels and verify restoration.
+- [x] 359. Complete the authorized automated staff and phone checks. Genuine restricted staff and physical mobile checks remain deferred.
+- [ ] 360. Verify the signed-in customer’s cancellation, test refund, zero balance and cleanup on the actual Order status block. Confirm the impact of the paused rollout before saving.
+- [x] 361. Reconcile the omitted QA line and separate incomplete test history from live figures. Shopify still lacks its source ID.
+- [ ] 362. Verify the sender in an isolated team before configuring the staging webhook, then run one delivery and one bounce and confirm cleanup.
+
+Launch also requires a persistent live block, fresh proof on every participating variant, channel approval, independent release review and explicit permission. Keep enrollment closed.
+
 ## Staging version 33
 
 - [x] Combine both branches, resolve 16 conflicts, run the application and inspector suites, release to staging and verify closed access.
 - [x] Verify both dated plans, buyer cancellation and refunds for #1014 and #1015. Reconcile the mixed order before removing the regular line. Confirm both orders have zero due and zero shipments.
 - [x] Verify Cedar signup, confirmation, the inventory webhook, one correct restock delivery and withdrawal. Restore stock and signup settings.
 - [x] Resolve the inspector's configuration read failure. Verify both variants in both previews and the missing block on the main theme.
-- [ ] Reconcile protection ownership for the older Ocean sample with the owner. Require separate channel review and a fresh published block check for every participating variant.
-- [ ] Verify restricted staff, physical mobile devices, cancellation across agreement renewal and the authenticated order status block. Reconcile the historical missing plan IDs before claiming full report coverage.
-- [ ] Validate supported alternate purchase paths and failure recovery. Keep enrollment, submission and paid options closed pending release review. See the [MVP criteria](docs/verification/mvp-decision.md) and [staging record](docs/verification/combined-staging.md).
 
 ## Staging version 32
 

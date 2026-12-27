@@ -561,7 +561,10 @@ function fixture(t, { flag = "1" } = {}) {
             associated_user_scope:
               sessionToken === "viewer"
                 ? "read_inventory,write_products,write_purchase_options"
-                : "read_inventory,read_products,read_purchase_options,read_orders",
+                : "read_inventory,read_products,read_purchase_options,read_orders," +
+                  (sessionToken === "reporter"
+                    ? "read_merchant_managed_fulfillment_orders"
+                    : "write_merchant_managed_fulfillment_orders"),
           },
         },
       }),
@@ -661,6 +664,26 @@ test("the feature is inert with its flag off", async (t) => {
   }
 });
 
+test("staff with read-only orders cannot queue or resume a fulfillment write", async (t) => {
+  const { admin, start, d, store } = fixture(t);
+  const readOnly = (body) => admin(body, "reporter");
+  await readOnly({
+    action: "fulfillmentStart",
+    request: "k".repeat(20),
+    kind: "release",
+    orders: ["1"],
+  }).expect(403, { error: "staff_access" });
+  assert.equal(d.one("select count(*) n from fulfillment_jobs").n, 0);
+  const { body } = await start("release", [1]).expect(200);
+  await readOnly({ action: "fulfillmentRun", job: body.job }).expect(403, {
+    error: "staff_access",
+  });
+  assert.deepEqual(store.sent, []);
+  const { body: loaded } = await readOnly({ action: "load" }).expect(200);
+  assert.equal(loaded.features.fulfillment.canAct, false);
+  assert.deepEqual(loaded.features.fulfillment.jobs, []);
+});
+
 test("actions need a session with order access and a valid body", async (t) => {
   const { admin, start, store, app } = fixture(t);
   const shell = await request(app)
@@ -700,9 +723,10 @@ test("actions need a session with order access and a valid body", async (t) => {
   assert.deepEqual(past.body, { ok: false, reason: "date_range" });
   assert.deepEqual(store.sent, []);
   const load = await admin({ action: "load" }).expect(200);
-  // This session has order access only, and the cancellation engine is off.
+  // This session can fulfill orders but cannot cancel or refund.
   assert.deepEqual(load.body.features.fulfillment, {
     canAct: true,
+    canFulfill: true,
     money: { enabled: false, canAct: false },
     jobs: [],
   });
@@ -2705,7 +2729,7 @@ test("the panel drives a job with a stable request key, in three languages", asy
     assert.equal(el("fulfillmentPanel").hidden, true);
     draw({ canAct: false, jobs: [] });
     assert.equal(el("fulfillmentPanel").hidden, true);
-    draw({ canAct: true, jobs: [] });
+    draw({ canAct: true, canFulfill: true, jobs: [] });
     assert.equal(el("fulfillmentPanel").hidden, false);
     assert.equal(el("fulfillmentPanel").querySelector("h2").textContent, title);
     el("fulfillmentApply").click();
@@ -2740,6 +2764,7 @@ test("the panel drives a job with a stable request key, in three languages", asy
     // An unfinished job from an earlier visit can be continued.
     draw({
       canAct: true,
+      canFulfill: true,
       jobs: [
         {
           job: "j".repeat(16),
@@ -2802,7 +2827,7 @@ test("the panel records every job of a selection before it runs the first", asyn
   };
   window.psFeatures.fulfillment(
     el("wrap"),
-    { canAct: true, jobs: [] },
+    { canAct: true, canFulfill: true, jobs: [] },
     {},
     requestAction,
     async () => void reloads++,
@@ -2857,6 +2882,7 @@ test("the panel records every job of a selection before it runs the first", asyn
     el("wrap"),
     {
       canAct: true,
+      canFulfill: true,
       jobs: Array.from({ length: 7 }, (_, index) => ({
         job: String(index).repeat(16),
         kind: "release",

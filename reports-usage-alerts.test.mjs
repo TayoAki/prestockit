@@ -107,6 +107,9 @@ test("PS-13-14 incomplete evidence suppresses affected thresholds without droppi
   const { notice, render, save } = setup(t);
   await render();
   save(2, 3);
+  await render({ stats: { ...base.stats, unattributedTests: true } });
+  assert.match(notice.textContent, /29.*units/i);
+  assert.doesNotMatch(notice.textContent, /incomplete/i);
   await render({ stats: { ...base.stats, unattributed: true } });
   assert.match(notice.textContent, /units.*incomplete/i);
   assert.match(notice.textContent, /4.*receipts/i);

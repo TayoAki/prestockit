@@ -18,8 +18,8 @@ import { gzipSync } from "node:zlib";
 //              form is shown. Never loaded by a block's schema.
 //   quick.js   Optional. Only the two opt-in quick blocks (quick-cards and
 //              quick-featured) load it, on the pages a merchant adds them
-//              to. Never loaded with stock.js or review.js. Its own asset
-//              and budget: no existing per-asset limit changed for it.
+//              to. A merchant may also enable the Cart review embed.
+//              The separate asset has its own budget.
 //
 //   sms.js     Optional. The "Restock text alerts" block (features/sms). No
 //              block schema loads it: the block's own loader requests it
@@ -54,31 +54,31 @@ import { gzipSync } from "node:zlib";
 // schema. The quick dialog markup and fallback copy live in a shared
 // Liquid template (snippets/quick-dialog.liquid), which took quick.js from
 // 12,455 raw bytes to under that limit; with the market rules it is built at
-// 9,973. The stock and quick scripts use a local block reference in long
+// 9,984. The stock and quick scripts use a local block reference in long
 // methods so the minifier can shorten repeated element references.
 //
 // Each limit is the smallest round number that fits the built size: tens
 // for gzip, hundreds for raw. Both totals below are the sums of the
 // per-asset gzip budgets.
 //
-//                 raw    gzip   (built 2026-12-26: raw / gzip)
+//                 raw    gzip   (built raw / gzip)
 export const budget = {
   stock: { raw: 10000, gzip: 3940 }, //   9,941 / 3,932
   cards: { raw: 5200, gzip: 2400 }, //    5,189 / 2,393
   review: { raw: 8600, gzip: 3880 }, //   8,550 / 3,875
   signup: { raw: 1400, gzip: 710 }, //    1,393 /   708
-  quick: { raw: 10000, gzip: 3990 }, //   9,973 / 3,988
+  quick: { raw: 10000, gzip: 3990 }, //   9,984 / 3,990
   sms: { raw: 3000, gzip: 1240 }, //    2,907 / 1,232
   terms: { raw: 6000, gzip: 2930 }, //    5,997 / 2,921
 };
-// Scripts a block's schema loads on its own page type: 14,188 gzip bytes
+// Scripts a block's schema loads on its own page type: 14,190 gzip bytes
 // built. The three original block scripts (stock, cards, review) cost
 // 10,200. quick.js loads only where a merchant adds a quick block: a
-// collection page with both badges and quick cards loads 6,381.
+// collection page with both badges and quick cards loads 6,383.
 export const eager = ["stock", "cards", "review", "quick"];
 export const eagerTotal = 14210;
 // Everything in the assets directory, including the on-demand scripts
-// signup.js, sms.js and terms.js: 19,049 gzip bytes built.
+// signup.js, sms.js and terms.js: 19,051 gzip bytes built.
 export const total = 19090;
 export function sizes(code) {
   return { raw: Buffer.byteLength(code), gzip: gzipSync(code).length };

@@ -341,10 +341,12 @@ export function createManager({
     if (result.error === "unauthorized")
       return set({
         view: preAuthenticated() && hint() ? "signin" : "hidden",
+        status: null,
+        reason: null,
         busy: false,
       });
     if (["unconfigured", "bad_order", "unavailable"].includes(result.error))
-      return set({ view: "hidden", busy: false });
+      return set({ view: "hidden", status: null, reason: null, busy: false });
     // "network" or "failed" from here on. Lost answers after a cancel keep
     // their own message, and a failed re-read from the sign-in prompt keeps
     // the prompt.
@@ -395,6 +397,15 @@ export function createManager({
           // Refused before anything was done. Signing in is the way forward.
           return set({
             view: preAuthenticated() ? "signin" : "error",
+            status: null,
+            reason: null,
+            busy: false,
+          });
+        if (result.error === "unavailable")
+          return set({
+            view: "hidden",
+            status: null,
+            reason: null,
             busy: false,
           });
         set({ view: "unconfirmed", busy: false });
