@@ -2,7 +2,7 @@
 
 ## Closed beta
 
-Shopify staging version 35 is restricted to ThemeLizard. [Current verification](docs/verification/beta-ticket-review.md) separates the five checks finished within their approved scope from the two live tests awaiting access. Use the [local ticket board](tools/release-board.md) to record evidence, dependencies and follow-ups. No board action opens merchant access.
+Shopify staging version 35 is restricted to ThemeLizard. [Current verification](docs/verification/beta-ticket-review.md) separates the six tickets verified within the approved scope from the one pending live email test. Use the [local ticket board](tools/release-board.md) to record evidence, dependencies and follow-ups. No board action opens merchant access.
 
 ## Combined staging release
 

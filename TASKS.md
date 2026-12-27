@@ -8,7 +8,7 @@ Use the [seven-ticket review](docs/verification/beta-ticket-review.md) and [boar
 - [x] 357. Verify Ocean’s existing external protection without taking ownership.
 - [x] 358. Measure temporary published placement on both Duo variants, inspect both products’ channels and verify restoration.
 - [x] 359. Complete the authorized automated staff and phone checks. Genuine restricted staff and physical mobile checks remain deferred.
-- [ ] 360. Verify the signed-in customer’s cancellation, test refund, zero balance and cleanup on the actual Order status block. Confirm the impact of the paused rollout before saving.
+- [x] 360. Verified direct buyer cancellation on #1016, one $13.07 test refund, zero net and zero due. Restored and verified the original Order status layout.
 - [x] 361. Reconcile the omitted QA line and separate incomplete test history from live figures. Shopify still lacks its source ID.
 - [ ] 362. Verify the sender in an isolated team before configuring the staging webhook, then run one delivery and one bounce and confirm cleanup.
 
