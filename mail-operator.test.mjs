@@ -137,6 +137,21 @@ test("PS-11-08/12-08/09/10 operator checks both receipts, validates real link ha
   await assert.rejects(run(send));
   assert.equal(submissions.length, 2);
 });
+test("operator keeps staging signup and alert scheduling out of the isolated test queue", async () => {
+  const { run, submissions, event } = setup();
+  const flags = { FEATURE_SIGNUP: "1", FEATURE_ALERT_TRIGGERS: "1" };
+  const preflight = await run(status, flags);
+  assert.equal(preflight.ready, true);
+  assert.equal(preflight.eligibleVariant, "Cedar");
+  const pair = await run(send, flags);
+  assert.equal(pair.delivery.state, "accepted");
+  assert.equal(pair.rejection.state, "accepted");
+  await event(0, "delivered");
+  await event(1, "bounced");
+  assert.equal((await run(remove, flags)).removalVerified, true);
+  await assert.rejects(run(send, flags));
+  assert.equal(submissions.length, 2);
+});
 test("operator refuses non-staging services, wrong inboxes, unverified delivery settings and both occupied variants", async () => {
   const { d, env, run, submissions } = setup();
   for (const change of [

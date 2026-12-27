@@ -2,6 +2,7 @@
 
 ## December 27, 2026 UTC · Staging versions 34 and 35
 
+- Fixed the staging email test runner when signup policies and scheduled alerts are both enabled. Added coverage for signed outcomes, cleanup and duplicate prevention.
 - Verified the authenticated account block on ThemeLizard order #1016. Shopify returned a single successful $13.07 test refund, zero net and no shipment. Restored the previous layout.
 - Blocked quick checkout while configured cart review is unavailable. Protected existing cart lines after plan changes.
 - Stopped read-only staff from queueing writes. Invalidated stale buyer sessions and account responses. Corrected the label in Shopify’s Order status editor.

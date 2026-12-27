@@ -2,6 +2,8 @@
 
 ## Version 35 · December 27, 2026 UTC
 
+The [Resend operator check](docs/verification/beta-ticket-review.md#isolated-resend-delivery-and-bounce--362) passed 127 email-related tests, including the 25 focused isolation, callback, operator and race tests. The staging preflight was read-only. The paid team and its live delivery and bounce checks are still pending.
+
 [Signed-in buyer verification](docs/verification/beta-ticket-review.md#signed-in-buyer-cancellation) passed for #1016. The original Order status layout was restored. The focused application and mail rerun passed 137 tests with zero skips. The local ticketing suite passed all 10 tests. The isolated live email test remains pending.
 
 The first staging candidate passed 2,442 application tests. A fresh Shopify editor exposed an untranslated block label. The added regression failed before the change. The final Node 24.22.3 run with `PS_THEME_RENDER=1 npm test` passed 2,443 with zero failures, skips, cancellations or pending tests. The storefront asset check passed. The separate inspector suite passed 42 tests against the candidate assets and `python3 tools/test_release_board.py` passed 10 tests in temporary directories.

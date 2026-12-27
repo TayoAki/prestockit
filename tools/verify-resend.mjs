@@ -206,7 +206,14 @@ export async function verifyResend(d, input, mode, approved, transport) {
     const queue = notifications(
       local,
       vault(Buffer.from(env.DATA_KEY, "base64")),
-      { ...env, QA_INBOX: address },
+      {
+        ...env,
+        QA_INBOX: address,
+        // The synthetic queue has only the core schema. Merchant signup
+        // policies and scheduled holds require separate feature migrations.
+        FEATURE_SIGNUP: "0",
+        FEATURE_ALERT_TRIGGERS: "0",
+      },
       async () => {
         throw Error("Unexpected transport");
       },

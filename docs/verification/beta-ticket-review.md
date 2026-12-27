@@ -45,3 +45,19 @@ The approved test used Shopify staging version 35 on the ThemeLizard development
 4. Two independent Shopify reads showed one successful authorization, one capture linked to it and exactly one successful $13.07 refund linked to that capture. All three transactions were test transactions. Net payment and outstanding balance were both $0.00. The fulfillment group was closed and no shipment was created. The staging receipt recorded the account as the source, a full cancellation, the original line and quantity, and a verified refund.
 5. Removed only the temporary block, saved and reloaded the editor. The active Order status target again showed zero added blocks and Save disabled. The buyer page no longer displayed the app block and still showed the refund. The rollout remained paused. Its reporting impact was not measured.
 6. The embedded test-order view showed #1016 as refunded and cancelled with zero due, 14 attributable test orders and 15 original units. The pre-existing exclusion on #1004 remained visible. The live view had zero orders and no missing plan IDs. Production health reported merchant access closed.
+
+## Isolated Resend delivery and bounce · 362
+
+Browser confirmed the current team also sends SignuDoc and monitor messages. Resend offered only an endpoint and event selection on the webhook form. The form was dismissed without saving. The new-team screen required a paid plan. The existing team and sender were left untouched.
+
+The read-only staging check confirmed the single ThemeLizard tenant and expected QA recipient. Cedar was eligible, neither test had a reservation and neither had a receipt. The unconfigured endpoint rejected the unsigned probe with HTTP 503. No provider delivery claim follows from this check.
+
+The operator formerly used storefront signup and alert scheduling flags in an in-memory queue without the feature tables. With both staging flags enabled, it could reserve both jobs and then fail before the first provider request. The isolated queue now ignores those two policies. The actual store configuration, recipient checks and the one-shot reservation guard are unchanged. The regression uses both flags, exercises delivery and bounce callbacks, verifies withdrawal and refuses a second send.
+
+### Controlled verification sequence
+
+1. Confirm the active team is dedicated to PreStockIt staging. Verify the sender domain and set a domain-restricted sending key. Use the staging endpoint `/hooks/resend` for `email.delivered` and `email.bounced` only. Never configure the shared team for this check.
+2. Configure `RESEND_WEBHOOK_SOURCE` as `isolated-staging-team`, `RESEND_WEBHOOK_SENDER` as the exact bare address in `MAIL_FROM` and `RESEND_WEBHOOK_SECRET` as the signing secret for this specific endpoint. Store secrets in the staging service only. Require the signed endpoint to reject an unsigned POST with HTTP 401 before sending.
+3. Use a private copy of `tools/verify-resend.mjs` bound to the approved Shopify staging client and the SHA-256 digest of the lowercased approved recipient. The tool checks the staging service, database path and recipient. Run `--check` from the app container. Continue only if ready, an eligible variant exists, and both jobs are absent.
+4. Invoke `--send-approved-pair` once. The destinations are the approved QA inbox and Resend’s test bounce address. If interrupted, use only `--check`. Never clear reservations or repeat an uncertain send. Confirm one delivered and one bounced outcome via signed callbacks. Provider acceptance alone does not prove either.
+5. Compare receipt counts before and after a controlled duplicate callback. Save only sanitized outcomes before `--withdraw` removes the temporary delivery registration. Confirm repeat withdrawal makes no additional change. The test bounce has no customer registration. Verify that it leaves buyer suppression untouched. Real subscriber suppression is separately covered by automated tests.
